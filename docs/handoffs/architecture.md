@@ -173,4 +173,34 @@ Checked November 29, 2026. Prices are for one unit before tax and shipping, and 
 | Raspberry Pi 5, 8 GB | Adafruit **5813** | [Adafruit 5813](https://www.adafruit.com/product/5813): $200, in stock · [Raspberry Pi reseller list](https://www.raspberrypi.com/products/raspberry-pi-5/) |
 | Pi 5 cooling | Official Active Cooler, **SC1148** | [Adafruit 5815](https://www.adafruit.com/product/5815): $13.50, in stock · [Pimoroni](https://shop.pimoroni.com/products/raspberry-pi-5-active-cooler) (UK) · [Waveshare](https://www.waveshare.com/Raspberry-Pi-5-Official-Active-Cooler.htm) |
 
-**Estimated toy subtotal** from the prices above, before tax and shipping: XIAO $18.90, amplifier $5.95, speaker $3.95, display $14.99, charger $14.95, thermistor $4.00, cell $9.95, servo $8.40 and FSR $3.95 come to about **$85**. Add the fuel gauge ($5.95) if you take the I²C route. Wire, connectors and the printed capsule are extra.
+### Cost estimate
+
+This is the lowest reasonable cost, using the cheapest listed option for each part at the prices above. It excludes tax and shipping and assumes the existing Ubuntu host is the house.
+
+| Part | Cheapest option | Price |
+|---|---|---|
+| XIAO ESP32S3 Sense | Seeed (DigiKey lists $17.38 but is out of stock until February 2027) | $18.90 |
+| Round LCD | Waveshare 1.28-inch, SKU 19192 | $14.99 |
+| Amplifier | Adafruit 3006 | $5.95 |
+| Speaker | Adafruit 3351 | $3.95 |
+| Charger with thermistor input | Adafruit 4755 | $14.95 |
+| Thermistor | Adafruit 372 | $4.00 |
+| Cell | Adafruit 1781 (out of stock) | $9.95 |
+| Ear servo | Generic 9 g servo from RobotShop's [9 g micro servo, 4.8 V](https://robotshop.com/products/9g-micro-servo-motor-4-8v) listing (a Pololu FS90 is $8.40) | $3.97 |
+| Squeeze sensor | FSR such as Adafruit 166 (out of stock); a plain momentary switch is cheaper | $3.95 |
+| **Electronics** | | **≈ $81** |
+| Plush shell | [Pluto the Alien 16-inch shell](https://www.thezoofactory.com/product/16-pluto-the-alien/), price from the [body research](../research/bodies.md) | $22.95 |
+| Small parts | Leads, connectors, mounting, window and fabric; allowance from the [component research](../research/components.md) | $15–35 |
+| Capsule | 3D-printed filament, assuming an owned printer (estimate) | ~$3 |
+| **Battery-powered toy** | | **≈ $120–140** |
+
+**Cheaper stages and cuts:**
+- **USB-powered bench build.** This is what §8 steps 2–4 use. It leaves out the charger, thermistor and cell (−$28.90), so the electronics come to about **$52**, or $48 without the servo.
+- **Scrap-fabric shell.** Sewing one instead of buying Pluto saves about $20.
+- **Momentary switch.** Using one instead of the FSR saves a few dollars.
+
+**What raises the total:**
+- **Shipping.** The cheapest set comes from four sellers: Seeed, Waveshare, Adafruit and RobotShop or Pololu. To cut the number of shipping charges, buy the amplifier, speaker, charger, thermistor and cell together from Adafruit, and the display from Amazon.
+- **Stock.** The cell and the FSR were out of stock, so a substitute may cost more. The Adafruit 354 pack's price wasn't checked.
+- **I²C route.** Add the fuel gauge ($5.95) plus a PWM/GPIO expander, whose price hasn't been researched.
+- **Optional Pi house.** A Pi 5 8 GB ($200) and the Active Cooler ($13.50) add about $214.
