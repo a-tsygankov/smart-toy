@@ -135,7 +135,7 @@ Use the existing P01 contract in the [master plan](../superpowers/plans/2026-11-
 
 ## 8. Repository impact and next bench steps
 
-1. **Update planning docs.** The master plan, P04 (device) and P06 (mechanics) name the Waveshare ESP32-S3 as the toy board. Update their board profile, pin map, half-duplex audio, external charger and capsule dimensions. In [hardware handoff](hardware.md) steps 1–2, replace Waveshare bring-up with the XIAO bring-up in step 2 here.
+1. **Planning docs updated.** The master plan, P04, P06 and the [hardware handoff](hardware.md) now target the XIAO assembly, half-duplex 16 kHz audio, the external charger and the capsule.
 2. **XIAO bring-up on the bench, USB-powered.** Confirm the camera sensor ID, PDM capture at 16 kHz, MAX98357A playback, GC9A01 eye animation and the servo, first individually and then all together while streaming. Record dropped audio frames, eye frame rate, resets, peak current and the internal temperature.
 3. **Squeeze-to-talk round trip** to the Ubuntu house over the P01 contract. Measure the latency budget stage by stage.
 4. **Capsule mock-up** with cell bay, vents and antenna position. Run the 60-minute thermal test inside stuffing, then the TX-power and RSSI sweep.
