@@ -11,3 +11,7 @@
 ## November 29, 2026 · implementation planning
 
 Published the [master plan](superpowers/plans/2026-11-29-smart-toy.md) and eight work packages. P01 contracts/simulation and P06 mechanical mock-up can start immediately. The planned deployment targets, commands and tests are specifications for future implementation.
+
+## November 29, 2026 · architecture and thermals
+
+Published the [architecture and thermals handoff](handoffs/architecture.md). Provisional decision: the toy board becomes a XIAO ESP32S3 Sense with a separate GC9A01 round LCD and a MAX98357A amplifier, running half-duplex audio. The Ubuntu house stays the brain and a Pi 4 is an optional alternate house. Charging moves to an external charger with a thermistor input. Squeeze-to-talk comes first; wakeword is phase 2. The owned Waveshare AMOLED-1.75 is no longer the toy board and stays untouched. Pending evidence: pin map against the Sense schematic, camera sensor revision, combined audio/display/camera streaming, the 60-minute stuffed thermal test, RSSI inside the body and the stage-by-stage latency budget. The master plan, P04 and P06 still name the Waveshare board and need updating.
