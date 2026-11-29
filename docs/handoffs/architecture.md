@@ -6,7 +6,7 @@ November 29, 2026, revision 3. The original handoff plus review additions, with 
 
 ## What changed from revision 1
 
-| Area | Revision 1 | Revision 2 |
+| Area | Revision 1 | Now (revisions 2–3) |
 |---|---|---|
 | Toy MCU | XIAO ESP32S3 Sense | **Adopted.** Replaces the owned Waveshare ESP32-S3-Touch-AMOLED-1.75 as the toy board. The AMOLED stays untouched for Siri-Tiri and as a two-mic audio reference. |
 | Display | "Waveshare round display" | A standalone 240×240 SPI round LCD module such as Waveshare's 1.28-inch GC9A01. The owned AMOLED-1.75 is a complete ESP32-S3 board, so it can't act as a display for the XIAO. |
@@ -115,7 +115,7 @@ Additions:
 - **Hardware and OS.** Use an 8 GB Pi 4 with 64-bit Raspberry Pi OS, an active-cooling case and models on a USB 3 SSD for faster loads. Check `vcgencmd get_throttled` after every benchmark run.
 - **Benchmark quantizations.** The Cortex-A72 lacks the dot-product instructions newer ARM kernels rely on. Compare Q4_0, Q4_K_M and Q8_0 with `llama-bench` (prompt and generation speed) rather than assuming Q4_K_M is fastest.
 - **Sweep batch sizes.** Choose `-b`/`-ub` from a `llama-bench` sweep. The A72's shared L2 is 1 MB, and the claim that 128 fits it hasn't been measured.
-- **Consider a Pi 5.** If a Pi is bought new for this role, a Pi 5 is roughly 2–3× faster at the same job.
+- **Consider a Pi 5.** If a Pi is bought new for this role, a Pi 5 is roughly 2–3× faster at the same job. An 8 GB Pi 4 now costs nearly as much (§9).
 
 ## 6. What stays on the toy, what goes to the house
 
@@ -139,7 +139,7 @@ Use the existing P01 contract in the [master plan](../superpowers/plans/2026-11-
 2. **XIAO bring-up on the bench, USB-powered.** Confirm the camera sensor ID, PDM capture at 16 kHz, MAX98357A playback, GC9A01 eye animation and the servo, first individually and then all together while streaming. Record dropped audio frames, eye frame rate, resets, peak current and the internal temperature.
 3. **Squeeze-to-talk round trip** to the Ubuntu house over the P01 contract. Measure the latency budget stage by stage.
 4. **Capsule mock-up** with cell bay, vents and antenna position. Run the 60-minute thermal test inside stuffing, then the TX-power and RSSI sweep.
-5. **Only then** add the external charger, untethered operation and wakeword experiments. Benchmark the Pi 4 against the Ubuntu house on the same fixtures.
+5. **Only then** add the external charger, untethered operation and wakeword experiments. Benchmark a Pi (a Pi 5 if buying new, §9) against the Ubuntu house on the same fixtures.
 
 ## 9. Parts and where to buy
 
@@ -160,7 +160,7 @@ Checked November 29, 2026. Prices are for one unit before tax and shipping, and 
 | Cell thermistor | Adafruit **372**, 10 kΩ ±1% epoxy NTC, B 3950, leads rated to 105 °C | [Adafruit](https://www.adafruit.com/product/372): $4.00, in stock · [DigiKey 1528-2091-ND](https://www.digikey.com/en/products/detail/adafruit-industries-llc/372/6051772) |
 | Cell | Adafruit **1781**, protected 18650 (PKCELL ICR18650 2200 mAh) with a JST-PH 2-pin lead. **Out of stock.** No built-in thermistor. A larger alternative is Adafruit **354**: 4400 mAh, two protected cells in parallel. Marketplace 18650 packs with a third NTC wire exist; check cell maker, protection board and connector polarity before using one. | [Adafruit 1781](https://www.adafruit.com/product/1781): $9.95, out of stock · [Micro Center 1781](https://www.microcenter.com/product/636273/adafruit-industries-lithium-ion-cylindrical-battery-37v-2200mah): search listing, limited stock · [Adafruit 354](https://www.adafruit.com/product/354): stock not checked · [Amazon, XINLANTECH 18650 with NTC lead](https://www.amazon.com/dp/B0FDSHY56C): found only through its manual, unverified |
 | Fuel gauge (if you take the I²C route) | Adafruit **5580**, MAX17048, I²C 0x36, STEMMA QT. SparkFun's MAX17048 board (SPX-17715) is retired. | [Adafruit](https://www.adafruit.com/product/5580): $5.95, in stock · [DigiKey](https://www.digikey.com/en/products/detail/adafruit-industries-llc/5580/16719287) · [Pimoroni](https://shop.pimoroni.com/en-us/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic) |
-| Ear servo | Pololu **2818**, FEETECH FS90: 9 g, about 120°, 1.5 kg·cm at 6 V, takes a 3.3 V signal. Alternative Adafruit **169**, TowerPro SG92R. Avoid the continuous-rotation FS90R. | [Pololu 2818](https://www.pololu.com/product/2818): $8.40, add-to-cart shown · [Arduino Store USA, FEETECH 9 g 120°](https://store-usa.arduino.cc/products/feetech-mini-servo-motor-120-degrees-9g): search listing, confirm the model · [Adafruit 169](https://www.adafruit.com/product/169): $5.95, out of stock |
+| Ear servo | Pololu **2818**, FEETECH FS90: 9 g, about 120°, 1.5 kg·cm at 6 V, takes a 3.3 V signal. Alternative Adafruit **169**, TowerPro SG92R. Avoid the continuous-rotation FS90R. | [Pololu 2818](https://www.pololu.com/product/2818): $8.40, add-to-cart shown · [Arduino Store USA, FEETECH 9 g 120°](https://store-usa.arduino.cc/products/feetech-mini-servo-motor-120-degrees-9g): search listing, confirm the model · [Adafruit 169](https://www.adafruit.com/product/169): $5.95, out of stock · [RobotShop generic 9 g, 4.8 V](https://robotshop.com/products/9g-micro-servo-motor-4-8v): $3.97 in a cached search result, maker and positional range unconfirmed |
 | Squeeze sensor | Adafruit **166** is now an Alpha MF01A-N-221-A01 (0.3–10 N), no longer the Interlink 402. SparkFun **SEN-09375** is a 0.5-inch FSR; Pololu **1696** is a 0.6-inch FSR. The momentary-switch option in the [component research](../research/components.md) still needs a part chosen. | [Adafruit 166](https://www.adafruit.com/product/166): $3.95, out of stock · [SparkFun SEN-09375](https://www.sparkfun.com/force-sensitive-resistor-0-5.html): search listing · [Pololu 1696](https://www.pololu.com/product/1696): search listing · [DigiKey, SparkFun FSR](https://www.digikey.com/en/products/detail/sparkfun-electronics/SEN-09375/17828293): not stocked, 12-week lead time |
 | Capsule | 3D-printed in-house (P06) | — |
 
@@ -186,7 +186,7 @@ This is the lowest reasonable cost, using the cheapest listed option for each pa
 | Charger with thermistor input | Adafruit 4755 | $14.95 |
 | Thermistor | Adafruit 372 | $4.00 |
 | Cell | Adafruit 1781 (out of stock) | $9.95 |
-| Ear servo | Generic 9 g servo from RobotShop's [9 g micro servo, 4.8 V](https://robotshop.com/products/9g-micro-servo-motor-4-8v) listing (a Pololu FS90 is $8.40) | $3.97 |
+| Ear servo | Generic 9 g servo from RobotShop's [9 g micro servo, 4.8 V](https://robotshop.com/products/9g-micro-servo-motor-4-8v) listing, search listing (a Pololu FS90 is $8.40) | $3.97 |
 | Squeeze sensor | FSR such as Adafruit 166 (out of stock); a plain momentary switch is cheaper | $3.95 |
 | **Electronics** | | **≈ $81** |
 | Plush shell | [Pluto the Alien 16-inch shell](https://www.thezoofactory.com/product/16-pluto-the-alien/), price from the [body research](../research/bodies.md) | $22.95 |
