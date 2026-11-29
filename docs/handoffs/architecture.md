@@ -1,6 +1,6 @@
 # Handoff · architecture, thermals and base-station optimization
 
-November 29, 2026, revision 2. The original handoff plus review additions. Decisions are provisional until the bench measurements in §8 are recorded in the [journal](../journal.md).
+November 29, 2026, revision 3. The original handoff plus review additions, with part numbers checked against manufacturer pages and US store links in §9. Decisions are provisional until the bench measurements in §8 are recorded in the [journal](../journal.md).
 
 **Decision.** Use a hub-and-spoke design. A Seeed Studio XIAO ESP32S3 Sense inside the plush is a thin client: it captures audio and stills, draws the eyes and plays streamed replies. A local house runs speech, the conversation model, vision, voice and memory. Heavy compute and its heat stay out of the polyester stuffing, and replies can still begin within about 2 seconds.
 
@@ -17,19 +17,22 @@ November 29, 2026, revision 2. The original handoff plus review additions. Decis
 | Turn start | Wakeword | **Squeeze-to-talk first.** microWakeWord becomes phase 2, behind a parent toggle. |
 | Pi tuning | `-b 128` sized to fit L2 | Pick batch size with `llama-bench`; use a 64-bit OS, persistent tuning and an 8 GB board. |
 | Protocol | Open question | §7 reuses the P01 WebSocket contract. |
+| Parts | Unverified list | §9 gives the checked part numbers, prices and stock seen on November 29, 2026, with several US stores per part. |
 
 ## 1. Edge hardware (the toy)
 
 | Part | Choice | Notes |
 |---|---|---|
-| MCU | XIAO ESP32S3 Sense, SKU 113991115. Has 8 MB PSRAM, 8 MB flash and an external U.FL antenna | Order the **Sense** variant. Recent units ship with an OV3660 instead of an OV2640, so confirm that the pinned esp32-camera release detects the sensor you received. |
+| MCU | XIAO ESP32S3 Sense, SKU 113991115 (ESP32-S3R8). Has 8 MB PSRAM, 8 MB flash and an external U.FL antenna | Order the **Sense** variant. The OV2640 is discontinued. Seeed now fits a fixed-focus OV5640 and may ship OV3660 units during the transition. Confirm that the pinned esp32-camera release detects the sensor you received. |
 | Microphone | Onboard PDM mic on the Sense board | There is only one mic and no playback reference for echo cancellation. Run audio **half-duplex**: mute capture while the toy speaks, and use a squeeze to interrupt instead of talking over it. Capture at 16 kHz and advertise that rate to the house. |
-| Audio out | MAX98357A I²S Class D breakout and a 3 W 4 Ω enclosed speaker | Power the amp's VIN from the battery or 5 V rail, never from 3V3. From a 1S cell the amp delivers less than 3 W. Cap the volume in firmware, and check loudness against the toy standard (§3) once the speaker sits inside the body. |
-| Eyes | 1.28-inch GC9A01 240×240 SPI round LCD | Wire the backlight to a PWM pin, which the 10% dimming needs. Measure the frame rate while Wi-Fi streams. Seeed's Round Display for XIAO stacks directly on the board but takes most of the pads, so check its pin map before choosing it. |
+| Audio out | MAX98357A I²S Class D breakout (Adafruit 3006) and a 3 W 4 Ω enclosed speaker (Adafruit 3351, 70 × 30 × 17 mm, 26.4 g, JST-PH lead) | Power the amp's VIN from the battery or 5 V rail, never from 3V3. From a 1S cell the amp delivers less than 3 W. Cap the volume in firmware, and check loudness against the toy standard (§3) once the speaker sits inside the body. |
+| Eyes | Waveshare 1.28-inch LCD Module, SKU 19192 (GC9A01, 240×240, SPI, 3.3/5 V). Its PH2.0 8-pin header carries VCC, GND, DIN, CLK, CS, DC, RST and BL. | Wire BL to a PWM pin, which the 10% dimming needs. Measure the frame rate while Wi-Fi streams. Don't use Seeed's Round Display for XIAO (104030087): Seeed's pin table shows it using all 11 pads, leaving none for the amplifier. |
 | Squeeze and ear | Switch or FSR and one micro servo, per the [component research](../research/components.md) | The servo gets its own rated rail with a common ground. |
 | Antenna | The supplied external antenna, high in the capsule | Keep it away from the cell, the speaker magnet and the servo. Stuffing and the child's body detune it, so measure RSSI with the toy assembled. |
 
-### Pin budget (proposed; verify against the Sense expansion schematic)
+### Pin budget (proposed; GPIO numbers checked against Seeed's pin map)
+
+D0–D5 are GPIO1–6, D6/D7 are GPIO43/44 and D8–D10 are GPIO7–9.
 
 | Pads | Use |
 |---|---|
@@ -39,11 +42,17 @@ November 29, 2026, revision 2. The original handoff plus review additions. Decis
 | 1 pad | Squeeze input |
 | 1 pad | Servo PWM |
 
-That uses all 11 pads, with nothing left for battery-voltage sensing. Either skip the microSD, which frees D9, or move the squeeze, servo and a fuel gauge onto a 2-wire I²C bus with a small expander. D6/D7 are UART0, which is fine because logs go over native USB. The camera (GPIO10–18, 38–40, 47, 48) and the mic (GPIO41/42) use internal pins.
+That uses all 11 pads, with nothing left for battery-voltage sensing. There are two ways to free pads:
+- **Skip the microSD.** This frees D9. Seeed's solder pad J3 disconnects the card from the SPI pins.
+- **Use an I²C bus.** Move the squeeze, the servo (through a PWM expander) and a MAX17048 fuel gauge (I²C address 0x36) onto two pads.
+
+D6/D7 are UART0, which is fine because logs go over native USB. GPIO21 is both the Sense microSD CS and the board's user LED. The camera (GPIO10–18, 38–40, 47, 48) and the mic (CLK GPIO42, DATA GPIO41) use internal pins.
 
 ## 2. Power and battery (added)
 
-- **Charge externally.** The XIAO's onboard charger has no NTC input, so leave its BAT pads unused. Use a TI BQ24074-class charger that has a thermistor (TS) input, with a 1S cell that has a protection PCB and a 10 kΩ NTC lead. Feed the XIAO's 5V pad from the charger's power-path output. Confirm that the onboard regulator still holds 3.3 V at the cell's minimum voltage.
+- **Charge externally.** The XIAO ESP32S3 Sense V1.51 schematic shows an SGM40567 linear charger set to about 110 mA (24000/220 kΩ), with no thermistor net. That rate would take about 20 hours to fill a 2200 mAh cell, and nothing in that path watches temperature. Leave the XIAO's BAT pads unused.
+- **Wire in the thermistor.** Use Adafruit's bq24074 board (4755). Cut its THERM jumper and wire a 10 kΩ NTC to that pad and the pack's negative lead. Its default charge rate is 1 A, and a jumper selects 500 mA, which is gentler on a 2200 mAh cell. Adafruit cells have no built-in thermistor, so clip a 10 kΩ epoxy NTC (Adafruit 372, B 3950) against the cell. TI's thermistor thresholds are specified for a particular NTC curve, so check the trip temperatures against the bq24074 datasheet.
+- **Check the 3.3 V rail.** Feed the XIAO's 5V pad from the charger's power-path output. Confirm that the onboard regulator still holds 3.3 V at the cell's minimum voltage.
 - **Protect the cell from squeezing.** A squeeze-to-talk toy gets compressed on purpose. Prefer a hard-case cell (cylindrical, or prismatic in a holder) over a bare pouch, and put it in its own rigid bay away from the squeeze pad, the PCB and the charger. Size the capacity from a measured play cycle.
 - **Charge only on the bench at first.** While prototyping, take the capsule out of the plush to charge it, with an adult present.
 - **Throttle in firmware.** Read the ESP32-S3's internal temperature sensor. Above a set threshold, refuse camera captures, dim the display and end the session with a spoken "I need a rest".
@@ -132,4 +141,36 @@ Use the existing P01 contract in the [master plan](../superpowers/plans/2026-11-
 4. **Capsule mock-up** with cell bay, vents and antenna position. Run the 60-minute thermal test inside stuffing, then the TX-power and RSSI sweep.
 5. **Only then** add the external charger, untethered operation and wakeword experiments. Benchmark the Pi 4 against the Ubuntu house on the same fixtures.
 
-**Bill of materials to price** (stock and prices unverified): XIAO ESP32S3 Sense, MAX98357A breakout, 3 W 4 Ω enclosed speaker, 1.28-inch GC9A01 round LCD module, BQ24074-class charger with TS input, protected 1S cell with NTC, micro servo, squeeze switch or FSR, and the 3D-printed capsule.
+## 9. Parts and where to buy
+
+Checked November 29, 2026. Prices are for one unit before tax and shipping, and stock changes daily.
+- **Page checked:** the store page was opened and read.
+- **Search listing:** the link came from a search result because the store blocked automated reading (Amazon, Micro Center and Mouser returned 403/503). Confirm the part number on the page before ordering.
+
+### Toy
+
+| Part | Verified part number and facts | Where to buy (US unless noted) |
+|---|---|---|
+| Board, camera and mic | Seeed **113991115**, XIAO ESP32S3 Sense. Camera is OV5640 (fixed focus) or OV3660. A pre-soldered-header version is sold separately. | [Seeed](https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html): $18.90, page checked, stock not shown · [DigiKey 1597-113991115-ND](https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/113991115/18724504): $17.38, 0 in stock, restock listed for Feb 12, 2027 · [Mouser 713-113991115](https://www.mouser.com/ProductDetail/713-113991115): search listing · [Micro Center](https://www.microcenter.com/product/713919/seeed-studio-xiao-esp32-s3-sense): search listing · [Amazon](https://www.amazon.com/113991115-Development-Boards-Kits-Embedded/dp/B0DRTJL754): search listing · Pre-soldered: [Seeed](https://www.seeedstudio.com/Seeed-Studio-XIAO-ESP32S3-Sense-Pre-Soldered-p-6335.html), [Amazon](https://www.amazon.com/Seeed-Studio-ESP32S3-Sense-Pre-Soldered/dp/B0DRNW6KMG) |
+| I²S amplifier | Adafruit **3006**, MAX98357A, 3.2 W into 4 Ω at 5 V, 2.7–5.5 V supply. SparkFun **DEV-14809** is a same-chip alternative. | [Adafruit 3006](https://www.adafruit.com/product/3006): $5.95, in stock · [DigiKey 1528-1696-ND](https://www.digikey.com/en/products/detail/adafruit-industries-llc/3006/6058477) · [Micro Center](https://www.microcenter.com/product/613583/adafruit-industries-max98357a-i2s-3w-class-d-amplifier-breakout): search listing · [SparkFun DEV-14809](https://www.sparkfun.com/sparkfun-i2s-audio-breakout-max98357a.html): $7.50, page showed both "in stock" and "backorder" · [DigiKey, SparkFun board](https://www.digikey.com/en/products/detail/sparkfun-electronics/14809/9644297) |
+| Speaker | Adafruit **3351**, 3 W 4 Ω enclosed, 70 × 30 × 17 mm, JST-PH 2-pin lead. A plain-wire version also exists; retailers give it conflicting SKUs. | [Adafruit](https://www.adafruit.com/product/3351): $3.95, in stock · [Mouser](https://www.mouser.com/ProductDetail/Adafruit/3351?qs=JnzaLlyswt6j45IYpyaLvw%3D%3D): search listing · [Micro Center](https://www.microcenter.com/product/612828/adafruit-industries-mono-enclosed-speaker-3w-4-ohm): search listing |
+| Eye display | Waveshare **SKU 19192**, 1.28-inch LCD Module, non-touch. GC9A01, 240×240, PH2.0 8-pin header with an included cable. | [Waveshare](https://www.waveshare.com/1.28inch-lcd-module.htm): $14.99, page checked · [Waveshare wiki and pinout](https://www.waveshare.com/wiki/1.28inch_LCD_Module) · [Amazon](https://www.amazon.com/Waveshare-1-28inch-LCD-Module-Resolution/dp/B08V5538C6): search listing · [Amazon two-pack](https://www.amazon.com/waveshare-1-28inch-Resolution-Interface-Embedded/dp/B0CPPSF6HV) for two eyes: search listing · [RobotShop](https://www.robotshop.com/products/waveshare-240x240-general-128inch-round-lcd-display-module-65k-rgb): search listing |
+| Eye display, not recommended | Seeed **104030087**, Round Display for XIAO. Its pads: D0 battery ADC, D1 LCD CS, D2 SD CS, D3 DC, D4/D5 I²C (touch and RTC), D6 backlight, D7 touch interrupt, D8–D10 SPI. Has its own charger (about 485 mA) and RTC. | [Seeed](https://www.seeedstudio.com/1-28-Round-Touch-Display-for-Seeed-Studio-XIAO-ESP32.html): $18.00 · [DigiKey 1597-104030087-ND](https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/104030087/18724505): $18.00, 117 in stock |
+| Charger with thermistor input | Adafruit **4755**, TI bq24074. USB-C, DC or solar input, power-path output, optional 10 kΩ NTC. Alternative Adafruit **6091**, bq25185, with a TH thermistor pad. | [Adafruit 4755](https://www.adafruit.com/product/4755): $14.95, in stock · [DigiKey](https://www.digikey.com/en/products/detail/adafruit-industries-llc/4755/13231325) · [Pimoroni](https://shop.pimoroni.com/products/adafruit-universal-usb-dc-solar-lithium-ion-polymer-charger-bq24074) (UK, ships to the US) · [Setup guide](https://learn.adafruit.com/adafruit-bq24074-universal-usb-dc-solar-charger-breakout) · [Adafruit 6091](https://www.adafruit.com/product/6091) |
+| Cell thermistor | Adafruit **372**, 10 kΩ ±1% epoxy NTC, B 3950, leads rated to 105 °C | [Adafruit](https://www.adafruit.com/product/372): $4.00, in stock · [DigiKey 1528-2091-ND](https://www.digikey.com/en/products/detail/adafruit-industries-llc/372/6051772) |
+| Cell | Adafruit **1781**, protected 18650 (PKCELL ICR18650 2200 mAh) with a JST-PH 2-pin lead. **Out of stock.** No built-in thermistor. A larger alternative is Adafruit **354**: 4400 mAh, two protected cells in parallel. Marketplace 18650 packs with a third NTC wire exist; check cell maker, protection board and connector polarity before using one. | [Adafruit 1781](https://www.adafruit.com/product/1781): $9.95, out of stock · [Micro Center 1781](https://www.microcenter.com/product/636273/adafruit-industries-lithium-ion-cylindrical-battery-37v-2200mah): search listing, limited stock · [Adafruit 354](https://www.adafruit.com/product/354): stock not checked · [Amazon, XINLANTECH 18650 with NTC lead](https://www.amazon.com/dp/B0FDSHY56C): found only through its manual, unverified |
+| Fuel gauge (if you take the I²C route) | Adafruit **5580**, MAX17048, I²C 0x36, STEMMA QT. SparkFun's MAX17048 board (SPX-17715) is retired. | [Adafruit](https://www.adafruit.com/product/5580): $5.95, in stock · [DigiKey](https://www.digikey.com/en/products/detail/adafruit-industries-llc/5580/16719287) · [Pimoroni](https://shop.pimoroni.com/en-us/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic) |
+| Ear servo | Pololu **2818**, FEETECH FS90: 9 g, about 120°, 1.5 kg·cm at 6 V, takes a 3.3 V signal. Alternative Adafruit **169**, TowerPro SG92R. Avoid the continuous-rotation FS90R. | [Pololu 2818](https://www.pololu.com/product/2818): $8.40, add-to-cart shown · [Arduino Store USA, FEETECH 9 g 120°](https://store-usa.arduino.cc/products/feetech-mini-servo-motor-120-degrees-9g): search listing, confirm the model · [Adafruit 169](https://www.adafruit.com/product/169): $5.95, out of stock |
+| Squeeze sensor | Adafruit **166** is now an Alpha MF01A-N-221-A01 (0.3–10 N), no longer the Interlink 402. SparkFun **SEN-09375** is a 0.5-inch FSR; Pololu **1696** is a 0.6-inch FSR. The momentary-switch option in the [component research](../research/components.md) still needs a part chosen. | [Adafruit 166](https://www.adafruit.com/product/166): $3.95, out of stock · [SparkFun SEN-09375](https://www.sparkfun.com/force-sensitive-resistor-0-5.html): search listing · [Pololu 1696](https://www.pololu.com/product/1696): search listing · [DigiKey, SparkFun FSR](https://www.digikey.com/en/products/detail/sparkfun-electronics/SEN-09375/17828293): not stocked, 12-week lead time |
+| Capsule | 3D-printed in-house (P06) | — |
+
+### Optional Pi house
+
+| Part | Verified part number and facts | Where to buy |
+|---|---|---|
+| Raspberry Pi 4, 8 GB | Raspberry Pi SC0195 (DigiKey 2648-SC0195(9)-ND). At $165–190 it now costs about the same as a Pi 5 8 GB ($200), so buy a Pi 5 if buying new. | [Adafruit 4564](https://www.adafruit.com/product/4564): $190, 50 in stock · [CanaKit PI4-8GB](https://www.canakit.com/raspberry-pi-4-8gb.html): $165, board only · [SparkFun DEV-16811](https://www.sparkfun.com/raspberry-pi-4-model-b-8-gb.html): $170, in stock · [DigiKey](https://www.digikey.com/product-detail/en/raspberry-pi/RASPBERRY-PI-4-MODEL-B-8G/12159401): search listing |
+| Pi 4 cooling | Official Raspberry Pi 4 Case Fan, **SC0448**, for the official case (Adafruit 4301). Raspberry Pi's page committed to production only until at least January 2026. | [Adafruit 4794](https://www.adafruit.com/product/4794): fan and heatsink, $7.25, search listing · [DigiKey 2648-SC0448-ND](https://www.digikey.com/en/products/detail/raspberry-pi/SC0448/13281681): 28-week lead time · [Raspberry Pi](https://www.raspberrypi.com/products/raspberry-pi-4-case-fan/) · [Official case, Adafruit 4301](https://www.adafruit.com/product/4301) |
+| Raspberry Pi 5, 8 GB | Adafruit **5813** | [Adafruit 5813](https://www.adafruit.com/product/5813): $200, in stock · [Raspberry Pi reseller list](https://www.raspberrypi.com/products/raspberry-pi-5/) |
+| Pi 5 cooling | Official Active Cooler, **SC1148** | [Adafruit 5815](https://www.adafruit.com/product/5815): $13.50, in stock · [Pimoroni](https://shop.pimoroni.com/products/raspberry-pi-5-active-cooler) (UK) · [Waveshare](https://www.waveshare.com/Raspberry-Pi-5-Official-Active-Cooler.htm) |
+
+**Estimated toy subtotal** from the prices above, before tax and shipping: XIAO $18.90, amplifier $5.95, speaker $3.95, display $14.99, charger $14.95, thermistor $4.00, cell $9.95, servo $8.40 and FSR $3.95 come to about **$85**. Add the fuel gauge ($5.95) if you take the I²C route. Wire, connectors and the printed capsule are extra.
