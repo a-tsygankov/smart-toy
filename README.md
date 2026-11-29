@@ -13,7 +13,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Electronics and body handoff](docs/handoffs/hardware.md) | Turn the shortlist into a tested, dimensioned assembly |
 | [Speech and vision handoff](docs/handoffs/perception.md) | Benchmark recognition, character voices and the camera game |
 | [Companion and parent app handoff](docs/handoffs/companion.md) | Prove durable memory, supervision and offline play |
-| [Architecture and thermals handoff](docs/handoffs/architecture.md) | XIAO ESP32S3 Sense toy, Ubuntu house brain, optional Pi 4, capsule thermals and charging |
+| [Architecture and thermals handoff](docs/handoffs/architecture.md) | XIAO ESP32S3 Sense toy, Ubuntu house brain, optional Pi house, capsule thermals, charging, checked parts and cost estimate |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
 
 ## Implementation
