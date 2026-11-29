@@ -14,3 +14,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Speech and vision handoff](docs/handoffs/perception.md) | Benchmark recognition, character voices and the camera game |
 | [Companion and parent app handoff](docs/handoffs/companion.md) | Prove durable memory, supervision and offline play |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
+
+## Implementation
+
+[AI work plan, package dependencies, acceptance criteria and starter prompt](docs/superpowers/plans/2026-11-29-smart-toy.md)
