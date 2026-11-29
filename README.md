@@ -1,2 +1,16 @@
 # smart-toy
 Smart AI powered toy for kids
+
+## Prototype research
+
+Start with the existing Waveshare round display and the Ubuntu home base. The first milestone is a toy that learns its name, sings a duet and remembers a corrected family joke the next day. The initial hardware is for adult-operated bench work.
+
+| Document | Decision it supports |
+|---|---|
+| [Electronics and mechanical parts](docs/research/components.md) | Board selection, US sourcing, incremental budget and integration risks |
+| [Bodies and kits](docs/research/bodies.md) | Buy a shell, sew one, or borrow a robot mechanism |
+| [Software and voice options](docs/research/software.md) | Firmware, local and cloud companions, RU/EN speech, vision and memory |
+| [Electronics and body handoff](docs/handoffs/hardware.md) | Turn the shortlist into a tested, dimensioned assembly |
+| [Speech and vision handoff](docs/handoffs/perception.md) | Benchmark recognition, character voices and the camera game |
+| [Companion and parent app handoff](docs/handoffs/companion.md) | Prove durable memory, supervision and offline play |
+| [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
