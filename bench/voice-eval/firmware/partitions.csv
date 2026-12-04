@@ -1,0 +1,13 @@
+# 16 MB flash (Waveshare ESP32-S3-Touch-AMOLED-1.75, N16R8)
+# model:      Oído v2b image [u32 size][12 x 0][TNM1 blob] (v2a, 7.7 MB, no longer fits next to the voice)
+# lm:         Oído language model image [u32 size][12 x 0][TLM1 blob]
+# tvoca:      tiny-voca model (TVQ1), read in place
+# phonemizer: dizione data (TVQ1, trimmed lexicon, see tools/build_phonemizer.py), read in place
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     0x9000,   0x6000
+phy_init,   data, phy,     0xf000,   0x1000
+factory,    app,  factory, 0x10000,  0x1F0000
+model,      data, 0x40,    0x200000, 0x5B0000
+lm,         data, 0x42,    0x7B0000, 0x140000
+tvoca,      data, 0x43,    0x8F0000, 0x4B0000
+phonemizer, data, 0x44,    0xDA0000, 0x260000
