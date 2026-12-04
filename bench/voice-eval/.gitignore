@@ -1,0 +1,20 @@
+# fetched by fetch_deps.sh (pinned commits, verified models)
+third_party/
+models/
+firmware/components/tinyasr/
+firmware/components/tinyvoca/
+firmware/components/sanotts/
+firmware/components/espeak-ng/
+firmware/espeak-data/
+firmware/main/cp_id_table.h
+# build outputs
+firmware/build/
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/sdkconfig
+firmware/sdkconfig.old
+build_images/
+tools/host/host_tts
+# recordings and device logs stay out of git
+recordings/
+logs/

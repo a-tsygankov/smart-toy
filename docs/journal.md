@@ -18,3 +18,41 @@ Published the [architecture and thermals handoff](handoffs/architecture.md). Pro
 - Revision 3 of the architecture handoff checks part numbers and adds US store links (§9). Findings: the Sense camera is now OV5640 (or OV3660), not OV2640; the V1.51 schematic shows an SGM40567 charger at about 110 mA with no thermistor; Seeed's Round Display uses all 11 XIAO pads, so the Waveshare 1.28-inch module (SKU 19192) stays the eye display. Out of stock on November 29: DigiKey XIAO, Adafruit 1781 cell, SG92R servo and Adafruit 166 FSR. The $13.90 XIAO price in the component research is outdated; Seeed lists $18.90. An 8 GB Pi 4 now costs $165–190, close to a Pi 5.
 - Aligned the master plan, P04 (device), P06 (mechanics) and the hardware handoff with the XIAO decision: 16 kHz half-duplex audio, same-socket JPEG stills, external thermistor-monitored charging, the rigid capsule and the full 11-pad allocation.
 - Added a lowest-reasonable cost estimate to the architecture handoff §9. Electronics come to about $81 and the battery-powered toy with shell and small parts to about $120–140, before tax and shipping. A USB-powered bench build is about $52 in electronics.
+
+## December 4, 2026 · on-device voice on the Waveshare AMOLED-1.75
+
+- **Hardware and source.** One Waveshare ESP32-S3-Touch-AMOLED-1.75 (ESP32-S3 rev v0.2, N16R8), ESP-IDF 5.5.6, BSP 3.0.1. Source revision: branch `anapsix/esp32-voice-app-eval-115149` on `bf92c40`. Engines pinned in `bench/voice-eval/fetch_deps.sh`.
+- **Backup.** The full 16 MB factory flash was backed up before flashing (SHA-256 `8f0249a2…e7b698`, under `~/esp-backups/`). `bench/voice-eval/tools/restore.sh <port>` restores it. This board was reflashed despite PR #1's "leave untouched" note, because this evaluation asked for it.
+- **Built.** The Listen / Answer / Stop app ([bench/voice-eval](../bench/voice-eval/README.md)) uses Oído v2b streaming ASR and sanoTTS int8 TTS (en_US Kristin) with espeak-ng G2P, all on the chip.
+- **Measured.**
+  - ASR: RTF 0.74–0.83; 200 ms of compute after the end of speech, on top of the 800 ms pause.
+  - TTS: RTF 0.37–0.45; first audio 0.46–0.80 s.
+  - TTS → ASR loopback: WER 0.31 (18/58 words).
+  - Live mic, two phrases from a laptop speaker: one recognized correctly.
+  - Speaker playback: not heard, because no speaker is attached to the MX1.25 connector.
+- **Fixed.**
+  - sanoTTS: split weight-staging and activation arenas (RTF 0.75 → 0.37); guard against an upstream duration-model saturation, confirmed bit-exact on the host, that stretched one sentence from 4.5 s to 18.6 s.
+  - Audio: codecs opened once at boot, full duplex at 16 kHz, with a sinc resampler.
+  - Display: small internal draw buffers.
+- **Decision.** Keep Oído v2b + sanoTTS as the baseline. Before choosing models, record 20 to 30 real utterances at toy distance on the microSD card and score them. Treat internal SRAM (6 KB free at idle) as the binding constraint for adding features. Both model families are non-commercial; tiny-voca (Apache-2.0) is the licensing fallback for TTS. Recordings stay on the card and out of git.
+
+## December 4, 2026 · toy voice: tiny-voca F2 replaces sanoTTS
+
+- **Choice.** Seven female voices were rendered on the same three toy sentences on the Mac (sanoTTS current, heart, heart-nano, amy and hfc; tiny-voca F2; Ito), each at normal and +20 % pitch. The owner preferred **tiny-voca F2**, which is also the only Apache-2.0 option. For the test the toy is a cat called Kitty; the canned replies speak as her.
+- **Hardware and source.** Same board and IDF as above. tiny-voca `272c24d`, model from HF `ngxson/tiny-voca-esp32s3` at `40b9e14`; both pinned in `bench/voice-eval/fetch_deps.sh`.
+- **Fitting it.**
+  - Flash: the upstream phonemizer data (5.4 MB) does not fit next to Oído. The lexicon was trimmed from 3.4 MB to 475 KB: entries the unknown-word model already reproduces are dropped, and the 5,000 most frequent English words are kept. Every one of the 125k lexicon words and all test sentences give the same phonemes as the full lexicon; 646 of 31,868 common words outside it (2 %) come out differently. Oído v2a (7.7 MB) no longer fits; v2b stays.
+  - PSRAM: dizione is patched to read its 1.8 MB unknown-word model in place from flash (identical output), so the phonemizer needs 1.1 MB instead of 3.7 MB at boot.
+  - Internal SRAM: the engine's per-layer tables take 114 KB; 44 KB stay free at idle (6 KB with sanoTTS).
+- **Measured on the board.**
+  - TTS → ASR loopback: **WER 0.086** (5/58 words; 4 of the 5 are word splits such as "to day"), against 0.31 with sanoTTS.
+  - Speed: RTF 1.37–1.43 per sentence when speaking (upstream reports the same, about 1.33), 1.8–2.0 in the self-test (the caller shares core 1 with the engine's worker). Phonemizing takes 8–30 ms per sentence. First audio 0.99 s for a reply starting "Hello!".
+  - Because synthesis is slower than real time, a reply plays sentence by sentence with a pause between sentences: 2 underruns in a 3-sentence reply, consistent with one per sentence boundary. The engine's vocoder runs faster than real time; gap-free sentences have not yet been checked by ear (no speaker attached).
+  - ASR: the weight cache in PSRAM shrank from 1.2 MB to 0.34 MB; ASR RTF in the loopback stayed at 0.79–0.84.
+- **Decision.** tiny-voca F2 is the toy voice for further tests. Next: listen through a real speaker, and if the pauses between sentences are too long, try moving the most-used weights to PSRAM (upstream estimates about 2x on the matrix products).
+
+Live check, same day: three short questions spoken at the board were all misheard (6 word errors in 10 words: "what's your name" → "what's your mean", "how are you" → "how i", "how are you doing" → "i am how you doing"), so none of Kitty's canned replies fired. Replies started 1.6–2.2 s after the Answer button, with no pauses (one sentence each). Recordings are in `bench/voice-eval/recordings/sd-20261204/` (not in git).
+
+Follow-up: Kitty's replies now match on keywords instead of exact phrases (`firmware/main/reply.c`). All three misheard takes above now get the right canned line; a Mac test covers them plus 12 other phrases, including ones that must not trigger a line ("how many apples are there…"). Flashed (app only) and spoken on the board: "Meow! My name is Kitty, and I am your cat." first audio 989 ms, RTF 1.38. Not yet retried live by voice.
+
+Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do when i play with me" (2 of 6 words wrong), and the keyword match still gave Kitty's play line. First audio 804 ms after Answer; the 3-sentence reply (4.4 s) had 2 underruns, one per sentence break.

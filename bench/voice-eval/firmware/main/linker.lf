@@ -1,0 +1,13 @@
+# Internal SRAM is the tight budget on this board: the display's draw buffers, I2S DMA and the TTS engine's per-layer
+# tables all need it. Move cold static data to PSRAM.
+# Needs CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y.
+[mapping:voice_eval_main]
+archive: libmain.a
+entries:
+    * (extram_bss)
+
+# tiny-voca engine and dizione phonemizer statics
+[mapping:voice_eval_tinyvoca]
+archive: libtinyvoca.a
+entries:
+    * (extram_bss)
