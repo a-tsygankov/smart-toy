@@ -40,6 +40,8 @@ struct Options {
     std::string ttsDir;          // default: .toy-sim/tts (see toy/tools/get-tts.*)
     bool listVoices = false;     // print the voices and exit
     std::string say;             // speak this with the chosen voice and exit
+    bool pitchSet = false;       // --pitch given
+    int pitch = 0;               // semitones for every voice (saved, like the voice)
     bool forgetProfile = false;
     std::string stt = "auto";  // auto | sherpa | typed
     std::string sttDir;        // default: .toy-sim/stt (see toy/tools/get-stt.*)

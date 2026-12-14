@@ -181,7 +181,9 @@ int main(int argc, char** argv) {
         }
         voices.select(v->speaks(lang) ? lang : (v->ru ? brain::Lang::Ru : brain::Lang::En), v->id, saveChoice);
     }
+    if (opt.pitchSet) voices.setPitch(opt.pitch, saveChoice);
     if (opt.listVoices) {
+        std::printf("pitch %+d semitones\n", voices.pitch());
         std::printf("R = Russian voice, E = English voice now (id, languages, name, licence)\n%s",
                     sim::voiceList(voices).c_str());
         return 0;
@@ -197,8 +199,9 @@ int main(int argc, char** argv) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         const std::string w = sim::takeVoiceWarning();
         if (!w.empty()) std::fprintf(stderr, "toy-sim: %s\n", w.c_str());
-        std::printf("toy-sim: say voice=%s lang=%s audio=%.2f s synthesis=%.0f ms\n", voiceOrSilence->name(),
-                    brain::toString(lang), pcm.size() / static_cast<double>(opt.sampleRate), ms);
+        std::printf("toy-sim: say voice=%s lang=%s audio=%.2f s synthesis=%.0f ms pitch=%+d\n",
+                    voiceOrSilence->name(), brain::toString(lang), pcm.size() / static_cast<double>(opt.sampleRate), ms,
+                    voices.pitch());
         speakerWav.write(pcm.data(), pcm.size());  // --speaker-wav, if given
         return w.empty() ? 0 : 3;
     }
@@ -274,8 +277,9 @@ int main(int argc, char** argv) {
         app.voices = &voices;
         app.hearing = recognizer.name();
         const brain::VoiceInfo* cur = voices.current(lang);
-        std::printf("toy-sim: brain=introduction lang=%s voice=%s recognizer=%s\n", opt.lang.c_str(),
-                    opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", recognizer.name());
+        std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
+                    opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", voices.pitch(),
+                    recognizer.name());
     }
     appPtr = &app;
     toyCore.begin();

@@ -1,6 +1,9 @@
 #include "toy/brain/voices.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+
+#include "toy/brain/voice_effects.hpp"
 
 namespace toy::brain {
 
@@ -13,6 +16,7 @@ std::string VoiceSettings::serialize() const {
     std::string s;
     if (!ru.empty()) s += "voice.ru=" + ru + "\n";
     if (!en.empty()) s += "voice.en=" + en + "\n";
+    s += "voice.pitch=" + std::to_string(pitch) + "\n";
     return s;
 }
 
@@ -31,6 +35,12 @@ VoiceSettings VoiceSettings::parse(const std::string& text) {
         const std::string value = line.substr(eq + 1);
         if (key == "voice.ru") v.ru = value;
         else if (key == "voice.en") v.en = value;
+        else if (key == "voice.pitch") {
+            char* stop = nullptr;
+            const long p = std::strtol(value.c_str(), &stop, 10);
+            if (stop != value.c_str())
+                v.pitch = static_cast<int>(std::clamp<long>(p, kMinPitch, kMaxPitch));
+        }
     }
     return v;
 }
@@ -99,6 +109,12 @@ const VoiceInfo* VoiceBox::cycle(Lang l, int step, bool save) {
     return list[static_cast<size_t>(i)];
 }
 
+int VoiceBox::setPitch(int semitones, bool save) {
+    settings_.pitch = std::clamp(semitones, VoiceSettings::kMinPitch, VoiceSettings::kMaxPitch);
+    if (save) persist();
+    return settings_.pitch;
+}
+
 Voice* VoiceBox::instance(const std::string& id) {
     for (size_t i = 0; i < infos_.size(); ++i) {
         if (infos_[i].id != id) continue;
@@ -116,6 +132,7 @@ void VoiceBox::start(const std::string& text, Lang lang, uint32_t sampleRate) {
     if (!v) v = &babble_;
     name_ = info && v != &babble_ ? info->label() : "babble";
     active_ = v;
+    activeRate_ = sampleRate;
     v->start(text, lang, sampleRate);
 }
 
@@ -123,6 +140,7 @@ bool VoiceBox::poll(std::vector<int16_t>& pcm) {
     if (!active_) return false;
     if (!active_->poll(pcm)) return false;
     active_ = nullptr;
+    pcm = shiftPitch(pcm, activeRate_, settings_.pitch);  // one character for every engine
     return true;
 }
 

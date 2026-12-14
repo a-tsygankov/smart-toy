@@ -32,14 +32,20 @@ struct VoiceInfo {
     std::string label() const;  // "Ирина (Piper)"
 };
 
-// The chosen voice id for each language; empty means "the default".
+// The chosen voice id for each language (empty means "the default") and the
+// character's pitch, applied to every voice.
 struct VoiceSettings {
+    static constexpr int kDefaultPitch = 3;  // semitones: slightly cartoonish
+    static constexpr int kMinPitch = -4;
+    static constexpr int kMaxPitch = 12;
+
     std::string ru;
     std::string en;
+    int pitch = kDefaultPitch;  // semitones up (+) or down (-); 0 = the voice as it is
 
     std::string& forLang(Lang l) { return l == Lang::Ru ? ru : en; }
     const std::string& forLang(Lang l) const { return l == Lang::Ru ? ru : en; }
-    // "voice.ru=<id>" / "voice.en=<id>" lines; unknown keys are ignored.
+    // "voice.ru=<id>" / "voice.en=<id>" / "voice.pitch=<n>" lines; unknown keys are ignored.
     std::string serialize() const;
     static VoiceSettings parse(const std::string& text);
 };
@@ -76,6 +82,10 @@ public:
     bool select(Lang l, const std::string& id, bool save = true);
     // Chooses the next (step 1) or previous (step -1) voice for l, wrapping.
     const VoiceInfo* cycle(Lang l, int step, bool save = true);
+    // Sets the pitch shift in semitones, clamped to kMinPitch..kMaxPitch;
+    // returns the value set. Applies from the next thing the toy says.
+    int setPitch(int semitones, bool save = true);
+    int pitch() const { return settings_.pitch; }
 
     // Voice: speaks with current(lang).
     const char* name() const override { return name_.c_str(); }
@@ -100,6 +110,7 @@ private:
     VoiceSettings settings_;
     BabbleVoice babble_;
     Voice* active_ = nullptr;  // the voice working on the last start()
+    uint32_t activeRate_ = 16000;
     std::string name_ = "babble";
 };
 

@@ -1,6 +1,26 @@
 # smart-toy
 Smart AI powered toy for kids
 
+## Run the simulator
+
+On Windows, from the repository root, after building once (see [Toy core and simulator](toy/README.md)):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1
+```
+
+This starts the newest built `toy-sim.exe` with everything on: the saved child profile and memories (`.toy-sim`), the microphone, the LLM (keys from `setup-secrets.local.ps1`), and the saved voice and pitch. Options:
+
+| Option | What it does |
+|---|---|
+| `-Voice piper-denis` | Start with this voice (add `--list-voices` to see the ids); saved |
+| `-Pitch 5` | Raise every voice by this many semitones, −4..12 (default 3, a little cartoonish); saved |
+| `-Lang en` | Speak English (`ru` is the default) |
+| `-Forget` | Forget the child and start the introduction again |
+| any `toy-sim` option | Passed through, for example `--scale 3` |
+
+In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers. One-time downloads: `toy\tools\get-stt.ps1` (speech recognition) and `toy\tools\get-tts.ps1` (neural voices).
+
 ## Prototype research
 
 Start with the existing Waveshare round display and the Ubuntu home base. The first milestone is a toy that learns its name, sings a duet and remembers a corrected family joke the next day. The initial hardware is for adult-operated bench work.
