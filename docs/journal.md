@@ -56,3 +56,9 @@ Live check, same day: three short questions spoken at the board were all mishear
 Follow-up: Kitty's replies now match on keywords instead of exact phrases (`firmware/main/reply.c`). All three misheard takes above now get the right canned line; a Mac test covers them plus 12 other phrases, including ones that must not trigger a line ("how many apples are there…"). Flashed (app only) and spoken on the board: "Meow! My name is Kitty, and I am your cat." first audio 989 ms, RTF 1.38. Not yet retried live by voice.
 
 Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do when i play with me" (2 of 6 words wrong), and the keyword match still gave Kitty's play line. First audio 804 ms after Answer; the 3-sentence reply (4.4 s) had 2 underruns, one per sentence break.
+
+## December 14, 2026 · hardware abstraction layer (proposed)
+
+- **Context.** The toy board may move from the ESP32-S3 to a Raspberry Pi or other Arm Linux board for performance. Toy logic must be reusable across boards.
+- **Proposed decision.** [ADR 0001](adr/0001-hardware-abstraction-layer.md): a portable C++ toy core (state machine, turn queue, P01 client, offline reflexes) over small HAL interfaces with `esp32`, `linux` and `host` backends, and all behaviour (dialogue, games, memory, speech) behind the P01 protocol so it can run on the house or on a Linux board inside the toy. Options compared: C++ HAL alone, protocol boundary alone, a cross-platform script runtime (Moddable XS or WAMR), and the layered design.
+- **Pending.** Owner's choice of option; loopback P01 latency and reflex latency on a Linux backend.
