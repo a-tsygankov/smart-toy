@@ -16,6 +16,7 @@
 
 #include <string>
 
+#include "toy/brain/age.hpp"
 #include "toy/brain/text.hpp"
 
 namespace toy::brain::safety {
@@ -31,6 +32,16 @@ bool asksPersonalDetails(const std::string& text);
 // "" if the text must not be said. allowQuestion: keep sentences ending in
 // '?' (free talk); otherwise they are removed.
 std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion, size_t maxSentences = 2);
+
+// Words a young child should not hear from a toy (skeletons, monsters,
+// death, war), refused for bands with BandRules::youngWords.
+bool hasYoungBandWord(const std::string& text);
+
+// A cleaned reply made to fit the child's age band (age.hpp): sentences kept
+// in order up to min(maxSentences, band's), stopping at the first one longer
+// than the band allows; "" if nothing fits, if it has more long words than
+// the band allows, or a young-band word. Meaning is left to the prompt.
+std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences);
 
 // One remembered fact: a single plain sentence up to 120 characters, no
 // blocked words, personal details, links or long numbers; "" if not acceptable.

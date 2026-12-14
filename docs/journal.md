@@ -149,6 +149,13 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Decided.** Scope of a mark is split by reason: rude, scary, not-funny and wrong-fact marks cover the whole family; too hard or too easy covers that child only.
 - **Decided.** Four age bands, 3–4, 5–6, 7–8 and 9–10+, then a fifth for two-year-olds on the owner's request. ADR 0003 accepted; the owner asked for both parts to be built.
 
+## December 14, 2026 · the toy talks to the child's age, and learns from marks
+
+- **Asked.** Add a band for two-year-olds and build both parts of ADR 0003; merge when ready.
+- **Built.** Age bands 2, 3–4, 5–6, 7–8, 9–10+ (`toy/brain/age.hpp`) driving the prompt, a post-check on every model reply (`safety::fitToBand`) and the built-in jokes, riddles and games (number range 1–3 up to 1–100, fewer clues for older children, "who says moo?" riddles and mix-up jokes for the youngest, harder riddles from seven). The profile keeps the day the age was said and an optional pinned band. Grown-up marks (`toy/brain/feedback.hpp`): each reply carries its source, a mark stores reason, note and better line in `brain.feedback`, and marks feed the prompt, block the marked built-in item and drop a model reply that repeats the marked line. Simulator: X to mark, F6 to review, B and `--band` to pin a band, `mark` and `band` script lines, marks in `--show-memory`.
+- **Tested.** Six new unit test groups (bands and ageing, the band post-check, the feedback book and its file, prompt contents, companion per band and with blocked items, the scenario end to end with marks) and a `sim_marks_ru` scripted CTest (a two-year-old gets numbers to three, a marked joke is stored for the family, a pinned 7–8 band gets numbers to twenty). Not yet tried against a live model.
+- **Pending.** The introduction's scripted lines are the same for every band; an evaluation set against a live model per band; summarised rules once a family has many marks; P01 messages for marks and the band.
+
 ## December 14, 2026 · analysis: running the simulator from Cloudflare
 
 - **Asked.** Find ways to run the simulator from Cloudflare hosting so more people can try the toy, comment on it and adjust its behaviour. Analysis only.

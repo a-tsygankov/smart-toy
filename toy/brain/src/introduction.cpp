@@ -57,6 +57,25 @@ std::string IntroductionScenario::t(const std::string& ru, const std::string& en
 
 void IntroductionScenario::save() { store_.save(profile_.serialize()); }
 
+void IntroductionScenario::setAge(int age) {
+    profile_.age = age;
+    profile_.ageSet = today_;
+}
+
+bool IntroductionScenario::setBandOverride(const std::string& band) {
+    AgeBand b;
+    if (!band.empty() && !parseAgeBand(band, b)) return false;
+    profile_.bandOverride = band.empty() ? "" : toString(b);
+    save();
+    syncCompanion();
+    return true;
+}
+
+void IntroductionScenario::syncCompanion() {
+    companion_.setBand(band());
+    companion_.setBlocked(feedback_ ? feedback_->blockedItems(profile_.childName) : std::set<std::string>{});
+}
+
 Reply IntroductionScenario::reply(const std::string& say, bool expect, Scene scene) const {
     Reply r;
     r.say = say;
@@ -99,6 +118,18 @@ Reply IntroductionScenario::start() {
     std::string text;
     profile_ = store_.load(text) ? ChildProfile::parse(text) : ChildProfile{};
     if (text.empty()) profile_.lang = defaultLang_;
+    // A year later the child is a year older.
+    if (profile_.age > 0 && !today_.empty()) {
+        if (profile_.ageSet.empty()) {
+            profile_.ageSet = today_;
+            save();
+        } else if (const int now = currentAge(profile_, today_); now != profile_.age) {
+            profile_.ageSet = today_;
+            profile_.age = now;
+            save();
+        }
+    }
+    syncCompanion();
     misses_ = silences_ = 0;
     pending_.clear();
     offeredToyName_.clear();
@@ -154,7 +185,9 @@ Reply IntroductionScenario::fromCompanion(const CompanionReply& c) const {
         case CompanionReply::Show::Number: s = {SceneKind::Number, c.caption, c.number, 0}; break;
         case CompanionReply::Show::Celebrate: s = {SceneKind::Celebrate, c.caption, 0, 0}; break;
     }
-    return reply(c.say, c.expectAnswer, std::move(s));
+    Reply r = reply(c.say, c.expectAnswer, std::move(s));
+    r.source = c.source.empty() ? "script" : c.source;
+    return r;
 }
 
 void IntroductionScenario::stopped() {
@@ -174,6 +207,7 @@ void IntroductionScenario::reset() {
 }
 
 Reply IntroductionScenario::noAnswer() {
+    syncCompanion();
     if (step_ == Step::Done) {
         if (auto c = companion_.noAnswer(profile_.lang)) return fromCompanion(*c);
         return reply("", false);
@@ -244,6 +278,9 @@ DialogueContext IntroductionScenario::context() const {
     c.lang = profile_.lang;
     c.profile = profile_;
     c.recent.assign(recent_.begin(), recent_.end());
+    c.band = band();
+    c.age = currentAge(profile_, today_);
+    if (feedback_) c.notes = feedback_->forChild(profile_.childName);
     if (step_ == Step::Done) {
         const GameState g = companion_.state();
         c.gameKind = g.kind;
@@ -270,7 +307,11 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
 }
 
 Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
+    syncCompanion();
     Reply r = answerTurn(raw, u);
+    // A model's words in the reply: a mark on it is about the model.
+    if (r.source == "script" && u && !u->reaction.empty() && r.say.find(u->reaction) != std::string::npos)
+        r.source = "llm:" + u->source;
     rememberTurn(raw, u, r);
     if (!words(raw).empty() && !r.concern) {  // a concern is not sent to a model again
         recent_.push_back({raw, r.say});
@@ -428,7 +469,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             if (!age) return askAgain("Скажи цифру. ", "Tell me a number. ", react);
             if (*age < 1 || *age > 14)
                 return askAgain(*age < 1 ? "Правда? " : "Ого, так много? ", *age < 1 ? "Really? " : "Wow, that many? ");
-            profile_.age = *age;
+            setAge(*age);
             save();
             const std::string n = std::to_string(*age);
             return goTo(Step::AskColour,
@@ -464,7 +505,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                     changed = true;
                 }
                 if (u->age && *u->age >= 1 && *u->age <= 14 && *u->age != profile_.age) {
-                    profile_.age = *u->age;
+                    setAge(*u->age);
                     changed = true;
                 }
                 if (!u->animal.empty() && u->animal != profile_.animal) {

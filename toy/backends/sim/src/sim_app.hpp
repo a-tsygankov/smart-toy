@@ -4,6 +4,7 @@
 
 #include "sim_board.hpp"
 #include "sim_support.hpp"
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/voices.hpp"
 #include "toy/bridge/local_brain_link.hpp"
@@ -24,6 +25,9 @@ struct App {
     brain::Voice* voice = nullptr;
     brain::VoiceBox* voices = nullptr;  // the voice setting (V / F4 in the window)
     const char* hearing = "typed";  // what turns the child's words into text
+    // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
+    brain::FeedbackBook* feedback = nullptr;
+    brain::ProfileStore* feedbackStore = nullptr;
 };
 
 // One-line description of the toy, for --status and the window title.
@@ -33,6 +37,14 @@ std::string statusLine(App& app, bool withEar = true);
 std::string profileLine(App& app);
 // What the toy remembers about the child, as readable text (--show-memory).
 std::string memoryReport(const brain::ChildProfile& p);
+// The grown-up's marks, readable (--show-memory, F6).
+std::string feedbackReport(const brain::FeedbackBook& book);
+// Marks the toy's last line. spec: "reason[|note[|better line]]", reason as in
+// feedback.hpp ("too_hard", "scary", ... or "too hard"). Saves the notes.
+// Returns false with a message if there is nothing to mark or the reason is unknown.
+bool markLast(App& app, const std::string& spec, std::string& message);
+void saveFeedback(App& app);
+
 // Today's local date, "2026-12-14", for dating memories.
 std::string todayString();
 

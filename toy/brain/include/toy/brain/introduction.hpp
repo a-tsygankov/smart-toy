@@ -11,7 +11,9 @@
 #include <deque>
 #include <string>
 
+#include "toy/brain/age.hpp"
 #include "toy/brain/companion.hpp"
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
@@ -36,6 +38,9 @@ struct Reply {
     uint32_t accentRgb = 0;
     // The child said something a grown-up should hear about (safety.hpp).
     bool concern = false;
+    // Where the words came from (feedback.hpp SaidLine::source): a built-in
+    // item id, "llm:<provider/model>" or "script".
+    std::string source = "script";
 };
 
 enum class Step : uint8_t {
@@ -65,6 +70,14 @@ public:
     DialogueContext context() const;
     // Today's date for new memories ("2026-12-14"); set by the host.
     void setToday(std::string day) { today_ = std::move(day); }
+    // Grown-ups' marks (feedback.hpp), owned by the host; null: none.
+    void setFeedback(const FeedbackBook* book) { feedback_ = book; }
+    // A grown-up pins the band whatever the age says ("3-4"), or "" to follow
+    // the age again. Saved with the profile ("start over" forgets it).
+    // Returns false for an unknown band.
+    bool setBandOverride(const std::string& band);
+    // The band the toy talks in now (age.hpp).
+    AgeBand band() const { return bandFor(profile_, today_); }
     // Seeds the choice of jokes, riddles and numbers (tests keep the default).
     void setSeed(uint32_t seed) { companion_ = Companion(seed); }
     const Companion& companion() const { return companion_; }
@@ -94,6 +107,8 @@ private:
     Reply recall();
     Reply fromCompanion(const CompanionReply& c) const;
     void save();
+    void setAge(int age);
+    void syncCompanion();
 
     ProfileStore& store_;
     Lang defaultLang_;
@@ -106,6 +121,7 @@ private:
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
     std::string today_;
     Companion companion_;
+    const FeedbackBook* feedback_ = nullptr;
     void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };
 

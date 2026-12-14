@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/speech.hpp"
 #include "toy/brain/understanding.hpp"
@@ -48,6 +49,9 @@ public:
     bool poll(core::BrainReply& out) override;
 
     const std::string& lastHeard() const { return lastHeard_; }
+    // The toy's last non-empty line and where it came from, for a grown-up's
+    // mark (feedback.hpp).
+    const brain::SaidLine& lastSaid() const { return lastSaid_; }
     // Run a slow recognizer on a worker thread (default). Headless runs on a
     // virtual clock turn this off so results do not depend on CPU speed.
     void setAsyncRecognition(bool on) { async_ = on; }
@@ -81,6 +85,7 @@ private:
     std::vector<std::future<std::optional<brain::Understanding>>> abandoned_;
     brain::Reply reply_;
     std::string lastHeard_;
+    brain::SaidLine lastSaid_;
 };
 
 core::DisplayScene toCoreScene(const brain::Scene& s);

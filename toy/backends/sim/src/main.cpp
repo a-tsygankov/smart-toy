@@ -143,6 +143,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         std::printf("%s", sim::memoryReport(brain::ChildProfile::parse(text)).c_str());
+        std::string marks;
+        bridge::HalProfileStore marksStore(board.storage, "brain.feedback");
+        if (marksStore.load(marks) && !brain::FeedbackBook::parse(marks).empty())
+            std::printf("%s", sim::feedbackReport(brain::FeedbackBook::parse(marks)).c_str());
         return 0;
     }
     // The toy's voice: a brain setting (voices.hpp), kept in storage. Headless
@@ -208,6 +212,15 @@ int main(int argc, char** argv) {
 
     brain::IntroductionScenario scenario(profileStore, lang);
     scenario.setToday(sim::todayString());
+    // A grown-up's marks on what the toy said (feedback.hpp): kept apart from
+    // the profile, so "start over" keeps them.
+    bridge::HalProfileStore feedbackStore(board.storage, "brain.feedback");
+    brain::FeedbackBook feedback;
+    {
+        std::string text;
+        if (feedbackStore.load(text)) feedback = brain::FeedbackBook::parse(text);
+    }
+    scenario.setFeedback(&feedback);
     // Different jokes and riddles each run in the window; headless runs stay repeatable.
     if (!opt.headless)
         scenario.setSeed(static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()));
@@ -276,6 +289,8 @@ int main(int argc, char** argv) {
         app.voice = voice;
         app.voices = &voices;
         app.hearing = recognizer.name();
+        app.feedback = &feedback;
+        app.feedbackStore = &feedbackStore;
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
                     opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", voices.pitch(),
@@ -283,6 +298,10 @@ int main(int argc, char** argv) {
     }
     appPtr = &app;
     toyCore.begin();
+    if (withBrain && !opt.band.empty()) {
+        scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
+        std::printf("toy-sim: age band %s%s\n", brain::toString(scenario.band()), opt.band == "auto" ? " (from the age)" : " (pinned)");
+    }
     int rc = 2;
     if (opt.headless) rc = sim::runHeadless(app);
 #if TOY_SIM_HAS_SDL

@@ -1,0 +1,17 @@
+# A two-year-old, then a grown-up marks a joke (ADR 0003): the toy talks in the
+# 2 band (numbers to three), the mark is stored for the family, and a pinned
+# band takes over from the age.
+idle+600   child меня зовут Маша
+idle+500   child да
+idle+700   child Пушок
+idle+500   child да
+idle+800   child два
+idle+600   child синий
+idle+900   child котики
+idle+900   child загадай число
+idle+900   child хватит
+idle+900   child расскажи шутку
+idle+300   mark not_funny|не поняла|Котик говорит мяу!
+idle+900   child нет
+idle+300   band 7-8
+idle+900   child загадай число

@@ -26,6 +26,8 @@ struct ChildProfile {
     std::string childName;   // "Маша"
     std::string toyName;     // the nickname the child gave the toy: "Пушок"
     int age = 0;             // 0: unknown
+    std::string ageSet;      // the day the age was said ("2026-12-14"), so it can grow up
+    std::string bandOverride;  // an age band a grown-up pinned ("3-4"), or "" (age.hpp)
     std::string colourId;    // nlu.hpp colour id: "blue"
     std::string animal;      // free answer, as said: "котики"
     bool introduced = false; // the whole introduction was finished once
