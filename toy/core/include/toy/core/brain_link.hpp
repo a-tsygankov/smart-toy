@@ -32,6 +32,15 @@ enum class SceneKind : uint8_t {
 
 const char* toString(SceneKind k);
 
+// How the toy feels while it says a reply. The brain picks it (from the LLM's
+// "mood" or from the scenario); the core shows it on the face while the toy
+// talks and for a few seconds after, then relaxes to neutral.
+enum class Mood : uint8_t { Neutral, Happy, Excited, Sad, Surprised, Curious, Sleepy, Caring };
+constexpr int kMoodCount = 8;
+
+const char* toString(Mood m);
+bool parseMood(const std::string& s, Mood& out);
+
 struct DisplayScene {
     SceneKind kind = SceneKind::Eyes;
     std::string text;  // UTF-8 caption, may be empty
@@ -46,6 +55,7 @@ struct BrainReply {
     bool expectAnswer = false;  // the toy asked a question and waits for a squeeze
     bool hasAccent = false;     // tint the eyes (the child's favourite colour)
     uint32_t accentRgb = 0;
+    Mood mood = Mood::Neutral;  // the face while this reply is said
 };
 
 class BrainLink {

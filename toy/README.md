@@ -74,6 +74,8 @@ The toy's screen is on the left, its state on the right.
 | + / − | Zoom |
 | 1–5 | Display presets |
 | F2 | Save the toy's screen as `toy-sim-N.png` |
+| G | Plush / classic face |
+| F7 / Shift+F7 | Show the next / previous mood for a few seconds |
 | V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
 | [ / ] | Voice pitch down / up one semitone, for every voice (it says a line at the new pitch; saved) |
@@ -86,7 +88,7 @@ By default the toy runs the **introduction scenario** (next section). `--brain p
 
 ### Introduction scenario
 
-The display shows a cartoon face: two eyes and a mouth. While the toy talks, the mouth follows its voice: it opens with the loudness of what is being heard and is wider for bright sounds ("и", "с") and rounder for dark ones ("о", "у"). It smiles when idle, makes a small "o" while listening and a sideways "hmm" while thinking.
+The display shows a plush character's face: a soft furry ball with big eyes, brows, cheeks, a nose and a mouth. While the toy talks, the mouth follows its voice: it opens with the loudness of what is being heard, is wider for bright sounds ("и") and rounder for dark ones ("о", "у"), and shows its teeth on hissing sounds ("с", "ш"). Each reply also carries a **mood** (happy, excited, sad, surprised, curious, sleepy, caring or neutral), picked by the LLM with its reaction or guessed from the reply. The face shows it while the toy talks and for a few seconds after. Listening widens the eyes and raises the brows, thinking looks up with one brow raised, and the favourite colour tints the fur. **G** switches to the first flat face (`--face classic`), **F7** steps through the moods, and `toy-sim --face-gallery faces.png` (with any `--preset`) writes a sheet of every mood and mouth shape. Background: [face rendering](../docs/research/face-rendering.md).
 
 When the simulator starts, the toy introduces itself and gets to know the child, in Russian or English:
 

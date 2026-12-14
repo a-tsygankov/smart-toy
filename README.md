@@ -19,7 +19,7 @@ This starts the newest built `toy-sim.exe` with everything on: the saved child p
 | `-Forget` | Forget the child and start the introduction again |
 | any `toy-sim` option | Passed through, for example `--scale 3` |
 
-In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **B** age band. One-time downloads: `toy\tools\get-stt.ps1` (speech recognition) and `toy\tools\get-tts.ps1` (neural voices).
+In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **G** plush or classic face, **F7** next mood, **B** age band. One-time downloads: `toy\tools\get-stt.ps1` (speech recognition) and `toy\tools\get-tts.ps1` (neural voices).
 
 ## Prototype research
 
@@ -35,6 +35,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Speech and vision handoff](docs/handoffs/perception.md) | Benchmark recognition, character voices and the camera game |
 | [Companion and parent app handoff](docs/handoffs/companion.md) | Prove durable memory, supervision and offline play |
 | [Architecture and thermals handoff](docs/handoffs/architecture.md) | XIAO ESP32S3 Sense toy, Ubuntu house brain, optional Pi house, capsule thermals, charging, checked parts and cost estimate |
+| [Face rendering](docs/research/face-rendering.md) | The plush face with moods, and LVGL/ThorVG, Rive and GPU options for richer faces |
 | [Architecture decisions](docs/adr/README.md) | Hardware abstraction layer so the same toy logic runs on ESP32 or Arm Linux (ADR 0001), and the desktop hardware simulator (ADR 0002) |
 | [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker, and the RU/EN introduction scenario (name, toy nickname, age, favourite colour, favourite animal) |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |

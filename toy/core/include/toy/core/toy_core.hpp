@@ -13,6 +13,7 @@
 
 #include "toy/core/brain_link.hpp"
 #include "toy/core/eyes_renderer.hpp"
+#include "toy/core/plush_face.hpp"
 #include "toy/core/scene_renderer.hpp"
 #include "toy/hal/hal.hpp"
 
@@ -34,6 +35,8 @@ struct CoreConfig {
     uint32_t frameIntervalMs = 33;  // ~30 fps eye animation
     uint32_t answerTimeoutMs = 9000;   // after a question, tell the brain nobody answered
     uint32_t thinkingTimeoutMs = 20000;  // give up waiting for a reply
+    FaceStyle face = FaceStyle::Plush;   // which face art to draw
+    uint32_t moodLingerMs = 3500;        // the reply's mood stays this long after it is said
 };
 
 struct CoreStatus {
@@ -48,6 +51,9 @@ struct CoreStatus {
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
     float mouthOpen = 0.0f;        // 0..1, how open the drawn mouth is
+    Mood mood = Mood::Neutral;     // the last reply's mood
+    float moodLevel = 0.0f;        // how strongly the face shows it now (0..1)
+    FaceStyle face = FaceStyle::Plush;
     bool awaitingAnswer = false;   // the toy asked something and waits for a squeeze
     uint32_t replies = 0;          // replies received from the brain
     std::string caption;           // what the toy said last
@@ -64,6 +70,10 @@ public:
     void tick();
 
     const CoreStatus& status() const { return status_; }
+    // Switch the face art (the simulator's G key, --face).
+    void setFaceStyle(FaceStyle s) { cfg_.face = s; status_.face = s; }
+    // Show a mood for a while without a reply (the simulator's F7 preview).
+    void showMood(Mood m, uint32_t forMs);
     // Last frame drawn, width*height RGB565 (for tests and screenshots).
     const std::vector<uint16_t>& frame() const { return frame_; }
 
@@ -89,13 +99,18 @@ private:
     CoreConfig cfg_;
     CoreStatus status_;
     BrainLink* brain_;
-    EyesRenderer renderer_;
+    FaceRenderer& face();
+    EyesRenderer classic_;
+    PlushFaceRenderer plush_;
     SceneRenderer sceneRenderer_;
     std::vector<uint16_t> frame_;
     std::vector<int16_t> capture_;
     std::vector<int16_t> playback_;
     bool hasAccent_ = false;
     uint16_t accent_ = 0;
+    uint32_t accentRgb_ = 0;
+    Mood mood_ = Mood::Neutral;
+    uint64_t moodUntilMs_ = 0;
     uint64_t answerDeadlineMs_ = 0;
     uint64_t thinkingSinceMs_ = 0;
     size_t playPos_ = 0;
@@ -106,6 +121,8 @@ private:
     uint64_t mutedFlashUntilMs_ = 0;
     float speechLevel_ = 0.0f;
     float speechBrightness_ = 0.5f;  // 0 dark/round .. 1 bright/wide sound
+    float speechHiss_ = 0.0f;        // 0..1 hissing sound ("s", "ш"): show the teeth
+    float mouthTeeth_ = 0.0f;
     float mouthOpen_ = 0.0f;
     bool begun_ = false;
 };

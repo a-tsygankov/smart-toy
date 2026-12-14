@@ -259,6 +259,14 @@ void testParseUnderstanding() {
     CHECK_EQ(u->animal, std::string("котики"));
     CHECK_EQ(u->reaction, std::string("Котики мягкие!"));  // no questions outside free talk
     CHECK(!u->concern);
+    CHECK(!u->mood);  // not given
+
+    auto happy = brain::parseUnderstanding(R"({"intent":"chat","reaction":"Ура!","mood":"Excited"})",
+                                           ctxAt("done", Lang::Ru), "у меня день рождения");
+    CHECK(happy && happy->mood && *happy->mood == brain::Mood::Excited);
+    auto odd = brain::parseUnderstanding(R"({"intent":"chat","reaction":"Да.","mood":"furious"})",
+                                         ctxAt("done", Lang::Ru), "да");
+    CHECK(odd && !odd->mood);  // unknown moods are dropped
 
     auto bad = brain::parseUnderstanding(R"({"intent":"answer","age":99,"colour":"plaid","reaction":"Go away, idiot."})",
                                          ctxAt("ask_age", Lang::En), "ninety nine");

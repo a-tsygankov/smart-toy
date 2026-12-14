@@ -11,6 +11,7 @@ std::string statusLine(App& app, bool withEar) {
     const auto p = app.sim.power.status();
     std::ostringstream o;
     o << "mode=" << core::toString(s.mode) << " eyes=" << core::toString(s.expression)
+      << " mood=" << core::toString(s.mood)
       << " muted=" << (s.muted ? 1 : 0) << " shutter=" << (s.shutterClosed ? "closed" : "open")
       << " ear=";
     if (withEar) o << static_cast<int>(app.sim.motor.degrees() + 0.5f);

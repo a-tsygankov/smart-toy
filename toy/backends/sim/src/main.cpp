@@ -80,6 +80,16 @@ int main(int argc, char** argv) {
     auto parsed = sim::parseOptions(argc, argv, code);
     if (!parsed) return code;
     const sim::Options& opt = *parsed;
+    if (!opt.faceGallery.empty()) {
+        double ms = 0;
+        if (!sim::writeFaceGallery(opt.faceGallery, opt.display, &ms)) {
+            std::fprintf(stderr, "toy-sim: cannot write %s\n", opt.faceGallery.c_str());
+            return 2;
+        }
+        std::printf("toy-sim: face gallery %dx%d tiles -> %s (plush face: %.2f ms a frame on this PC)\n",
+                    opt.display.width, opt.display.height, opt.faceGallery.c_str(), ms);
+        return 0;
+    }
 
 #if !TOY_SIM_HAS_SDL
     if (!opt.headless) {
@@ -280,7 +290,9 @@ int main(int argc, char** argv) {
         }
         std::fflush(stdout);
     }
-    core::ToyCore toyCore(board.board(), {}, withBrain ? &link : nullptr);
+    core::CoreConfig coreCfg;
+    core::parseFaceStyle(opt.face, coreCfg.face);
+    core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
     if (withBrain) {

@@ -53,6 +53,8 @@ struct Options {
     std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
     bool showMemory = false;   // print what the toy remembers about the child and exit
     std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
+    std::string face = "plush";  // plush | classic (G in the window)
+    std::string faceGallery;     // write every mood and mouth shape to this PNG and exit
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt
@@ -154,6 +156,11 @@ private:
 // Writes the frame as PNG, with pixels outside a round panel shown dark grey.
 bool writePng(const std::string& path, const std::vector<uint16_t>& rgb565, int w, int h, hal::DisplayShape shape,
               uint8_t brightness);
+
+// A sheet of the face in every mood, expression and mouth shape, one tile per
+// panel of this size, labelled (--face-gallery). For design review.
+// msPerFrame: average time to draw one plush frame on this PC.
+bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame = nullptr);
 
 // True if (x, y) is a lit pixel on a panel of this shape.
 bool insidePanel(int x, int y, int w, int h, hal::DisplayShape shape);

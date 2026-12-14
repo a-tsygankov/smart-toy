@@ -199,7 +199,8 @@ std::string basePrompt() {
                "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
                "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
                "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false,"
-               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}],\"activity\":\"none\",\"correct\":null}\n"
+               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}],\"activity\":\"none\",\"correct\":null,"
+               "\"mood\":\"happy\"}\n"
                "Fields:\n"
                "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
                "confirm something; restart = wants to start getting to know each other again; switch_lang = asks the "
@@ -239,6 +240,10 @@ std::string basePrompt() {
            "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
            "empty and remember nothing about it. If the child talks about something else during a game, answer "
            "briefly and kindly without asking anything; the toy repeats its game question itself. Never say game.answer in the reaction.\n"
+           "- mood: how the toy feels saying the reaction, shown on its face: happy, excited, sad, surprised, "
+           "curious, sleepy, caring or neutral. Share the child's feelings kindly: good news or a right answer is "
+           "happy or excited, something amazing is surprised, a question back is curious, sad news is sad or "
+           "caring, bedtime is sleepy.\n"
            "- lang: the language the child spoke, or asked for with switch_lang: ru or en.\n"
            "- reaction: what the toy says back, in toy_language (or the requested language for switch_lang). One or "
            "two short, warm, simple sentences pitched at the child's age band (see \"Age band\" below; never longer than it allows). React to what "
@@ -339,6 +344,8 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     u.animal = lower(safety::cleanFact(v.getString("animal"), 4));
     Lang l;
     if (parseLang(lower(v.getString("lang")), l)) u.lang = l;
+    Mood mood;
+    if (parseMood(lower(v.getString("mood")), mood)) u.mood = mood;
     const json::Value& concern = v["concern"];
     u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
 

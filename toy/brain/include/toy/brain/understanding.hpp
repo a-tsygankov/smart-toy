@@ -15,6 +15,7 @@
 
 #include "toy/brain/age.hpp"
 #include "toy/brain/feedback.hpp"
+#include "toy/brain/mood.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
@@ -86,6 +87,8 @@ struct Understanding {
     // New things worth remembering from this turn (day left empty; the
     // scenario dates them). At most three, already safety-checked.
     std::vector<Memory> memories;
+    // How the toy should feel saying the reaction (its face); nullopt: not given.
+    std::optional<Mood> mood;
     // Where this came from, for logs: "groq/openai/gpt-oss-20b".
     std::string source;
 };

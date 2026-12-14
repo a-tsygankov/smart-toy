@@ -25,7 +25,20 @@ constexpr uint32_t kBlinkMs = 140;
 constexpr uint32_t kMutedFlashMs = 1200;
 }  // namespace
 
-ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain) : b_(board), cfg_(config), brain_(brain) {}
+ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain) : b_(board), cfg_(config), brain_(brain) {
+    status_.face = cfg_.face;
+}
+
+FaceRenderer& ToyCore::face() {
+    if (cfg_.face == FaceStyle::Classic) return classic_;
+    return plush_;
+}
+
+void ToyCore::showMood(Mood m, uint32_t forMs) {
+    mood_ = m;
+    status_.mood = m;
+    moodUntilMs_ = b_.clock.nowMs() + forMs;
+}
 
 uint32_t ToyCore::msToSamples(uint32_t ms) const {
     return static_cast<uint32_t>(static_cast<uint64_t>(ms) * sampleRate_ / 1000);
@@ -206,7 +219,11 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     if (reply.hasAccent) {
         hasAccent_ = true;
         accent_ = rgb565From(reply.accentRgb);
+        accentRgb_ = reply.accentRgb;
     }
+    mood_ = reply.mood;
+    status_.mood = reply.mood;
+    moodUntilMs_ = now + cfg_.moodLingerMs;  // extended again when the speech ends
     wake(now);
     // The child is talking or the toy is resting: show the scene, skip the speech.
     if (status_.mode == Mode::Listening || status_.mode == Mode::Resting) return;
@@ -245,17 +262,21 @@ void ToyCore::pumpSpeaker(uint64_t now) {
             if (i > start && ((playback_[i] >= 0) != (playback_[i - 1] >= 0))) ++crossings;
         }
         speechLevel_ = std::min(1.0f, peak / 9000.0f);
-        // Zero-crossing rate as a cheap brightness cue: "ee"/"s" are wide, "o"/"u" round.
+        // Zero-crossing rate as a cheap brightness cue: "ee"/"s" are wide, "o"/"u" round,
+        // and a very high rate with little loudness is a hiss ("s", "ш", "f"): teeth.
         if (heardPos > start) {
             const float zcr = static_cast<float>(crossings) * sampleRate_ / (2.0f * (heardPos - start));  // ~Hz
             speechBrightness_ = std::clamp((zcr - 150.0f) / 1200.0f, 0.0f, 1.0f);
+            speechHiss_ = std::clamp((zcr - 1800.0f) / 1500.0f, 0.0f, 1.0f) * (1.0f - 0.5f * speechLevel_);
         }
     }
     if (playPos_ >= playback_.size() && b_.speaker.pending() == 0) {
         b_.speaker.stop();
         status_.mode = Mode::Idle;
         speechLevel_ = 0.0f;
+        speechHiss_ = 0.0f;
         lastActivityMs_ = now;
+        moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
         answerDeadlineMs_ = now + cfg_.answerTimeoutMs;  // the question is over; start waiting
     }
 }
@@ -267,6 +288,7 @@ void ToyCore::silenceAll() {
     playback_.clear();
     playPos_ = 0;
     speechLevel_ = 0.0f;
+    speechHiss_ = 0.0f;
 }
 
 void ToyCore::updatePower(uint64_t now) {
@@ -339,19 +361,43 @@ void ToyCore::drawEyes(uint64_t now) {
     const hal::DisplayInfo info = b_.eyes.info();
     const bool resting = status_.mode == Mode::Resting;
     pose.shiftY = resting ? 0.0f : SceneRenderer::eyeShift(scene);
-    if (!resting && scene.kind == SceneKind::Colour) pose.background = rgb565From(scene.rgb);
+    if (!resting && scene.kind == SceneKind::Colour) {
+        pose.background = rgb565From(scene.rgb);
+        // Plush face: the whole face takes the colour, unshaded so it shows true.
+        pose.customSkin = true;
+        pose.skinRgb = scene.rgb;
+        pose.flatSkin = true;
+    } else if (hasAccent_) {
+        // The plush face keeps a pastel of the child's favourite colour.
+        const auto pastel = [](uint32_t c) { return (c + (255 - c) * 2 / 5) & 0xFF; };
+        pose.customSkin = true;
+        pose.skinRgb = (pastel(accentRgb_ >> 16) << 16) | (pastel((accentRgb_ >> 8) & 0xFF) << 8) |
+                       pastel(accentRgb_ & 0xFF);
+    }
     if (hasAccent_) {
         pose.customIris = true;
         pose.iris = accent_;
     }
+    // The reply's mood: full while it is said and for a few seconds after, then fades.
+    float moodLevel = 0.0f;
+    if (status_.mode == Mode::Speaking || now < moodUntilMs_) moodLevel = 1.0f;
+    else if (now < moodUntilMs_ + 800) moodLevel = 1.0f - static_cast<float>(now - moodUntilMs_) / 800.0f;
+    if (status_.mode == Mode::Listening || status_.mode == Mode::Thinking) moodLevel *= 0.3f;
+    pose.mood = mood_;
+    pose.moodLevel = moodLevel;
+    status_.moodLevel = moodLevel;
+    pose.nowMs = now;
     // The mouth follows the voice: opens fast, closes a little slower.
     const float target = status_.mode == Mode::Speaking ? speechLevel_ : 0.0f;
     mouthOpen_ += (target - mouthOpen_) * (target > mouthOpen_ ? 0.7f : 0.45f);
     if (mouthOpen_ < 0.01f) mouthOpen_ = 0.0f;
     pose.mouthOpen = mouthOpen_;
     status_.mouthOpen = mouthOpen_;
+    const float hiss = status_.mode == Mode::Speaking ? speechHiss_ : 0.0f;
+    mouthTeeth_ += (hiss - mouthTeeth_) * 0.5f;
+    pose.mouthTeeth = mouthTeeth_;
     status_.expression = pose.expression;
-    renderer_.render(frame_, info, pose);
+    face().draw(frame_, info, pose);
     if (!resting)
         sceneRenderer_.draw(frame_, info, scene, status_.awaitingAnswer && status_.mode == Mode::Idle,
                             hasAccent_ ? accent_ : rgb565(90, 200, 210), now);

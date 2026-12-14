@@ -10,6 +10,7 @@
 #include "sim_stt.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/introduction.hpp"
+#include "toy/brain/mood.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/bridge/local_brain_link.hpp"
 #include "toy/core/text.hpp"
@@ -40,6 +41,34 @@ int failures = 0;
             ++failures;                                                                                      \
         }                                                                                                    \
     } while (0)
+
+void testGuessMood() {
+    using brain::Mood;
+    brain::Reply r;
+    r.say = "Как тебя зовут?";
+    CHECK(brain::guessMood(r, nullptr) == Mood::Curious);
+    r.say = "Привет! Я твоя новая игрушка.";
+    CHECK(brain::guessMood(r, nullptr) == Mood::Happy);
+    r.say = "Ого, настоящий динозавр";
+    CHECK(brain::guessMood(r, nullptr) == Mood::Surprised);
+    r.say = "Hello, Sam.";
+    r.scene.kind = brain::SceneKind::Celebrate;
+    CHECK(brain::guessMood(r, nullptr) == Mood::Excited);
+    r.scene.kind = brain::SceneKind::Eyes;
+    CHECK(brain::guessMood(r, nullptr) == Mood::Neutral);
+    // The LLM's mood wins over the words; a concern always gets care.
+    brain::Understanding u;
+    u.mood = Mood::Sad;
+    CHECK(brain::guessMood(r, &u) == Mood::Sad);
+    u.concern = true;
+    CHECK(brain::guessMood(r, &u) == Mood::Caring);
+    // A game answer without a mood: right is excited, wrong is curious.
+    brain::Understanding g;
+    g.correct = true;
+    CHECK(brain::guessMood(r, &g) == Mood::Excited);
+    g.correct = false;
+    CHECK(brain::guessMood(r, &g) == Mood::Curious);
+}
 
 void testText() {
     CHECK_EQ(brain::lower("МАША Ёлка"), std::string("маша ёлка"));
@@ -377,6 +406,7 @@ int main() {
         void (*fn)();
     } tests[] = {
         {"text", testText},
+        {"guess mood", testGuessMood},
         {"names", testNames},
         {"yes/no, age, colour", testYesNoAgeColour},
         {"profile round trip", testProfileRoundTrip},
