@@ -1,0 +1,79 @@
+// What the child meant: the result of analysing one transcribed turn.
+//
+// An Understander (an LLM chain, see llm.hpp) turns the child's words plus
+// the conversation context into an Understanding. The scenario stays in charge
+// of the flow: it takes the facts and intent from here, checks them, and falls
+// back to its own rule-based parsers (nlu.hpp) for anything missing. With no
+// Understander, or when it fails, the toy behaves exactly as the offline
+// script.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "toy/brain/nlu.hpp"
+#include "toy/brain/profile.hpp"
+#include "toy/brain/text.hpp"
+
+namespace toy::brain {
+
+enum class Intent : uint8_t {
+    Answer,        // answers the question that was asked
+    Yes,           // agrees / confirms
+    No,            // disagrees, possibly with a correction in the facts
+    Restart,       // wants to start the introduction over
+    SwitchLang,    // asks the toy to speak another language (see Understanding::lang)
+    Chat,          // says something else (a story, a question, off topic)
+    Unclear,       // nothing usable
+};
+
+const char* toString(Intent i);
+bool parseIntent(const std::string& s, Intent& out);
+
+// One line of recent conversation (kept in memory only, never stored).
+struct Exchange {
+    std::string child;
+    std::string toy;
+};
+
+// What the analyser is told about the moment.
+struct DialogueContext {
+    std::string step;          // Step name: "ask_age", "done", ...
+    std::string question;      // what the toy just asked ("" in free talk)
+    std::string pending;       // name or nickname waiting for a yes/no
+    Lang lang = Lang::Ru;
+    ChildProfile profile;      // what is known so far
+    std::vector<Exchange> recent;  // last few exchanges, oldest first
+};
+
+struct Understanding {
+    Intent intent = Intent::Unclear;
+    // Facts the child just gave (empty / nullopt: not given in this turn).
+    std::string childName;
+    std::string toyName;
+    std::optional<int> age;
+    std::string colourId;  // one of colours()[i].id
+    std::string animal;
+    std::optional<Lang> lang;  // the language asked for (SwitchLang) or spoken
+    // A short, warm reaction to what the child said, already safety-checked;
+    // in free talk (step done) the whole reply. May be empty.
+    std::string reaction;
+    // The child said something a grown-up should hear about (hurt, scared,
+    // someone being unkind). The toy answers gently and logs it.
+    bool concern = false;
+    // Where this came from, for logs: "groq/openai/gpt-oss-20b".
+    std::string source;
+};
+
+class Understander {
+public:
+    virtual ~Understander() = default;
+    virtual const char* name() const = 0;
+    // Blocks for up to the implementation's time budget. nullopt: offline,
+    // every provider failed, or the answer did not pass the checks.
+    virtual std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) = 0;
+};
+
+}  // namespace toy::brain

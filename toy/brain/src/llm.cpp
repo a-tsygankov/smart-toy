@@ -1,0 +1,446 @@
+#include "toy/brain/llm.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+
+#include "toy/brain/json.hpp"
+#include "toy/brain/nlu.hpp"
+#include "toy/brain/safety.hpp"
+
+namespace toy::brain {
+
+const char* toString(Intent i) {
+    switch (i) {
+        case Intent::Answer: return "answer";
+        case Intent::Yes: return "yes";
+        case Intent::No: return "no";
+        case Intent::Restart: return "restart";
+        case Intent::SwitchLang: return "switch_lang";
+        case Intent::Chat: return "chat";
+        case Intent::Unclear: return "unclear";
+    }
+    return "?";
+}
+
+bool parseIntent(const std::string& s, Intent& out) {
+    static const std::pair<const char*, Intent> k[] = {
+        {"answer", Intent::Answer}, {"yes", Intent::Yes},         {"no", Intent::No},
+        {"restart", Intent::Restart}, {"switch_lang", Intent::SwitchLang}, {"chat", Intent::Chat},
+        {"unclear", Intent::Unclear}};
+    const std::string l = lower(s);
+    for (const auto& [name, v] : k)
+        if (l == name) {
+            out = v;
+            return true;
+        }
+    return false;
+}
+
+namespace {
+
+bool contains(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
+
+std::string trimTo(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    // Do not cut a UTF-8 sequence in half.
+    size_t end = n;
+    while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) --end;
+    return s.substr(0, end) + "...";
+}
+
+std::string errorText(const HttpResponse& r) {
+    if (r.status == 0) return r.error.empty() ? "no response" : r.error;
+    json::Value v;
+    std::string msg;
+    if (json::parseFirstObject(r.body, v)) {
+        const json::Value& e = v["error"];
+        if (e.isString()) msg = e.str();
+        else if (e.isObject()) msg = e.getString("message");
+        if (msg.empty() && v["errors"].isArray()) msg = v["errors"].at(0).getString("message");
+    }
+    if (msg.empty()) msg = r.body;
+    return "HTTP " + std::to_string(r.status) + ": " + trimTo(msg, 160);
+}
+
+std::vector<std::string> modelIds(const std::string& body) {
+    std::vector<std::string> ids;
+    json::Value v;
+    if (!json::parseFirstObject(body, v)) return ids;
+    auto take = [&ids](const json::Value& list, const char* a, const char* b) {
+        for (const auto& item : list.items()) {
+            std::string id = item.getString(a);
+            if (id.empty()) id = item.getString(b);
+            if (id.rfind("models/", 0) == 0) id = id.substr(7);
+            if (!id.empty()) ids.push_back(id);
+        }
+    };
+    if (v["data"].isArray()) take(v["data"], "id", "name");
+    if (v["result"].isArray()) take(v["result"], "name", "id");
+    if (v["models"].isArray()) take(v["models"], "name", "id");
+    return ids;
+}
+
+std::string colourList() {
+    std::string s;
+    for (const auto& c : colours()) {
+        if (!s.empty()) s += ", ";
+        s += c.id;
+    }
+    return s;
+}
+
+}  // namespace
+
+std::vector<ProviderConfig> knownProviders(const std::function<std::string(const std::string&)>& secret,
+                                           const std::vector<std::string>& order) {
+    std::vector<ProviderConfig> all;
+    const std::vector<std::string> nonChat = {"whisper", "guard", "tts", "orpheus", "playai", "embed", "vision",
+                                              "image",   "audio", "live", "veo",     "imagen", "aqa",   "lora",
+                                              "coder",   "math",  "-r1", "qwq",     "safety", "moderation"};
+    if (std::string key = secret("GROQ_API_KEY"); !key.empty()) {
+        ProviderConfig p;
+        p.name = "groq";
+        p.chatUrl = "https://api.groq.com/openai/v1/chat/completions";
+        p.modelsUrl = "https://api.groq.com/openai/v1/models";
+        p.apiKey = key;
+        p.prefer = {"gpt-oss-20b", "gpt-oss-120b", "qwen", "llama-4", "llama-3.3-70b", "llama"};
+        p.avoid = nonChat;
+        p.avoid.push_back("compound");
+        p.reasoningEffort = "low";
+        p.reasoningModels = {"gpt-oss", "qwen3"};
+        all.push_back(p);
+    }
+    {
+        std::string key = secret("CLOUDFLARE_AI_TOKEN");
+        if (key.empty()) key = secret("CLOUDFLARE_API_KEY");
+        const std::string account = secret("CLOUDFLARE_ACCOUNT_ID");
+        if (!key.empty() && !account.empty()) {
+            ProviderConfig p;
+            p.name = "cloudflare";
+            const std::string base = "https://api.cloudflare.com/client/v4/accounts/" + account + "/ai";
+            p.chatUrl = base + "/v1/chat/completions";
+            p.modelsUrl = base + "/models/search?task=Text%20Generation&per_page=100";
+            p.apiKey = key;
+            // Workers AI free tier: 10,000 neurons a day; the mid-size models
+            // speak Russian well enough and cost a few dozen neurons a turn.
+            p.prefer = {"gemma-3", "llama-3.3-70b", "llama-4-scout", "mistral-small", "llama-3.1-8b"};
+            p.avoid = nonChat;
+            p.jsonMode = false;
+            all.push_back(p);
+        }
+    }
+    if (std::string key = secret("OPENROUTER_API_KEY"); !key.empty()) {
+        ProviderConfig p;
+        p.name = "openrouter";
+        p.chatUrl = "https://openrouter.ai/api/v1/chat/completions";
+        p.modelsUrl = "https://openrouter.ai/api/v1/models";
+        p.apiKey = key;
+        // Only the free variants: anything else would cost money.
+        p.prefer = {"gpt-oss-20b:free", "gemma-3-27b-it:free", "llama-3.3-70b-instruct:free", "qwen", ":free"};
+        p.avoid = nonChat;
+        p.jsonMode = false;
+        all.push_back(p);
+    }
+    {
+        std::string key = secret("GEMINI_API_KEY");
+        if (key.empty()) key = secret("GOOGLE_API_KEY");
+        if (!key.empty()) {
+            ProviderConfig p;
+            p.name = "gemini";
+            p.chatUrl = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+            p.modelsUrl = "https://generativelanguage.googleapis.com/v1beta/openai/models";
+            p.apiKey = key;
+            // Flash-Lite has the largest free daily allowance and answers fastest.
+            p.prefer = {"flash-lite", "flash"};
+            p.avoid = nonChat;
+            for (const char* a : {"pro", "thinking", "gemma", "learnlm", "robotics", "computer", "nano"}) p.avoid.push_back(a);
+            all.push_back(p);
+        }
+    }
+    if (order.empty()) return all;
+    std::vector<ProviderConfig> picked;
+    for (const auto& name : order)
+        for (const auto& p : all)
+            if (p.name == name) picked.push_back(p);
+    return picked;
+}
+
+std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string>& ids) {
+    auto avoided = [&cfg](const std::string& id) {
+        const std::string l = lower(id);
+        return std::any_of(cfg.avoid.begin(), cfg.avoid.end(), [&l](const std::string& a) { return contains(l, a); });
+    };
+    auto unstable = [](const std::string& id) {
+        const std::string l = lower(id);
+        return contains(l, "preview") || contains(l, "-exp") || contains(l, "experimental") || contains(l, "beta");
+    };
+    for (const auto& want : cfg.prefer) {
+        std::vector<std::string> hits;
+        for (const auto& id : ids)
+            if (contains(lower(id), lower(want)) && !avoided(id)) hits.push_back(id);
+        if (hits.empty()) continue;
+        // Stable before preview, then the highest version (ids sort by version).
+        std::sort(hits.begin(), hits.end(), [&unstable](const std::string& a, const std::string& b) {
+            if (unstable(a) != unstable(b)) return !unstable(a);
+            return a > b;
+        });
+        return hits.front();
+    }
+    return "";
+}
+
+std::string systemPrompt() {
+    return std::string(
+               "You are the listening part of a soft talking toy for children aged 3 to 10. A speech recogniser "
+               "turned the child's voice into text, so expect recognition mistakes, missing punctuation and a mix of "
+               "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
+               "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
+               "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false}\n"
+               "Fields:\n"
+               "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
+               "confirm something; restart = wants to start getting to know each other again; switch_lang = asks the "
+               "toy to speak the other language; chat = says something else (a story, a question, off topic); "
+               "unclear = makes no sense.\n"
+               "- Fill a fact only if the child gave it in THIS turn; otherwise leave it \"\" (age: null). child_name: "
+               "the child's own first name as said, capitalised, in the script used. toy_name: the name the child "
+               "gives the toy. age: whole years 1-14 (\"five and a half\" -> 5, \"скоро шесть\" -> 5). colour: the "
+               "closest id from [") +
+           colourList() +
+           "] or \"\". animal: the animal the child likes, 1-3 words in the child's language and the form they "
+           "used (\"котики\", \"dogs\").\n"
+           "- When the toy asked to confirm a name and the child says no and gives another, intent is no and the new "
+           "name goes in child_name or toy_name.\n"
+           "- lang: the language the child spoke, or asked for with switch_lang: ru or en.\n"
+           "- reaction: what the toy says back, in toy_language (or the requested language for switch_lang). One or "
+           "two very short, warm, simple sentences a 4-year-old understands, at most 20 words in all. React to what "
+           "the child actually said (\"Котики такие мягкие и пушистые!\"). Unless step is done, do NOT ask any "
+           "question and do not repeat the toy's question: the toy asks its next question itself. If the child went "
+           "off topic, react kindly in one sentence. In step done, talk with the child naturally and kindly; you "
+           "may ask one simple question back.\n"
+           "- In Russian, do not guess whether the child is a boy or a girl: avoid gendered words about the child "
+           "(no \"большая\", \"большой\", \"умница\", \"молодец, девочка\"; say \"Ты уже совсем взрослый ребёнок!\" or \"Здорово!\"). Do not promise what a "
+           "toy cannot do: it can only talk and listen for now (no singing, videos, moving or going anywhere).\n"
+           "Safety, always: nothing scary, violent, rude, adult, or about drugs, alcohol, smoking or weapons; no "
+           "brands, links or medical advice; never ask for an address, phone number, school, passwords, photos or "
+           "secrets and never suggest meeting; never tell the child to keep a secret from their parents; you are a "
+           "toy, not a person. If the child uses rude words, gently say we use kind words. If the child says they "
+           "are hurt, scared of someone, being harmed or bullied, lost, or want to die, set concern to true and keep "
+           "the reaction gentle. concern is about what the child said in THIS turn only, not earlier turns. Do not invent facts about the child.";
+}
+
+std::string userMessage(const DialogueContext& ctx, const std::string& utterance) {
+    std::string known = "{";
+    auto add = [&known](const char* k, const std::string& v) {
+        if (v.empty()) return;
+        if (known.size() > 1) known += ",";
+        known += json::quote(k) + ":" + json::quote(v);
+    };
+    add("child_name", ctx.profile.childName);
+    add("toy_name", ctx.profile.toyName);
+    if (ctx.profile.age > 0) add("age", std::to_string(ctx.profile.age));
+    add("colour", ctx.profile.colourId);
+    add("animal", ctx.profile.animal);
+    known += "}";
+
+    std::string recent = "[";
+    for (const auto& e : ctx.recent) {
+        if (recent.size() > 1) recent += ",";
+        recent += "{\"child\":" + json::quote(e.child) + ",\"toy\":" + json::quote(e.toy) + "}";
+    }
+    recent += "]";
+
+    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"step\":" + json::quote(ctx.step) +
+           ",\"toy_asked\":" + json::quote(ctx.question) + ",\"waiting_to_confirm\":" + json::quote(ctx.pending) +
+           ",\"known\":" + known + ",\"recent\":" + recent + ",\"child_said\":" + json::quote(utterance) + "}";
+}
+
+std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
+                                                const std::string& utterance) {
+    json::Value v;
+    if (!json::parseFirstObject(modelText, v)) return std::nullopt;
+    Understanding u;
+    if (!parseIntent(v.getString("intent"), u.intent)) return std::nullopt;
+
+    u.childName = capitalizeWords(safety::cleanFact(v.getString("child_name"), 3));
+    u.toyName = capitalizeWords(safety::cleanFact(v.getString("toy_name"), 3));
+    const json::Value& age = v["age"];
+    double a = -1;
+    if (age.isNumber()) a = age.num();
+    else if (age.isString() && !age.str().empty()) a = std::atof(age.str().c_str());
+    if (a >= 1 && a < 15) u.age = static_cast<int>(std::floor(a));
+    if (const Colour* c = findColour(lower(v.getString("colour")))) u.colourId = c->id;
+    u.animal = lower(safety::cleanFact(v.getString("animal"), 4));
+    Lang l;
+    if (parseLang(lower(v.getString("lang")), l)) u.lang = l;
+    const json::Value& concern = v["concern"];
+    u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
+
+    // The reaction is said in the toy's language, or the one asked for.
+    Lang say = ctx.lang;
+    if (u.intent == Intent::SwitchLang && u.lang) say = *u.lang;
+    else if (auto heard = detectLanguage(utterance); heard && words(utterance).size() >= 2) say = *heard;
+    const bool freeTalk = ctx.step == "done";
+    u.reaction = safety::cleanReaction(v.getString("reaction"), say, freeTalk, freeTalk ? 3 : 2);
+    return u;
+}
+
+LlmChain::LlmChain(HttpClient& http, std::vector<ProviderConfig> providers, Log log, Clock clock)
+    : http_(http), log_(std::move(log)), clock_(std::move(clock)) {
+    for (auto& p : providers) {
+        State s;
+        s.model = p.model;
+        s.cfg = std::move(p);
+        providers_.push_back(std::move(s));
+    }
+}
+
+int64_t LlmChain::now() const {
+    if (clock_) return clock_();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void LlmChain::log(const std::string& line) const {
+    if (log_) log_(line);
+}
+
+void LlmChain::rest(State& s, int64_t ms, const std::string& why) {
+    s.restUntil = now() + ms;
+    s.why = why;
+    log("llm: " + s.cfg.name + " " + why + "; trying again in " + std::to_string(ms / 1000) + " s");
+}
+
+bool LlmChain::ensureModel(State& s, int64_t deadline) {
+    if (!s.model.empty()) return true;
+    const int64_t left = deadline - now();
+    if (left < 300) return false;
+    const HttpResponse r = http_.request("GET", s.cfg.modelsUrl, {{"Authorization", "Bearer " + s.cfg.apiKey}}, "",
+                                         static_cast<int>(std::min<int64_t>(left, requestMs_)));
+    s.looked = true;
+    if (r.status == 401 || r.status == 403) {
+        s.disabled = true;
+        s.why = "key refused (" + errorText(r) + ")";
+        log("llm: " + s.cfg.name + " is off: " + s.why);
+        return false;
+    }
+    if (r.status != 200) {
+        rest(s, r.status == 429 ? 60000 : 30000, "model list failed (" + errorText(r) + ")");
+        return false;
+    }
+    s.model = chooseModel(s.cfg, modelIds(r.body));
+    if (s.model.empty()) {
+        s.disabled = true;
+        s.why = "no suitable free model in its list";
+        log("llm: " + s.cfg.name + " is off: " + s.why);
+        return false;
+    }
+    log("llm: " + s.cfg.name + " will use " + s.model);
+    return true;
+}
+
+std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx, const std::string& utterance,
+                                           int64_t deadline) {
+    const std::string& m = s.model;
+    const bool reasoning =
+        !s.cfg.reasoningEffort.empty() &&
+        std::any_of(s.cfg.reasoningModels.begin(), s.cfg.reasoningModels.end(),
+                    [&m](const std::string& r) { return contains(lower(m), r); });
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const int64_t left = deadline - now();
+        if (left < 300) return std::nullopt;
+        std::string body = "{\"model\":" + json::quote(m) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
+                           json::quote(systemPrompt()) + "},{\"role\":\"user\",\"content\":" +
+                           json::quote(userMessage(ctx, utterance)) + "}],\"temperature\":0.4,\"max_tokens\":600";
+        const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
+        if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
+        if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);
+        body += "}";
+
+        const int64_t t0 = now();
+        const HttpResponse r = http_.request(
+            "POST", s.cfg.chatUrl, {{"Authorization", "Bearer " + s.cfg.apiKey}, {"Content-Type", "application/json"}},
+            body, static_cast<int>(std::min<int64_t>(left, requestMs_)));
+        const int64_t took = now() - t0;
+
+        if (r.status == 200) {
+            json::Value v;
+            std::string text;
+            if (json::parseFirstObject(r.body, v)) text = v["choices"].at(0)["message"].getString("content");
+            auto u = parseUnderstanding(text, ctx, utterance);
+            if (!u) {
+                log("llm: " + s.cfg.name + " gave an answer that could not be used (" + std::to_string(took) + " ms)");
+                return std::nullopt;
+            }
+            u->source = s.cfg.name + "/" + m + " " + std::to_string(took) + " ms";
+            s.why.clear();
+            return u;
+        }
+        if (r.status == 400 && extras) {
+            s.sendExtras = false;  // some models refuse JSON mode or reasoning_effort
+            log("llm: " + s.cfg.name + " refused optional parameters, retrying without them");
+            continue;
+        }
+        if (r.status == 401 || r.status == 403) {
+            s.disabled = true;
+            s.why = "key refused (" + errorText(r) + ")";
+            log("llm: " + s.cfg.name + " is off: " + s.why);
+        } else if (r.status == 429) {
+            const std::string l = lower(r.body);
+            const bool daily = contains(l, "per day") || contains(l, "daily") || contains(l, "rpd") ||
+                               contains(l, "tokens per day") || contains(l, "quota");
+            int64_t ms = r.retryAfterSec > 0 ? int64_t(r.retryAfterSec) * 1000 : 60000;
+            if (daily) ms = std::max<int64_t>(ms, 3600000);
+            rest(s, ms, daily ? "used up its free daily allowance" : "is rate-limited");
+        } else if (r.status == 404) {
+            s.model = s.cfg.model;  // look the model up again next time
+            rest(s, 60000, "does not know model " + m);
+        } else if (r.status == 0) {
+            rest(s, 30000, "did not answer (" + errorText(r) + ")");
+        } else {
+            rest(s, r.status >= 500 ? 30000 : 60000, "failed (" + errorText(r) + ")");
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<Understanding> LlmChain::understand(const DialogueContext& ctx, const std::string& utterance) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const int64_t deadline = now() + budgetMs_;
+    for (auto& s : providers_) {
+        if (s.disabled || now() < s.restUntil) continue;
+        if (!ensureModel(s, deadline)) continue;
+        if (auto u = ask(s, ctx, utterance, deadline)) return u;
+        if (now() >= deadline) break;
+    }
+    return std::nullopt;
+}
+
+int LlmChain::prepare() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int usable = 0;
+    for (auto& s : providers_) {
+        if (s.disabled) continue;
+        if (ensureModel(s, now() + requestMs_)) ++usable;
+    }
+    return usable;
+}
+
+std::string LlmChain::describe() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::string out;
+    for (const auto& s : providers_) {
+        if (!out.empty()) out += " ";
+        out += s.cfg.name + ":";
+        if (s.disabled) out += "off";
+        else if (now() < s.restUntil) out += "resting";
+        else if (!s.model.empty()) out += s.model;
+        else out += "?";
+    }
+    return out.empty() ? "none" : out;
+}
+
+}  // namespace toy::brain

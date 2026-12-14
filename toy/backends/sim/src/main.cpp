@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "sim_app.hpp"
+#include "sim_llm.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
 
@@ -97,6 +98,9 @@ int main(int argc, char** argv) {
     if (sherpa && !opt.headless) warmUp = std::thread([&sherpa] { sherpa->warmUp(); });
     sim::ChildRecognizer recognizer(board, sherpa.get());
     std::unique_ptr<brain::Voice> voice = sim::makeVoice(opt.voice);
+    // Declared before the link: it may still be waiting on the LLM when destroyed.
+    std::unique_ptr<brain::HttpClient> http;
+    std::unique_ptr<brain::LlmChain> llm;
     sim::App* appPtr = nullptr;
     bridge::LocalBrainLink link(scenario, recognizer, *voice, opt.sampleRate,
                                 [&](const char* who, const std::string& text) {
@@ -104,6 +108,35 @@ int main(int argc, char** argv) {
                                 });
 
     link.setAsyncRecognition(!opt.headless);
+
+    // LLM understanding: the providers whose keys are present, in order, then
+    // the offline rules. Keys are never printed.
+    std::thread llmWarmUp;
+    if (withBrain && opt.llm == "auto") {
+        const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
+        std::vector<std::string> order;
+        for (size_t at = 0; at < opt.llmOrder.size();) {
+            size_t comma = opt.llmOrder.find(',', at);
+            if (comma == std::string::npos) comma = opt.llmOrder.size();
+            if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
+            at = comma + 1;
+        }
+        auto providers = brain::knownProviders([&secrets](const std::string& k) { return secrets.get(k); }, order);
+        http = sim::makeHttpClient();
+        std::printf("toy-sim: llm keys from %s; providers:", secrets.path().empty() ? "environment" : secrets.path().c_str());
+        for (const auto& p : providers) std::printf(" %s", p.name.c_str());
+        std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
+        if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
+        if (http && !providers.empty()) {
+            llm = std::make_unique<brain::LlmChain>(*http, std::move(providers), [](const std::string& line) {
+                std::printf("toy-sim: %s\n", line.c_str());
+                std::fflush(stdout);
+            });
+            link.setUnderstander(llm.get());
+            if (!opt.headless) llmWarmUp = std::thread([&llm] { llm->prepare(); });
+        }
+        std::fflush(stdout);
+    }
     core::ToyCore toyCore(board.board(), {}, withBrain ? &link : nullptr);
 
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
@@ -123,5 +156,6 @@ int main(int argc, char** argv) {
     else rc = sim::runWindow(app);
 #endif
     if (warmUp.joinable()) warmUp.join();
+    if (llmWarmUp.joinable()) llmWarmUp.join();
     return rc;
 }

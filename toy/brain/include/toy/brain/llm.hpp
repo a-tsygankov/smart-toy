@@ -1,0 +1,132 @@
+// An LLM that understands the child, with an ordered fallback chain across
+// providers and, past the last one, the offline rule-based script.
+//
+// Every provider is spoken to through its OpenAI-compatible chat API, so one
+// client covers Groq, Cloudflare Workers AI, Google Gemini and OpenRouter.
+// Free-tier model line-ups change every few months, so models are not fixed
+// in code: on first use each provider's model list is fetched and the first
+// match from a preference list is taken (newest stable version first).
+//
+// Failures move on to the next provider within one time budget:
+//   401/403        key refused -> provider off for this run
+//   429            rate limit  -> provider rests (Retry-After, 60 s; 1 h for a daily quota)
+//   404            model gone  -> look the model up again after 60 s
+//   400            retry once without optional parameters, then rest 60 s
+//   5xx, timeout   rest 30 s
+//   bad answer     try the next provider
+// Keys are only ever put in an Authorization header; they are never logged.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "toy/brain/understanding.hpp"
+
+namespace toy::brain {
+
+struct HttpResponse {
+    int status = 0;          // 0: no response (network error, timeout)
+    std::string body;
+    std::string error;       // transport error text when status == 0
+    int retryAfterSec = 0;   // Retry-After header, if any
+};
+
+// HTTPS transport. The simulator uses WinHTTP on Windows and libcurl on
+// Linux; tests use a fake.
+class HttpClient {
+public:
+    using Headers = std::vector<std::pair<std::string, std::string>>;
+    virtual ~HttpClient() = default;
+    virtual HttpResponse request(const std::string& method, const std::string& url, const Headers& headers,
+                                 const std::string& body, int timeoutMs) = 0;
+};
+
+struct ProviderConfig {
+    std::string name;        // "groq"
+    std::string chatUrl;     // .../chat/completions
+    std::string modelsUrl;   // model list (OpenAI "data[].id" or Cloudflare "result[].name")
+    std::string apiKey;
+    std::string model;       // fixed model id; empty: pick from the list
+    std::vector<std::string> prefer;  // substrings, best first; a model must match one
+    std::vector<std::string> avoid;   // substrings that rule a model out
+    bool jsonMode = true;    // send response_format {"type":"json_object"}
+    std::string reasoningEffort;      // sent as reasoning_effort when non-empty
+    std::vector<std::string> reasoningModels;  // ...but only for models containing one of these
+};
+
+// The providers this code knows, in the default order, built from whichever
+// keys are present. secret(name) returns "" when a key is missing.
+//   GROQ_API_KEY
+//   CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_KEY) + CLOUDFLARE_ACCOUNT_ID
+//   OPENROUTER_API_KEY  (":free" models only)
+//   GEMINI_API_KEY (or GOOGLE_API_KEY)
+// order: provider names to use, in order; empty = default order.
+std::vector<ProviderConfig> knownProviders(const std::function<std::string(const std::string&)>& secret,
+                                           const std::vector<std::string>& order = {});
+
+// Picks the model from a list of ids, by cfg.prefer / cfg.avoid. "" if none.
+std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string>& ids);
+
+// The instructions and the per-turn message (exposed for tests and tuning).
+std::string systemPrompt();
+std::string userMessage(const DialogueContext& ctx, const std::string& utterance);
+// Turns the model's text into a checked Understanding (nullopt if unusable).
+std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
+                                                const std::string& utterance);
+
+class LlmChain : public Understander {
+public:
+    using Log = std::function<void(const std::string&)>;
+    using Clock = std::function<int64_t()>;  // milliseconds, monotonic
+
+    LlmChain(HttpClient& http, std::vector<ProviderConfig> providers, Log log = {}, Clock clock = {});
+
+    const char* name() const override { return "llm"; }
+    std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) override;
+
+    // Looks up models now (e.g. on a background thread at start-up) so the
+    // first answer is not slowed down. Returns how many providers are usable.
+    int prepare();
+
+    // Whole-turn budget and the longest single request.
+    void setBudgetMs(int totalMs, int perRequestMs) {
+        budgetMs_ = totalMs;
+        requestMs_ = perRequestMs;
+    }
+    size_t providerCount() const { return providers_.size(); }
+    // "groq:openai/gpt-oss-20b cloudflare:off(key refused)" for status lines.
+    std::string describe();
+
+private:
+    struct State {
+        ProviderConfig cfg;
+        std::string model;
+        bool disabled = false;
+        std::string why;           // reason it is off or resting
+        int64_t restUntil = 0;
+        bool sendExtras = true;    // response_format / reasoning_effort accepted
+        bool looked = false;       // model list fetched at least once
+    };
+
+    bool ensureModel(State& s, int64_t deadline);
+    std::optional<Understanding> ask(State& s, const DialogueContext& ctx, const std::string& utterance,
+                                     int64_t deadline);
+    void rest(State& s, int64_t ms, const std::string& why);
+    int64_t now() const;
+    void log(const std::string& line) const;
+
+    HttpClient& http_;
+    std::vector<State> providers_;
+    Log log_;
+    Clock clock_;
+    int budgetMs_ = 6000;
+    int requestMs_ = 4500;
+    std::mutex mutex_;
+};
+
+}  // namespace toy::brain

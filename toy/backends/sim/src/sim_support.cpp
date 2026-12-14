@@ -58,7 +58,15 @@ void printUsage(const char* prog) {
         "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
         "                           microphone, or typed words only (default auto: sherpa\n"
         "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
-        "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n\n"
+        "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n"
+        "  --llm auto|off           understand the child with an LLM (free tiers of Groq,\n"
+        "                           Cloudflare Workers AI, OpenRouter, Gemini), falling\n"
+        "                           back provider by provider and then to the offline\n"
+        "                           script (default auto; headless: off)\n"
+        "  --llm-order LIST         providers to try, in order (default\n"
+        "                           groq,cloudflare,openrouter,gemini)\n"
+        "  --secrets FILE           API keys file (default: setup-secrets.local.ps1 in the\n"
+        "                           working folder or above; environment variables win)\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -88,6 +96,7 @@ bool parseShape(const std::string& s, hal::DisplayShape& shape) {
 std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     Options o;
     bool micSet = false;
+    bool llmSet = false;
     exitCode = 0;
     auto fail = [&](const std::string& msg) -> std::optional<Options> {
         std::fprintf(stderr, "toy-sim: %s (try --help)\n", msg.c_str());
@@ -172,6 +181,14 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (o.stt != "auto" && o.stt != "sherpa" && o.stt != "typed") return fail("--stt must be auto, sherpa or typed");
         } else if (a == "--stt-dir") {
             o.sttDir = v;
+        } else if (a == "--llm") {
+            o.llm = v;
+            llmSet = true;
+            if (o.llm != "auto" && o.llm != "off") return fail("--llm must be auto or off");
+        } else if (a == "--llm-order") {
+            o.llmOrder = v;
+        } else if (a == "--secrets") {
+            o.secrets = v;
         } else if (a == "--voice") {
             o.voice = v;
             if (o.voice != "auto" && o.voice != "system" && o.voice != "babble" && o.voice != "none")
@@ -182,6 +199,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     }
     if (o.headless && o.voice == "auto") o.voice = "babble";
     if (o.headless && o.stt == "auto") o.stt = "typed";
+    if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
     if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
     return o;

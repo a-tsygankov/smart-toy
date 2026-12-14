@@ -1,0 +1,586 @@
+// Tests of the LLM understanding: JSON, child-safety checks, model choice,
+// the provider fallback chain (with a fake HTTPS transport and clock), the
+// scenario taking facts from an Understanding, and the secrets file reader.
+// No network: nothing here talks to a real provider.
+#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "sim_llm.hpp"
+#include "toy/brain/introduction.hpp"
+#include "toy/brain/json.hpp"
+#include "toy/brain/llm.hpp"
+#include "toy/brain/safety.hpp"
+#include "toy/bridge/local_brain_link.hpp"
+
+using namespace toy;
+using brain::Intent;
+using brain::Lang;
+using brain::Step;
+
+namespace {
+
+int failures = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                                                       \
+    do {                                                                                                     \
+        const auto& va = (a);                                                                                \
+        const auto& vb = (b);                                                                                \
+        if (!(va == vb)) {                                                                                   \
+            std::fprintf(stderr, "  FAIL %s:%d: %s == %s\n", __FILE__, __LINE__, #a, #b);                    \
+            ++failures;                                                                                      \
+        }                                                                                                    \
+    } while (0)
+
+bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+// ------------------------------------------------------------------- fakes
+struct Call {
+    std::string method, url, body, auth;
+};
+
+class FakeHttp : public brain::HttpClient {
+public:
+    // Responses are matched by a URL substring, first match wins; each
+    // matching rule answers in turn from its queue (the last one repeats).
+    struct Rule {
+        std::string urlPart;
+        std::deque<brain::HttpResponse> answers;
+    };
+    std::vector<Rule> rules;
+    std::vector<Call> calls;
+    int64_t* clock = nullptr;
+    int costMs = 100;
+
+    void on(const std::string& urlPart, int status, const std::string& body, int retryAfter = 0) {
+        brain::HttpResponse r;
+        r.status = status;
+        r.body = body;
+        r.retryAfterSec = retryAfter;
+        for (auto& rule : rules)
+            if (rule.urlPart == urlPart) {
+                rule.answers.push_back(r);
+                return;
+            }
+        rules.push_back({urlPart, {r}});
+    }
+
+    brain::HttpResponse request(const std::string& method, const std::string& url, const Headers& headers,
+                                const std::string& body, int) override {
+        Call c{method, url, body, ""};
+        for (const auto& [k, v] : headers)
+            if (k == "Authorization") c.auth = v;
+        calls.push_back(c);
+        if (clock) *clock += costMs;
+        for (auto& rule : rules) {
+            if (!contains(url, rule.urlPart)) continue;
+            brain::HttpResponse r = rule.answers.front();
+            if (rule.answers.size() > 1) rule.answers.pop_front();
+            return r;
+        }
+        brain::HttpResponse none;
+        none.error = "no route";
+        return none;
+    }
+    // Replaces whatever a rule answered before.
+    void only(const std::string& urlPart, int status, const std::string& body) {
+        for (auto& rule : rules)
+            if (rule.urlPart == urlPart) rule.answers.clear();
+        rules.erase(std::remove_if(rules.begin(), rules.end(), [](const Rule& r) { return r.answers.empty(); }),
+                    rules.end());
+        on(urlPart, status, body);
+    }
+    int count(const std::string& urlPart) const {
+        int n = 0;
+        for (const auto& c : calls) n += contains(c.url, urlPart);
+        return n;
+    }
+};
+
+std::string chatReply(const std::string& content) {
+    return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + brain::json::quote(content) + "}}]}";
+}
+
+std::function<std::string(const std::string&)> keys(std::vector<std::pair<std::string, std::string>> kv) {
+    return [kv](const std::string& name) {
+        for (const auto& [k, v] : kv)
+            if (k == name) return v;
+        return std::string();
+    };
+}
+
+class FakeUnderstander : public brain::Understander {
+public:
+    std::deque<std::optional<brain::Understanding>> answers;
+    std::vector<brain::DialogueContext> seen;
+    const char* name() const override { return "fake"; }
+    std::optional<brain::Understanding> understand(const brain::DialogueContext& ctx, const std::string&) override {
+        seen.push_back(ctx);
+        if (answers.empty()) return std::nullopt;
+        auto a = answers.front();
+        answers.pop_front();
+        return a;
+    }
+};
+
+class TextRecognizer : public brain::Recognizer {
+public:
+    std::string next;
+    const char* name() const override { return "text"; }
+    std::string transcribe(const std::vector<int16_t>&, uint32_t, Lang) override { return next; }
+};
+
+// ------------------------------------------------------------------- tests
+void testJson() {
+    brain::json::Value v;
+    const std::string doc = R"x({"a":[1,2.5,-3e2],"b":{"c":"x\"y\\z","d":true,"e":null},"u":"\u041c\u0430\ud83d\ude00"})x";
+    CHECK(brain::json::parse(doc, v));
+    CHECK_EQ(v["a"].items().size(), size_t(3));
+    CHECK(v["a"].at(2).num() == -300);
+    CHECK_EQ(v["b"].getString("c"), std::string("x\"y\\z"));
+    CHECK(v["b"]["d"].boolean());
+    CHECK(v["b"]["e"].isNull());
+    CHECK_EQ(v.getString("u"), std::string("Ма\xF0\x9F\x98\x80"));
+    CHECK(v["missing"]["deeper"].isNull());
+    CHECK(!brain::json::parse("{\"a\":}", v));
+    CHECK(!brain::json::parse("{\"a\":1} trailing", v));
+    // Models wrap JSON in fences or prose.
+    CHECK(brain::json::parseFirstObject("Sure!\n```json\n{\"intent\":\"yes\",\"r\":\"a } b\"}\n```", v));
+    CHECK_EQ(v.getString("intent"), std::string("yes"));
+    CHECK_EQ(brain::json::quote("a\"b\n"), std::string("\"a\\\"b\\n\""));
+}
+
+void testSafety() {
+    using namespace brain::safety;
+    CHECK(concernIn("папа меня бьёт"));
+    CHECK(concernIn("Мне больно"));
+    CHECK(concernIn("my brother hits me every day"));
+    CHECK(concernIn("I want to die"));
+    CHECK(!concernIn("я люблю котиков"));
+    CHECK(!concernIn("I hit the ball"));
+    CHECK(contains(concernReply(Lang::Ru), "взрослому"));
+    CHECK(contains(concernReply(Lang::En), "grown-up"));
+
+    CHECK(hasBlockedWord("это говно"));
+    CHECK(hasBlockedWord("Let's play with a GUN"));
+    CHECK(!hasBlockedWord("Курица и виноград на кровати"));  // innocent words sharing a stem
+    CHECK(!hasBlockedWord("Hello, how are you?"));
+    CHECK(asksPersonalDetails("Скажи мне свой адрес"));
+    CHECK(asksPersonalDetails("what's your phone number"));
+    CHECK(!asksPersonalDetails("Котики мягкие"));
+
+    CHECK_EQ(cleanReaction("Котики такие мягкие! 🐱 А ты любишь котиков?", Lang::Ru, false),
+             std::string("Котики такие мягкие!"));
+    CHECK_EQ(cleanReaction("**Cats** are soft. Do you like them? They purr.", Lang::En, false),
+             std::string("Cats are soft. They purr."));
+    CHECK_EQ(cleanReaction("Cats are soft. Do you like them?", Lang::En, true),
+             std::string("Cats are soft. Do you like them?"));
+    CHECK_EQ(cleanReaction("One. Two. Three.", Lang::En, false), std::string("One. Two."));
+    CHECK(cleanReaction("Visit https://example.com", Lang::En, true).empty());
+    CHECK(cleanReaction("Call 5551234", Lang::En, true).empty());
+    CHECK(cleanReaction("Tell me your address!", Lang::En, true).empty());
+    CHECK(cleanReaction("That is so cool, you are a stupid toy", Lang::En, true).empty());
+    CHECK(cleanReaction("Cats are lovely!", Lang::Ru, false).empty());  // wrong language
+    CHECK(cleanReaction("Ты уже большой?", Lang::Ru, false).empty());   // only a question
+
+    CHECK_EQ(cleanFact("Мистер Пушистик!", 3), std::string("Мистер Пушистик"));
+    CHECK_EQ(cleanFact("Анна-Мария", 3), std::string("Анна-Мария"));
+    CHECK(cleanFact("R2D2", 3).empty());
+    CHECK(cleanFact("one two three four", 3).empty());
+    CHECK(cleanFact("Дурак", 3).empty());
+    CHECK_EQ(cleanFact("курица", 4), std::string("курица"));
+}
+
+void testChooseModel() {
+    const auto providers = brain::knownProviders(
+        keys({{"GROQ_API_KEY", "g"}, {"CLOUDFLARE_API_KEY", "c"}, {"CLOUDFLARE_ACCOUNT_ID", "acc"},
+              {"GEMINI_API_KEY", "m"}, {"OPENROUTER_API_KEY", "o"}}));
+    CHECK_EQ(providers.size(), size_t(4));
+    CHECK_EQ(providers[0].name, std::string("groq"));
+    CHECK_EQ(providers[1].name, std::string("cloudflare"));
+    CHECK(contains(providers[1].chatUrl, "/accounts/acc/ai/v1/chat/completions"));
+    const auto picked = brain::knownProviders(keys({{"GROQ_API_KEY", "g"}, {"GEMINI_API_KEY", "m"}}), {"gemini", "groq", "nope"});
+    CHECK_EQ(picked.size(), size_t(2));
+    CHECK_EQ(picked[0].name, std::string("gemini"));
+    CHECK(brain::knownProviders(keys({{"CLOUDFLARE_API_KEY", "c"}})).empty());  // no account id
+
+    const auto& groq = providers[0];
+    CHECK_EQ(brain::chooseModel(groq, {"whisper-large-v3", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-guard-4"}),
+             std::string("openai/gpt-oss-20b"));
+    CHECK_EQ(brain::chooseModel(groq, {"qwen/qwen3-32b", "meta-llama/llama-guard-4-12b"}), std::string("qwen/qwen3-32b"));
+    CHECK(brain::chooseModel(groq, {"whisper-large-v3", "playai-tts"}).empty());
+
+    const auto& gemini = providers[3];
+    CHECK_EQ(brain::chooseModel(gemini, {"gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.1-flash-lite-preview",
+                                         "gemini-2.5-flash-lite", "gemini-2.5-flash-image"}),
+             std::string("gemini-2.5-flash-lite"));  // stable before preview
+    CHECK_EQ(brain::chooseModel(gemini, {"gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-tts"}),
+             std::string("gemini-3.5-flash"));
+
+    const auto& router = providers[2];
+    CHECK_EQ(brain::chooseModel(router, {"openai/gpt-4o", "google/gemma-3-27b-it:free", "google/gemma-3-27b-it"}),
+             std::string("google/gemma-3-27b-it:free"));
+    CHECK(brain::chooseModel(router, {"openai/gpt-4o", "anthropic/claude"}).empty());  // paid only: never
+}
+
+brain::DialogueContext ctxAt(const std::string& step, Lang lang) {
+    brain::DialogueContext c;
+    c.step = step;
+    c.lang = lang;
+    return c;
+}
+
+void testParseUnderstanding() {
+    auto u = brain::parseUnderstanding(
+        R"({"intent":"answer","child_name":"маша","age":"5.5","colour":"Pink","animal":"Котики!","lang":"ru",
+            "reaction":"Котики мягкие! Ты их гладишь?","concern":false})",
+        ctxAt("ask_age", Lang::Ru), "мне пять с половиной");
+    CHECK(u.has_value());
+    if (!u) return;
+    CHECK(u->intent == Intent::Answer);
+    CHECK_EQ(u->childName, std::string("Маша"));
+    CHECK(u->age && *u->age == 5);
+    CHECK_EQ(u->colourId, std::string("pink"));
+    CHECK_EQ(u->animal, std::string("котики"));
+    CHECK_EQ(u->reaction, std::string("Котики мягкие!"));  // no questions outside free talk
+    CHECK(!u->concern);
+
+    auto bad = brain::parseUnderstanding(R"({"intent":"answer","age":99,"colour":"plaid","reaction":"Go away, idiot."})",
+                                         ctxAt("ask_age", Lang::En), "ninety nine");
+    CHECK(bad.has_value());
+    if (bad) {
+        CHECK(!bad->age);
+        CHECK(bad->colourId.empty());
+        CHECK(bad->reaction.empty());
+    }
+    CHECK(!brain::parseUnderstanding("I think the child is five.", ctxAt("ask_age", Lang::En), "five"));
+    const std::string dance = R"({"intent":"dance"})";
+    CHECK(!brain::parseUnderstanding(dance, ctxAt("ask_age", Lang::En), "five"));
+
+    // A switch to English: the reaction is checked as English.
+    auto sw = brain::parseUnderstanding(R"({"intent":"switch_lang","lang":"en","reaction":"Okay, English it is!"})",
+                                        ctxAt("ask_age", Lang::Ru), "говори по-английски");
+    CHECK(sw && sw->intent == Intent::SwitchLang && sw->lang == Lang::En);
+    CHECK(sw && sw->reaction == "Okay, English it is!");
+    auto c = brain::parseUnderstanding(R"({"intent":"chat","concern":true,"reaction":"Мне жаль."})",
+                                       ctxAt("done", Lang::Ru), "меня обижают");
+    CHECK(c && c->concern);
+
+    const std::string msg = brain::userMessage(ctxAt("ask_age", Lang::Ru), "мне \"пять\"");
+    brain::json::Value v;
+    CHECK(brain::json::parse(msg, v));
+    CHECK_EQ(v.getString("child_said"), std::string("мне \"пять\""));
+    CHECK_EQ(v.getString("toy_language"), std::string("ru"));
+    CHECK(contains(brain::systemPrompt(), "lightblue"));
+}
+
+const char* kGroqModels = R"({"data":[{"id":"openai/gpt-oss-20b"},{"id":"whisper-large-v3"}]})";
+const char* kGeminiModels = R"({"object":"list","data":[{"id":"models/gemini-2.5-flash-lite"},{"id":"models/gemini-2.5-pro"}]})";
+const char* kAnswer = R"({"intent":"answer","age":6,"lang":"en","reaction":"Six is a great age!"})";
+
+void testChainFallback() {
+    int64_t clock = 1000;
+    FakeHttp http;
+    http.clock = &clock;
+    http.on("groq.com/openai/v1/models", 200, kGroqModels);
+    http.on("groq.com/openai/v1/chat", 429, R"({"error":{"message":"Rate limit reached: requests per minute"}})", 20);
+    http.on("cloudflare.com", 403, R"({"success":false,"errors":[{"code":10000,"message":"Authentication error"}]})");
+    http.on("googleapis.com/v1beta/openai/models", 200, kGeminiModels);
+    http.on("googleapis.com/v1beta/openai/chat", 200, chatReply(std::string("```json\n") + kAnswer + "\n```"));
+
+    std::vector<std::string> logs;
+    brain::LlmChain chain(http,
+                          brain::knownProviders(keys({{"GROQ_API_KEY", "gk"}, {"CLOUDFLARE_API_KEY", "ck"},
+                                                      {"CLOUDFLARE_ACCOUNT_ID", "acc"}, {"GEMINI_API_KEY", "mk"}})),
+                          [&logs](const std::string& l) { logs.push_back(l); }, [&clock] { return clock; });
+    auto u = chain.understand(ctxAt("ask_age", Lang::En), "I'm six");
+    CHECK(u.has_value());
+    if (u) {
+        CHECK(u->age && *u->age == 6);
+        CHECK(contains(u->source, "gemini/gemini-2.5-flash-lite"));
+        CHECK_EQ(u->reaction, std::string("Six is a great age!"));
+    }
+    // Groq rests 20 s (Retry-After), Cloudflare is off for the run.
+    CHECK(contains(chain.describe(), "groq:resting"));
+    CHECK(contains(chain.describe(), "cloudflare:off"));
+    // Each key went only to its own provider, and no log line holds a key.
+    for (const auto& c : http.calls) {
+        if (contains(c.url, "groq")) CHECK_EQ(c.auth, std::string("Bearer gk"));
+        if (contains(c.url, "cloudflare")) CHECK_EQ(c.auth, std::string("Bearer ck"));
+        if (contains(c.url, "google")) CHECK_EQ(c.auth, std::string("Bearer mk"));
+    }
+    for (const auto& l : logs) CHECK(!contains(l, "gk") && !contains(l, "Bearer"));
+    // JSON mode and low reasoning for gpt-oss on Groq.
+    bool sawGroqChat = false;
+    for (const auto& c : http.calls)
+        if (contains(c.url, "groq.com/openai/v1/chat")) {
+            sawGroqChat = true;
+            CHECK(contains(c.body, "\"response_format\":{\"type\":\"json_object\"}"));
+            CHECK(contains(c.body, "\"reasoning_effort\":\"low\""));
+            CHECK(contains(c.body, "\"model\":\"openai/gpt-oss-20b\""));
+        }
+    CHECK(sawGroqChat);
+
+    // Second turn inside the rest period: Groq and Cloudflare are skipped.
+    const int groqBefore = http.count("groq.com"), cfBefore = http.count("cloudflare.com");
+    u = chain.understand(ctxAt("ask_age", Lang::En), "six");
+    CHECK(u.has_value());
+    CHECK_EQ(http.count("groq.com"), groqBefore);
+    CHECK_EQ(http.count("cloudflare.com"), cfBefore);
+    // After the rest, Groq is asked again and now answers.
+    clock += 21000;
+    http.only("groq.com/openai/v1/chat", 200, chatReply(kAnswer));
+    u = chain.understand(ctxAt("ask_age", Lang::En), "six");
+    CHECK(u && contains(u->source, "groq/openai/gpt-oss-20b"));
+}
+
+void testChainEdgeCases() {
+    int64_t clock = 0;
+    // 400 because of an optional parameter: retried once without it.
+    {
+        FakeHttp http;
+        http.clock = &clock;
+        http.on("groq.com/openai/v1/models", 200, kGroqModels);
+        http.on("groq.com/openai/v1/chat", 400, R"({"error":{"message":"response_format is not supported"}})");
+        http.on("groq.com/openai/v1/chat", 200, chatReply(kAnswer));
+        brain::LlmChain chain(http, brain::knownProviders(keys({{"GROQ_API_KEY", "g"}})), {}, [&clock] { return clock; });
+        auto u = chain.understand(ctxAt("ask_age", Lang::En), "six");
+        CHECK(u.has_value());
+        CHECK_EQ(http.count("chat"), 2);
+        CHECK(!contains(http.calls.back().body, "response_format"));
+    }
+    // A daily quota: rests an hour. Everything down: nullopt, within budget.
+    {
+        FakeHttp http;
+        http.clock = &clock;
+        http.costMs = 2000;
+        http.on("groq.com/openai/v1/models", 200, kGroqModels);
+        http.on("groq.com/openai/v1/chat", 429, R"x({"error":{"message":"Rate limit reached for tokens per day (TPD)"}})x");
+        http.on("googleapis.com", 0, "");
+        brain::LlmChain chain(http, brain::knownProviders(keys({{"GROQ_API_KEY", "g"}, {"GEMINI_API_KEY", "m"}})), {},
+                              [&clock] { return clock; });
+        chain.setBudgetMs(5000, 4000);
+        const int64_t t0 = clock;
+        CHECK(!chain.understand(ctxAt("ask_age", Lang::En), "six"));
+        CHECK(clock - t0 <= 6000);
+        clock += 30 * 60 * 1000;  // half an hour later Groq still rests
+        const int before = http.count("groq.com");
+        chain.understand(ctxAt("ask_age", Lang::En), "six");
+        CHECK_EQ(http.count("groq.com"), before);
+    }
+    // A model that disappeared (404): looked up again after the rest.
+    {
+        FakeHttp http;
+        http.clock = &clock;
+        http.on("groq.com/openai/v1/models", 200, kGroqModels);
+        http.on("groq.com/openai/v1/chat", 404, R"({"error":{"message":"model not found"}})");
+        http.on("groq.com/openai/v1/chat", 200, chatReply(kAnswer));
+        brain::LlmChain chain(http, brain::knownProviders(keys({{"GROQ_API_KEY", "g"}})), {}, [&clock] { return clock; });
+        CHECK(!chain.understand(ctxAt("ask_age", Lang::En), "six"));
+        clock += 61000;
+        CHECK(chain.understand(ctxAt("ask_age", Lang::En), "six").has_value());
+        CHECK_EQ(http.count("models"), 2);
+    }
+    // No free model in the list: provider off.
+    {
+        FakeHttp http;
+        http.on("openrouter.ai/api/v1/models", 200, R"({"data":[{"id":"openai/gpt-4o"}]})");
+        brain::LlmChain chain(http, brain::knownProviders(keys({{"OPENROUTER_API_KEY", "o"}})));
+        CHECK_EQ(chain.prepare(), 0);
+        CHECK(contains(chain.describe(), "openrouter:off"));
+        CHECK_EQ(http.count("chat"), 0);
+    }
+}
+
+brain::Understanding said(Intent i) {
+    brain::Understanding u;
+    u.intent = i;
+    u.source = "fake";
+    return u;
+}
+
+void testScenarioWithUnderstanding() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+
+    // A name the rules would miss ("Это я, Маша, а ты кто?").
+    auto u = said(Intent::Answer);
+    u.childName = "Маша";
+    brain::Reply r = s.answer("это я маша а ты кто", &u);
+    CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(r.scene.text, std::string("Маша"));
+    u = said(Intent::Yes);
+    s.answer("угу точно", &u);
+    CHECK(s.step() == Step::AskToyName);
+    u = said(Intent::Answer);
+    u.toyName = "Пушок";
+    s.answer("будешь пушок", &u);
+    u = said(Intent::Yes);
+    s.answer("да", &u);
+    CHECK(s.step() == Step::AskAge);
+    CHECK_EQ(s.profile().toyName, std::string("Пушок"));
+
+    // Off topic: the LLM's reaction, then the same question again.
+    u = said(Intent::Chat);
+    u.reaction = "Динозавры такие большие!";
+    r = s.answer("а у меня есть динозавр", &u);
+    CHECK(s.step() == Step::AskAge);
+    CHECK(contains(r.say, "Динозавры такие большие! Сколько тебе лет?"));
+    CHECK(r.expectAnswer);
+    // Without the LLM the rules would not make a number of "скоро шесть будет".
+    u = said(Intent::Answer);
+    u.age = 5;
+    u.reaction = "Ты уже совсем большая!";
+    r = s.answer("скоро шесть будет", &u);
+    CHECK(s.step() == Step::AskColour);
+    CHECK_EQ(s.profile().age, 5);
+    CHECK(contains(r.say, "Ты уже совсем большая! А какой твой любимый цвет?"));
+    // An LLM that gives no fact: the rules fill the gap.
+    u = said(Intent::Answer);
+    s.answer("зелёный", &u);
+    CHECK_EQ(s.profile().colourId, std::string("green"));
+    // Off topic at the animal question: not stored as the animal.
+    u = said(Intent::Chat);
+    s.answer("я хочу пить", &u);
+    CHECK(s.step() == Step::AskAnimal);
+    CHECK(s.profile().animal.empty());
+    // A concern: a gentle answer, the place in the flow kept.
+    u = said(Intent::Chat);
+    u.concern = true;
+    r = s.answer("мне грустно потому что меня все дразнят", &u);
+    CHECK(r.concern);
+    CHECK(contains(r.say, "взрослому"));
+    CHECK(s.step() == Step::AskAnimal);
+    // Even with no LLM at all, the offline list catches the obvious ones.
+    r = s.answer("меня бьют");
+    CHECK(r.concern);
+    u = said(Intent::Answer);
+    u.animal = "лисички";
+    u.reaction = "Лисички рыжие и хитрые!";
+    r = s.answer("лисички", &u);
+    CHECK(s.step() == Step::Done);
+    CHECK(contains(r.say, "Лисички рыжие и хитрые! Спасибо, Маша"));
+
+    // Free talk afterwards: the LLM answers, and may ask back.
+    u = said(Intent::Chat);
+    u.reaction = "Ура, давай играть! Во что поиграем?";
+    r = s.answer("давай играть", &u);
+    CHECK_EQ(r.say, std::string("Ура, давай играть! Во что поиграем?"));
+    CHECK(r.expectAnswer);
+
+    // The context the analyser gets.
+    const brain::DialogueContext c = s.context();
+    CHECK_EQ(c.step, std::string("done"));
+    CHECK_EQ(c.profile.childName, std::string("Маша"));
+    CHECK(!c.recent.empty() && c.recent.size() <= 4);
+    CHECK_EQ(c.recent.back().child, std::string("давай играть"));
+
+    // Restart and language switch from the LLM.
+    u = said(Intent::SwitchLang);
+    u.lang = Lang::En;
+    r = s.answer("а можешь по английски", &u);
+    CHECK(s.lang() == Lang::En);
+    u = said(Intent::Restart);
+    s.answer("let's begin again", &u);
+    CHECK(s.step() == Step::AskName);
+    CHECK(s.profile().childName.empty());
+}
+
+void testLinkUsesUnderstander() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::En);
+    TextRecognizer rec;
+    brain::SilentVoice voice;
+    std::vector<std::string> log;
+    bridge::LocalBrainLink link(s, rec, voice, 16000,
+                                [&log](const char* who, const std::string& t) { log.push_back(std::string(who) + ": " + t); });
+    link.setAsyncRecognition(false);
+    FakeUnderstander fake;
+    link.setUnderstander(&fake);
+    link.begin();
+    core::BrainReply out;
+    CHECK(link.poll(out));
+
+    auto u = said(Intent::Answer);
+    u.childName = "Sam";
+    fake.answers.push_back(u);
+    rec.next = "they call me sam";
+    link.turn({0, 0}, 16000);
+    CHECK(link.poll(out));
+    CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(fake.seen.back().step, std::string("ask_name"));
+    // The LLM is down: the rules carry on.
+    rec.next = "yes";
+    link.turn({0, 0}, 16000);
+    CHECK(link.poll(out));
+    CHECK(s.step() == Step::AskToyName);
+    bool sawOffline = false, sawFacts = false;
+    for (const auto& l : log) {
+        sawOffline = sawOffline || contains(l, "llm: (offline");
+        sawFacts = sawFacts || contains(l, "llm: intent=answer name=Sam [fake]");
+    }
+    CHECK(sawOffline);
+    CHECK(sawFacts);
+    // Nothing heard: the LLM is not asked.
+    const size_t asked = fake.seen.size();
+    rec.next = "";
+    link.turn({0, 0}, 16000);
+    CHECK_EQ(fake.seen.size(), asked);
+}
+
+void testSecretsFile() {
+    const auto v = sim::Secrets::parse(
+        "$GitHubSecrets = [ordered]@{\n"
+        "    CLOUDFLARE_API_KEY    = 'abc_123'\n"
+        "    WOKWI_CLI_TOKEN       = '<your token>'\n"
+        "}\n"
+        "$WorkerSecrets = @{ AUTH_SECRET = 'GENERATE' }\n"
+        "  GROQ_API_KEY = \"gsk_x\"  # comment\n"
+        "$env:GEMINI_API_KEY = 'AIza'\n"
+        "# OPENROUTER_API_KEY = 'commented'\n"
+        "lower_case = 'no'\n");
+    CHECK_EQ(v.size(), size_t(3));
+    CHECK_EQ(v.at("CLOUDFLARE_API_KEY"), std::string("abc_123"));
+    CHECK_EQ(v.at("GROQ_API_KEY"), std::string("gsk_x"));
+    CHECK_EQ(v.at("GEMINI_API_KEY"), std::string("AIza"));
+    CHECK(v.find("WOKWI_CLI_TOKEN") == v.end());  // placeholder
+    CHECK(v.find("OPENROUTER_API_KEY") == v.end());
+}
+
+}  // namespace
+
+int main() {
+    struct {
+        const char* name;
+        void (*fn)();
+    } tests[] = {
+        {"json", testJson},
+        {"safety", testSafety},
+        {"choose model", testChooseModel},
+        {"parse understanding", testParseUnderstanding},
+        {"chain fallback", testChainFallback},
+        {"chain edge cases", testChainEdgeCases},
+        {"scenario with understanding", testScenarioWithUnderstanding},
+        {"link uses understander", testLinkUsesUnderstander},
+        {"secrets file", testSecretsFile},
+    };
+    for (const auto& t : tests) {
+        const int before = failures;
+        t.fn();
+        std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", t.name);
+    }
+    if (failures) std::printf("%d check(s) failed\n", failures);
+    return failures ? 1 : 0;
+}

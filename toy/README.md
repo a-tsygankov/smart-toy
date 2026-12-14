@@ -6,7 +6,8 @@ The portable toy core ([ADR 0001](../docs/adr/0001-hardware-abstraction-layer.md
 toy/
   hal/include/toy/hal/hal.hpp   HAL interfaces (no platform headers)
   core/                         toy core: state machine, reflexes, eyes, scenes, text, BrainLink
-  brain/                        local brain: introduction scenario, RU/EN understanding, profile
+  brain/                        local brain: introduction scenario, RU/EN understanding, profile,
+                                LLM understanding with provider fallback, child-safety checks
   bridge/                       the local brain behind the core's BrainLink
   backends/sim/                 simulator backend + toy-sim executable (SDL2)
   tests/                        core and brain tests, headless scripts
@@ -94,6 +95,14 @@ It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--st
 
 **The toy's voice** is the PC's own text-to-speech: Windows SAPI through PowerShell, or `espeak-ng` on Linux. Windows needs a Russian voice for Russian (Settings → Time & language → Speech → add Russian); without one the toy uses a synthetic "babble" voice and shows a notice. `--voice babble` always uses the babble voice and `--voice none` shows captions only. Headless runs use babble, so CI needs no speech engine.
 
+**Understanding the child with an LLM.** Before the scenario answers, the brain can ask a language model what the child meant: which intent (an answer, yes or no, a correction, "start over", a language switch, off-topic chat), which facts (name, toy's name, age, colour, animal), and a short warm reaction in the child's language. So "это я, Маша, а ты кто?", "скоро шесть будет" or "такой как небо" work, an off-topic "у меня есть динозавр" gets a kind reply before the question is asked again, and after the introduction the toy chats freely. The scenario stays in charge of the flow; facts from the model win and the rule-based parsers fill the gaps.
+
+Providers are tried in order, each on its free tier, through its OpenAI-compatible API: **Groq** (`GROQ_API_KEY`), **Cloudflare Workers AI** (`CLOUDFLARE_AI_TOKEN`, or `CLOUDFLARE_API_KEY` with Workers AI Read and Edit permissions, plus `CLOUDFLARE_ACCOUNT_ID`), **OpenRouter** (`OPENROUTER_API_KEY`, `:free` models only) and **Google Gemini** (`GEMINI_API_KEY`). The model is picked at start-up from each provider's current model list (for example `gpt-oss-20b` on Groq, Flash-Lite on Gemini), because free line-ups change every few months. A refused key turns a provider off for the run, a rate limit rests it (an hour for a used-up daily allowance), and when every provider fails the toy carries on with the offline script. Keys come from environment variables or from `NAME = '…'` lines in `setup-secrets.local.ps1` in the repository root (read as text, never run, never committed: `*.local.ps1` is ignored); `--secrets FILE` points elsewhere. No key is ever printed. `--llm off` uses the offline script only; headless runs default to off so CI stays deterministic.
+
+Child safety does not rely on the provider. The prompt asks for one or two short, simple sentences and forbids scary, rude, adult, drug and weapon topics, personal details, secrets and meetings. The toy then checks every reply itself (`toy/brain/src/safety.cpp`): markup, emoji and links are stripped, blocked words or requests for an address, phone, password, photo or secret drop the reply in favour of the scripted line, and questions are removed except in free talk. If the child says they are hurt, scared, bullied or lost (an offline RU/EN list, plus the model's own flag), the toy answers gently, suggests telling a trusted grown-up, keeps its place in the conversation and logs a `concern` line for the parent.
+
+Privacy: the child's words, name and profile go to the provider. Google may use Gemini **free-tier** prompts to improve its products; Groq and Cloudflare state that they do not train on API inputs (check their current terms). Prefer those for a child's voice, or a paid Gemini tier.
+
 ### Options
 
 ```
@@ -103,6 +112,7 @@ It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--st
 --script events.txt   --status   --storage DIR   --no-sound
 --headless   --duration MS   --screenshot frame.png
 --brain intro|parrot   --lang ru|en   --voice auto|system|babble|none   --forget
+--llm auto|off   --llm-order groq,cloudflare,openrouter,gemini   --secrets FILE
 ```
 
 `toy-sim --help` lists them all. The turn counter and other stored blobs live in `.toy-sim/` (`--storage ""` keeps them in memory).

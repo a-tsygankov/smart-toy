@@ -6,10 +6,13 @@
 
 #include <functional>
 #include <future>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/speech.hpp"
+#include "toy/brain/understanding.hpp"
 #include "toy/core/brain_link.hpp"
 #include "toy/hal/hal.hpp"
 
@@ -31,7 +34,7 @@ private:
 
 class LocalBrainLink : public core::BrainLink {
 public:
-    // who: "toy" or "child"; for logs and subtitles.
+    // who: "toy", "child" or "llm"; for logs and subtitles.
     using Log = std::function<void(const char* who, const std::string& text)>;
 
     LocalBrainLink(brain::IntroductionScenario& scenario, brain::Recognizer& recognizer, brain::Voice& voice,
@@ -48,10 +51,16 @@ public:
     // Run a slow recognizer on a worker thread (default). Headless runs on a
     // virtual clock turn this off so results do not depend on CPU speed.
     void setAsyncRecognition(bool on) { async_ = on; }
+    // Analyse what the child says with an LLM chain (understanding.hpp) before
+    // the scenario answers. Null: rules only (the offline script).
+    void setUnderstander(brain::Understander* u) { understander_ = u; }
+    ~LocalBrainLink() override;
 
 private:
     void speak(const brain::Reply& r);
     void heard(std::string text);
+    void answer(const std::string& text, const std::optional<brain::Understanding>& u);
+    void abandonThinking();
 
     brain::IntroductionScenario& scenario_;
     brain::Recognizer& recognizer_;
@@ -61,6 +70,11 @@ private:
     bool pending_ = false;
     bool async_ = true;
     std::future<std::string> hearing_;  // a slow recognizer at work
+    brain::Understander* understander_ = nullptr;
+    std::future<std::optional<brain::Understanding>> thinking_;  // the LLM at work
+    std::string thinkingAbout_;
+    // Answers nobody waits for any more (stop pressed); dropped once ready.
+    std::vector<std::future<std::optional<brain::Understanding>>> abandoned_;
     brain::Reply reply_;
     std::string lastHeard_;
 };
