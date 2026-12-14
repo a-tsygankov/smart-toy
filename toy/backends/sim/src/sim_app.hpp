@@ -4,6 +4,8 @@
 
 #include "sim_board.hpp"
 #include "sim_support.hpp"
+#include "toy/brain/introduction.hpp"
+#include "toy/bridge/local_brain_link.hpp"
 #include "toy/core/toy_core.hpp"
 
 namespace toy::sim {
@@ -15,11 +17,20 @@ struct App {
     Script& script;
     MicSource& micSource;
     WavWriter& speakerWav;
+    // Null in parrot mode.
+    brain::IntroductionScenario* scenario = nullptr;
+    bridge::LocalBrainLink* link = nullptr;
+    brain::Voice* voice = nullptr;
+    const char* hearing = "typed";  // what turns the child's words into text
 };
 
 // One-line description of the toy, for --status and the window title.
 // withEar=false leaves out the servo angle, which moves continuously.
 std::string statusLine(App& app, bool withEar = true);
+// What the brain knows: step, language and the child's profile.
+std::string profileLine(App& app);
+// Prints one line of the conversation ("toy: …", "child: …") with the time.
+void logSpeech(App& app, const char* who, const std::string& text);
 
 int runHeadless(App& app);
 int runWindow(App& app);  // implemented in sdl_window.cpp (needs SDL2)

@@ -1,0 +1,88 @@
+// The introduction scenario: the toy introduces itself, learns the child's
+// name, gets a nickname from the child, asks age, favourite colour and
+// favourite animal, and remembers it all in the ChildProfile.
+//
+// Pure logic: text in, text and a display scene out. No audio, no HAL, no
+// threads, so it runs in tests, in the simulator, on a Linux board, or as the
+// reference for the house brain (whatever language that ends up in).
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "toy/brain/profile.hpp"
+#include "toy/brain/text.hpp"
+
+namespace toy::brain {
+
+enum class SceneKind : uint8_t { Eyes, Caption, Number, Colour, Celebrate };
+
+struct Scene {
+    SceneKind kind = SceneKind::Eyes;
+    std::string text;
+    int number = 0;
+    uint32_t rgb = 0;
+};
+
+struct Reply {
+    std::string say;
+    Lang lang = Lang::Ru;
+    Scene scene;
+    bool expectAnswer = false;
+    bool hasAccent = false;
+    uint32_t accentRgb = 0;
+};
+
+enum class Step : uint8_t {
+    AskName,
+    ConfirmName,
+    AskToyName,
+    ConfirmToyName,
+    AskAge,
+    AskColour,
+    AskAnimal,
+    Done,
+};
+
+const char* toString(Step s);
+
+class IntroductionScenario {
+public:
+    IntroductionScenario(ProfileStore& store, Lang defaultLang);
+
+    // The toy woke up: greet a new child, resume, or greet a friend by name.
+    Reply start();
+    // One transcribed turn (empty if nothing was understood).
+    Reply answer(const std::string& transcript);
+    // The child did not answer the last question.
+    Reply noAnswer();
+    // Physical stop: forget the re-prompt state, keep what was learned.
+    void stopped();
+    // Forget the child and start again.
+    void reset();
+
+    Step step() const { return step_; }
+    Lang lang() const { return profile_.lang; }
+    const ChildProfile& profile() const { return profile_; }
+
+private:
+    std::string t(const std::string& ru, const std::string& en) const;
+    std::string question(Step s) const;
+    Step firstMissing() const;
+    Reply reply(const std::string& say, bool expect, Scene scene = {}) const;
+    Reply askAgain(const std::string& ruLead, const std::string& enLead);
+    Reply goTo(Step next, const std::string& lead, Scene scene = {});
+    Reply finish(const std::string& lead);
+    Reply recall();
+    void save();
+
+    ProfileStore& store_;
+    Lang defaultLang_;
+    ChildProfile profile_;
+    Step step_ = Step::AskName;
+    std::string pending_;  // name or nickname waiting for confirmation
+    int misses_ = 0;       // unclear answers to the current question
+    int silences_ = 0;     // questions nobody answered
+};
+
+}  // namespace toy::brain

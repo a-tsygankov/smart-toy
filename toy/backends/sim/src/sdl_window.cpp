@@ -9,13 +9,15 @@
 #include <vector>
 
 #include "sim_app.hpp"
+#include "sim_speech.hpp"
+#include "toy/core/text.hpp"
 
 namespace toy::sim {
 namespace {
 
 constexpr int kPad = 16;
-constexpr int kPanelW = 330;
-constexpr int kMinH = 560;
+constexpr int kPanelW = 360;
+constexpr int kMinH = 760;
 constexpr int kGlyphW = 7;
 constexpr int kGlyphH = 13;
 constexpr double kPi = 3.14159265358979323846;
@@ -49,6 +51,10 @@ private:
     void render();
     void drawPanel(int x, int y);
     void text(int x, int y, const std::string& s, Color c, int scale = 1);
+    // UTF-8 (Cyrillic) text in the core's font, wrapped. Returns the height used.
+    int utext(int x, int y, const std::string& s, Color c, int maxWidth, int maxLines);
+    void submitTyped();
+    void sayAsChild(const std::string& words);
     void bar(int x, int y, int w, int h, float frac, Color c);
     void led(int x, int y, bool on, Color c);
     void rebuildMask();
@@ -78,13 +84,19 @@ private:
     std::string notice_;
     uint64_t noticeUntil_ = 0;
     std::string micLabel_;
+    bool typing_ = false;  // the child's words are being typed
+    std::string typed_;
+    uint64_t releaseAt_ = 0;  // auto-release of the squeeze after typed words
 };
 
 bool Window::init() {
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "toy-sim: SDL_Init failed: %s\n", SDL_GetError());
         return false;
     }
+    // No sound card is not fatal: the toy still runs, without mic and speaker.
+    const bool audio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
+    if (!audio) std::fprintf(stderr, "toy-sim: no audio (%s)\n", SDL_GetError());
     scale_ = opt_.scale;
     win_ = SDL_CreateWindow("Smart Toy simulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600,
                             SDL_WINDOW_ALLOW_HIGHDPI);
@@ -105,14 +117,14 @@ bool Window::init() {
     want.format = AUDIO_S16SYS;
     want.channels = 1;
     want.samples = 512;
-    if (!opt_.muteAudioOut) {
+    if (audio && !opt_.muteAudioOut) {
         play_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
         if (play_) SDL_PauseAudioDevice(play_, 0);
         else std::fprintf(stderr, "toy-sim: no speaker device (%s); audio is not played\n", SDL_GetError());
     }
     micLabel_ = opt_.mic == MicMode::Tone ? "tone" : opt_.mic == MicMode::Wav ? "wav file" : "silence";
     if (opt_.mic == MicMode::Device) {
-        cap_ = SDL_OpenAudioDevice(nullptr, 1, &want, &have, 0);
+        cap_ = audio ? SDL_OpenAudioDevice(nullptr, 1, &want, &have, 0) : 0;
         if (cap_) {
             micLabel_ = "PC microphone";
         } else {
@@ -121,6 +133,7 @@ bool Window::init() {
             micLabel_ = "tone (no mic found)";
         }
     }
+    SDL_StopTextInput();  // on only while the child's words are typed
     layout();
     return true;
 }
@@ -171,6 +184,9 @@ void Window::handle(const SDL_Event& e) {
                 apply("squeeze_up");
             }
             break;
+        case SDL_TEXTINPUT:
+            if (typing_) typed_ += e.text.text;
+            break;
         case SDL_KEYUP:
             if (e.key.keysym.sym == SDLK_SPACE && spaceSqueeze_) {
                 spaceSqueeze_ = false;
@@ -178,6 +194,20 @@ void Window::handle(const SDL_Event& e) {
             }
             break;
         case SDL_KEYDOWN: {
+            if (typing_) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER) submitTyped();
+                else if (k == SDLK_ESCAPE) typing_ = false;
+                else if (k == SDLK_BACKSPACE && !typed_.empty()) {
+                    // Remove one UTF-8 character.
+                    while (!typed_.empty()) {
+                        const auto c = static_cast<unsigned char>(typed_.back());
+                        typed_.pop_back();
+                        if ((c & 0xC0) != 0x80) break;
+                    }
+                }
+                break;
+            }
             if (e.key.repeat && e.key.keysym.sym != SDLK_UP && e.key.keysym.sym != SDLK_DOWN &&
                 e.key.keysym.sym != SDLK_LEFT && e.key.keysym.sym != SDLK_RIGHT)
                 break;
@@ -210,6 +240,18 @@ void Window::handle(const SDL_Event& e) {
                     layout();
                     break;
                 case SDLK_F2: screenshot(); break;
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER:
+                    if (app_.link) {
+                        typing_ = true;
+                        typed_.clear();
+                        SDL_StartTextInput();
+                    }
+                    break;
+                case SDLK_F5:
+                    if (app_.scenario)
+                        sayAsChild(app_.scenario->lang() == brain::Lang::Ru ? "давай заново" : "start over");
+                    break;
                 default: {
                     const SDL_Keycode k = e.key.keysym.sym;
                     if (k >= SDLK_1 && k <= SDLK_9) {
@@ -330,6 +372,45 @@ void Window::text(int x, int y, const std::string& s, Color c, int scale) {
     }
 }
 
+int Window::utext(int x, int y, const std::string& s, Color c, int maxWidth, int maxLines) {
+    const auto lines = core::wrapText(core::FontSize::Small, s, maxWidth);
+    const int lh = core::lineHeight(core::FontSize::Small);
+    int row = 0;
+    for (const auto& line : lines) {
+        if (row >= maxLines) break;
+        int cx = x;
+        for (size_t i = 0; i < line.size();) {
+            const core::GlyphView g = core::glyph(core::FontSize::Small, core::nextCodePoint(line, i));
+            for (int gy = 0; gy < g.height; ++gy) {
+                for (int gx = 0; gx < g.width; ++gx) {
+                    const uint8_t a = g.coverage(gx, gy);
+                    if (!a) continue;
+                    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, static_cast<Uint8>(a * 17));
+                    SDL_RenderDrawPoint(ren_, cx + g.xOffset + gx, y + row * lh + g.yOffset + gy);
+                }
+            }
+            cx += g.advance;
+        }
+        ++row;
+    }
+    return row * lh;
+}
+
+void Window::sayAsChild(const std::string& words) {
+    if (words.empty() || mouseSqueeze_ || spaceSqueeze_) return;
+    // Simulated speech recognition: these words are the next turn's transcript.
+    apply("child_says", words);
+    apply("squeeze_down");
+    releaseAt_ = sim_.clock.nowMs() + 600;
+}
+
+void Window::submitTyped() {
+    typing_ = false;
+    SDL_StopTextInput();
+    sayAsChild(typed_);
+    typed_.clear();
+}
+
 void Window::bar(int x, int y, int w, int h, float frac, Color c) {
     SDL_Rect bg{x, y, w, h};
     SDL_SetRenderDrawColor(ren_, 50, 54, 62, 255);
@@ -423,12 +504,49 @@ void Window::drawPanel(int x, int y) {
     text(x + 90, y, st.shutterClosed ? "closed" : "open", kText);
     y += lh;
     text(x, y, "Brain", kDim);
-    text(x + 90, y, "offline (parrot)", kText);
-    y += lh + 8;
+    if (!app_.scenario) {
+        text(x + 90, y, "offline (parrot)", kText);
+        y += lh + 8;
+    } else {
+        const auto& pr = app_.scenario->profile();
+        std::snprintf(tmp, sizeof tmp, "introduction %s, %s", brain::toString(pr.lang), app_.voice->name());
+        text(x + 90, y, tmp, kText);
+        y += lh;
+        text(x, y, "Hearing", kDim);
+        text(x + 90, y, std::string(app_.hearing) + " + typed", kText);
+        y += lh;
+        text(x, y, "Step", kDim);
+        text(x + 90, y, brain::toString(app_.scenario->step()), st.awaitingAnswer ? kYellow : kText);
+        y += lh;
+        std::string facts = pr.childName.empty() ? "?" : pr.childName;
+        facts += " / " + (pr.toyName.empty() ? std::string("?") : pr.toyName);
+        if (pr.age) facts += " / " + std::to_string(pr.age);
+        if (!pr.colourId.empty()) facts += " / " + pr.colourId;
+        if (!pr.animal.empty()) facts += " / " + pr.animal;
+        text(x, y, "Profile", kDim);
+        utext(x + 90, y - 2, facts, kText, kPanelW - 90, 1);
+        y += lh + 4;
+        text(x, y, "Toy", kGreen);
+        y += utext(x + 40, y - 2, st.caption, kText, kPanelW - 44, 4) + 4;
+        text(x, y, "Child", kAccent);
+        const std::string heard = app_.link->lastHeard();
+        y += std::max(lh, utext(x + 48, y - 2, heard, kText, kPanelW - 52, 2)) + 4;
+        SDL_Rect box{x, y, kPanelW - 8, 22};
+        SDL_SetRenderDrawColor(ren_, typing_ ? 60 : 40, typing_ ? 66 : 44, typing_ ? 80 : 52, 255);
+        SDL_RenderFillRect(ren_, &box);
+        if (typing_) {
+            const bool caret = (sim_.clock.nowMs() / 500) % 2 == 0;
+            utext(x + 4, y + 2, typed_ + (caret ? "|" : " "), kText, kPanelW - 16, 1);
+        } else {
+            text(x + 4, y + 4, "Enter: type what the child says", kDim);
+        }
+        y += 30;
+    }
 
     const char* help[] = {
         "Space / hold click  squeeze",
-        "S stop   M mute   C shutter",
+        "Enter  child says (typed words)",
+        "S stop   M mute   C shutter  F5 restart",
         "Up/Down temp  Left/Right battery",
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  Esc quit",
@@ -492,7 +610,20 @@ int Window::run() {
         SDL_Event e;
         while (SDL_PollEvent(&e)) handle(e);
         const uint64_t now = sim_.clock.nowMs();
-        for (const auto& ev : app_.script.due(now)) apply(ev.command.c_str(), ev.arg);
+        for (const auto& ev : app_.script.due(now, app_.core.status().mode == core::Mode::Idle))
+            apply(ev.command.c_str(), ev.arg);
+        if (releaseAt_ && now >= releaseAt_) {
+            releaseAt_ = 0;
+            apply("squeeze_up");
+        }
+        if (auto* sv = dynamic_cast<SystemVoice*>(app_.voice)) {
+            const std::string warn = sv->warning();
+            if (!warn.empty()) {
+                std::fprintf(stderr, "toy-sim: %s\n", warn.c_str());
+                notice_ = warn;
+                noticeUntil_ = now + 8000;
+            }
+        }
 
         // Window must follow the display if a script or preset resized it.
         const auto info = sim_.eyes.info();

@@ -46,7 +46,19 @@ void printUsage(const char* prog) {
         "  --screenshot FILE.png    headless: save the last frame\n"
         "  --storage DIR            persistent storage folder (default .toy-sim; '' = memory)\n"
         "  --camera-jpeg FILE       image returned by camera captures\n"
-        "  --status                 print status changes to stdout\n\n"
+        "  --status                 print status changes to stdout\n"
+        "Brain\n"
+        "  --brain intro|parrot     introduction scenario (default) or play turns back\n"
+        "  --lang ru|en             language the toy starts in (default ru)\n"
+        "  --voice auto|system|babble|none\n"
+        "                           toy voice: OS speech (Windows SAPI, espeak-ng), a\n"
+        "                           synthetic babble, or captions only (default auto;\n"
+        "                           headless: babble)\n"
+        "  --forget                 forget the child's profile before starting\n"
+        "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
+        "                           microphone, or typed words only (default auto: sherpa\n"
+        "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
+        "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -99,6 +111,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.muteAudioOut = true;
         } else if (a == "--status") {
             o.printStatus = true;
+        } else if (a == "--forget") {
+            o.forgetProfile = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
         } else if (a == "--preset") {
@@ -147,10 +161,27 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.storageDir = v;
         } else if (a == "--camera-jpeg") {
             o.cameraJpeg = v;
+        } else if (a == "--brain") {
+            o.brain = v;
+            if (o.brain != "intro" && o.brain != "parrot") return fail("--brain must be intro or parrot");
+        } else if (a == "--lang") {
+            o.lang = v;
+            if (o.lang != "ru" && o.lang != "en") return fail("--lang must be ru or en");
+        } else if (a == "--stt") {
+            o.stt = v;
+            if (o.stt != "auto" && o.stt != "sherpa" && o.stt != "typed") return fail("--stt must be auto, sherpa or typed");
+        } else if (a == "--stt-dir") {
+            o.sttDir = v;
+        } else if (a == "--voice") {
+            o.voice = v;
+            if (o.voice != "auto" && o.voice != "system" && o.voice != "babble" && o.voice != "none")
+                return fail("--voice must be auto, system, babble or none");
         } else {
             return fail("unknown option " + a);
         }
     }
+    if (o.headless && o.voice == "auto") o.voice = "babble";
+    if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
     if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
     return o;
@@ -170,33 +201,95 @@ bool Script::load(const std::string& path, std::string& error) {
         if (auto hash = line.find('#'); hash != std::string::npos) line.erase(hash);
         std::istringstream in(line);
         ScriptEvent ev;
-        if (!(in >> ev.atMs)) {
-            if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
-            error = path + ":" + std::to_string(lineNo) + ": expected '<ms> <command> [arg]'";
-            return false;
+        std::string when;
+        if (!(in >> when)) continue;
+        {
+            std::string num = when;
+            if (when.rfind("idle+", 0) == 0) {
+                ev.when = When::WhenIdle;
+                num = when.substr(5);
+            } else if (when[0] == '+') {
+                ev.when = When::AfterPrevious;
+                num = when.substr(1);
+            }
+            char* end = nullptr;
+            ev.atMs = std::strtoull(num.c_str(), &end, 10);
+            if (num.empty() || *end != 0) {
+                error = path + ":" + std::to_string(lineNo) + ": expected '<ms>|+<ms>|idle+<ms> <command> [arg]'";
+                return false;
+            }
         }
         if (!(in >> ev.command)) {
             error = path + ":" + std::to_string(lineNo) + ": missing command";
             return false;
         }
+        if (ev.command == "child") {
+            // child <words…>: the rest of the line is what the child says.
+            std::getline(in >> std::ws, ev.arg);
+            while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
+                ev.arg.pop_back();
+            events_.push_back({ev.atMs, "child_says", ev.arg, ev.when});
+            if (ev.when == When::At) {
+                events_.push_back({ev.atMs, "squeeze_down", ""});
+                events_.push_back({ev.atMs + childHoldMs(ev.arg), "squeeze_up", ""});
+            } else {
+                events_.push_back({0, "squeeze_down", "", When::AfterPrevious});
+                events_.push_back({childHoldMs(ev.arg), "squeeze_up", "", When::AfterPrevious});
+            }
+            continue;
+        }
         in >> ev.arg;
         if (ev.command == "squeeze") {
             // Shorthand: squeeze <hold_ms> expands to down + up.
             uint64_t hold = ev.arg.empty() ? 1000 : std::strtoull(ev.arg.c_str(), nullptr, 10);
-            events_.push_back({ev.atMs, "squeeze_down", ""});
-            events_.push_back({ev.atMs + hold, "squeeze_up", ""});
+            events_.push_back({ev.atMs, "squeeze_down", "", ev.when});
+            if (ev.when == When::At) events_.push_back({ev.atMs + hold, "squeeze_up", ""});
+            else events_.push_back({hold, "squeeze_up", "", When::AfterPrevious});
             continue;
         }
         events_.push_back(ev);
     }
-    std::stable_sort(events_.begin(), events_.end(),
-                     [](const ScriptEvent& a, const ScriptEvent& b) { return a.atMs < b.atMs; });
+    const bool allAbsolute =
+        std::all_of(events_.begin(), events_.end(), [](const ScriptEvent& e) { return e.when == When::At; });
+    if (allAbsolute)
+        std::stable_sort(events_.begin(), events_.end(),
+                         [](const ScriptEvent& a, const ScriptEvent& b) { return a.atMs < b.atMs; });
     return true;
 }
 
-std::vector<ScriptEvent> Script::due(uint64_t nowMs) {
+uint64_t Script::lastMs() const {
+    uint64_t last = 0;
+    for (const auto& e : events_) {
+        if (e.when != When::At) return 0;
+        last = std::max(last, e.atMs);
+    }
+    return last;
+}
+
+std::vector<ScriptEvent> Script::due(uint64_t nowMs, bool toyIdle) {
     std::vector<ScriptEvent> out;
-    while (next_ < events_.size() && events_[next_].atMs <= nowMs) out.push_back(events_[next_++]);
+    while (next_ < events_.size()) {
+        const ScriptEvent& e = events_[next_];
+        bool fire = false;
+        switch (e.when) {
+            case When::At: fire = e.atMs <= nowMs; break;
+            case When::AfterPrevious: fire = lastFiredMs_ + e.atMs <= nowMs; break;
+            case When::WhenIdle:
+                if (!toyIdle) {
+                    idleArmed_ = false;
+                } else if (!idleArmed_) {
+                    idleArmed_ = true;
+                    idleSinceMs_ = nowMs;
+                }
+                fire = idleArmed_ && idleSinceMs_ + e.atMs <= nowMs;
+                break;
+        }
+        if (!fire) break;
+        idleArmed_ = false;
+        lastFiredMs_ = nowMs;
+        out.push_back(events_[next_++]);
+        if (out.back().when == When::WhenIdle) break;  // let the toy react first
+    }
     return out;
 }
 
@@ -213,6 +306,7 @@ bool applyCommand(SimBoard& sim, const std::string& c, const std::string& arg, s
     else if (c == "battery") p.batteryPercent = static_cast<uint8_t>(std::clamp(std::atoi(arg.c_str()), 0, 100));
     else if (c == "temp") p.temperatureC = static_cast<float>(std::atof(arg.c_str()));
     else if (c == "charging") p.charging = arg == "1" || arg == "on" || arg == "true";
+    else if (c == "child_says") sim.childSays.push_back(arg);
     else if (c == "shape") {
         auto info = sim.eyes.info();
         if (!parseShape(arg, info.shape)) {
@@ -237,6 +331,11 @@ bool applyCommand(SimBoard& sim, const std::string& c, const std::string& arg, s
         error = "unknown command " + c;
     }
     return true;
+}
+
+uint64_t childHoldMs(const std::string& text) {
+    // Roughly speaking time: 0.5 s plus 50 ms a byte, at most 4 s.
+    return std::min<uint64_t>(4000, 500 + 50 * text.size() / 2);
 }
 
 // ------------------------------------------------------------------ audio

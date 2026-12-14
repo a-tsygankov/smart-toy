@@ -1,0 +1,12 @@
+# Знакомство на русском: the introduction scenario end to end, headless.
+# "idle+N": N ms after the toy has finished talking. "child <words>": the child
+# squeezes, says the words (simulated speech recognition) and lets go.
+idle+600   child Привет! Меня зовут Маша
+idle+500   child да
+idle+700   child я назову тебя Пушок
+idle+500   child ага
+idle+800   child мне пять лет
++3000      screenshot intro-ru-age.png
+idle+600   child синий
++3000      screenshot intro-ru-colour.png
+idle+900   child котики

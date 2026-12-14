@@ -23,19 +23,44 @@ target_include_directories(toy_hal INTERFACE hal/include)
 # --- Core: portable C++17, depends on the HAL and nothing else -------------
 add_library(toy_core STATIC
   core/src/toy_core.cpp
-  core/src/eyes_renderer.cpp)
+  core/src/eyes_renderer.cpp
+  core/src/scene_renderer.cpp
+  core/src/text.cpp)
 target_include_directories(toy_core PUBLIC core/include)
 target_link_libraries(toy_core PUBLIC toy_hal)
 target_compile_options(toy_core PRIVATE ${TOY_WARNINGS})
+
+# --- Local brain: scenarios, profile, RU/EN understanding --------------------
+# Pure C++17 with no HAL and no core: text in, text and scenes out. The same
+# logic can run in the simulator, on a Linux board, or be ported to the house.
+add_library(toy_brain STATIC
+  brain/src/text.cpp
+  brain/src/nlu.cpp
+  brain/src/profile.cpp
+  brain/src/babble_voice.cpp
+  brain/src/introduction.cpp)
+target_include_directories(toy_brain PUBLIC brain/include)
+target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
+
+# --- Bridge: the local brain behind the core's BrainLink ---------------------
+add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp)
+target_include_directories(toy_bridge PUBLIC bridge/include)
+target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
+target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
 
 # --- Simulator backend -------------------------------------------------------
 if(TOY_BUILD_SIM)
   add_library(toy_sim_backend STATIC
     backends/sim/src/sim_board.cpp
     backends/sim/src/sim_support.cpp
-    backends/sim/src/headless.cpp)
+    backends/sim/src/headless.cpp
+    backends/sim/src/sim_speech.cpp
+    backends/sim/src/sim_stt.cpp)
+  find_package(Threads REQUIRED)
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
-  target_link_libraries(toy_sim_backend PUBLIC toy_core)
+  # sherpa-onnx is loaded at run time; only its C header is needed here.
+  target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
+  target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge Threads::Threads ${CMAKE_DL_LIBS})
   target_compile_options(toy_sim_backend PRIVATE ${TOY_WARNINGS})
 
   set(TOY_SDL_TARGET "")
@@ -84,15 +109,39 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_core_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME core COMMAND toy_core_tests)
 
+  add_executable(toy_brain_tests tests/brain_tests.cpp)
+  target_link_libraries(toy_brain_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_brain_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME brain COMMAND toy_brain_tests)
+
   # The whole simulator, headless, on a scripted session.
   add_test(NAME sim_headless_turn
-    COMMAND toy-sim --headless --storage "" --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/turn.txt
+    COMMAND toy-sim --headless --storage "" --brain parrot --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/turn.txt
             --screenshot ${CMAKE_CURRENT_BINARY_DIR}/turn.png
             --speaker-wav ${CMAKE_CURRENT_BINARY_DIR}/turn.wav)
   set_tests_properties(sim_headless_turn PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* turns=1 .*speaker_samples=(1[6-9]|2[0-9])[0-9][0-9][0-9] ")
   add_test(NAME sim_headless_rect
-    COMMAND toy-sim --headless --storage "" --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mechanics.txt)
+    COMMAND toy-sim --headless --storage "" --brain parrot --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mechanics.txt)
   set_tests_properties(sim_headless_rect PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=resting eyes=hot .* display=320x240")
+
+  # Asking for real speech recognition without the downloaded files fails cleanly.
+  add_test(NAME sim_stt_missing
+    COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
+  set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
+
+  # The introduction scenario, headless, in Russian and in English.
+  add_test(NAME sim_intro_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_ru.txt
+            --screenshot ${CMAKE_CURRENT_BINARY_DIR}/intro-ru-end.png)
+  set_tests_properties(sim_intro_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=ru .* age=5 colour=blue .*scene=celebrate"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  add_test(NAME sim_intro_en
+    COMMAND toy-sim --headless --storage "" --lang en --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_en.txt
+            --screenshot ${CMAKE_CURRENT_BINARY_DIR}/intro-en-end.png)
+  set_tests_properties(sim_intro_en PROPERTIES
+    PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=en child=\"Sam\" toy=\"Mister Fluffy\" age=6 colour=green animal=\"dogs\""
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
 endif()

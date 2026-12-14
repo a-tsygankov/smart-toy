@@ -16,7 +16,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Companion and parent app handoff](docs/handoffs/companion.md) | Prove durable memory, supervision and offline play |
 | [Architecture and thermals handoff](docs/handoffs/architecture.md) | XIAO ESP32S3 Sense toy, Ubuntu house brain, optional Pi house, capsule thermals, charging, checked parts and cost estimate |
 | [Architecture decisions](docs/adr/README.md) | Hardware abstraction layer so the same toy logic runs on ESP32 or Arm Linux (ADR 0001), and the desktop hardware simulator (ADR 0002) |
-| [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker |
+| [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker, and the RU/EN introduction scenario (name, toy nickname, age, favourite colour, favourite animal) |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
 
 ## Implementation

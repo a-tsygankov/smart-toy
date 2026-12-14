@@ -1,0 +1,62 @@
+// The core's view of the brain (ADR 0001, option D).
+//
+// Behaviour (dialogue, scenarios, memory, ASR/TTS) lives in the brain, not in
+// the core. The core only hands over finished turns and plays the replies it
+// gets back. Each call here maps onto one P01 message, so the same core can
+// talk to an in-process brain today and to a brain over WebSocket later:
+//
+//   begin()     -> hello            (the toy woke up and is ready to talk)
+//   turn()      -> turn.begin / audio frames / turn.end
+//   noAnswer()  -> event "no_answer" (the child did not answer a question)
+//   stopped()   -> stop             (physical stop: drop pending replies)
+//   poll()      <- reply.start / reply.audio / reply.end (+ display scene)
+//
+// Implementations must not block: poll() returns false until a reply is ready.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace toy::core {
+
+// What the display shows besides the eyes. The core draws it for any panel
+// size and shape; the brain only says what, never where.
+enum class SceneKind : uint8_t {
+    Eyes,       // just the eyes
+    Caption,    // eyes plus a big word (a name)
+    Number,     // eyes plus a big number and that many dots (age)
+    Colour,     // the whole panel in a colour, with its name
+    Celebrate,  // confetti and a caption
+};
+
+const char* toString(SceneKind k);
+
+struct DisplayScene {
+    SceneKind kind = SceneKind::Eyes;
+    std::string text;  // UTF-8 caption, may be empty
+    int number = 0;
+    uint32_t rgb = 0;  // 0xRRGGBB for Colour
+};
+
+struct BrainReply {
+    std::vector<int16_t> pcm;  // speech at the core's sample rate; may be empty
+    std::string caption;       // the words being said (subtitles, logs)
+    DisplayScene scene;
+    bool expectAnswer = false;  // the toy asked a question and waits for a squeeze
+    bool hasAccent = false;     // tint the eyes (the child's favourite colour)
+    uint32_t accentRgb = 0;
+};
+
+class BrainLink {
+public:
+    virtual ~BrainLink() = default;
+    virtual const char* name() const = 0;
+    virtual void begin() = 0;
+    virtual void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) = 0;
+    virtual void noAnswer() = 0;
+    virtual void stopped() = 0;
+    virtual bool poll(BrainReply& out) = 0;
+};
+
+}  // namespace toy::core
