@@ -47,6 +47,7 @@ struct CoreStatus {
     uint32_t turns = 0;            // persisted turn counter
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
+    float mouthOpen = 0.0f;        // 0..1, how open the drawn mouth is
     bool awaitingAnswer = false;   // the toy asked something and waits for a squeeze
     uint32_t replies = 0;          // replies received from the brain
     std::string caption;           // what the toy said last
@@ -104,6 +105,8 @@ private:
     uint64_t nextBlinkMs_ = 0;
     uint64_t mutedFlashUntilMs_ = 0;
     float speechLevel_ = 0.0f;
+    float speechBrightness_ = 0.5f;  // 0 dark/round .. 1 bright/wide sound
+    float mouthOpen_ = 0.0f;
     bool begun_ = false;
 };
 

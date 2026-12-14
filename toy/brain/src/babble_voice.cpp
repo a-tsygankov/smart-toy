@@ -51,6 +51,8 @@ std::vector<int16_t> BabbleVoice::synthesize(const std::string& text, uint32_t r
                 out.push_back(static_cast<int16_t>(10000.0 * env * v));
             }
             ++syllable;
+        } else if (c > ' ') {
+            silence(25);  // consonants: a short closure, so the mouth closes between syllables
         }
     }
     silence(60);

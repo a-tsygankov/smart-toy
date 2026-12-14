@@ -69,11 +69,14 @@ void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& inf
         areaH = d;
     }
     const float unit = std::min(areaW / 2.0f, areaH);
-    float rx = unit * 0.30f;
-    float ry = unit * 0.40f;
+    // With a mouth the eyes are a little smaller and sit higher.
+    float rx = unit * (pose.mouth ? 0.26f : 0.30f);
+    float ry = unit * (pose.mouth ? 0.32f : 0.40f);
     const float spacing = std::min(areaW * 0.25f, unit * 0.58f);
     const float cx = w / 2.0f;
-    float cy = h / 2.0f + pose.shiftY * h;
+    const float faceY = h / 2.0f + pose.shiftY * h;
+    float cy = faceY - (pose.mouth ? unit * 0.12f : 0.0f);
+    const float mouthY = faceY + unit * 0.42f;
 
     uint16_t white = rgb565(235, 240, 250);
     uint16_t iris = rgb565(40, 90, 200);
@@ -90,7 +93,7 @@ void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& inf
             lookY = std::min(lookY, -0.35f);
             break;
         case Expression::Talking:
-            cy -= unit * 0.06f * pose.level;
+            cy -= unit * (pose.mouth ? 0.03f : 0.06f) * pose.level;
             ry *= 1.0f - 0.12f * pose.level;
             break;
         case Expression::Muted:
@@ -136,7 +139,50 @@ void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& inf
 
     if (pose.expression == Expression::Muted) {
         const uint16_t red = rgb565(220, 40, 40);
-        c.fillEllipse(cx, cy + unit * 0.45f, unit * 0.07f, unit * 0.07f, red);
+        c.fillEllipse(cx, pose.mouth ? mouthY : cy + unit * 0.45f, unit * 0.07f, unit * 0.07f, red);
+        return;
+    }
+    if (!pose.mouth) return;
+
+    const uint16_t inside = rgb565(95, 20, 35);
+    const uint16_t tongue = rgb565(240, 110, 135);
+    const float line = std::max(1.5f, unit * 0.025f);
+    switch (pose.expression) {
+        case Expression::Talking: {
+            const float open = std::clamp(pose.mouthOpen, 0.0f, 1.0f);
+            const float wide = std::clamp(pose.mouthWide, 0.0f, 1.0f);
+            const float mrx = unit * (0.11f + 0.10f * wide + 0.04f * open);
+            const float mry = unit * (0.015f + 0.19f * open);
+            if (mry < unit * 0.03f) {
+                // Lips together between syllables: a short smile.
+                c.fillEllipse(cx, mouthY, mrx, unit * 0.05f, white);
+                c.fillEllipse(cx, mouthY - unit * 0.03f, mrx + 1, unit * 0.045f, kBackground);
+                break;
+            }
+            c.fillEllipse(cx, mouthY, mrx + line, mry + line, white);
+            c.fillEllipse(cx, mouthY, mrx, mry, inside);
+            if (mry > unit * 0.06f) c.fillEllipse(cx, mouthY + mry * 0.55f, mrx * 0.55f, mry * 0.35f, tongue);
+            break;
+        }
+        case Expression::Listening:
+            // A small "o": all ears.
+            c.fillEllipse(cx, mouthY, unit * 0.06f, unit * 0.065f, white);
+            c.fillEllipse(cx, mouthY, unit * 0.06f - line, unit * 0.065f - line, inside);
+            break;
+        case Expression::Thinking:
+            // A flat, sideways "hmm".
+            c.fillRect(cx - unit * 0.02f, mouthY - line / 2, cx + unit * 0.13f, mouthY + line / 2, white);
+            break;
+        case Expression::Sleepy:
+        case Expression::Hot:
+            c.fillRect(cx - unit * 0.08f, mouthY - line / 2, cx + unit * 0.08f, mouthY + line / 2, white);
+            break;
+        case Expression::Neutral:
+        case Expression::Muted:
+            // A smile: a white ellipse with its top covered.
+            c.fillEllipse(cx, mouthY, unit * 0.18f, unit * 0.08f, white);
+            c.fillEllipse(cx, mouthY - unit * 0.035f, unit * 0.19f, unit * 0.07f, kBackground);
+            break;
     }
 }
 

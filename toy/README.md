@@ -60,6 +60,8 @@ By default the toy runs the **introduction scenario** (next section). `--brain p
 
 ### Introduction scenario
 
+The display shows a cartoon face: two eyes and a mouth. While the toy talks, the mouth follows its voice: it opens with the loudness of what is being heard and is wider for bright sounds ("и", "с") and rounder for dark ones ("о", "у"). It smiles when idle, makes a small "o" while listening and a sideways "hmm" while thinking.
+
 When the simulator starts, the toy introduces itself and gets to know the child, in Russian or English:
 
 1. It says hello and asks the child's name, shows the name on the display and asks if it heard right ("нет, Даша" corrects it).

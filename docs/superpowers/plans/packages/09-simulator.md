@@ -21,6 +21,7 @@ Acceptance: `cmake -S toy -B build/toy && cmake --build build/toy --config Relea
 ## Phase 1b · Local brain and the introduction scenario (PR "Build child introduction scenario")
 
 - [x] `BrainLink` seam in the core: `begin` / `turn` / `noAnswer` / `stopped` / `poll`, one call per P01 message. Thinking mode, answer timeout, replies with speech, caption, display scene and eye accent colour. Parrot stays the no-brain fallback.
+- [x] Cartoon face: a mouth that articulates with the reply audio (loudness opens it, zero-crossing rate makes it wide or round), plus idle, listening and thinking mouths.
 - [x] Display scenes drawn by the core for any panel: caption (name), number with candles (age), full-panel colour, confetti; Latin + Cyrillic bitmap font.
 - [x] `toy/brain`: RU/EN rule-based understanding, child profile, introduction scenario with confirmation, correction, recall, resume, re-prompt, restart and language switch. No HAL or core dependency.
 - [x] `toy/bridge`: the scenario behind `BrainLink` with `Recognizer` and `Voice` interfaces; profile in HAL `Storage`.

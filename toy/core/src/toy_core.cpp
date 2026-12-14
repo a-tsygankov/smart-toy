@@ -239,8 +239,17 @@ void ToyCore::pumpSpeaker(uint64_t now) {
     if (win > 0 && heardPos < playback_.size()) {
         const size_t start = heardPos >= win ? heardPos - win : 0;
         int32_t peak = 0;
-        for (size_t i = start; i < heardPos; ++i) peak = std::max<int32_t>(peak, std::abs(playback_[i]));
-        speechLevel_ = std::min(1.0f, peak / 12000.0f);
+        int crossings = 0;
+        for (size_t i = start; i < heardPos; ++i) {
+            peak = std::max<int32_t>(peak, std::abs(playback_[i]));
+            if (i > start && ((playback_[i] >= 0) != (playback_[i - 1] >= 0))) ++crossings;
+        }
+        speechLevel_ = std::min(1.0f, peak / 9000.0f);
+        // Zero-crossing rate as a cheap brightness cue: "ee"/"s" are wide, "o"/"u" round.
+        if (heardPos > start) {
+            const float zcr = static_cast<float>(crossings) * sampleRate_ / (2.0f * (heardPos - start));  // ~Hz
+            speechBrightness_ = std::clamp((zcr - 150.0f) / 1200.0f, 0.0f, 1.0f);
+        }
     }
     if (playPos_ >= playback_.size() && b_.speaker.pending() == 0) {
         b_.speaker.stop();
@@ -305,6 +314,7 @@ void ToyCore::drawEyes(uint64_t now) {
     } else if (status_.mode == Mode::Speaking) {
         pose.expression = Expression::Talking;
         pose.level = speechLevel_;
+        pose.mouthWide = speechBrightness_;
     } else if (status_.mode == Mode::Thinking) {
         pose.expression = Expression::Thinking;
         pose.lookX = 0.5f * std::sin(static_cast<float>(now % 100000) / 300.0f);
@@ -334,6 +344,12 @@ void ToyCore::drawEyes(uint64_t now) {
         pose.customIris = true;
         pose.iris = accent_;
     }
+    // The mouth follows the voice: opens fast, closes a little slower.
+    const float target = status_.mode == Mode::Speaking ? speechLevel_ : 0.0f;
+    mouthOpen_ += (target - mouthOpen_) * (target > mouthOpen_ ? 0.7f : 0.45f);
+    if (mouthOpen_ < 0.01f) mouthOpen_ = 0.0f;
+    pose.mouthOpen = mouthOpen_;
+    status_.mouthOpen = mouthOpen_;
     status_.expression = pose.expression;
     renderer_.render(frame_, info, pose);
     if (!resting)

@@ -89,11 +89,7 @@ uint32_t hash32(uint32_t x) {
 }  // namespace
 
 float SceneRenderer::eyeShift(const DisplayScene& scene) {
-    switch (scene.kind) {
-        case SceneKind::Eyes: return 0.0f;
-        case SceneKind::Number: return -0.02f;
-        default: return -0.09f;
-    }
+    return scene.kind == SceneKind::Eyes ? 0.0f : -0.06f;
 }
 
 void SceneRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& info, const DisplayScene& scene,
@@ -106,20 +102,20 @@ void SceneRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& info
     switch (scene.kind) {
         case SceneKind::Eyes: break;
         case SceneKind::Caption:
-            p.centred(static_cast<int>(h * 0.70f), scene.text, white, black);
+            p.centred(static_cast<int>(h * 0.74f), scene.text, white, black);
             break;
         case SceneKind::Colour: {
             const bool light = luminance(scene.rgb) > 150;
-            p.centred(static_cast<int>(h * 0.70f), scene.text, light ? black : white, light ? white : black);
+            p.centred(static_cast<int>(h * 0.74f), scene.text, light ? black : white, light ? white : black);
             break;
         }
         case SceneKind::Number: {
             // The number under the eyes, and that many dots (candles) above them.
             const std::string num = std::to_string(scene.number);
-            p.centred(static_cast<int>(h * 0.72f), scene.text.empty() ? num : num + " " + scene.text, white, black, 1);
+            p.centred(static_cast<int>(h * 0.74f), scene.text.empty() ? num : num + " " + scene.text, white, black, 1);
             const int n = std::clamp(scene.number, 0, 12);
             if (n > 0) {
-                const float y = h * 0.17f;
+                const float y = h * 0.15f;
                 const float span = std::min<float>(static_cast<float>(p.rowWidth(static_cast<int>(y))), w * 0.8f);
                 const float step = std::min(span / n, h * 0.07f);
                 const float rad = step * 0.36f;
@@ -145,18 +141,18 @@ void SceneRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& info
                 const float y = std::fmod((r >> 20) % 1000 / 1000.0f * h + nowMs * speed, static_cast<float>(h));
                 const float rad = std::max(2.0f, h * (0.010f + ((r >> 5) % 10) / 1000.0f));
                 // Keep the confetti off the eyes.
-                if (y > h * 0.22f && y < h * 0.66f && std::fabs(x - w / 2.0f) < w * 0.36f) continue;
+                if (y > h * 0.18f && y < h * 0.74f && std::fabs(x - w / 2.0f) < w * 0.36f) continue;
                 p.disc(x, y, rad, colours[i % 6]);
             }
-            p.centred(static_cast<int>(h * 0.70f), scene.text, white, black);
+            p.centred(static_cast<int>(h * 0.74f), scene.text, white, black);
             break;
         }
     }
 
-    // Waiting for the child's answer: a small pulsing dot under the eyes.
+    // Waiting for the child's answer: a small pulsing dot above the eyes.
     if (asking && scene.kind == SceneKind::Eyes) {
         const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(nowMs) / 250.0f);
-        p.disc(w / 2.0f, h * 0.80f, h * (0.022f + 0.012f * pulse), accent);
+        p.disc(w / 2.0f, h * 0.13f, h * (0.018f + 0.010f * pulse), accent);
     }
 }
 

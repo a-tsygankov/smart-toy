@@ -1,5 +1,6 @@
 // Tests of the local brain: RU/EN understanding, the introduction scenario,
 // the profile, and the scenario running through the core on the sim board.
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -281,6 +282,23 @@ void testThroughCore() {
 
     run(10);
     CHECK(core.status().mode == core::Mode::Speaking);  // the toy opens the conversation
+    // The mouth articulates: it opens and closes many times during the greeting.
+    float maxOpen = 0.0f;
+    int openings = 0;
+    bool wasOpen = false;
+    for (int i = 0; i < 6000 && core.status().mode == core::Mode::Speaking; ++i) {
+        run(5);
+        const float m = core.status().mouthOpen;
+        maxOpen = std::max(maxOpen, m);
+        const bool open = m > 0.3f;
+        if (open && !wasOpen) ++openings;
+        wasOpen = open;
+    }
+    CHECK(maxOpen > 0.6f);
+    std::printf("  mouth: max %.2f, %d openings\n", maxOpen, openings);
+    CHECK(openings > 20);
+    run(200);
+    CHECK(core.status().mouthOpen == 0.0f);  // closed once the toy is quiet
     untilIdle();
     CHECK(core.status().awaitingAnswer);
     CHECK(played > 16000);  // seconds of speech
