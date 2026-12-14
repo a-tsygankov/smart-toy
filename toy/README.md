@@ -22,8 +22,16 @@ cd C:\Workspaces\smart-toy
 cmake -S toy -B build\toy
 cmake --build build\toy --config Release
 ctest --test-dir build\toy -C Release --output-on-failure
+powershell -ExecutionPolicy Bypass -File toy\tools\get-stt.ps1   # once: speech recognition, ~520 MB
 build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
 ```
+
+Run `toy-sim` from the repository root so it finds `.toy-sim\stt` (or pass `--stt-dir`).
+
+**If the build fails on Windows:**
+
+- *No C++ compiler in Visual Studio 2022.* Add the "Desktop development with C++" workload, or use another installed toolset, for example the VS 2019 Build Tools: `cmake -S toy -B build\toy -G "Visual Studio 16 2019" -A x64`.
+- *SDL2 download fails with a certificate error.* Some CMake builds (for example the MinGW/WinLibs one on `PATH`) cannot verify HTTPS. Do not turn off TLS checks. Download `https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-2.30.10.tar.gz` with PowerShell (`Invoke-WebRequest`), unpack it (`tar -xzf`) into `build\deps`, and add `-DFETCHCONTENT_SOURCE_DIR_SDL2=C:/Workspaces/smart-toy/build/deps/SDL2-2.30.10` to the first `cmake` command.
 
 ## Build on Linux or WSL2
 
@@ -32,6 +40,7 @@ sudo apt install build-essential cmake libsdl2-dev   # or let CMake download SDL
 cmake -S toy -B build/toy -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
 ctest --test-dir build/toy --output-on-failure
+toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB
 ./build/toy/toy-sim --preset gc9a01
 ```
 
