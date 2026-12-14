@@ -32,8 +32,28 @@
 
 using namespace toy;
 
+#ifdef _WIN32
+namespace {
+// The log is UTF-8 (Russian lines); the console's default OEM code page shows
+// it as garbage. Switch to UTF-8 while toy-sim runs and put it back after.
+struct Utf8Console {
+    UINT out = GetConsoleOutputCP();
+    UINT in = GetConsoleCP();
+    Utf8Console() {
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleCP(CP_UTF8);
+    }
+    ~Utf8Console() {
+        SetConsoleOutputCP(out);
+        SetConsoleCP(in);
+    }
+};
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
+    static Utf8Console utf8Console;
     // argv comes in the ANSI code page; take the UTF-8 command line so
     // Cyrillic (--say "Привет", paths) survives.
     std::vector<std::string> utf8Args;
