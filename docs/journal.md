@@ -62,3 +62,14 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Context.** The toy board may move from the ESP32-S3 to a Raspberry Pi or other Arm Linux board for performance. Toy logic must be reusable across boards.
 - **Decision (accepted, option D).** [ADR 0001](adr/0001-hardware-abstraction-layer.md): a portable C++ toy core (state machine, turn queue, P01 client, offline reflexes) over small HAL interfaces with `esp32`, `linux` and `host` backends, and all behaviour (dialogue, games, memory, speech) behind the P01 protocol so it can run on the house or on a Linux board inside the toy. Options compared: C++ HAL alone, protocol boundary alone, a cross-platform script runtime (Moddable XS or WAMR), and the layered design.
 - **Pending.** Loopback P01 latency and reflex latency on a Linux backend.
+
+## December 14, 2026 · Russian and English speech engines
+
+- **Question.** Which compact offline STT, TTS and wake-word engines handle both Russian and English on the simulator (Windows/Linux), the ESP32-S3 and Arm Linux boards?
+- **Method.** Model cards, release notes and sherpa-onnx pages only; no new measurements. Published in [speech engines RU/EN](research/speech-engines-ru-en.md).
+- **Findings.**
+  - New since the November software research: GigaAM v3 (Russian, MIT), T-one (Russian streaming, Apache-2.0), Parakeet TDT 0.6B v3 (25 languages incl. RU and EN, CC-BY-4.0), a streaming Zipformer Vosk RU model, Supertonic 3 (31 languages, OpenRAIL-M), Kokoro-ru and Silero v5 (Russian only).
+  - Moonshine, Oído, Pocket TTS, tiny-voca and Picovoice Cheetah have no Russian.
+  - On the ESP32-S3 only the wake word is available in Russian (ESP-SR WakeNet10 `wn10_ru_privetesp`, or a custom microWakeWord model). ESP-SR MultiNet commands are Chinese/English only.
+- **Provisional decision.** Use sherpa-onnx as the single speech runtime behind the brain's `Stt`/`Tts` interfaces on the simulator, the house and any Arm board. The ESP32 stays a thin client for speech.
+- **Pending.** WER and latency of Parakeet v3, GigaAM v3, T-one and Vosk streaming RU on toy-distance recordings in the simulator; a blind listening test of Supertonic 3, Kokoro, Piper, Vosk-TTS and Silero v5; Silero v5 and Kitten TTS licence terms; Oído weight licence at the pinned commit.
