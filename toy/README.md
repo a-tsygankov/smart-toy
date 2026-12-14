@@ -30,6 +30,8 @@ build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
 
 Run `toy-sim` from the repository root so it finds `.toy-sim\stt` (or pass `--stt-dir`).
 
+To start it with everything on (saved profile and memories, microphone, LLM keys from `setup-secrets.local.ps1`, the saved voice), use `powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1`. It runs the newest built `toy-sim.exe` from the repository root; `-Voice piper-denis`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
+
 **If the build fails on Windows:**
 
 - *No C++ compiler in Visual Studio 2022.* Add the "Desktop development with C++" workload, or use another installed toolset, for example the VS 2019 Build Tools: `cmake -S toy -B build\toy -G "Visual Studio 16 2019" -A x64`.
