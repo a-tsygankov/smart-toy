@@ -498,6 +498,32 @@ void testScenarioWithUnderstanding() {
     CHECK(s.profile().childName.empty());
 }
 
+// Seen on the owner's PC: at "Тебя зовут Андрюша? Правильно?" the child
+// named the toy instead; the rules must not take "Давай" as a new name.
+void testToyNamedDuringNameConfirmation() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    auto u = said(Intent::Answer);
+    u.childName = "Андрюша";
+    s.answer("Меня зовут Андрюша.", &u);
+    CHECK(s.step() == Step::ConfirmName);
+    u = said(Intent::Answer);
+    u.toyName = "Красавчик";
+    brain::Reply r = s.answer("Давай будем называть тебя, красавчик.", &u);
+    CHECK(s.step() == Step::ConfirmToyName);
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    CHECK(contains(r.say, "Меня зовут Красавчик, правильно?"));
+    CHECK(!contains(r.say, "Давай?"));
+    // Without the LLM the rules still read a correction ("нет, Даша").
+    brain::IntroductionScenario offline(store, Lang::Ru);
+    offline.reset();
+    offline.start();
+    offline.answer("Меня зовут Маша");
+    offline.answer("нет, Даша");
+    CHECK(offline.step() == Step::ConfirmName);
+}
+
 void testLinkUsesUnderstander() {
     brain::MemoryProfileStore store;
     brain::IntroductionScenario s(store, Lang::En);
@@ -573,6 +599,7 @@ int main() {
         {"chain fallback", testChainFallback},
         {"chain edge cases", testChainEdgeCases},
         {"scenario with understanding", testScenarioWithUnderstanding},
+        {"toy named during name confirmation", testToyNamedDuringNameConfirmation},
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},
     };

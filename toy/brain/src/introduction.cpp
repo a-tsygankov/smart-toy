@@ -242,6 +242,11 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
     // With an LLM: what it says the child meant, and its short reaction.
     const std::string react = u ? u->reaction : "";
     const bool offTopic = u && (u->intent == Intent::Chat || u->intent == Intent::Unclear);
+    // When the LLM found some fact, it has read the whole turn: the rules must
+    // not guess another one from the same words ("Давай будем называть тебя
+    // Красавчик" is the toy's name, not a child called "Давай").
+    const bool llmGaveFacts = u && (!u->childName.empty() || !u->toyName.empty() || u->age ||
+                                    !u->colourId.empty() || !u->animal.empty());
     auto yesNo = [&]() {
         if (u && u->intent == Intent::Yes) return YesNo::Yes;
         if (u && u->intent == Intent::No) return YesNo::No;
@@ -251,7 +256,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
     // child was talking about something else.
     auto fact = [&](const std::string& fromLlm, auto rules) -> std::string {
         if (!fromLlm.empty()) return fromLlm;
-        if (offTopic) return "";
+        if (offTopic || llmGaveFacts) return "";
         return rules();
     };
 
@@ -285,6 +290,17 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             return goTo(Step::ConfirmName, "", {SceneKind::Caption, name, 0, 0});
         }
         case Step::ConfirmName: {
+            // The child skipped the confirmation and already named the toy:
+            // no objection, so keep the name and confirm the nickname.
+            if (u && !u->toyName.empty() && u->childName.empty() && u->intent != Intent::No) {
+                profile_.childName = pending_;
+                pending_ = u->toyName;
+                save();
+                return goTo(Step::ConfirmToyName,
+                            t("Очень приятно, " + profile_.childName + "! " + pending_ + "! Какое красивое имя! ",
+                              "Nice to meet you, " + profile_.childName + "! " + pending_ + "! What a lovely name! "),
+                            {SceneKind::Caption, pending_, 0, 0});
+            }
             const YesNo yn = yesNo();
             const std::string other = fact(u ? u->childName : "", [&] { return parseName(text); });
             if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
@@ -339,7 +355,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         }
         case Step::AskAge: {
             std::optional<int> age = u ? u->age : std::nullopt;
-            if (!age && !offTopic) age = parseAge(text);
+            if (!age && !offTopic && !llmGaveFacts) age = parseAge(text);
             if (!age) return askAgain("Скажи цифру. ", "Tell me a number. ", react);
             if (*age < 1 || *age > 14)
                 return askAgain(*age < 1 ? "Правда? " : "Ого, так много? ", *age < 1 ? "Really? " : "Wow, that many? ");
@@ -353,7 +369,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         }
         case Step::AskColour: {
             const Colour* c = u ? findColour(u->colourId) : nullptr;
-            if (!c && !offTopic) c = parseColour(text);
+            if (!c && !offTopic && !llmGaveFacts) c = parseColour(text);
             if (!c) return askAgain("Такой цвет я пока не знаю. ", "I don't know that colour yet. ", react);
             profile_.colourId = c->id;
             save();
