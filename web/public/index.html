@@ -60,6 +60,23 @@
       <label>Better line <input id="better" maxlength="200"></label>
       <div class="row"><button type="submit">Save mark</button><button type="button" id="markCancel">Cancel</button></div>
     </form>
+    <div class="row"><button type="button" id="commentOpen" title="Tell us about a problem or an idea; the toy's state, face, log and last LLM calls go with it">Comment or report a problem</button></div>
+    <form id="commentForm" class="mark" hidden>
+      <h3>Comment</h3>
+      <p id="commentLine" class="quote"></p>
+      <label>About
+        <select id="commentTopic">
+          <option value="behaviour">What the toy said or did</option>
+          <option value="bug">Something broke</option>
+          <option value="speech">Hearing or voice</option>
+          <option value="ui">This page</option>
+          <option value="idea">An idea</option>
+        </select>
+      </label>
+      <label>What happened, and what you expected <textarea id="commentText" rows="4" maxlength="2000" required></textarea></label>
+      <p class="dim">Sent with the toy's state, its face, the conversation so far and its last LLM requests and answers.</p>
+      <div class="row"><button type="submit">Send</button><button type="button" id="commentCancel">Cancel</button></div>
+    </form>
     <h2>What the toy knows about you</h2>
     <dl id="profile" class="profile"></dl>
     <label>Age band

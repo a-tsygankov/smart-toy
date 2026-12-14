@@ -12,6 +12,26 @@ let M = null; // the WebAssembly module
 let voiceMode = localStorage.getItem("toy.voice") || "browser";
 let lang = "ru";
 let lastToyLine = "";
+let lastToyShot = "";   // the toy's face when it said lastToyLine (PNG data URL)
+let buildSha = "";
+
+// The last lines of conversation and diagnostics, sent with a reviewer's
+// comment so the daily analysis sees what led up to it.
+const TRAIL_MAX = 120;
+const trail = [];
+function remember(who, text) {
+  trail.push({ t: new Date().toISOString(), who, text: String(text).slice(0, 2000) });
+  if (trail.length > TRAIL_MAX) trail.shift();
+}
+for (const level of ["warn", "error"]) {
+  const orig = console[level].bind(console);
+  console[level] = (...args) => {
+    remember("console." + level, args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    orig(...args);
+  };
+}
+addEventListener("error", (e) => remember("page.error", e.message + " @ " + e.filename + ":" + e.lineno));
+addEventListener("unhandledrejection", (e) => remember("page.error", String(e.reason && (e.reason.stack || e.reason))));
 
 // ------------------------------------------------------------------ helpers
 function b64ToBytes(s) {
@@ -157,6 +177,8 @@ function addLine(who, text) {
   li.append(w, t);
   if (who === "toy") {
     lastToyLine = text;
+    // The face a moment after the line starts, when the mood has settled.
+    setTimeout(() => { if (lastToyLine === text) lastToyShot = snapshot(); }, 250);
     for (const b of log.querySelectorAll("button.markbtn")) b.remove();
     const b = document.createElement("button");
     b.className = "markbtn";
@@ -172,9 +194,9 @@ function addLine(who, text) {
 function handleEvents() {
   const events = JSON.parse(takeString(M._toy_take_events()));
   for (const e of events) {
-    if (e.type === "log") addLine(e.a, e.b);
+    if (e.type === "log") { remember(e.a, e.b); addLine(e.a, e.b); }
     else if (e.type === "say") { $("caption").textContent = e.a; lang = e.b || lang; sayLine(e.a, e.b); }
-    else if (e.type === "hush") hush();
+    else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") queueWrite(e.a, b64ToBytes(e.b));
     else if (e.type === "remove") queueWrite(e.a, null);
   }
@@ -271,6 +293,66 @@ $("mark").onsubmit = (e) => {
   $("mark").hidden = true;
   addLine("llm", "(" + msg + ")");
   $("hearing").textContent = msg;
+  if (msg.startsWith("Marked")) {
+    sendComment({ kind: "mark", category: $("reason").value, text: $("note").value, better: $("better").value })
+      .catch((err) => console.warn("comment not saved", err));
+  }
+};
+
+// ------------------------------------------------------------------ comments
+// Everything the daily analysis needs to judge a comment: the toy's state,
+// its face, the conversation and diagnostics, and the last LLM exchanges.
+function snapshot() {
+  // JPEG keeps a 240×240 face near 15 KB, small enough to read back from D1.
+  try { return canvas.toDataURL("image/jpeg", 0.85); } catch { return ""; }
+}
+function toyContext() {
+  const status = M ? JSON.parse(takeString(M._toy_status())) : {};
+  let llm = [];
+  try { if (M) llm = JSON.parse(takeString(M._toy_llm_trace())); } catch (e) { llm = [{ error: String(e) }]; }
+  return {
+    state: {
+      ...status,
+      voiceMode,
+      bandOverride: $("band").value,
+      build: buildSha,
+      userAgent: navigator.userAgent,
+      speechRecognition: Boolean(Recognition),
+      url: location.pathname + location.search,
+      at: new Date().toISOString(),
+    },
+    log: trail.slice(),
+    llm,
+    screenshotNow: snapshot(),
+  };
+}
+async function sendComment(fields) {
+  const ctx = toyContext();
+  const body = { ...fields, ...ctx, line: lastToyLine, source: ctx.state.lastSource || "", screenshot: lastToyShot };
+  const r = await api("/api/comments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return (await r.json()).id;
+}
+
+$("commentOpen").onclick = () => {
+  $("commentLine").textContent = lastToyLine ? "Last line: “" + lastToyLine + "”" : "";
+  $("commentText").value = "";
+  $("commentForm").hidden = false;
+  $("commentText").focus();
+};
+$("commentCancel").onclick = () => { $("commentForm").hidden = true; };
+$("commentForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("commentText").value.trim();
+  if (!text) return;
+  $("commentForm").hidden = true;
+  try {
+    const id = await sendComment({ kind: "comment", category: $("commentTopic").value, text });
+    $("hearing").textContent = "Comment #" + id + " saved with the toy's state, face, log and last LLM calls. Thank you!";
+  } catch (err) {
+    console.warn("comment not saved", err);
+    $("hearing").textContent = "The comment could not be saved: " + err.message;
+  }
 };
 
 const REASONS = { too_hard: "too hard", too_easy: "too easy", scary: "scary", rude: "rude", not_funny: "not funny",
@@ -313,6 +395,7 @@ async function main() {
   };
   const me = await (await api("/api/me")).json();
   $("who").textContent = "Signed in as " + me.user;
+  buildSha = me.build || "";
   const blobs = await (await api("/api/storage")).json();
 
   if (!window.crossOriginIsolated) {

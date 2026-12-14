@@ -149,10 +149,47 @@ private:
     std::map<std::string, std::vector<uint8_t>> mem_;
 };
 
+// The last few LLM exchanges, kept so a reviewer's comment can carry the exact
+// request (prompt) and response behind a questionable line. No keys pass
+// through here: the Worker adds them.
+struct LlmExchange {
+    std::string at;  // ISO time the request started
+    std::string method, url, request, response, error;
+    int status = 0;
+    long ms = 0;
+};
+
+std::string isoNow() {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t t = std::chrono::system_clock::to_time_t(now);
+    const long msPart = static_cast<long>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+    std::tm tm{};
+    gmtime_r(&t, &tm);
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%S", &tm);
+    char out[40];
+    std::snprintf(out, sizeof out, "%s.%03ldZ", buf, msPart);
+    return out;
+}
+
+std::string clip(const std::string& s, size_t max) {
+    return s.size() <= max ? s : s.substr(0, max) + "…[" + std::to_string(s.size() - max) + " more bytes]";
+}
+
 class WebHttpClient : public brain::HttpClient {
 public:
+    static constexpr size_t kKeep = 8;
+    static constexpr size_t kMaxBody = 12 * 1024;
+
     brain::HttpResponse request(const std::string& method, const std::string& url, const Headers&,
                                 const std::string& body, int timeoutMs) override {
+        LlmExchange x;
+        x.at = isoNow();
+        x.method = method;
+        x.url = url;
+        x.request = clip(body, kMaxBody);
+        const auto t0 = std::chrono::steady_clock::now();
         char* out = nullptr;
         brain::HttpResponse r;
         r.status = web_http_sync(method.c_str(), url.c_str(), body.empty() ? nullptr : body.c_str(), timeoutMs, &out);
@@ -161,8 +198,38 @@ public:
             else r.body = out;
             std::free(out);
         }
+        x.ms = static_cast<long>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+        x.status = r.status;
+        x.response = clip(r.body, kMaxBody);
+        x.error = r.error;
+        // Model lists (GET) are noise for a reviewer's comment.
+        if (method != "GET") {
+            std::lock_guard<std::mutex> lock(mutex_);
+            trace_.push_back(std::move(x));
+            if (trace_.size() > kKeep) trace_.erase(trace_.begin());
+        }
         return r;
     }
+
+    // Newest last, as a JSON array.
+    std::string traceJson() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::string o = "[";
+        for (size_t i = 0; i < trace_.size(); ++i) {
+            const auto& x = trace_[i];
+            if (i) o += ",";
+            o += "{\"at\":\"" + x.at + "\",\"method\":\"" + jsonEscape(x.method) + "\",\"url\":\"" +
+                 jsonEscape(x.url) + "\",\"status\":" + std::to_string(x.status) + ",\"ms\":" + std::to_string(x.ms) +
+                 ",\"request\":\"" + jsonEscape(x.request) + "\",\"response\":\"" + jsonEscape(x.response) +
+                 "\",\"error\":\"" + jsonEscape(x.error) + "\"}";
+        }
+        return o + "]";
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::vector<LlmExchange> trace_;
 };
 
 // The voice: the browser speaks the line (speechSynthesis) and the toy gets a
@@ -407,7 +474,8 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
             jsonEscape(p.animal) + "\",\"memories\":" + std::to_string(p.memories.size()) + ",\"band\":\"" +
             brain::toString(t.scenario.band()) + "\",\"marks\":" + std::to_string(t.feedback.notes().size()) +
             ",\"muted\":" + (c.muted ? "true" : "false") + ",\"turns\":" + std::to_string(c.turns) +
-            ",\"lastSaid\":\"" + jsonEscape(t.link.lastSaid().text) + "\"}";
+            ",\"lastSaid\":\"" + jsonEscape(t.link.lastSaid().text) + "\",\"lastSource\":\"" +
+            jsonEscape(t.link.lastSaid().source) + "\"}";
     }
     char* p = static_cast<char*>(std::malloc(s.size() + 1));
     std::memcpy(p, s.c_str(), s.size() + 1);
@@ -436,6 +504,15 @@ EMSCRIPTEN_KEEPALIVE char* toy_mark(const char* reason, const char* note, const 
     }
     char* p = static_cast<char*>(std::malloc(msg.size() + 1));
     std::memcpy(p, msg.c_str(), msg.size() + 1);
+    return p;
+}
+
+// The last LLM exchanges (request and response bodies), newest last, for a
+// reviewer's comment.
+EMSCRIPTEN_KEEPALIVE char* toy_llm_trace() {
+    const std::string s = gToy ? gToy->http.traceJson() : "[]";
+    char* p = static_cast<char*>(std::malloc(s.size() + 1));
+    std::memcpy(p, s.c_str(), s.size() + 1);
     return p;
 }
 

@@ -22,6 +22,10 @@ export interface Env {
 	GROQ_API_KEY?: string;
 	GEMINI_API_KEY?: string;
 	OPENROUTER_API_KEY?: string;
+	// Bearer token for GET /api/comments/export (the daily feedback analysis).
+	FEEDBACK_EXPORT_TOKEN?: string;
+	// The git commit this Worker was deployed from (set by the deploy workflow).
+	BUILD_SHA?: string;
 }
 
 const COOKIE = "toy_session";
@@ -271,6 +275,99 @@ async function llmProxy(env: Env, req: Request, user: string): Promise<Response>
 	return isolate(out);
 }
 
+// ------------------------------------------------------------------ comments
+
+const MAX_COMMENT = 900 * 1024; // the whole JSON body, screenshots included
+const MAX_SHOT = 300 * 1024;
+const KINDS = new Set(["mark", "comment"]);
+
+function str(v: unknown, max: number): string {
+	return typeof v === "string" ? v.slice(0, max) : "";
+}
+
+function jsonField(v: unknown, max: number, fallback: string): string {
+	if (v === undefined || v === null) return fallback;
+	const s = JSON.stringify(v);
+	return s.length <= max ? s : JSON.stringify({ truncated: true, head: s.slice(0, max) });
+}
+
+function shot(v: unknown): string {
+	const s = str(v, MAX_SHOT + 1);
+	return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= MAX_SHOT ? s : "";
+}
+
+// A reviewer's comment (or a mark) with the context the page captured.
+export async function saveComment(env: Env, user: string, req: Request): Promise<Response> {
+	const raw = await req.text();
+	if (raw.length > MAX_COMMENT) return json({ error: "too big" }, 413);
+	let b: Record<string, unknown>;
+	try {
+		b = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const kind = str(b.kind, 16);
+	if (!KINDS.has(kind)) return json({ error: "unknown kind" }, 400);
+	const text = str(b.text, 2000);
+	if (kind === "comment" && !text.trim()) return json({ error: "empty comment" }, 400);
+	const row = await env.DB.prepare(
+		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+	)
+		.bind(
+			new Date().toISOString(),
+			user,
+			kind,
+			str(b.category, 32),
+			text,
+			str(b.better, 400),
+			str(b.line, 1000),
+			str(b.source, 120),
+			env.BUILD_SHA ?? "",
+			jsonField(b.state, 8 * 1024, "{}"),
+			jsonField(b.log, 32 * 1024, "[]"),
+			jsonField(b.llm, 160 * 1024, "[]"),
+			shot(b.screenshot),
+			shot(b.screenshotNow),
+		)
+		.first<{ id: number }>();
+	return json({ ok: true, id: row?.id });
+}
+
+// New comments for the daily analysis: GET /api/comments/export?after=<id>&limit=50&screenshots=0
+// with "Authorization: Bearer <FEEDBACK_EXPORT_TOKEN>". Oldest first; pass the
+// last id back as after= to page.
+export async function exportComments(env: Env, req: Request): Promise<Response> {
+	const auth = req.headers.get("authorization") ?? "";
+	const want = env.FEEDBACK_EXPORT_TOKEN ? `Bearer ${env.FEEDBACK_EXPORT_TOKEN}` : "";
+	if (!want || !timingSafeEqual(await hmac("cmp", auth), await hmac("cmp", want))) {
+		return json({ error: "export token required" }, 401);
+	}
+	const q = new URL(req.url).searchParams;
+	const after = Math.max(0, Number(q.get("after") ?? "0") || 0);
+	const limit = Math.min(200, Math.max(1, Number(q.get("limit") ?? "50") || 50));
+	const shots = q.get("screenshots") !== "0";
+	const cols = shots ? "*" : "id, created_at, user, kind, category, text, better, line, source, build, state, log, llm";
+	const rows = await env.DB.prepare(`SELECT ${cols} FROM comments WHERE id > ? ORDER BY id LIMIT ?`)
+		.bind(after, limit)
+		.all<Record<string, unknown>>();
+	const parse = (v: unknown) => {
+		try {
+			return JSON.parse(String(v));
+		} catch {
+			return v;
+		}
+	};
+	const comments: Record<string, unknown>[] = rows.results.map((r) => ({
+		...r,
+		state: parse(r.state),
+		log: parse(r.log),
+		llm: parse(r.llm),
+	}));
+	const last = comments.length ? Number(comments[comments.length - 1].id) : after;
+	return json({ after, last, more: comments.length === limit, comments });
+}
+
 // ------------------------------------------------------------------ router
 
 export default {
@@ -304,6 +401,9 @@ export default {
 			});
 		}
 
+		// Machine access for the daily analysis, outside the reviewers' sign-in.
+		if (path === "/api/comments/export" && req.method === "GET") return exportComments(env, req);
+
 		const user = await whoIs(env, req);
 		if (!user) {
 			if (path.startsWith("/api/")) return json({ error: "sign in first" }, 401);
@@ -311,7 +411,7 @@ export default {
 		}
 
 		if (path === "/api/me") {
-			return json({ user, providers: providersFor(env), access: Boolean(env.ACCESS_AUD) });
+			return json({ user, providers: providersFor(env), access: Boolean(env.ACCESS_AUD), build: env.BUILD_SHA ?? "" });
 		}
 		if (path === "/api/storage" && req.method === "GET") return json(await listBlobs(env, user));
 		if (path.startsWith("/api/storage/")) {
@@ -347,6 +447,7 @@ export default {
 				})),
 			);
 		}
+		if (path === "/api/comments" && req.method === "POST") return saveComment(env, user, req);
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
 
