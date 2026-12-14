@@ -101,6 +101,8 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
             if (!u->animal.empty()) facts += " animal=" + u->animal;
             for (const auto& m : u->memories) facts += " remember{" + m.topic + ": " + m.text + "}";
             if (u->concern) facts += " CONCERN";
+            if (u->activity != brain::Activity::None) facts += std::string(" activity=") + brain::toString(u->activity);
+            if (u->correct) facts += *u->correct ? " correct" : " wrong";
             log_("llm", facts + " [" + u->source + "]");
         }
     }

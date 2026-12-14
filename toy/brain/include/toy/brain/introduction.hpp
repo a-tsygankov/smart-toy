@@ -11,6 +11,7 @@
 #include <deque>
 #include <string>
 
+#include "toy/brain/companion.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
@@ -64,6 +65,9 @@ public:
     DialogueContext context() const;
     // Today's date for new memories ("2026-12-14"); set by the host.
     void setToday(std::string day) { today_ = std::move(day); }
+    // Seeds the choice of jokes, riddles and numbers (tests keep the default).
+    void setSeed(uint32_t seed) { companion_ = Companion(seed); }
+    const Companion& companion() const { return companion_; }
     // The child did not answer the last question.
     Reply noAnswer();
     // Physical stop: forget the re-prompt state, keep what was learned.
@@ -88,6 +92,7 @@ private:
     Reply goTo(Step next, const std::string& lead, Scene scene = {});
     Reply finish(const std::string& lead);
     Reply recall();
+    Reply fromCompanion(const CompanionReply& c) const;
     void save();
 
     ProfileStore& store_;
@@ -100,6 +105,7 @@ private:
     int silences_ = 0;     // questions nobody answered
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
     std::string today_;
+    Companion companion_;
     void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };
 

@@ -134,7 +134,27 @@ Reply IntroductionScenario::recall() {
                  std::string(" Your favourite colour is ") + c->en + ".");
     if (!profile_.animal.empty())
         say += t(" А любимое животное — " + profile_.animal + ".", " And your favourite animal is " + profile_.animal + ".");
-    return reply(say, false, {SceneKind::Celebrate, profile_.childName, 0, 0});
+    // A recent memory shows the toy really remembers (never a concern).
+    for (auto it = profile_.memories.rbegin(); it != profile_.memories.rend(); ++it) {
+        if (it->topic == "concern" || it->text.empty()) continue;
+        std::u32string m = toU32(it->text);
+        if (m.back() == '.' || m.back() == '!') m.pop_back();
+        say += t(" А ещё я помню: ", " I also remember this: ") + toUtf8(m) + ".";
+        break;
+    }
+    say += " " + companion_.offer(profile_.lang);
+    return reply(say, true, {SceneKind::Celebrate, profile_.childName, 0, 0});
+}
+
+Reply IntroductionScenario::fromCompanion(const CompanionReply& c) const {
+    Scene s;
+    switch (c.show) {
+        case CompanionReply::Show::Eyes: break;
+        case CompanionReply::Show::Caption: s = {SceneKind::Caption, c.caption, 0, 0}; break;
+        case CompanionReply::Show::Number: s = {SceneKind::Number, c.caption, c.number, 0}; break;
+        case CompanionReply::Show::Celebrate: s = {SceneKind::Celebrate, c.caption, 0, 0}; break;
+    }
+    return reply(c.say, c.expectAnswer, std::move(s));
 }
 
 void IntroductionScenario::stopped() {
@@ -150,10 +170,14 @@ void IntroductionScenario::reset() {
     pending_.clear();
     offeredToyName_.clear();
     misses_ = silences_ = 0;
+    companion_.stop();
 }
 
 Reply IntroductionScenario::noAnswer() {
-    if (step_ == Step::Done) return reply("", false);
+    if (step_ == Step::Done) {
+        if (auto c = companion_.noAnswer(profile_.lang)) return fromCompanion(*c);
+        return reply("", false);
+    }
     ++silences_;
     if (silences_ >= 2) {
         silences_ = 0;
@@ -208,8 +232,8 @@ Reply IntroductionScenario::finish(const std::string& lead) {
     std::string say = lead + t("Спасибо, " + profile_.childName + ", теперь мы друзья! ",
                                "Thank you, " + profile_.childName + ", now we're friends! ");
     if (!facts.empty()) say += t("Я всё запомню: ", "I'll remember everything: ") + facts + ". ";
-    say += t("Когда захочешь поговорить, сожми мне лапку!", "Squeeze my paw whenever you want to talk!");
-    return reply(say, false, {SceneKind::Celebrate, profile_.childName, 0, 0});
+    say += companion_.offer(profile_.lang);
+    return reply(say, true, {SceneKind::Celebrate, profile_.childName, 0, 0});
 }
 
 DialogueContext IntroductionScenario::context() const {
@@ -220,6 +244,12 @@ DialogueContext IntroductionScenario::context() const {
     c.lang = profile_.lang;
     c.profile = profile_;
     c.recent.assign(recent_.begin(), recent_.end());
+    if (step_ == Step::Done) {
+        const GameState g = companion_.state();
+        c.gameKind = g.kind;
+        c.gameQuestion = g.question;
+        c.gameAnswer = g.answer;
+    }
     return c;
 }
 
@@ -426,7 +456,8 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         }
         case Step::Done:
             // Free talk can update what the toy knows ("теперь я люблю красный").
-            if (u && u->intent != Intent::Chat) {
+            // (Not during a game: "лиса" is a guess, not a new favourite.)
+            if (u && u->intent != Intent::Chat && !companion_.playing()) {
                 bool changed = false;
                 if (const Colour* c = findColour(u->colourId); c && profile_.colourId != c->id) {
                     profile_.colourId = c->id;
@@ -442,13 +473,16 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                 }
                 if (changed) save();
             }
+            if (auto c = companion_.turn(text, u, profile_.lang, profile_.childName)) return fromCompanion(*c);
+            if (!react.empty() && companion_.playing())  // a word aside, then back to the game
+                return reply(react + " " + companion_.reminder(profile_.lang), true);
             if (!react.empty()) {  // free talk, answered by the LLM
                 const bool asks = react.back() == '?';
                 return reply(react, asks, {SceneKind::Caption, profile_.childName, 0, 0});
             }
-            return reply(t("Я тебя слушаю, " + profile_.childName + "! Скоро я научусь играть с тобой.",
-                           "I'm listening, " + profile_.childName + "! Soon I'll learn to play with you."),
-                         false, {SceneKind::Caption, profile_.childName, 0, 0});
+            return reply(t("Я тебя слушаю, " + profile_.childName + "! ", "I'm listening, " + profile_.childName + "! ") +
+                             companion_.offer(profile_.lang),
+                         true, {SceneKind::Caption, profile_.childName, 0, 0});
     }
     return reply("", false);
 }

@@ -42,7 +42,8 @@ add_library(toy_brain STATIC
   brain/src/introduction.cpp
   brain/src/json.cpp
   brain/src/safety.cpp
-  brain/src/llm.cpp)
+  brain/src/llm.cpp
+  brain/src/companion.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
@@ -181,6 +182,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
             --screenshot ${CMAKE_CURRENT_BINARY_DIR}/intro-ru-end.png)
   set_tests_properties(sim_intro_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=ru .* age=5 colour=blue .*scene=celebrate"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  add_test(NAME sim_games_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
+  set_tests_properties(sim_games_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +Слушай загадку.*toy +Это .*Сыграем ещё.*toy +[^\n]*Рассказать ещё"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   add_test(NAME sim_intro_en
     COMMAND toy-sim --headless --storage "" --lang en --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_en.txt
