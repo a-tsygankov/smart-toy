@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -196,6 +197,9 @@ public:
     SimPower power;
     bool muteSwitch = false;
     bool shutterSwitch = false;
+    // Simulated speech recognition: what the child "says" in the next turn
+    // (typed in the window or a script's `child` line).
+    std::deque<std::string> childSays;
 
 private:
     hal::Board board_;

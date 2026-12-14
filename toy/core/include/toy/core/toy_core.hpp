@@ -1,21 +1,24 @@
 // The portable toy core (ADR 0001): reflexes and device behaviour that must
 // work offline and fit on an ESP32. Depends on the HAL only.
 //
-// This first slice covers squeeze-to-talk capture, half-duplex playback,
-// physical stop, mic mute, thermal and battery rest, dimming and eye animation.
-// Until the P01 client lands, a finished turn is played back to the child
-// ("parrot" mode) so the whole audio path can be tried on the simulator.
+// It covers squeeze-to-talk capture, half-duplex playback, physical stop, mic
+// mute, thermal and battery rest, dimming and eye animation. Finished turns go
+// to a BrainLink (brain_link.hpp) and its replies are played and shown. With
+// no brain the toy plays each turn back ("parrot" mode).
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
+#include "toy/core/brain_link.hpp"
 #include "toy/core/eyes_renderer.hpp"
+#include "toy/core/scene_renderer.hpp"
 #include "toy/hal/hal.hpp"
 
 namespace toy::core {
 
-enum class Mode : uint8_t { Idle, Listening, Speaking, Resting };
+enum class Mode : uint8_t { Idle, Listening, Thinking, Speaking, Resting };
 
 const char* toString(Mode m);
 
@@ -29,6 +32,8 @@ struct CoreConfig {
     uint8_t dimPercent = 10;
     uint8_t volumePercent = 70;
     uint32_t frameIntervalMs = 33;  // ~30 fps eye animation
+    uint32_t answerTimeoutMs = 9000;   // after a question, tell the brain nobody answered
+    uint32_t thinkingTimeoutMs = 20000;  // give up waiting for a reply
 };
 
 struct CoreStatus {
@@ -42,11 +47,16 @@ struct CoreStatus {
     uint32_t turns = 0;            // persisted turn counter
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
+    bool awaitingAnswer = false;   // the toy asked something and waits for a squeeze
+    uint32_t replies = 0;          // replies received from the brain
+    std::string caption;           // what the toy said last
+    DisplayScene scene;            // what the display shows besides the eyes
 };
 
 class ToyCore {
 public:
-    explicit ToyCore(hal::Board& board, CoreConfig config = {});
+    // brain may be null: then every turn is played back (parrot mode).
+    explicit ToyCore(hal::Board& board, CoreConfig config = {}, BrainLink* brain = nullptr);
 
     void begin();
     // Call often (every few ms). Never blocks.
@@ -61,6 +71,8 @@ private:
     void startListening(uint64_t now);
     void finishListening(uint64_t now);
     void startSpeaking(uint64_t now);
+    void applyReply(BrainReply& reply, uint64_t now);
+    void pumpBrain(uint64_t now);
     void silenceAll();
     void updatePower(uint64_t now);
     void pumpMic(uint64_t now);
@@ -75,9 +87,16 @@ private:
     hal::Board& b_;
     CoreConfig cfg_;
     CoreStatus status_;
+    BrainLink* brain_;
     EyesRenderer renderer_;
+    SceneRenderer sceneRenderer_;
     std::vector<uint16_t> frame_;
     std::vector<int16_t> capture_;
+    std::vector<int16_t> playback_;
+    bool hasAccent_ = false;
+    uint16_t accent_ = 0;
+    uint64_t answerDeadlineMs_ = 0;
+    uint64_t thinkingSinceMs_ = 0;
     size_t playPos_ = 0;
     uint32_t sampleRate_ = 16000;
     uint64_t lastActivityMs_ = 0;

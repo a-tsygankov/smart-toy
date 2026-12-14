@@ -10,6 +10,7 @@ const char* toString(Mode m) {
     switch (m) {
         case Mode::Idle: return "idle";
         case Mode::Listening: return "listening";
+        case Mode::Thinking: return "thinking";
         case Mode::Speaking: return "speaking";
         case Mode::Resting: return "resting";
     }
@@ -24,7 +25,7 @@ constexpr uint32_t kBlinkMs = 140;
 constexpr uint32_t kMutedFlashMs = 1200;
 }  // namespace
 
-ToyCore::ToyCore(hal::Board& board, CoreConfig config) : b_(board), cfg_(config) {}
+ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain) : b_(board), cfg_(config), brain_(brain) {}
 
 uint32_t ToyCore::msToSamples(uint32_t ms) const {
     return static_cast<uint32_t>(static_cast<uint64_t>(ms) * sampleRate_ / 1000);
@@ -43,6 +44,12 @@ void ToyCore::begin() {
     lastActivityMs_ = now;
     nextBlinkMs_ = now + 2500;
     begun_ = true;
+    if (brain_) {
+        // P01 hello: the brain may open the conversation.
+        brain_->begin();
+        status_.mode = Mode::Thinking;
+        thinkingSinceMs_ = now;
+    }
     drawEyes(now);
 }
 
@@ -54,6 +61,7 @@ void ToyCore::tick() {
     while (b_.inputs.poll(ev)) handleInput(ev, now);
 
     updatePower(now);
+    if (brain_) pumpBrain(now);
     if (status_.mode == Mode::Listening) pumpMic(now);
     if (status_.mode == Mode::Speaking) pumpSpeaker(now);
 
@@ -79,6 +87,8 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
     switch (ev.kind) {
         case hal::InputKind::StopPressed:
             silenceAll();
+            if (brain_) brain_->stopped();
+            status_.awaitingAnswer = false;
             b_.motor.disable();
             status_.motorEnabled = false;
             status_.mode = status_.mode == Mode::Resting ? Mode::Resting : Mode::Idle;
@@ -107,6 +117,7 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
                 break;
             }
             if (status_.mode == Mode::Speaking) silenceAll();  // a squeeze interrupts the toy
+            status_.awaitingAnswer = false;
             startListening(now);
             break;
         case hal::InputKind::SqueezeUp:
@@ -157,8 +168,52 @@ void ToyCore::finishListening(uint64_t now) {
     const uint32_t t = status_.turns;
     b_.storage.put(kTurnsKey, {static_cast<uint8_t>(t), static_cast<uint8_t>(t >> 8), static_cast<uint8_t>(t >> 16),
                                static_cast<uint8_t>(t >> 24)});
-    // P01 client goes here: turn.begin / PCM frames / turn.end to the brain.
-    // Until then, parrot the turn back so the audio path can be heard.
+    if (brain_) {
+        // P01 turn.begin / PCM frames / turn.end.
+        brain_->turn(capture_, sampleRate_);
+        capture_.clear();
+        status_.mode = Mode::Thinking;
+        thinkingSinceMs_ = now;
+        return;
+    }
+    // No brain: parrot the turn back so the audio path can be heard.
+    playback_ = capture_;
+    startSpeaking(now);
+}
+
+void ToyCore::pumpBrain(uint64_t now) {
+    BrainReply reply;
+    if (brain_->poll(reply)) {
+        applyReply(reply, now);
+        return;
+    }
+    if (status_.mode == Mode::Thinking && now - thinkingSinceMs_ >= cfg_.thinkingTimeoutMs) {
+        status_.mode = Mode::Idle;  // the brain went quiet; stay usable
+        lastActivityMs_ = now;
+    }
+    if (status_.mode == Mode::Idle && status_.awaitingAnswer && now >= answerDeadlineMs_) {
+        status_.awaitingAnswer = false;
+        brain_->noAnswer();
+        status_.mode = Mode::Thinking;
+        thinkingSinceMs_ = now;
+    }
+}
+
+void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
+    ++status_.replies;
+    status_.scene = reply.scene;
+    status_.caption = reply.caption;
+    if (reply.hasAccent) {
+        hasAccent_ = true;
+        accent_ = rgb565From(reply.accentRgb);
+    }
+    wake(now);
+    // The child is talking or the toy is resting: show the scene, skip the speech.
+    if (status_.mode == Mode::Listening || status_.mode == Mode::Resting) return;
+    if (status_.mode == Mode::Speaking) silenceAll();
+    status_.awaitingAnswer = reply.expectAnswer;
+    answerDeadlineMs_ = now + cfg_.answerTimeoutMs;
+    playback_ = std::move(reply.pcm);
     startSpeaking(now);
 }
 
@@ -174,24 +229,25 @@ void ToyCore::startSpeaking(uint64_t now) {
 }
 
 void ToyCore::pumpSpeaker(uint64_t now) {
-    if (playPos_ < capture_.size()) {
-        const size_t accepted = b_.speaker.write(capture_.data() + playPos_, capture_.size() - playPos_);
+    if (playPos_ < playback_.size()) {
+        const size_t accepted = b_.speaker.write(playback_.data() + playPos_, playback_.size() - playPos_);
         playPos_ += accepted;
     }
     // Loudness of what is being heard now, for the talking eyes.
     const size_t heardPos = playPos_ > b_.speaker.pending() ? playPos_ - b_.speaker.pending() : 0;
-    const size_t win = std::min<size_t>(sampleRate_ / 50, capture_.size());
-    if (win > 0 && heardPos < capture_.size()) {
+    const size_t win = std::min<size_t>(sampleRate_ / 50, playback_.size());
+    if (win > 0 && heardPos < playback_.size()) {
         const size_t start = heardPos >= win ? heardPos - win : 0;
         int32_t peak = 0;
-        for (size_t i = start; i < heardPos; ++i) peak = std::max<int32_t>(peak, std::abs(capture_[i]));
+        for (size_t i = start; i < heardPos; ++i) peak = std::max<int32_t>(peak, std::abs(playback_[i]));
         speechLevel_ = std::min(1.0f, peak / 12000.0f);
     }
-    if (playPos_ >= capture_.size() && b_.speaker.pending() == 0) {
+    if (playPos_ >= playback_.size() && b_.speaker.pending() == 0) {
         b_.speaker.stop();
         status_.mode = Mode::Idle;
         speechLevel_ = 0.0f;
         lastActivityMs_ = now;
+        answerDeadlineMs_ = now + cfg_.answerTimeoutMs;  // the question is over; start waiting
     }
 }
 
@@ -199,6 +255,7 @@ void ToyCore::silenceAll() {
     b_.mic.stop();
     b_.speaker.stop();
     capture_.clear();
+    playback_.clear();
     playPos_ = 0;
     speechLevel_ = 0.0f;
 }
@@ -248,6 +305,9 @@ void ToyCore::drawEyes(uint64_t now) {
     } else if (status_.mode == Mode::Speaking) {
         pose.expression = Expression::Talking;
         pose.level = speechLevel_;
+    } else if (status_.mode == Mode::Thinking) {
+        pose.expression = Expression::Thinking;
+        pose.lookX = 0.5f * std::sin(static_cast<float>(now % 100000) / 300.0f);
     } else if (status_.dimmed) {
         pose.expression = Expression::Sleepy;
     }
@@ -265,8 +325,20 @@ void ToyCore::drawEyes(uint64_t now) {
         pose.lookX = 0.5f * std::sin(static_cast<float>(now % 600000) / 2300.0f);
     }
 
+    const DisplayScene& scene = status_.scene;
+    const hal::DisplayInfo info = b_.eyes.info();
+    const bool resting = status_.mode == Mode::Resting;
+    pose.shiftY = resting ? 0.0f : SceneRenderer::eyeShift(scene);
+    if (!resting && scene.kind == SceneKind::Colour) pose.background = rgb565From(scene.rgb);
+    if (hasAccent_) {
+        pose.customIris = true;
+        pose.iris = accent_;
+    }
     status_.expression = pose.expression;
-    renderer_.render(frame_, b_.eyes.info(), pose);
+    renderer_.render(frame_, info, pose);
+    if (!resting)
+        sceneRenderer_.draw(frame_, info, scene, status_.awaitingAnswer && status_.mode == Mode::Idle,
+                            hasAccent_ ? accent_ : rgb565(90, 200, 210), now);
     b_.eyes.present(frame_.data(), frame_.size());
     ++status_.framesDrawn;
 }

@@ -80,3 +80,15 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
   - On the ESP32-S3 only the wake word is available in Russian (ESP-SR WakeNet10 `wn10_ru_privetesp`, or a custom microWakeWord model). ESP-SR MultiNet commands are Chinese/English only.
 - **Provisional decision.** Use sherpa-onnx as the single speech runtime behind the brain's `Stt`/`Tts` interfaces on the simulator, the house and any Arm board. The ESP32 stays a thin client for speech.
 - **Pending.** WER and latency of Parakeet v3, GigaAM v3, T-one and Vosk streaming RU on toy-distance recordings in the simulator; a blind listening test of Supertonic 3, Kokoro, Piper, Vosk-TTS and Silero v5; Silero v5 and Kitten TTS licence terms; Oído weight licence at the pinned commit.
+
+## December 14, 2026 · child introduction scenario on the simulator
+
+- **Asked.** A sample voice and display interaction with a child for the simulator, portable to hardware later: introduction, the child's name, a nickname for the toy, age, favourite colour and more, in Russian and English.
+- **Built (simulated evidence).**
+  - Core: a `BrainLink` seam (one call per P01 message), Thinking mode, answer timeout, display scenes (name caption, age with candles, full-panel colour, confetti) and eyes tinted with the favourite colour. Latin + Cyrillic bitmap font generated from DejaVu Sans (`toy/tools/make_font.py`).
+  - `toy/brain` (no HAL, no core): rule-based RU/EN understanding of short answers, the child profile, and the introduction scenario: hello → name (confirm, "нет, Даша" corrects) → toy nickname (confirm) → age → favourite colour → favourite animal → summary. Recall by name next time, resume after an interruption, re-prompt once on silence, "давай заново" / "start over", language switch.
+  - `toy/bridge`: the scenario in-process behind `BrainLink`, with `Recognizer` and `Voice` interfaces and the profile in HAL `Storage`.
+  - Simulator: typed child words (Enter), scripted `child` lines with `idle+N` timing, OS voice (Windows SAPI via PowerShell, espeak-ng on Linux) or a synthetic babble voice, conversation panel, `--brain`, `--lang`, `--voice`, `--forget`.
+- **Tested.** On Linux (GCC 13, Clang; with and without SDL): 6 CTest suites pass, including brain unit tests and headless RU and EN introduction runs. The window was run under Xvfb with espeak-ng: scripted answers, a typed Cyrillic answer, resume after restart and the silence re-prompt all worked. Windows SAPI is written but not yet run on a Windows PC.
+- **Decision.** Speech recognition stays simulated (typed or scripted words) until sherpa-onnx is wired in behind `Recognizer`. The C++ scenario is the reference for P03's house dialogue.
+- **Pending.** Windows run on the owner's PC with a Russian SAPI voice; sherpa-onnx STT/TTS in the simulator; real child utterances for names and nicknames; font memory and scene draw time on the ESP32-S3.

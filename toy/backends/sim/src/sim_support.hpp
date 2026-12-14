@@ -33,6 +33,11 @@ struct Options {
     std::string cameraJpeg;
     bool muteAudioOut = false;  // windowed: do not open the PC speaker
     bool printStatus = false;
+    // Brain: the introduction scenario (default) or parrot (no brain).
+    std::string brain = "intro";
+    std::string lang = "ru";
+    std::string voice = "auto";  // auto | system | babble | none
+    bool forgetProfile = false;
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt
@@ -48,33 +53,49 @@ struct Preset {
 const std::vector<Preset>& presets();
 
 // ----------------------------------------------------------------- script
-// Lines: "<ms> <command> [arg]". '#' starts a comment. Times are absolute
-// milliseconds from start. Commands: squeeze_down, squeeze_up,
+// Lines: "<when> <command> [arg]". '#' starts a comment. <when> is one of
+//   1500        absolute milliseconds from start
+//   +300        300 ms after the previous line fired
+//   idle+800    800 ms after the toy is next idle (done speaking or thinking)
+// Scripts that use only absolute times may list lines in any order. Commands: squeeze_down, squeeze_up,
 // squeeze <hold_ms>, stop, mute_on, mute_off, shutter_close, shutter_open,
 // battery <pct>, temp <celsius>, charging <0|1>, shape <round|rect>,
-// resize <WxH>, screenshot <file.png>, quit.
+// resize <WxH>, screenshot <file.png>, quit, and child <words…>: the child
+// squeezes, says the words (simulated recognition) and lets go.
+enum class When : uint8_t { At, AfterPrevious, WhenIdle };
+
 struct ScriptEvent {
-    uint64_t atMs;
+    uint64_t atMs;  // At: absolute time; otherwise the delay
     std::string command;
     std::string arg;
+    When when = When::At;
 };
 
 class Script {
 public:
     bool load(const std::string& path, std::string& error);
-    // Returns events due at or before now, in order.
-    std::vector<ScriptEvent> due(uint64_t nowMs);
-    uint64_t lastMs() const { return events_.empty() ? 0 : events_.back().atMs; }
+    // Returns events due at or before now, in order. toyIdle: the toy is idle
+    // (for idle+N lines).
+    std::vector<ScriptEvent> due(uint64_t nowMs, bool toyIdle = true);
+    // Absolute time of the last line (0 if the script has relative lines).
+    uint64_t lastMs() const;
     bool empty() const { return events_.empty(); }
+    bool finished() const { return next_ >= events_.size(); }
 
 private:
     std::vector<ScriptEvent> events_;
     size_t next_ = 0;
+    uint64_t lastFiredMs_ = 0;
+    bool idleArmed_ = false;
+    uint64_t idleSinceMs_ = 0;
 };
 
 // Applies one scripted or interactive command to the board. Returns false for
 // "quit". Unknown commands set error.
 bool applyCommand(SimBoard& sim, const std::string& command, const std::string& arg, std::string& error);
+
+// How long a simulated child holds the squeeze while saying text.
+uint64_t childHoldMs(const std::string& text);
 
 // ---------------------------------------------------------- audio helpers
 bool readWav(const std::string& path, uint32_t wantRate, std::vector<int16_t>& out, std::string& error);

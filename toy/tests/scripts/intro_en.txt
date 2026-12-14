@@ -1,0 +1,10 @@
+# The introduction in English, with a misheard name and a correction.
+idle+600   child um, my name is Pam
+idle+500   child no, Sam
+idle+500   child yes
+idle+700   child let's call you mister fluffy
+idle+500   child yes
+idle+600   child six and a half
+idle+600   child I think green
++2500      screenshot intro-en-colour.png
+idle+900   child dogs

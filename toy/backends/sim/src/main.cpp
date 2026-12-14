@@ -2,8 +2,10 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <memory>
 
 #include "sim_app.hpp"
+#include "sim_speech.hpp"
 
 #if TOY_SIM_HAS_SDL
 #define SDL_MAIN_HANDLED
@@ -69,10 +71,33 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    core::ToyCore toyCore(board.board());
-    toyCore.begin();
+    // The local brain: simulated recognition -> introduction scenario -> voice.
+    const bool withBrain = opt.brain == "intro";
+    brain::Lang lang = brain::Lang::Ru;
+    brain::parseLang(opt.lang, lang);
+    bridge::HalProfileStore profileStore(board.storage);
+    if (opt.forgetProfile) profileStore.clear();
+    brain::IntroductionScenario scenario(profileStore, lang);
+    sim::ScriptedRecognizer recognizer(board);
+    std::unique_ptr<brain::Voice> voice = sim::makeVoice(opt.voice);
+    sim::App* appPtr = nullptr;
+    bridge::LocalBrainLink link(scenario, recognizer, *voice, opt.sampleRate,
+                                [&](const char* who, const std::string& text) {
+                                    if (appPtr) sim::logSpeech(*appPtr, who, text);
+                                });
+
+    core::ToyCore toyCore(board.board(), {}, withBrain ? &link : nullptr);
 
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
+    if (withBrain) {
+        app.scenario = &scenario;
+        app.link = &link;
+        app.voice = voice.get();
+        std::printf("toy-sim: brain=introduction lang=%s voice=%s recognizer=%s\n", opt.lang.c_str(), voice->name(),
+                    recognizer.name());
+    }
+    appPtr = &app;
+    toyCore.begin();
     if (opt.headless) return sim::runHeadless(app);
 #if TOY_SIM_HAS_SDL
     return sim::runWindow(app);

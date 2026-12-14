@@ -5,9 +5,12 @@ The portable toy core ([ADR 0001](../docs/adr/0001-hardware-abstraction-layer.md
 ```
 toy/
   hal/include/toy/hal/hal.hpp   HAL interfaces (no platform headers)
-  core/                         toy core: state machine, reflexes, eye renderer
+  core/                         toy core: state machine, reflexes, eyes, scenes, text, BrainLink
+  brain/                        local brain: introduction scenario, RU/EN understanding, profile
+  bridge/                       the local brain behind the core's BrainLink
   backends/sim/                 simulator backend + toy-sim executable (SDL2)
-  tests/                        core tests and headless scripts
+  tests/                        core and brain tests, headless scripts
+  tools/make_font.py            regenerates the Latin + Cyrillic bitmap font
 ```
 
 ## Build on Windows
@@ -53,7 +56,23 @@ The toy's screen is on the left, its state on the right.
 | F2 | Save the toy's screen as `toy-sim-N.png` |
 | Esc | Quit |
 
-Until the toy talks to a brain over P01 (P09 phase 2), it plays each turn back to you, so you can hear the microphone → speaker path.
+By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
+
+### Introduction scenario
+
+When the simulator starts, the toy introduces itself and gets to know the child, in Russian or English:
+
+1. It says hello and asks the child's name, shows the name on the display and asks if it heard right ("нет, Даша" corrects it).
+2. It asks the child to give it a name (the nickname), shows it and confirms it.
+3. It asks the child's age and shows the number with that many candles.
+4. It asks the favourite colour; the display turns that colour and the toy's eyes keep it from then on.
+5. It asks the favourite animal, sums up what it learned and celebrates with confetti.
+
+Everything is saved in the child's profile (`.toy-sim/brain.profile.bin`). Next time the toy greets the child by name, or carries on where it stopped. "Давай заново" / "start over" (or F5) forgets the child and starts again; "говори по-английски" / "speak Russian" switches language, and so does a whole answer in the other language. If nobody answers a question, the toy asks once more after about 9 seconds and then waits for a squeeze.
+
+**Speech recognition is simulated for now.** Press **Enter**, type what the child says (Cyrillic works) and press Enter again: the simulator squeezes, uses your words as the transcript and lets go. Squeezing with Space still records the PC microphone, but without a recognizer the toy hears nothing and asks again. A real recognizer (sherpa-onnx, see [speech engines](../docs/research/speech-engines-ru-en.md)) plugs into the same `Recognizer` interface.
+
+**The toy's voice** is the PC's own text-to-speech: Windows SAPI through PowerShell, or `espeak-ng` on Linux. Windows needs a Russian voice for Russian (Settings → Time & language → Speech → add Russian); without one the toy uses a synthetic "babble" voice and shows a notice. `--voice babble` always uses the babble voice and `--voice none` shows captions only. Headless runs use babble, so CI needs no speech engine.
 
 ### Options
 
@@ -63,13 +82,14 @@ Until the toy talks to a brain over P01 (P09 phase 2), it plays each turn back t
 --mic device|tone|silence   --mic-wav input.wav   --speaker-wav out.wav
 --script events.txt   --status   --storage DIR   --no-sound
 --headless   --duration MS   --screenshot frame.png
+--brain intro|parrot   --lang ru|en   --voice auto|system|babble|none   --forget
 ```
 
 `toy-sim --help` lists them all. The turn counter and other stored blobs live in `.toy-sim/` (`--storage ""` keeps them in memory).
 
 ### Scripts and headless runs
 
-A script is a list of `<ms> <command> [arg]` lines, used by CI and for repeatable demos:
+A script is a list of `<when> <command> [arg]` lines, used by CI and for repeatable demos. `<when>` is absolute milliseconds, `+N` (N ms after the previous line) or `idle+N` (N ms after the toy has finished talking):
 
 ```
 200   squeeze 1100      # hold for 1.1 s (or squeeze_down / squeeze_up)
@@ -77,12 +97,16 @@ A script is a list of `<ms> <command> [arg]` lines, used by CI and for repeatabl
 1700  shape rect        # also: resize 320x240
 1800  screenshot a.png
 2500  stop              # also: mute_on/off, shutter_close/open, quit
+idle+600 child Меня зовут Маша   # squeeze, "say" the words, let go
++3000 screenshot name.png
 ```
 
-`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, and prints a `summary` line at the end. See `tests/scripts/` for examples.
+`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`) for examples.
 
 ## Rules for the core
 
 - `toy/core` includes only `toy/hal/hal.hpp` and the C++ standard library. No SDL, ESP-IDF or Linux headers; CI builds it without them.
+- Behaviour goes in the brain, not the core (ADR 0001). The core hands finished turns to a `BrainLink` and plays and shows what comes back; each `BrainLink` call maps onto one P01 message. `toy/brain` depends on nothing but the standard library (no HAL, no core), so a scenario is plain text in, text and a display scene out, and can be unit-tested or ported to the house brain.
+- The brain says *what* to show (a name, a number, a colour, confetti); the core decides *where*, for whatever panel size and shape the backend reports.
 - The core must not block; backends report capabilities (display size and shape, sample rate) and the core adapts.
 - Simulator results are *simulated* evidence. They do not prove I²S timing, SPI frame rate, acoustics in the plush, servo load or temperatures.

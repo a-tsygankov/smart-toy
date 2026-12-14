@@ -1,0 +1,63 @@
+// An in-process brain behind the core's BrainLink: recognizer -> scenario ->
+// voice. This is the "local brain" of ADR 0001 (brain on the same board, or
+// on the simulator). A P01 WebSocket client will implement the same BrainLink
+// and talk to the house instead; the core does not change.
+#pragma once
+
+#include <functional>
+#include <string>
+
+#include "toy/brain/introduction.hpp"
+#include "toy/brain/speech.hpp"
+#include "toy/core/brain_link.hpp"
+#include "toy/hal/hal.hpp"
+
+namespace toy::bridge {
+
+// Keeps the ChildProfile in HAL Storage (one blob, atomic put).
+class HalProfileStore : public brain::ProfileStore {
+public:
+    explicit HalProfileStore(hal::Storage& storage, std::string key = "brain.profile")
+        : storage_(storage), key_(std::move(key)) {}
+    bool load(std::string& text) override;
+    bool save(const std::string& text) override;
+    bool clear() override;
+
+private:
+    hal::Storage& storage_;
+    std::string key_;
+};
+
+class LocalBrainLink : public core::BrainLink {
+public:
+    // who: "toy" or "child"; for logs and subtitles.
+    using Log = std::function<void(const char* who, const std::string& text)>;
+
+    LocalBrainLink(brain::IntroductionScenario& scenario, brain::Recognizer& recognizer, brain::Voice& voice,
+                   uint32_t sampleRate, Log log = {});
+
+    const char* name() const override { return "introduction"; }
+    void begin() override;
+    void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) override;
+    void noAnswer() override;
+    void stopped() override;
+    bool poll(core::BrainReply& out) override;
+
+    const std::string& lastHeard() const { return lastHeard_; }
+
+private:
+    void speak(const brain::Reply& r);
+
+    brain::IntroductionScenario& scenario_;
+    brain::Recognizer& recognizer_;
+    brain::Voice& voice_;
+    uint32_t rate_;
+    Log log_;
+    bool pending_ = false;
+    brain::Reply reply_;
+    std::string lastHeard_;
+};
+
+core::DisplayScene toCoreScene(const brain::Scene& s);
+
+}  // namespace toy::bridge

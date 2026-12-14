@@ -13,13 +13,12 @@ const char* toString(Expression e) {
         case Expression::Muted: return "muted";
         case Expression::Sleepy: return "sleepy";
         case Expression::Hot: return "hot";
+        case Expression::Thinking: return "thinking";
     }
     return "?";
 }
 
 namespace {
-
-constexpr uint16_t kBackground = rgb565(0, 0, 0);
 
 struct Canvas {
     std::vector<uint16_t>& px;
@@ -56,6 +55,7 @@ struct Canvas {
 void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& info, const EyePose& pose) const {
     const int w = info.width;
     const int h = info.height;
+    const uint16_t kBackground = pose.background;
     fb.assign(static_cast<size_t>(w) * h, kBackground);
     Canvas c{fb, w, h};
 
@@ -73,7 +73,7 @@ void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& inf
     float ry = unit * 0.40f;
     const float spacing = std::min(areaW * 0.25f, unit * 0.58f);
     const float cx = w / 2.0f;
-    float cy = h / 2.0f;
+    float cy = h / 2.0f + pose.shiftY * h;
 
     uint16_t white = rgb565(235, 240, 250);
     uint16_t iris = rgb565(40, 90, 200);
@@ -105,7 +105,13 @@ void EyesRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo& inf
             white = rgb565(255, 205, 190);
             iris = rgb565(200, 50, 30);
             break;
+        case Expression::Thinking:
+            rx *= 0.95f;
+            ry *= 0.9f;
+            lookY = -0.6f;
+            break;
     }
+    if (pose.customIris && pose.expression != Expression::Hot && pose.expression != Expression::Sleepy) iris = pose.iris;
 
     for (int side = -1; side <= 1; side += 2) {
         const float ex = cx + side * spacing;
