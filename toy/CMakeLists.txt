@@ -38,6 +38,7 @@ add_library(toy_brain STATIC
   brain/src/nlu.cpp
   brain/src/profile.cpp
   brain/src/babble_voice.cpp
+  brain/src/voices.cpp
   brain/src/introduction.cpp
   brain/src/json.cpp
   brain/src/safety.cpp
@@ -58,6 +59,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_support.cpp
     backends/sim/src/headless.cpp
     backends/sim/src/sim_speech.cpp
+    backends/sim/src/sim_tts.cpp
     backends/sim/src/sim_stt.cpp
     backends/sim/src/sim_llm.cpp)
   find_package(Threads REQUIRED)
@@ -109,6 +111,9 @@ if(TOY_BUILD_SIM)
   endif()
   add_executable(toy-sim ${TOY_SIM_SOURCES})
   target_link_libraries(toy-sim PRIVATE toy_sim_backend)
+  if(WIN32)
+    target_link_libraries(toy-sim PRIVATE shell32)  # CommandLineToArgvW: UTF-8 arguments
+  endif()
   target_compile_options(toy-sim PRIVATE ${TOY_WARNINGS})
   if(TOY_SDL_TARGET)
     target_link_libraries(toy-sim PRIVATE ${TOY_SDL_TARGET})
@@ -136,6 +141,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME llm COMMAND toy_llm_tests)
 
+  add_executable(toy_voice_tests tests/voice_tests.cpp)
+  target_link_libraries(toy_voice_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_voice_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME voice COMMAND toy_voice_tests)
+
   # The whole simulator, headless, on a scripted session.
   add_test(NAME sim_headless_turn
     COMMAND toy-sim --headless --storage "" --brain parrot --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/turn.txt
@@ -152,6 +162,14 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_stt_missing
     COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
   set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
+
+  # An unknown voice id fails cleanly; babble is always there.
+  add_test(NAME sim_voice_unknown
+    COMMAND toy-sim --headless --storage "" --voice no-such-voice --tts-dir ${CMAKE_CURRENT_BINARY_DIR}/no-tts --duration 10)
+  set_tests_properties(sim_voice_unknown PROPERTIES PASS_REGULAR_EXPRESSION "no voice \"no-such-voice\"")
+  add_test(NAME sim_voice_say
+    COMMAND toy-sim --headless --storage "" --voice babble --say "Привет" --tts-dir ${CMAKE_CURRENT_BINARY_DIR}/no-tts)
+  set_tests_properties(sim_voice_say PROPERTIES PASS_REGULAR_EXPRESSION "say voice=babble lang=ru audio=0\\.[0-9]+ s")
 
   # Nothing stored yet: --show-memory says so and exits.
   add_test(NAME sim_show_memory COMMAND toy-sim --headless --storage "" --show-memory)

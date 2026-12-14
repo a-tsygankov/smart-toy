@@ -51,6 +51,10 @@ private:
     void render();
     void drawPanel(int x, int y);
     void drawMemory(int x, int y);
+    void drawVoices(int x, int y);
+    brain::Lang voiceLang() const;
+    // Chooses a voice for the toy's language and lets it say hello.
+    void chooseVoice(const brain::VoiceInfo* v);
     void text(int x, int y, const std::string& s, Color c, int scale = 1);
     // UTF-8 (Cyrillic) text in the core's font, wrapped. Returns the height used.
     int utext(int x, int y, const std::string& s, Color c, int maxWidth, int maxLines);
@@ -87,6 +91,8 @@ private:
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
     int memoryScroll_ = 0;
+    bool voiceView_ = false;  // F4: the voices to choose from
+    int voiceCursor_ = 0;
     bool typing_ = false;  // the child's words are being typed
     std::string typed_;
     uint64_t releaseAt_ = 0;  // auto-release of the squeeze after typed words
@@ -211,6 +217,26 @@ void Window::handle(const SDL_Event& e) {
                 }
                 break;
             }
+            if (voiceView_ && app_.voices) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                const int n = static_cast<int>(app_.voices->voicesFor(voiceLang()).size());
+                if (k == SDLK_UP && n) {
+                    voiceCursor_ = (voiceCursor_ + n - 1) % n;
+                    break;
+                }
+                if (k == SDLK_DOWN && n) {
+                    voiceCursor_ = (voiceCursor_ + 1) % n;
+                    break;
+                }
+                if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && n) {
+                    chooseVoice(app_.voices->voicesFor(voiceLang())[static_cast<size_t>(voiceCursor_)]);
+                    break;
+                }
+                if (k == SDLK_ESCAPE) {
+                    voiceView_ = false;
+                    break;
+                }
+            }
             if (e.key.repeat && e.key.keysym.sym != SDLK_UP && e.key.keysym.sym != SDLK_DOWN &&
                 e.key.keysym.sym != SDLK_LEFT && e.key.keysym.sym != SDLK_RIGHT)
                 break;
@@ -245,7 +271,22 @@ void Window::handle(const SDL_Event& e) {
                 case SDLK_F2: screenshot(); break;
                 case SDLK_F3:
                     memoryView_ = !memoryView_;
+                    voiceView_ = false;
                     memoryScroll_ = 0;
+                    break;
+                case SDLK_F4:
+                    if (!app_.voices) break;
+                    voiceView_ = !voiceView_;
+                    memoryView_ = false;
+                    if (voiceView_) {
+                        const auto list = app_.voices->voicesFor(voiceLang());
+                        const auto it = std::find(list.begin(), list.end(), app_.voices->current(voiceLang()));
+                        voiceCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
+                    }
+                    break;
+                case SDLK_v:
+                    if (app_.voices)
+                        chooseVoice(app_.voices->cycle(voiceLang(), (e.key.keysym.mod & KMOD_SHIFT) ? -1 : 1, false));
                     break;
                 case SDLK_PAGEDOWN: memoryScroll_ += 5; break;
                 case SDLK_PAGEUP: memoryScroll_ = std::max(0, memoryScroll_ - 5); break;
@@ -493,9 +534,64 @@ void Window::drawMemory(int x, int y) {
     text(x, y, "toy-sim --show-memory prints this", kDim);
 }
 
+brain::Lang Window::voiceLang() const {
+    return app_.scenario ? app_.scenario->lang() : brain::Lang::Ru;
+}
+
+void Window::chooseVoice(const brain::VoiceInfo* v) {
+    if (!v || !app_.voices) return;
+    const brain::Lang l = voiceLang();
+    app_.voices->select(l, v->id);  // saved: the next run starts with it
+    const auto list = app_.voices->voicesFor(l);
+    const auto it = std::find(list.begin(), list.end(), v);
+    if (it != list.end()) voiceCursor_ = static_cast<int>(it - list.begin());
+    notice_ = "voice: " + v->id;
+    noticeUntil_ = sim_.clock.nowMs() + 3000;
+    std::printf("toy-sim: voice %s = %s\n", brain::toString(l), v->id.c_str());
+    std::fflush(stdout);
+    if (app_.link && app_.voice == app_.voices)
+        app_.link->preview(l == brain::Lang::Ru ? "Привет! Теперь у меня такой голос." : "Hi! This is my new voice.", l);
+}
+
+void Window::drawVoices(int x, int y) {
+    const int lh = 18;
+    const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad);
+    const brain::Lang l = voiceLang();
+    text(x, y, l == brain::Lang::Ru ? "VOICES: RUSSIAN" : "VOICES: ENGLISH", kAccent);
+    y += lh + 6;
+    const auto list = app_.voices->voicesFor(l);
+    const brain::VoiceInfo* cur = app_.voices->current(l);
+    const int perPage = std::max(1, (bottom - y - 90) / (2 * lh));
+    const int first = std::clamp(voiceCursor_ - perPage / 2, 0, std::max(0, static_cast<int>(list.size()) - perPage));
+    for (int i = first; i < static_cast<int>(list.size()) && i < first + perPage; ++i) {
+        const brain::VoiceInfo& v = *list[static_cast<size_t>(i)];
+        if (i == voiceCursor_) {
+            SDL_Rect r{x - 4, y - 3, kPanelW - 4, 2 * lh - 2};
+            SDL_SetRenderDrawColor(ren_, 50, 56, 70, 255);
+            SDL_RenderFillRect(ren_, &r);
+        }
+        text(x, y, &v == cur ? ">" : " ", kGreen);
+        utext(x + 12, y - 2, v.label() + (v.multilingual() ? "  RU+EN" : ""), &v == cur ? kGreen : kText,
+              kPanelW - 16, 1);
+        y += lh - 2;
+        utext(x + 12, y - 2, v.licence, kDim, kPanelW - 16, 1);
+        y += lh + 2;
+    }
+    y = std::max(y + 8, bottom - 70);
+    text(x, y, "Up/Down pick   Enter choose + hear", kDim);
+    y += lh - 2;
+    text(x, y, "V / Shift+V next / previous voice", kDim);
+    y += lh - 2;
+    text(x, y, "F4 back   (saved for next time)", kDim);
+}
+
 void Window::drawPanel(int x, int y) {
     if (memoryView_ && app_.scenario) {
         drawMemory(x, y);
+        return;
+    }
+    if (voiceView_ && app_.voices) {
+        drawVoices(x, y);
         return;
     }
     const auto& st = app_.core.status();
@@ -579,8 +675,13 @@ void Window::drawPanel(int x, int y) {
         y += lh + 8;
     } else {
         const auto& pr = app_.scenario->profile();
-        std::snprintf(tmp, sizeof tmp, "introduction %s, %s", brain::toString(pr.lang), app_.voice->name());
+        std::snprintf(tmp, sizeof tmp, "introduction %s", brain::toString(pr.lang));
         text(x + 90, y, tmp, kText);
+        y += lh;
+        text(x, y, "Voice", kDim);
+        const brain::VoiceInfo* cv = app_.voices ? app_.voices->current(pr.lang) : nullptr;
+        utext(x + 90, y - 2, app_.voice != app_.voices ? std::string(app_.voice->name()) : cv ? cv->label() : "babble",
+              kText, kPanelW - 90, 1);
         y += lh;
         text(x, y, "Hearing", kDim);
         text(x + 90, y, std::string(app_.hearing) + " + typed", kText);
@@ -624,6 +725,7 @@ void Window::drawPanel(int x, int y) {
         "Up/Down temp  Left/Right battery",
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  F3 memory",
+        "V voice  F4 voices",
         "Esc quit",
     };
     for (const char* h : help) {
@@ -691,13 +793,10 @@ int Window::run() {
             releaseAt_ = 0;
             apply("squeeze_up");
         }
-        if (auto* sv = dynamic_cast<SystemVoice*>(app_.voice)) {
-            const std::string warn = sv->warning();
-            if (!warn.empty()) {
-                std::fprintf(stderr, "toy-sim: %s\n", warn.c_str());
-                notice_ = warn;
-                noticeUntil_ = now + 8000;
-            }
+        if (const std::string warn = takeVoiceWarning(); !warn.empty()) {
+            std::fprintf(stderr, "toy-sim: %s\n", warn.c_str());
+            notice_ = warn;
+            noticeUntil_ = now + 8000;
         }
 
         // Window must follow the display if a script or preset resized it.
