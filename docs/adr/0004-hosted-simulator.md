@@ -1,6 +1,6 @@
 # ADR 0004 · Running the simulator from Cloudflare so more people can try it, mark it and tune it
 
-- **Status:** Proposed (December 14, 2026). Analysis only; nothing is built until the owner picks an option.
+- **Status:** Accepted (December 14, 2026). The owner chose option A. Not built yet.
 - **Deciders:** project owner
 - **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md) (brain behind P01), [ADR 0002 simulator](0002-toy-simulator.md) (option D "browser build" was left open), [ADR 0003 age and marks](0003-age-adaptation-and-feedback.md) (the mark pipeline a shared sim would feed), [P07 cloud](../superpowers/plans/packages/07-cloud.md), [P09 simulator plan](../superpowers/plans/packages/09-simulator.md), [architecture handoff §10](../handoffs/architecture.md)
 
@@ -133,7 +133,11 @@ This costs nothing on the free plan, needs no Workers AI permission unless step 
 
 ## Questions for the owner
 
-1. **Which option** (A recommended, B, C or D)?
+1. **Which option:** *decided December 14, 2026:* A, the toy and brain in the browser with a thin Worker.
 2. **Who gets in:** only people you invite by email (recommended), or anyone with a Cloudflare account, or an open link with a shared code?
 3. **Speech in:** typed + browser Web Speech only (free, no new permission), or also Whisper on Workers AI (needs the binding; the token used for deploys must be allowed to bind Workers AI)?
 4. **Domain:** a `*.workers.dev` address, or a domain you already have on Cloudflare?
+
+## Decision
+
+Adopt **option A**: core + brain compiled to WebAssembly and served from a Worker, with a TypeScript Worker for the LLM key proxy, D1 marks and behaviour packs, behind Cloudflare Access. Build in the order of the recommendation; move the brain to a Durable Object behind P01 (option B) once P01 exists. Access, speech-in and domain choices are still open.
