@@ -1,0 +1,27 @@
+#pragma once
+
+#include <string>
+
+#include "sim_board.hpp"
+#include "sim_support.hpp"
+#include "toy/core/toy_core.hpp"
+
+namespace toy::sim {
+
+struct App {
+    const Options& opt;
+    SimBoard& sim;
+    core::ToyCore& core;
+    Script& script;
+    MicSource& micSource;
+    WavWriter& speakerWav;
+};
+
+// One-line description of the toy, for --status and the window title.
+// withEar=false leaves out the servo angle, which moves continuously.
+std::string statusLine(App& app, bool withEar = true);
+
+int runHeadless(App& app);
+int runWindow(App& app);  // implemented in sdl_window.cpp (needs SDL2)
+
+}  // namespace toy::sim

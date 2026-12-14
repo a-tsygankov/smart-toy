@@ -1,6 +1,6 @@
 # Handoff · architecture, thermals and base-station optimization
 
-November 29, 2026, revision 3. The original handoff plus review additions, with part numbers checked against manufacturer pages and US store links in §9. Decisions are provisional until the bench measurements in §8 are recorded in the [journal](../journal.md).
+November 29, 2026, revision 3; revision 4 on December 14, 2026 adds the software layers and the simulator (§10). The original handoff plus review additions, with part numbers checked against manufacturer pages and US store links in §9. Decisions are provisional until the bench measurements in §8 are recorded in the [journal](../journal.md).
 
 **Decision.** Use a hub-and-spoke design. A Seeed Studio XIAO ESP32S3 Sense inside the plush is a thin client: it captures audio and stills, draws the eyes and plays streamed replies. A local house runs speech, the conversation model, vision, voice and memory. Heavy compute and its heat stay out of the polyester stuffing, and replies can still begin within about 2 seconds.
 
@@ -204,3 +204,13 @@ This is the lowest reasonable cost, using the cheapest listed option for each pa
 - **Stock.** The cell and the FSR were out of stock, so a substitute may cost more. The Adafruit 354 pack's price wasn't checked.
 - **I²C route.** Add the fuel gauge ($5.95) plus a PWM/GPIO expander, whose price hasn't been researched.
 - **Optional Pi house.** A Pi 5 8 GB ($200) and the Active Cooler ($13.50) add about $214.
+
+## 10. Software layers and the hardware simulator (revision 4, December 14, 2026)
+
+The toy's software is split so the board can change (ESP32-S3 today, a Raspberry Pi or other Arm Linux board later) without rewriting behaviour.
+
+- **Layers ([ADR 0001](../adr/0001-hardware-abstraction-layer.md), accepted).** A portable C++17 toy core holds the reflexes (squeeze, stop, mute, eye animation, thermal and battery rest, durable turn queue, offline songs and games) and the P01 client. It talks only to HAL interfaces in `toy/hal/include/toy/hal/hal.hpp`: `Clock`, `Storage`, `Transport`, `Mic`, `Speaker`, `Eyes`, `Inputs`, `Motor`, `Camera`, `Power`. Backends implement them: `sim` (now), `esp32` (XIAO, next), `linux` (when a Pi or Arm board is chosen). All other behaviour sits behind the P01 protocol (§7) and can run on the house or on a Linux board inside the toy; only the brain URL changes.
+- **Simulator ([ADR 0002](../adr/0002-toy-simulator.md), accepted).** A native desktop `sim` backend with SDL2, rather than a VM, WSL2 or an emulator, because none of those simulate the round LCD, PDM mic, amplifier or servo. `toy-sim` shows the eyes at any resolution on a round or rectangular panel (presets for the GC9A01, the AMOLED-1.75, an ST7789 and a Pi screen), takes squeeze, stop, mute, shutter, battery and temperature from the keyboard and mouse, draws the ear servo angle, and uses the PC microphone and speaker or WAV files. Headless mode with a virtual clock and event scripts runs in CI on Linux and Windows. It builds on Windows with Visual Studio 2022 and on Linux or WSL2; see [toy/README](../../toy/README.md).
+- **What the simulator proves.** Core logic and reflex ordering: half-duplex capture and playback, stop silences at once, mute drops the capture, rest above 50 °C with hysteresis to 45 °C and at 5% battery, eye layout for any panel. It does not prove I²S timing, SPI frame rate, acoustics in the plush, servo load or temperatures; those remain bench work in §8. Label its results *simulated*.
+- **Until P01 lands** the core plays each turn back ("parrot" mode) so the mic → speaker path can be heard end to end.
+- **Next.** The [P09 plan](../superpowers/plans/packages/09-simulator.md): P01 client and WebSocket transport with a mock brain (phase 2), camera stills (3), fault injection and fidelity (4), `qemu-aarch64` and Espressif QEMU ESP32-S3 builds in CI (5), optional browser build (6).

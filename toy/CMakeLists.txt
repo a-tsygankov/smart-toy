@@ -1,0 +1,98 @@
+cmake_minimum_required(VERSION 3.20)
+project(smart_toy LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(TOY_BUILD_SIM "Build the desktop simulator (ADR 0002)" ON)
+option(TOY_SIM_WINDOW "Build the simulator window (needs SDL2); OFF = headless only" ON)
+option(TOY_FETCH_SDL2 "Download and build SDL2 if it is not installed" ON)
+option(TOY_BUILD_TESTS "Build tests" ON)
+
+if(MSVC)
+  set(TOY_WARNINGS /W4 /permissive- /utf-8)
+else()
+  set(TOY_WARNINGS -Wall -Wextra -Wpedantic)
+endif()
+
+# --- HAL: interfaces only, no platform headers (ADR 0001) -------------------
+add_library(toy_hal INTERFACE)
+target_include_directories(toy_hal INTERFACE hal/include)
+
+# --- Core: portable C++17, depends on the HAL and nothing else -------------
+add_library(toy_core STATIC
+  core/src/toy_core.cpp
+  core/src/eyes_renderer.cpp)
+target_include_directories(toy_core PUBLIC core/include)
+target_link_libraries(toy_core PUBLIC toy_hal)
+target_compile_options(toy_core PRIVATE ${TOY_WARNINGS})
+
+# --- Simulator backend -------------------------------------------------------
+if(TOY_BUILD_SIM)
+  add_library(toy_sim_backend STATIC
+    backends/sim/src/sim_board.cpp
+    backends/sim/src/sim_support.cpp
+    backends/sim/src/headless.cpp)
+  target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
+  target_link_libraries(toy_sim_backend PUBLIC toy_core)
+  target_compile_options(toy_sim_backend PRIVATE ${TOY_WARNINGS})
+
+  set(TOY_SDL_TARGET "")
+  if(TOY_SIM_WINDOW)
+    find_package(SDL2 CONFIG QUIET)
+    if(TARGET SDL2::SDL2)
+      set(TOY_SDL_TARGET SDL2::SDL2)
+      message(STATUS "toy-sim: using installed SDL2 ${SDL2_VERSION}")
+    elseif(TOY_FETCH_SDL2)
+      message(STATUS "toy-sim: SDL2 not found, downloading SDL 2.30.10")
+      include(FetchContent)
+      set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+      set(SDL_STATIC ON CACHE BOOL "" FORCE)
+      set(SDL_TEST OFF CACHE BOOL "" FORCE)
+      set(SDL2_DISABLE_SDL2MAIN ON CACHE BOOL "" FORCE)
+      FetchContent_Declare(SDL2
+        URL https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-2.30.10.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+      FetchContent_MakeAvailable(SDL2)
+      set(TOY_SDL_TARGET SDL2::SDL2-static)
+    else()
+      message(WARNING "toy-sim: SDL2 not found and TOY_FETCH_SDL2=OFF; building headless only")
+    endif()
+  endif()
+
+  set(TOY_SIM_SOURCES backends/sim/src/main.cpp)
+  if(TOY_SDL_TARGET)
+    list(APPEND TOY_SIM_SOURCES backends/sim/src/sdl_window.cpp)
+  endif()
+  add_executable(toy-sim ${TOY_SIM_SOURCES})
+  target_link_libraries(toy-sim PRIVATE toy_sim_backend)
+  target_compile_options(toy-sim PRIVATE ${TOY_WARNINGS})
+  if(TOY_SDL_TARGET)
+    target_link_libraries(toy-sim PRIVATE ${TOY_SDL_TARGET})
+    target_compile_definitions(toy-sim PRIVATE TOY_SIM_HAS_SDL=1)
+  else()
+    target_compile_definitions(toy-sim PRIVATE TOY_SIM_HAS_SDL=0)
+  endif()
+endif()
+
+# --- Tests -------------------------------------------------------------------
+if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
+  enable_testing()
+  add_executable(toy_core_tests tests/core_tests.cpp)
+  target_link_libraries(toy_core_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_core_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME core COMMAND toy_core_tests)
+
+  # The whole simulator, headless, on a scripted session.
+  add_test(NAME sim_headless_turn
+    COMMAND toy-sim --headless --storage "" --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/turn.txt
+            --screenshot ${CMAKE_CURRENT_BINARY_DIR}/turn.png
+            --speaker-wav ${CMAKE_CURRENT_BINARY_DIR}/turn.wav)
+  set_tests_properties(sim_headless_turn PROPERTIES
+    PASS_REGULAR_EXPRESSION "summary mode=idle .* turns=1 .*speaker_samples=(1[6-9]|2[0-9])[0-9][0-9][0-9] ")
+  add_test(NAME sim_headless_rect
+    COMMAND toy-sim --headless --storage "" --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mechanics.txt)
+  set_tests_properties(sim_headless_rect PROPERTIES
+    PASS_REGULAR_EXPRESSION "summary mode=resting eyes=hot .* display=320x240")
+endif()

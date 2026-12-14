@@ -1,8 +1,8 @@
 # ADR 0002 · How to simulate the toy's hardware
 
-- **Status:** Proposed (December 14, 2026). Waiting for the owner's choice.
+- **Status:** Accepted (December 14, 2026). The owner chose option A.
 - **Deciders:** project owner
-- **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md), [P01 contracts and simulator](../superpowers/plans/packages/01-contracts.md), [P04 device](../superpowers/plans/packages/04-device.md), [P08 delivery](../superpowers/plans/packages/08-delivery.md)
+- **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md), [P01 contracts and simulator](../superpowers/plans/packages/01-contracts.md), [P04 device](../superpowers/plans/packages/04-device.md), [P08 delivery](../superpowers/plans/packages/08-delivery.md), [P09 simulator plan](../superpowers/plans/packages/09-simulator.md), [toy/README](../../toy/README.md)
 
 ## Context
 
@@ -75,4 +75,10 @@ Compile the core with Emscripten and a `web` HAL backend: canvas for the eyes, W
 
 ## Decision
 
-Pending the owner's choice.
+Adopt **option A**: a native desktop `sim` backend built on SDL2.
+
+1. The simulator lives in `toy/backends/sim` and links the same `toy-core` library as the boards. The core and HAL headers must build without SDL or any platform header.
+2. The display is configured at launch (`--width`, `--height`, `--shape round|rect`, `--scale`) and can be toggled while running. The core draws into the framebuffer size and shape the backend reports, as it will on the GC9A01 or any other panel.
+3. Inputs come from the keyboard and mouse; battery and temperature are adjustable; the ear servo angle is shown on a side panel. Audio uses the PC's default microphone and speaker, or WAV files.
+4. A headless mode with a virtual clock and an event script runs the same code in CI with no window or sound card.
+5. Later, when the `linux` and `esp32` backends exist, add `qemu-aarch64` unit tests and an Espressif QEMU boot test to CI (option C). A browser build (option D) stays possible from the SDL2 code.
