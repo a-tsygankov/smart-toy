@@ -140,3 +140,11 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Measured** on the owner's PC: "Привет! Меня зовут Пушок. Сколько тебе лет?" with Piper Irina, Supertonic F1 and Windows Pavel at 0, +3 and +6 all came back word for word through Parakeet (apart from the "Пушок"/"Пушук"/"Пушек" ending, which also happens at 0). The shift added about 20–30 ms per sentence. Unit tests check that a 200 Hz tone comes out at 400 Hz for +12, 238 Hz for +3 and 159 Hz for −4 with the same length.
 - **Pending.** The owner's ear for the default (+3 is a guess); `voice.pitch` in the P01 `settings.set` contract.
 - **Owner's follow-up.** The start command `toy\tools\run-sim.ps1` and its options (`-Voice`, `-Pitch`, `-Lang`, `-Forget`) now sit at the top of the repository README, with the window keys.
+
+## December 14, 2026 · design: talking to the child's age, and learning from marks
+
+- **Asked.** The owner suspects the toy does not talk to the child's age, and wants a way to mark inappropriate lines or jokes so later replies take them into account. Brainstorm only.
+- **Found** on main `dcdc283`: age is asked, stored and passed to the model as a fact, but nothing uses it. The prompt is fixed at "children aged 3 to 10" and "a 4-year-old understands"; the safety filter, sentence caps, jokes, riddles and the 1–10 number game are the same for every age; the stored age never grows older. Toy lines can't be marked anywhere.
+- **Proposed** in [ADR 0003](adr/0003-age-adaptation-and-feedback.md): an age-band table driving the prompt, content tags and a band-aware post-check, checked by an offline evaluation set rather than a per-turn judge; marks from the simulator (later the parent app) stored as `brain.feedback` notes and applied as prompt rules, better-line examples and a hard block on the marked line. Notes can only tighten the toy.
+- **Decided.** Scope of a mark is split by reason: rude, scary, not-funny and wrong-fact marks cover the whole family; too hard or too easy covers that child only.
+- **Pending.** The owner's choice of bands and build order. Nothing implemented yet.
