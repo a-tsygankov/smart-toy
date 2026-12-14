@@ -27,7 +27,8 @@ std::string profileLine(App& app) {
     o << "brain=intro step=" << brain::toString(app.scenario->step()) << " lang=" << brain::toString(p.lang)
       << " child=\"" << p.childName << "\" toy=\"" << p.toyName << "\" age=" << p.age << " colour=" << p.colourId
       << " animal=\"" << p.animal << "\" memories=" << p.memories.size() << " replies=" << app.core.status().replies
-      << " scene=" << core::toString(app.core.status().scene.kind);
+      << " scene=" << core::toString(app.core.status().scene.kind) << " band=" << brain::toString(app.scenario->band())
+      << " marks=" << (app.feedback ? app.feedback->notes().size() : 0);
     return o.str();
 }
 
@@ -53,6 +54,59 @@ std::string memoryReport(const brain::ChildProfile& p) {
             if (m.topic == "concern") o << "  " << (m.day.empty() ? "?" : m.day) << "  \"" << m.text << "\"\n";
     }
     return o.str();
+}
+
+std::string feedbackReport(const brain::FeedbackBook& book) {
+    std::ostringstream o;
+    o << "Marked by a grown-up (" << book.notes().size() << ")\n";
+    for (auto it = book.notes().rbegin(); it != book.notes().rend(); ++it) {
+        const auto& n = *it;
+        o << "  " << (n.day.empty() ? "?" : n.day) << "  " << brain::describe(n.reason)
+          << (n.child.empty() ? " (family)" : " (" + n.child + ")") << (n.active ? "" : " [off]") << "  band "
+          << (n.band.empty() ? "?" : n.band) << "  " << n.source << "\n";
+        o << "      said: \"" << n.line << "\"\n";
+        if (!n.note.empty()) o << "      note: " << n.note << "\n";
+        if (!n.better.empty()) o << "      better: \"" << n.better << "\"\n";
+    }
+    return o.str();
+}
+
+void saveFeedback(App& app) {
+    if (app.feedback && app.feedbackStore) app.feedbackStore->save(app.feedback->serialize());
+}
+
+bool markLast(App& app, const std::string& spec, std::string& message) {
+    if (!app.feedback || !app.link || !app.scenario) {
+        message = "no brain to mark";
+        return false;
+    }
+    std::string parts[3];
+    size_t at = 0;
+    for (int i = 0; i < 3; ++i) {
+        const size_t bar = i < 2 ? spec.find('|', at) : std::string::npos;
+        parts[i] = spec.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+        while (!parts[i].empty() && parts[i].front() == ' ') parts[i].erase(0, 1);
+        while (!parts[i].empty() && parts[i].back() == ' ') parts[i].pop_back();
+        if (bar == std::string::npos) break;
+        at = bar + 1;
+    }
+    brain::MarkReason reason;
+    if (!brain::parseMarkReason(parts[0], reason)) {
+        message = "unknown reason \"" + parts[0] +
+                  "\" (too_hard, too_easy, scary, rude, not_funny, wrong_for_age, wrong_fact, other)";
+        return false;
+    }
+    const auto note = app.feedback->mark(app.link->lastSaid(), reason, app.scenario->profile().childName, parts[1],
+                                         parts[2], brain::toString(app.scenario->band()), todayString());
+    if (!note) {
+        message = "the toy has not said anything yet";
+        return false;
+    }
+    saveFeedback(app);
+    message = std::string("marked ") + brain::describe(reason) +
+              (note->child.empty() ? " for the family" : " for " + note->child) + ": \"" + note->line + "\" [" +
+              note->source + "]";
+    return true;
 }
 
 std::string todayString() {
@@ -99,7 +153,17 @@ int runHeadless(App& app) {
         }
         for (const auto& ev : app.script.due(now, idle)) {
             std::string err;
-            if (!applyCommand(app.sim, ev.command, ev.arg, err)) running = false;
+            if (ev.command == "mark") {
+                std::string msg;
+                if (markLast(app, ev.arg, msg))
+                    std::printf("%6llu ms  mark  %s\n", static_cast<unsigned long long>(now), msg.c_str());
+                else err = msg;
+            } else if (ev.command == "band") {
+                if (!app.scenario || !app.scenario->setBandOverride(ev.arg == "auto" ? "" : ev.arg))
+                    err = "bad band " + ev.arg;
+            } else if (!applyCommand(app.sim, ev.command, ev.arg, err)) {
+                running = false;
+            }
             if (!err.empty()) {
                 std::fprintf(stderr, "toy-sim: %llu ms: %s\n", static_cast<unsigned long long>(ev.atMs), err.c_str());
                 ++errors;

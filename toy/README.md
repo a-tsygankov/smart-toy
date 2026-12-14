@@ -77,6 +77,9 @@ The toy's screen is on the left, its state on the right.
 | V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
 | [ / ] | Voice pitch down / up one semitone, for every voice (it says a line at the new pitch; saved) |
+| X | Mark the toy's last line as wrong for the child: 1–8 picks the reason, then type an optional note, `|`, and an optional better line; Enter saves |
+| F6 | The grown-up's marks: Up/Down, Space switches one off or on, Delete removes it |
+| B | Age band: follow the age → 2 → 3–4 → 5–6 → 7–8 → 9–10 → follow the age (saved with the profile) |
 | Esc | Quit |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
@@ -123,6 +126,10 @@ The neural voices run offline on the CPU through sherpa-onnx (the same runtime a
 
 **What the toy remembers.** Besides the introduction facts, the model picks out up to three new things per turn worth remembering about the child (family, friends, pets, likes, dislikes, activities, plans, feelings), each one short sentence: "Есть старший брат Петя.", "Завтра пойдёт с мамой в зоопарк." They are dated, de-duplicated (a longer version replaces a shorter one), capped at 60 and saved in the profile as `memory=<day>|<topic>|<text>` lines. Addresses, phone numbers, surnames, school names, health details and blocked words are refused. In free talk the toy sees the last 20 memories, so it can ask how Rex the dinosaur is doing, and a changed favourite ("теперь мой любимый цвет фиолетовый") updates the profile. A concern is stored separately in the child's own words for a grown-up and is never sent to a model again. To check it: press **F3** in the window (PgUp/PgDn scroll, concerns in red), or run `toy-sim --show-memory` (add `--storage DIR` if you use one) to print everything and exit.
 
+**Talking to the child's age** ([ADR 0003](../docs/adr/0003-age-adaptation-and-feedback.md)). The child's age picks a band: 2, 3–4, 5–6, 7–8 or 9–10+ (3–4 until the age is known; a year after the age was said, the toy counts the child a year older). The band sets how the model is told to talk (sentence length, words, topics, the kind of joke, an example reply), and every model reply is cut to it: at most 2–3 sentences of 5 (age 2), 8, 12, 15 or 20 words, few long words for the youngest, and no skeletons, monsters, death or war up to age 6. It also picks the built-in jokes and riddles ("Кто говорит «му-у»?" for a two-year-old, "Что можно увидеть с закрытыми глазами?" from seven), the number game's range (1–3, 1–5, 1–10, 1–20, 1–100) and how many animal clues are given. A grown-up can pin a band whatever the age: **B** in the window, `--band 3-4` (`auto` follows the age again).
+
+**Marking what the toy said.** When a line was wrong for the child, press **X**, pick a reason (too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other) and optionally type a note and a better line (`не поняла | Котик говорит мяу!`). Rude, scary, not funny, wrong fact and other apply to every child in the family; too hard, too easy and wrong for the age only to this child. Marks are saved in `.toy-sim/brain.feedback.bin` ("start over" keeps them) and change what the toy says next: a marked built-in joke or riddle is never picked again, the notes and better lines go into the model's instructions, and a model reply that repeats a marked line is dropped. Marks can only make the toy stricter. **F6** lists them (switch off or delete), and `--show-memory` prints them.
+
 **Jokes, games and talk.** After the introduction the toy is a friend to talk to. It greets a known child with something it remembers ("А ещё я помню: есть собака Шарик.") and offers a joke or a game. Say "расскажи шутку" / "tell me a joke", "загадай загадку" / "give me a riddle", "давай угадаем число" / "guess the number", "угадай животное" / "guess the animal", or just "давай играть" / "let's play" to choose. In a riddle the toy gives a hint after a wrong answer and the answer after the second; in the number game it says "больше" or "меньше"; in the animal game it gives one clue at a time. "Ещё" / "again" plays again, "не знаю" / "I give up" shows the answer, "хватит" / "stop" ends the game, and if nobody answers the toy asks once more. Everything works offline with built-in jokes, riddles and clues; with an LLM the toy also understands looser answers ("ёлочка", "is it a towel?"), may make up a new joke, and keeps chatting between games using what it remembers.
 
 Providers are tried in order, each on its free tier, through its OpenAI-compatible API: **Groq** (`GROQ_API_KEY`), **Cloudflare Workers AI** (`CLOUDFLARE_AI_TOKEN`, or `CLOUDFLARE_API_KEY` with Workers AI Read and Edit permissions, plus `CLOUDFLARE_ACCOUNT_ID`), **OpenRouter** (`OPENROUTER_API_KEY`, `:free` models only) and **Google Gemini** (`GEMINI_API_KEY`). The model is picked at start-up from each provider's current model list (for example `gpt-oss-20b` on Groq, Flash-Lite on Gemini), because free line-ups change every few months. A refused key turns a provider off for the run, a rate limit rests it (an hour for a used-up daily allowance), and when every provider fails the toy carries on with the offline script. Keys come from environment variables or from `NAME = '…'` lines in `setup-secrets.local.ps1` in the repository root (read as text, never run, never committed: `*.local.ps1` is ignored); `--secrets FILE` points elsewhere. No key is ever printed. `--llm off` uses the offline script only; headless runs default to off so CI stays deterministic.
@@ -142,6 +149,7 @@ Privacy: the child's words, name and profile go to the provider. Google may use 
 --brain intro|parrot   --lang ru|en   --voice auto|system|babble|none|<id>   --pitch N   --forget
 --list-voices   --tts-dir DIR   --say TEXT
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini   --secrets FILE   --show-memory
+--band 2|3-4|5-6|7-8|9-10|auto
 ```
 
 `toy-sim --help` lists them all. The turn counter and other stored blobs live in `.toy-sim/` (`--storage ""` keeps them in memory).
@@ -158,9 +166,11 @@ A script is a list of `<when> <command> [arg]` lines, used by CI and for repeata
 2500  stop              # also: mute_on/off, shutter_close/open, quit
 idle+600 child Меня зовут Маша   # squeeze, "say" the words, let go
 +3000 screenshot name.png
+idle+300 mark not_funny|не поняла|Котик говорит мяу!   # a grown-up marks the toy's last line
+idle+300 band 7-8               # pin the age band (auto: follow the age)
 ```
 
-`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`) for examples.
+`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`, `marks_ru.txt`) for examples.
 
 ## Rules for the core
 

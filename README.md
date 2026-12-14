@@ -19,7 +19,7 @@ This starts the newest built `toy-sim.exe` with everything on: the saved child p
 | `-Forget` | Forget the child and start the introduction again |
 | any `toy-sim` option | Passed through, for example `--scale 3` |
 
-In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers. One-time downloads: `toy\tools\get-stt.ps1` (speech recognition) and `toy\tools\get-tts.ps1` (neural voices).
+In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **B** age band. One-time downloads: `toy\tools\get-stt.ps1` (speech recognition) and `toy\tools\get-tts.ps1` (neural voices).
 
 ## Prototype research
 

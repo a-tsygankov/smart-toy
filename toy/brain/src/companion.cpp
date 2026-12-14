@@ -84,6 +84,22 @@ bool wantsMore(const std::string& utterance, const Understanding* u) {
     return parseYesNo(utterance) == YesNo::Yes;
 }
 
+// "от одного до десяти" / "from one to ten" for the number game.
+std::string upTo(Lang lang, int max) {
+    switch (max) {
+        case 3: return t(lang, "трёх", "three");
+        case 5: return t(lang, "пяти", "five");
+        case 10: return t(lang, "десяти", "ten");
+        case 20: return t(lang, "двадцати", "twenty");
+        case 100: return t(lang, "ста", "a hundred");
+        default: return std::to_string(max);
+    }
+}
+
+std::string itemId(const char* kind, Lang lang, size_t i) {
+    return std::string(kind) + "." + toString(lang) + "." + std::to_string(i);
+}
+
 bool saysNo(const std::string& utterance, const Understanding* u) {
     if (u) return u->intent == Intent::No;
     return parseYesNo(utterance) == YesNo::No;
@@ -118,39 +134,61 @@ bool givesUp(const std::string& utterance) {
 }
 
 const std::vector<Riddle>& riddles(Lang lang) {
-    // Russian folk riddles (traditional) and classic English ones.
+    // Russian folk riddles (traditional) and classic English ones, then
+    // "who says…" riddles for the youngest and harder ones for school age.
+    // Add new ones at the end: marks refer to the position.
     static const std::vector<Riddle> ru = {
         {"Зимой и летом одним цветом. Что это?", "ёлка", {"ёлк", "ёлоч", "ель", "ели", "елк"},
-         "Она растёт в лесу, а на Новый год её наряжают."},
+         "Она растёт в лесу, а на Новый год её наряжают.", 4},
         {"Сидит дед, во сто шуб одет. Кто его раздевает, тот слёзы проливает. Что это?", "лук", {"лук", "лучок"},
-         "Его кладут в суп, и от него иногда плачут."},
+         "Его кладут в суп, и от него иногда плачут.", 5},
         {"Не лает, не кусает, а в дом не пускает. Что это?", "замок", {"замок", "замоч", "замк"},
-         "Он висит на двери, и его открывают ключом."},
+         "Он висит на двери, и его открывают ключом.", 5},
         {"Висит груша — нельзя скушать. Что это?", "лампочка", {"лампоч", "ламп"},
-         "Она светит, когда темно."},
-        {"Сто одёжек, и все без застёжек. Что это?", "капуста", {"капуст"}, "Это овощ, из него варят щи."},
+         "Она светит, когда темно.", 4},
+        {"Сто одёжек, и все без застёжек. Что это?", "капуста", {"капуст"}, "Это овощ, из него варят щи.", 5},
         {"Без окон, без дверей полна горница людей. Что это?", "огурец", {"огур", "огуреч"},
-         "Он зелёный и растёт на грядке."},
+         "Он зелёный и растёт на грядке.", 5},
         {"Серенький, маленький, по полу бегает, кота боится. Кто это?", "мышка", {"мыш", "мышк"},
-         "Она пищит и любит сыр."},
+         "Она пищит и любит сыр.", 3},
         {"Красная девица сидит в темнице, а коса на улице. Что это?", "морковка", {"морков", "морко"},
-         "Её очень любят зайчики."},
-        {"Мягкие лапки, а в лапках царапки. Кто это?", "кошка", {"кош", "кот", "кис"}, "Она говорит «мяу»."},
+         "Её очень любят зайчики.", 4},
+        {"Мягкие лапки, а в лапках царапки. Кто это?", "кошка", {"кош", "кот", "кис"}, "Она говорит «мяу».", 3},
         {"Бежит, бежит — не выбежит, течёт, течёт — не вытечет. Что это?", "река", {"рек", "речк", "ручей", "ручь"},
-         "В ней плавают рыбки."},
+         "В ней плавают рыбки.", 5},
+        {"Кто говорит «мяу»?", "кошка", {"кош", "кот", "кис"}, "Она мягкая и пушистая.", 2, 4},
+        {"Кто говорит «гав-гав»?", "собачка", {"соба", "пёс", "пес", "щен"}, "Она виляет хвостиком.", 2, 4},
+        {"Кто говорит «му-у»?", "корова", {"коров"}, "Она даёт молоко.", 2, 4},
+        {"Кто говорит «кря-кря»?", "уточка", {"утк", "уточ", "утя"}, "Она плавает в пруду.", 2, 4},
+        {"Что можно увидеть с закрытыми глазами?", "сон", {"сон", "сны", "снов"},
+         "Это бывает ночью, когда ты спишь.", 7},
+        {"Чем больше из неё берёшь, тем больше она становится. Что это?", "яма", {"ям"},
+         "Её копают лопатой.", 7},
+        {"Что принадлежит тебе, а другие пользуются этим чаще, чем ты?", "имя", {"имя", "имени"},
+         "Так тебя зовут.", 8},
     };
     static const std::vector<Riddle> en = {
-        {"What has keys but can't open locks?", "a piano", {"piano", "keyboard"}, "You can play music on it."},
-        {"What has hands but can't clap?", "a clock", {"clock", "watch"}, "It tells you the time."},
-        {"What gets wetter the more it dries?", "a towel", {"towel"}, "You use it after a bath."},
-        {"What has a neck but no head?", "a bottle", {"bottle"}, "You can drink from it."},
-        {"What can you catch but not throw?", "a cold", {"cold"}, "It makes you sneeze."},
+        {"What has keys but can't open locks?", "a piano", {"piano", "keyboard"}, "You can play music on it.", 6},
+        {"What has hands but can't clap?", "a clock", {"clock", "watch"}, "It tells you the time.", 5},
+        {"What gets wetter the more it dries?", "a towel", {"towel"}, "You use it after a bath.", 6},
+        {"What has a neck but no head?", "a bottle", {"bottle"}, "You can drink from it.", 6},
+        {"What can you catch but not throw?", "a cold", {"cold"}, "It makes you sneeze.", 7},
         {"I'm tall when I'm young and short when I'm old. What am I?", "a candle", {"candle"},
-         "It has a little flame."},
-        {"What has teeth but can't bite?", "a comb", {"comb", "zip"}, "You use it on your hair."},
-        {"What has one eye but can't see?", "a needle", {"needle"}, "It is used for sewing."},
-        {"What goes up but never comes down?", "your age", {"age"}, "It gets bigger on your birthday."},
-        {"What has legs but can't walk?", "a table", {"table", "chair"}, "You eat your dinner at it."},
+         "It has a little flame.", 7},
+        {"What has teeth but can't bite?", "a comb", {"comb", "zip"}, "You use it on your hair.", 6},
+        {"What has one eye but can't see?", "a needle", {"needle"}, "It is used for sewing.", 7},
+        {"What goes up but never comes down?", "your age", {"age"}, "It gets bigger on your birthday.", 7},
+        {"What has legs but can't walk?", "a table", {"table", "chair"}, "You eat your dinner at it.", 4},
+        {"Who says meow?", "a cat", {"cat", "kitt", "puss"}, "It is soft and fluffy.", 2, 4},
+        {"Who says woof?", "a dog", {"dog", "pupp", "doggy"}, "It wags its tail.", 2, 4},
+        {"Who says moo?", "a cow", {"cow"}, "It gives us milk.", 2, 4},
+        {"Who says quack?", "a duck", {"duck"}, "It swims in the pond.", 2, 4},
+        {"What is yellow and shines in the sky in the daytime?", "the sun", {"sun"}, "It makes the day warm.", 3, 6},
+        {"What has to be broken before you can use it?", "an egg", {"egg"}, "A chicken lays it.", 7},
+        {"The more you take, the more you leave behind. What are they?", "footsteps", {"footstep", "step"},
+         "You make them when you walk.", 8},
+        {"What can travel around the world while staying in a corner?", "a stamp", {"stamp"},
+         "You stick it on a letter.", 9},
     };
     return lang == Lang::Ru ? ru : en;
 }
@@ -188,26 +226,43 @@ const std::vector<AnimalPuzzle>& animalPuzzles(Lang lang) {
     return lang == Lang::Ru ? ru : en;
 }
 
-const std::vector<const char*>& jokes(Lang lang) {
-    static const std::vector<const char*> ru = {
-        "Почему слон не играет в прятки? Потому что его везде видно!",
-        "Почему рыбки не играют в футбол? Они боятся сетки!",
-        "Что сказал ноль восьмёрке? Классный поясок!",
-        "Почему жираф никогда не теряется? Он всё видит издалека!",
-        "Почему улитка никуда не спешит? Она и так всегда дома!",
-        "Зачем кенгуру рюкзак? У кенгуру уже есть карман!",
-        "Почему облачко не грустит? После дождика всегда бывает радуга!",
+const std::vector<Joke>& jokes(Lang lang) {
+    // Add new ones at the end: marks refer to the position.
+    static const std::vector<Joke> ru = {
+        {"Почему слон не играет в прятки? Потому что его везде видно!", 4},
+        {"Почему рыбки не играют в футбол? Они боятся сетки!", 6},
+        {"Что сказал ноль восьмёрке? Классный поясок!", 6},
+        {"Почему жираф никогда не теряется? Он всё видит издалека!", 4},
+        {"Почему улитка никуда не спешит? Она и так всегда дома!", 5},
+        {"Зачем кенгуру рюкзак? У кенгуру уже есть карман!", 5},
+        {"Почему облачко не грустит? После дождика всегда бывает радуга!", 4},
+        {"Кошка сказала «кря-кря»! Ой, нет! «Кря-кря» говорит уточка!", 2, 4},
+        {"Корова сказала «гав»! Нет-нет, корова говорит «му-у»!", 2, 4},
+        {"Я надену шапку на ножку! Ой, шапку надевают на голову!", 2, 4},
+        {"Какой месяц самый короткий? Май, в нём всего три буквы!", 7},
+        {"Почему учебник математики грустный? У него столько задач!", 8},
     };
-    static const std::vector<const char*> en = {
-        "What do you call a sleeping dinosaur? A dino-snore!",
-        "Why did the teddy bear say no to dessert? It was already stuffed!",
-        "What do you call a bear with no teeth? A gummy bear!",
-        "Why are fish so clever? They live in schools!",
-        "What did zero say to eight? Nice belt!",
-        "Why do cows wear bells? Because their horns don't work!",
-        "Why did the cookie go to the doctor? It felt crummy!",
+    static const std::vector<Joke> en = {
+        {"What do you call a sleeping dinosaur? A dino-snore!", 6},
+        {"Why did the teddy bear say no to dessert? It was already stuffed!", 7},
+        {"What do you call a bear with no teeth? A gummy bear!", 6},
+        {"Why are fish so clever? They live in schools!", 6},
+        {"What did zero say to eight? Nice belt!", 6},
+        {"Why do cows wear bells? Because their horns don't work!", 7},
+        {"Why did the cookie go to the doctor? It felt crummy!", 8},
+        {"The cat says quack! No, no, the duck says quack!", 2, 4},
+        {"The cow says woof! No, the cow says moo!", 2, 4},
+        {"I'll put my hat on my foot! Oops, hats go on heads!", 2, 4},
+        {"What sound does a train make when it sneezes? Ah-choo-choo!", 4},
+        {"Why do bees hum? They forgot the words!", 5},
+        {"Why was the math book sad? It had too many problems!", 8},
     };
     return lang == Lang::Ru ? ru : en;
+}
+
+bool fits(AgeBand band, int minAge, int maxAge) {
+    const BandRules& r = rules(band);
+    return minAge <= r.maxAge && maxAge >= r.minAge;
 }
 
 uint32_t Companion::next(uint32_t n) {
@@ -226,9 +281,35 @@ size_t Companion::pick(size_t count, std::vector<size_t>& used) {
     return i;
 }
 
+size_t Companion::pickItem(const char* kind, Lang lang, size_t count, const std::vector<std::pair<int, int>>& ages,
+                           std::vector<size_t>& used) {
+    // Fitting and not marked; else not marked; else anything.
+    std::vector<size_t> ok, unmarked;
+    for (size_t i = 0; i < count; ++i) {
+        if (blocked_.count(itemId(kind, lang, i))) continue;
+        unmarked.push_back(i);
+        if (fits(band_, ages[i].first, ages[i].second)) ok.push_back(i);
+    }
+    if (ok.empty()) ok = unmarked;
+    if (ok.empty()) return pick(count, used);
+    std::vector<size_t> fresh;
+    for (size_t i : ok)
+        if (std::find(used.begin(), used.end(), i) == used.end()) fresh.push_back(i);
+    if (fresh.empty()) {
+        used.clear();
+        fresh = ok;
+    }
+    const size_t i = fresh[next(static_cast<uint32_t>(fresh.size()))];
+    used.push_back(i);
+    return i;
+}
+
 std::string Companion::offer(Lang lang) {
     game_ = Game::Choosing;
     silences_ = 0;
+    // The youngest get a short, simple offer.
+    if (band_ == AgeBand::Two || band_ == AgeBand::ThreeFour)
+        return t(lang, "Хочешь шутку? Или поиграем в загадки?", "Want a joke? Or shall we play riddles?");
     return t(lang, "Хочешь, расскажу шутку? Или поиграем: я знаю загадки, «угадай число» и «угадай животное».",
              "Want to hear a joke? Or let's play: I know riddles, guess the number and guess the animal.");
 }
@@ -242,13 +323,16 @@ GameState Companion::state() const {
             break;
         }
         case Game::Number:
-            s = {"number", t(lang_, "Угадай число от одного до десяти.", "Guess my number from one to ten."),
+            s = {"number",
+                 t(lang_, "Угадай число от одного до " + upTo(lang_, numberMax()) + ".",
+                   "Guess my number from one to " + upTo(lang_, numberMax()) + "."),
                  std::to_string(target_)};
             break;
         case Game::Animal: {
             const AnimalPuzzle& a = animalPuzzles(lang_)[item_];
             std::string clues;
-            for (int i = 0; i <= clue_ && i < static_cast<int>(a.clues.size()); ++i) clues += std::string(a.clues[i]) + " ";
+            for (int i = firstClue_; i <= clue_ && i < static_cast<int>(a.clues.size()); ++i)
+                clues += std::string(a.clues[i]) + " ";
             s = {"animal", clues + t(lang_, "Кто это?", "Who is it?"), a.answer};
             break;
         }
@@ -272,7 +356,10 @@ CompanionReply Companion::startRiddle(Lang lang, const std::string& lead) {
     game_ = Game::Riddle;
     lastGame_ = Game::Riddle;
     lang_ = lang;
-    item_ = pick(riddles(lang).size(), usedRiddles_);
+    std::vector<std::pair<int, int>> ages;
+    for (const auto& rd : riddles(lang)) ages.emplace_back(rd.minAge, rd.maxAge);
+    item_ = pickItem("riddle", lang, riddles(lang).size(), ages, usedRiddles_);
+    source_ = itemId("riddle", lang, item_);
     tries_ = 0;
     CompanionReply r;
     r.say = lead + t(lang, "Слушай загадку. ", "Here's a riddle. ") + riddles(lang)[item_].question;
@@ -286,15 +373,16 @@ CompanionReply Companion::startNumber(Lang lang, const std::string& lead) {
     game_ = Game::Number;
     lastGame_ = Game::Number;
     lang_ = lang;
-    target_ = 1 + static_cast<int>(next(10));
+    target_ = 1 + static_cast<int>(next(static_cast<uint32_t>(numberMax())));
     tries_ = 0;
+    source_ = "game.number";
     CompanionReply r;
     // Present tense on purpose: Russian past tense would give the toy a gender.
-    r.say = lead + t(lang, "У меня в голове число от одного до десяти. Угадай, какое!",
-                     "I'm thinking of a number from one to ten. Guess which one!");
+    r.say = lead + t(lang, "У меня в голове число от одного до " + upTo(lang, numberMax()) + ". Угадай, какое!",
+                     "I'm thinking of a number from one to " + upTo(lang, numberMax()) + ". Guess which one!");
     r.expectAnswer = true;
     r.show = CompanionReply::Show::Caption;
-    r.caption = "1 - 10";
+    r.caption = "1 - " + std::to_string(numberMax());
     return r;
 }
 
@@ -302,10 +390,15 @@ CompanionReply Companion::startAnimal(Lang lang, const std::string& lead) {
     game_ = Game::Animal;
     lastGame_ = Game::Animal;
     lang_ = lang;
-    item_ = pick(animalPuzzles(lang).size(), usedAnimals_);
-    clue_ = 0;
+    std::vector<std::pair<int, int>> ages(animalPuzzles(lang).size(), {2, 99});
+    item_ = pickItem("animal", lang, ages.size(), ages, usedAnimals_);
+    source_ = itemId("animal", lang, item_);
+    // Clues go from hardest to easiest; younger children get only the easiest.
+    const int n = static_cast<int>(animalPuzzles(lang)[item_].clues.size());
+    firstClue_ = std::max(0, n - rules(band_).animalClues);
+    clue_ = firstClue_;
     CompanionReply r;
-    r.say = lead + t(lang, "Угадай, кто это. ", "Guess who it is. ") + animalPuzzles(lang)[item_].clues[0];
+    r.say = lead + t(lang, "Угадай, кто это. ", "Guess who it is. ") + animalPuzzles(lang)[item_].clues[clue_];
     r.expectAnswer = true;
     r.show = CompanionReply::Show::Caption;
     r.caption = "?";
@@ -338,9 +431,16 @@ CompanionReply Companion::joke(Lang lang, const Understanding* u) {
     // A model's joke must be a whole one: a question with its answer, not a
     // question left hanging ("…Хочешь ещё?").
     if (u && u->activity == Activity::Joke && !u->reaction.empty() && u->reaction.back() != '?' &&
-        u->reaction.find('?') != std::string::npos)
+        u->reaction.find('?') != std::string::npos) {
         text = u->reaction;
-    else text = jokes(lang)[pick(jokes(lang).size(), usedJokes_)];
+        source_ = "llm:" + u->source;
+    } else {
+        std::vector<std::pair<int, int>> ages;
+        for (const auto& j : jokes(lang)) ages.emplace_back(j.minAge, j.maxAge);
+        const size_t i = pickItem("joke", lang, jokes(lang).size(), ages, usedJokes_);
+        text = jokes(lang)[i].text;
+        source_ = itemId("joke", lang, i);
+    }
     CompanionReply r = askMore(lang, text + " ", Game::Joke);
     r.show = CompanionReply::Show::Celebrate;
     r.caption = t(lang, "Ха-ха!", "Ha-ha!");
@@ -348,6 +448,16 @@ CompanionReply Companion::joke(Lang lang, const Understanding* u) {
 }
 
 std::optional<CompanionReply> Companion::turn(const std::string& utterance, const Understanding* u, Lang lang,
+                                              const std::string& childName) {
+    std::optional<CompanionReply> r = play(utterance, u, lang, childName);
+    if (r && r->source.empty()) {
+        const bool item = playing() || game_ == Game::AskMore;
+        r->source = item ? source_ : "script";
+    }
+    return r;
+}
+
+std::optional<CompanionReply> Companion::play(const std::string& utterance, const Understanding* u, Lang lang,
                                               const std::string& childName) {
     silences_ = 0;
     const bool choosing = game_ == Game::Choosing || game_ == Game::AskMore;
@@ -431,7 +541,7 @@ std::optional<CompanionReply> Companion::turn(const std::string& utterance, cons
 
         case Game::Number: {
             std::optional<int> n = parseAge(utterance);
-            if (!n || *n < 1 || *n > 10) {
+            if (!n || *n < 1 || *n > numberMax()) {
                 if (givesUp(utterance)) {
                     CompanionReply r = askMore(lang, t(lang, "Это было число ", "It was ") + std::to_string(target_) + "! ",
                                                Game::Number);
@@ -441,7 +551,8 @@ std::optional<CompanionReply> Companion::turn(const std::string& utterance, cons
                 }
                 if (u && u->intent == Intent::Chat) return std::nullopt;
                 CompanionReply r;
-                r.say = t(lang, "Назови число от одного до десяти!", "Say a number from one to ten!");
+                r.say = t(lang, "Назови число от одного до " + upTo(lang, numberMax()) + "!",
+                          "Say a number from one to " + upTo(lang, numberMax()) + "!");
                 r.expectAnswer = true;
                 return r;
             }
@@ -456,7 +567,7 @@ std::optional<CompanionReply> Companion::turn(const std::string& utterance, cons
                 r.caption = std::to_string(target_);
                 return r;
             }
-            if (tries_ >= 5) {
+            if (tries_ >= rules(band_).numberTries) {
                 r = askMore(lang, t(lang, "Это было число ", "It was ") + std::to_string(target_) + "! ", Game::Number);
                 r.show = CompanionReply::Show::Number;
                 r.number = target_;

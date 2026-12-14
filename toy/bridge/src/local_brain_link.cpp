@@ -43,6 +43,7 @@ LocalBrainLink::LocalBrainLink(brain::IntroductionScenario& scenario, brain::Rec
 void LocalBrainLink::speak(const brain::Reply& r) {
     reply_ = r;
     pending_ = true;
+    if (!r.say.empty()) lastSaid_ = {r.say, r.lang, r.source};
     if (log_ && !r.say.empty()) log_("toy", r.say);
     voice_.start(r.say, r.lang, rate_);
 }

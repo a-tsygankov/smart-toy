@@ -52,6 +52,11 @@ private:
     void drawPanel(int x, int y);
     void drawMemory(int x, int y);
     void drawVoices(int x, int y);
+    void drawMark(int x, int y);
+    void drawNotes(int x, int y);
+    void submitMark();
+    void cycleBand();
+    void say(const std::string& msg);
     brain::Lang voiceLang() const;
     // Chooses a voice for the toy's language and lets it say hello.
     void chooseVoice(const brain::VoiceInfo* v);
@@ -93,7 +98,12 @@ private:
     int memoryScroll_ = 0;
     bool voiceView_ = false;  // F4: the voices to choose from
     int voiceCursor_ = 0;
-    bool typing_ = false;  // the child's words are being typed
+    bool markView_ = false;   // X: mark the toy's last line (reason, then note | better line)
+    int markReason_ = -1;     // chosen reason; the note is typed next
+    bool notesView_ = false;  // F6: the grown-up's marks
+    int notesCursor_ = 0;
+    std::string skipText_;
+    bool typing_ = false;  // the child's words (or a mark's note) are being typed
     std::string typed_;
     uint64_t releaseAt_ = 0;  // auto-release of the squeeze after typed words
 };
@@ -194,7 +204,12 @@ void Window::handle(const SDL_Event& e) {
             }
             break;
         case SDL_TEXTINPUT:
-            if (typing_) typed_ += e.text.text;
+            if (typing_) {
+                // The digit that picked a mark's reason is not part of the note.
+                const bool skip = !skipText_.empty() && skipText_ == e.text.text;
+                skipText_.clear();
+                if (!skip) typed_ += e.text.text;
+            }
             break;
         case SDL_KEYUP:
             if (e.key.keysym.sym == SDLK_SPACE && spaceSqueeze_) {
@@ -205,8 +220,14 @@ void Window::handle(const SDL_Event& e) {
         case SDL_KEYDOWN: {
             if (typing_) {
                 const SDL_Keycode k = e.key.keysym.sym;
-                if (k == SDLK_RETURN || k == SDLK_KP_ENTER) submitTyped();
-                else if (k == SDLK_ESCAPE) typing_ = false;
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (markView_) submitMark();
+                    else submitTyped();
+                } else if (k == SDLK_ESCAPE) {
+                    typing_ = false;
+                    SDL_StopTextInput();
+                    if (markView_) markReason_ = -1;
+                }
                 else if (k == SDLK_BACKSPACE && !typed_.empty()) {
                     // Remove one UTF-8 character.
                     while (!typed_.empty()) {
@@ -214,6 +235,41 @@ void Window::handle(const SDL_Event& e) {
                         typed_.pop_back();
                         if ((c & 0xC0) != 0x80) break;
                     }
+                }
+                break;
+            }
+            if (markView_) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                const int n = static_cast<int>(brain::allMarkReasons().size());
+                if (k >= SDLK_1 && k < SDLK_1 + n) {
+                    markReason_ = static_cast<int>(k - SDLK_1);
+                    skipText_ = std::to_string(markReason_ + 1);
+                    typing_ = true;
+                    typed_.clear();
+                    SDL_StartTextInput();
+                } else if (k == SDLK_ESCAPE || k == SDLK_x) {
+                    markView_ = false;
+                    markReason_ = -1;
+                }
+                break;
+            }
+            if (notesView_ && app_.feedback) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                auto& notes = app_.feedback->notes();
+                const int n = static_cast<int>(notes.size());
+                // The list shows the newest first.
+                const auto at = [&]() -> brain::FeedbackNote& { return notes[static_cast<size_t>(n - 1 - notesCursor_)]; };
+                if (k == SDLK_UP && n) notesCursor_ = (notesCursor_ + n - 1) % n;
+                else if (k == SDLK_DOWN && n) notesCursor_ = (notesCursor_ + 1) % n;
+                else if (k == SDLK_SPACE && n) {
+                    at().active = !at().active;
+                    saveFeedback(app_);
+                } else if ((k == SDLK_DELETE || k == SDLK_BACKSPACE) && n) {
+                    notes.erase(notes.begin() + (n - 1 - notesCursor_));
+                    notesCursor_ = std::max(0, std::min(notesCursor_, n - 2));
+                    saveFeedback(app_);
+                } else if (k == SDLK_ESCAPE || k == SDLK_F6) {
+                    notesView_ = false;
                 }
                 break;
             }
@@ -269,15 +325,32 @@ void Window::handle(const SDL_Event& e) {
                     layout();
                     break;
                 case SDLK_F2: screenshot(); break;
+                case SDLK_x:
+                    if (app_.feedback && app_.link) {
+                        markView_ = true;
+                        markReason_ = -1;
+                        memoryView_ = voiceView_ = notesView_ = false;
+                    }
+                    break;
+                case SDLK_F6:
+                    if (app_.feedback) {
+                        notesView_ = !notesView_;
+                        notesCursor_ = 0;
+                        memoryView_ = voiceView_ = false;
+                    }
+                    break;
+                case SDLK_b: cycleBand(); break;
                 case SDLK_F3:
                     memoryView_ = !memoryView_;
                     voiceView_ = false;
+                    notesView_ = false;
                     memoryScroll_ = 0;
                     break;
                 case SDLK_F4:
                     if (!app_.voices) break;
                     voiceView_ = !voiceView_;
                     memoryView_ = false;
+                    notesView_ = false;
                     if (voiceView_) {
                         const auto list = app_.voices->voicesFor(voiceLang());
                         const auto it = std::find(list.begin(), list.end(), app_.voices->current(voiceLang()));
@@ -478,6 +551,120 @@ void Window::submitTyped() {
     typed_.clear();
 }
 
+void Window::say(const std::string& msg) {
+    notice_ = msg;
+    noticeUntil_ = sim_.clock.nowMs() + 4000;
+    std::printf("toy-sim: %s\n", msg.c_str());
+    std::fflush(stdout);
+}
+
+void Window::submitMark() {
+    typing_ = false;
+    SDL_StopTextInput();
+    if (markReason_ < 0) return;
+    // "note | better line": the part after '|' is the better line.
+    std::string spec = brain::toString(brain::allMarkReasons()[static_cast<size_t>(markReason_)]);
+    const size_t bar = typed_.find('|');
+    spec += "|" + (bar == std::string::npos ? typed_ : typed_.substr(0, bar) + "|" + typed_.substr(bar + 1));
+    std::string msg;
+    markLast(app_, spec, msg);
+    say(msg);
+    typed_.clear();
+    markReason_ = -1;
+    markView_ = false;
+}
+
+void Window::cycleBand() {
+    if (!app_.scenario) return;
+    // auto -> 2 -> 3-4 -> 5-6 -> 7-8 -> 9-10 -> auto
+    const std::string cur = app_.scenario->profile().bandOverride;
+    const auto& bands = brain::allAgeBands();
+    std::string next;
+    if (cur.empty()) {
+        next = brain::toString(bands.front());
+    } else {
+        for (size_t i = 0; i < bands.size(); ++i)
+            if (cur == brain::toString(bands[i])) next = i + 1 < bands.size() ? brain::toString(bands[i + 1]) : "";
+    }
+    app_.scenario->setBandOverride(next);
+    say(std::string("age band ") + brain::toString(app_.scenario->band()) + (next.empty() ? " (from the age)" : " (pinned)"));
+}
+
+void Window::drawMark(int x, int y) {
+    const int lh = 18;
+    const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad);
+    text(x, y, "MARK WHAT THE TOY SAID", kAccent);
+    y += lh + 6;
+    const brain::SaidLine& said = app_.link->lastSaid();
+    if (said.text.empty()) {
+        text(x, y, "The toy has not said anything yet.", kDim);
+        y += lh;
+    } else {
+        y += utext(x, y - 2, "\"" + said.text + "\"", kText, kPanelW - 8, 6) + 2;
+        text(x, y, ("from " + said.source).substr(0, 40), kDim);
+        y += lh + 6;
+    }
+    const auto& reasons = brain::allMarkReasons();
+    for (size_t i = 0; i < reasons.size(); ++i) {
+        char line[64];
+        std::snprintf(line, sizeof line, "%zu  %s%s", i + 1, brain::describe(reasons[i]),
+                      brain::familyWide(reasons[i]) ? "" : "  (this child)");
+        text(x, y, line, static_cast<int>(i) == markReason_ ? kGreen : kText);
+        y += lh - 2;
+    }
+    y += 8;
+    if (markReason_ >= 0) {
+        text(x, y, "Note | better line (optional):", kDim);
+        y += lh;
+        SDL_Rect box{x, y, kPanelW - 8, 44};
+        SDL_SetRenderDrawColor(ren_, 60, 66, 80, 255);
+        SDL_RenderFillRect(ren_, &box);
+        const bool caret = (sim_.clock.nowMs() / 500) % 2 == 0;
+        utext(x + 4, y + 2, typed_ + (caret ? "|" : " "), kText, kPanelW - 16, 2);
+        y += 50;
+    }
+    y = std::max(y, bottom - 52);
+    text(x, y, markReason_ < 0 ? "1-8 reason   Esc cancel" : "Enter save   Esc back", kDim);
+    y += lh - 2;
+    text(x, y, "Marks change what the toy says next", kDim);
+}
+
+void Window::drawNotes(int x, int y) {
+    const int lh = 18;
+    const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad);
+    const auto& notes = app_.feedback->notes();
+    char head[64];
+    std::snprintf(head, sizeof head, "MARKED BY A GROWN-UP (%zu)", notes.size());
+    text(x, y, head, kAccent);
+    y += lh + 6;
+    if (notes.empty()) {
+        text(x, y, "None yet: X marks the toy's last line.", kDim);
+        y += lh;
+    }
+    const int n = static_cast<int>(notes.size());
+    notesCursor_ = std::clamp(notesCursor_, 0, std::max(0, n - 1));
+    for (int i = std::max(0, notesCursor_ - 2); i < n && y < bottom - 70; ++i) {
+        const brain::FeedbackNote& note = notes[static_cast<size_t>(n - 1 - i)];
+        if (i == notesCursor_) {
+            SDL_Rect r{x - 4, y - 3, kPanelW - 4, lh};
+            SDL_SetRenderDrawColor(ren_, 50, 56, 70, 255);
+            SDL_RenderFillRect(ren_, &r);
+        }
+        std::string h = std::string(note.active ? "" : "[off] ") + brain::describe(note.reason) + "  " +
+                        (note.child.empty() ? "family" : note.child) + "  " + note.band;
+        utext(x, y - 2, h, note.active ? kYellow : kDim, kPanelW - 8, 1);
+        y += lh - 2;
+        y += utext(x + 12, y - 2, "\"" + note.line + "\"", note.active ? kText : kDim, kPanelW - 16, 2);
+        if (!note.note.empty()) y += utext(x + 12, y - 2, "note: " + note.note, kDim, kPanelW - 16, 2);
+        if (!note.better.empty()) y += utext(x + 12, y - 2, "better: " + note.better, kGreen, kPanelW - 16, 2);
+        y += 6;
+    }
+    y = std::max(y, bottom - 52);
+    text(x, y, "Up/Down pick  Space on/off  Del remove", kDim);
+    y += lh - 2;
+    text(x, y, "F6 back   (saved; --show-memory prints)", kDim);
+}
+
 void Window::bar(int x, int y, int w, int h, float frac, Color c) {
     SDL_Rect bg{x, y, w, h};
     SDL_SetRenderDrawColor(ren_, 50, 54, 62, 255);
@@ -607,6 +794,14 @@ void Window::drawVoices(int x, int y) {
 }
 
 void Window::drawPanel(int x, int y) {
+    if (markView_ && app_.link) {
+        drawMark(x, y);
+        return;
+    }
+    if (notesView_ && app_.feedback) {
+        drawNotes(x, y);
+        return;
+    }
     if (memoryView_ && app_.scenario) {
         drawMemory(x, y);
         return;
@@ -718,6 +913,7 @@ void Window::drawPanel(int x, int y) {
         std::string facts = pr.childName.empty() ? "?" : pr.childName;
         facts += " / " + (pr.toyName.empty() ? std::string("?") : pr.toyName);
         if (pr.age) facts += " / " + std::to_string(pr.age);
+        facts += " / band " + std::string(brain::toString(app_.scenario->band())) + (pr.bandOverride.empty() ? "" : "*");
         if (!pr.colourId.empty()) facts += " / " + pr.colourId;
         if (!pr.animal.empty()) facts += " / " + pr.animal;
         text(x, y, "Profile", kDim);
@@ -752,6 +948,7 @@ void Window::drawPanel(int x, int y) {
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  F3 memory",
         "V voice  F4 voices  [ ] pitch",
+        "X mark line  F6 marks  B age band",
         "Esc quit",
     };
     for (const char* h : help) {
