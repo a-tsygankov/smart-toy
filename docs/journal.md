@@ -156,3 +156,11 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Tested.** Six new unit test groups (bands and ageing, the band post-check, the feedback book and its file, prompt contents, companion per band and with blocked items, the scenario end to end with marks) and a `sim_marks_ru` scripted CTest (a two-year-old gets numbers to three, a marked joke is stored for the family, a pinned 7–8 band gets numbers to twenty). Not yet tried against a live model.
 - **Pending.** The introduction's scripted lines are the same for every band; an evaluation set against a live model per band; summarised rules once a family has many marks; P01 messages for marks and the band.
 
+## December 14, 2026 · analysis: running the simulator from Cloudflare
+
+- **Asked.** Find ways to run the simulator from Cloudflare hosting so more people can try the toy, comment on it and adjust its behaviour. Analysis only.
+- **Found.** The core and brain are portable C++17 and compile to WebAssembly; the SDL2 window has an Emscripten port. Three things cannot go to a browser as they are: the LLM keys, the ~520 MB Parakeet recogniser and the 25–90 MB neural voices (static files on Workers are capped at 25 MiB each). The brain's `HttpClient` is synchronous on a background thread, so a web build needs pthreads (COOP/COEP headers) or Asyncify. Workers AI has Whisper (46.6 neurons per audio minute, zero data retention) but no Russian text-to-speech. Reviewers can only tune what is data, so prompt sections, the age-band table, jokes and riddles and extra blocked words should move into a versioned behaviour pack.
+- **Proposed** in [ADR 0004](adr/0004-hosted-simulator.md): option A, the toy and brain in the browser with a thin TypeScript Worker for the key proxy, D1 marks (ADR 0003) and behaviour packs, behind Cloudflare Access for invited grown-ups; move the brain to a Durable Object behind P01 (option B) once P01 exists. Rejected for now: streaming the native sim from a Container (paid, laggy audio, nothing carries over) and a review-only site (testers would need to install the Windows build).
+- **Decided.** Option A. ADR 0004 accepted.
+- **Pending.** Who gets access, whether to add Whisper on Workers AI, the domain, and the go-ahead to build.
+
