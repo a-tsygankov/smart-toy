@@ -58,6 +58,35 @@ target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
 
+# --- Web build (ADR 0004): core + brain to WebAssembly ------------------------
+# emcmake cmake -S toy -B build/web && cmake --build build/web
+# Produces toy-web.js + toy-web.wasm for web/public. The desktop simulator and
+# the tests are not built for the web.
+if(EMSCRIPTEN)
+  set(TOY_BUILD_SIM OFF)
+  set(TOY_BUILD_TESTS OFF)
+  foreach(t toy_core toy_brain toy_bridge)
+    target_compile_options(${t} PRIVATE -pthread)
+  endforeach()
+  add_executable(toy-web backends/web/src/web_main.cpp backends/sim/src/sim_board.cpp)
+  target_include_directories(toy-web PRIVATE backends/sim/src)
+  target_link_libraries(toy-web PRIVATE toy_core toy_bridge toy_brain)
+  target_compile_options(toy-web PRIVATE ${TOY_WARNINGS} -pthread)
+  # The brain runs the LLM on std::async threads: pthreads need a pool made
+  # ahead (the page cannot wait for a worker to start) and cross-origin
+  # isolation headers (the Worker sets them).
+  target_link_options(toy-web PRIVATE
+    -pthread
+    -sPTHREAD_POOL_SIZE=6
+    -sALLOW_MEMORY_GROWTH=1
+    -sMODULARIZE=1
+    -sEXPORT_NAME=createToy
+    -sENVIRONMENT=web,worker
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_set_band
+    -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16)
+  return()
+endif()
+
 # --- Simulator backend -------------------------------------------------------
 if(TOY_BUILD_SIM)
   add_library(toy_sim_backend STATIC

@@ -1,0 +1,17 @@
+{
+  "name": "smart-toy-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:wasm": "bash ./build-wasm.sh",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.50.0"
+  }
+}
