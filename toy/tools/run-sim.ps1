@@ -2,13 +2,14 @@
 # memories (.toy-sim), microphone recognition, the LLM (keys from the
 # environment or setup-secrets.local.ps1, read as text, never printed) and the
 # saved voice. Run from anywhere:
-#   powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1 [-Voice piper-denis] [-Lang en] [-Forget] [more toy-sim options]
+#   powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1 [-Voice piper-denis] [-Pitch 5] [-Lang en] [-Forget] [more toy-sim options]
 # Uses the newest toy-sim.exe under build\ (build\toy\Release, build\toy-voices\Release, ...).
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Voice = "",   # a voice id from --list-voices; empty = the saved choice
     [string]$Lang = "",    # ru or en; empty = the saved profile's language
     [switch]$Forget,       # forget the child and start the introduction again
+    [string]$Pitch = "",   # semitones for every voice, -4..12 (default 3, saved); [ and ] in the window
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = "Stop"
@@ -23,6 +24,7 @@ $simArgs = @("--preset", "gc9a01", "--scale", "2", "--llm", "auto")
 if ($Voice) { $simArgs += @("--voice", $Voice) }
 if ($Lang) { $simArgs += @("--lang", $Lang) }
 if ($Forget) { $simArgs += "--forget" }
+if ($Pitch) { $simArgs += @("--pitch", $Pitch) }
 if ($Rest) { $simArgs += $Rest }
 
 Write-Host "Starting $($exe.FullName) $($simArgs -join ' ')"

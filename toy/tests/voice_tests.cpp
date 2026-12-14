@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sim_tts.hpp"
+#include "toy/brain/voice_effects.hpp"
 #include "toy/brain/voices.hpp"
 
 using namespace toy;
@@ -201,6 +202,63 @@ void testResample() {
     CHECK_EQ(sim::toPcm16({0.0f, 0.5f, -0.25f}, 16000, 16000).size(), size_t(3));
 }
 
+// Crossings of zero per second / 2 = the frequency of a clean tone.
+double toneHz(const std::vector<int16_t>& pcm, uint32_t rate, size_t from, size_t to) {
+    int crossings = 0;
+    for (size_t i = from + 1; i < to; ++i)
+        if ((pcm[i - 1] < 0) != (pcm[i] < 0)) ++crossings;
+    return crossings * rate / 2.0 / static_cast<double>(to - from);
+}
+
+void testPitchShift() {
+    const uint32_t rate = 16000;
+    std::vector<int16_t> tone(rate);  // 1 s of 200 Hz
+    for (size_t i = 0; i < tone.size(); ++i)
+        tone[i] = static_cast<int16_t>(12000 * std::sin(2 * 3.14159265358979 * 200 * i / rate));
+    CHECK(std::abs(toneHz(tone, rate, 2000, 14000) - 200) < 3);
+
+    // 0 semitones and very short clips come back untouched.
+    CHECK(brain::shiftPitch(tone, rate, 0) == tone);
+    const std::vector<int16_t> blip(100, 5);
+    CHECK(brain::shiftPitch(blip, rate, 5) == blip);
+
+    // An octave up doubles the tone and keeps the length (so the mouth keeps time).
+    const auto up = brain::shiftPitch(tone, rate, 12);
+    CHECK_EQ(up.size(), tone.size());
+    const double hz = toneHz(up, rate, 2000, 14000);
+    CHECK(std::abs(hz - 400) < 12);
+    // +3 semitones: 200 * 2^(3/12) = 238 Hz.
+    const auto three = brain::shiftPitch(tone, rate, 3);
+    CHECK(std::abs(toneHz(three, rate, 2000, 14000) - 237.8) < 8);
+    // Down 4: 158.7 Hz.
+    const auto down = brain::shiftPitch(tone, rate, -4);
+    CHECK_EQ(down.size(), tone.size());
+    CHECK(std::abs(toneHz(down, rate, 2000, 14000) - 158.7) < 6);
+}
+
+void testPitchSetting() {
+    brain::VoiceSettings d;
+    CHECK_EQ(d.pitch, 3);  // a little cartoonish out of the box
+    brain::VoiceSettings s;
+    s.pitch = -2;
+    CHECK_EQ(brain::VoiceSettings::parse(s.serialize()).pitch, -2);
+    CHECK_EQ(brain::VoiceSettings::parse("voice.pitch=40\n").pitch, brain::VoiceSettings::kMaxPitch);
+    CHECK_EQ(brain::VoiceSettings::parse("voice.pitch=x\n").pitch, brain::VoiceSettings::kDefaultPitch);
+    CHECK_EQ(brain::VoiceSettings::parse("voice.ru=a\n").pitch, brain::VoiceSettings::kDefaultPitch);
+
+    brain::MemoryProfileStore store;
+    brain::VoiceBox box(&store);
+    CHECK_EQ(box.setPitch(99), brain::VoiceSettings::kMaxPitch);
+    CHECK_EQ(box.setPitch(-1), -1);
+    brain::VoiceBox again(&store);
+    again.load();
+    CHECK_EQ(again.pitch(), -1);  // saved
+    CHECK_EQ(again.setPitch(5, false), 5);
+    brain::VoiceBox third(&store);
+    third.load();
+    CHECK_EQ(third.pitch(), -1);  // not saved
+}
+
 }  // namespace
 
 int main() {
@@ -210,6 +268,8 @@ int main() {
     testMissingVoiceFallsBack();
     testCancelAndLateSwitch();
     testResample();
+    testPitchShift();
+    testPitchSetting();
     if (failures) {
         std::fprintf(stderr, "voice tests: %d failure(s)\n", failures);
         return 1;

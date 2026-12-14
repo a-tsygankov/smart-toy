@@ -284,6 +284,23 @@ void Window::handle(const SDL_Event& e) {
                         voiceCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
                     }
                     break;
+                case SDLK_LEFTBRACKET:
+                case SDLK_RIGHTBRACKET:
+                    if (app_.voices) {
+                        const int now = app_.voices->setPitch(app_.voices->pitch() +
+                                                            (e.key.keysym.sym == SDLK_RIGHTBRACKET ? 1 : -1));
+                        char msg[48];
+                        std::snprintf(msg, sizeof msg, "pitch %+d semitones", now);
+                        notice_ = msg;
+                        noticeUntil_ = sim_.clock.nowMs() + 3000;
+                        std::printf("toy-sim: voice %s\n", msg);
+                        std::fflush(stdout);
+                        if (app_.link && app_.voice == app_.voices) {
+                            const brain::Lang l = voiceLang();
+                            app_.link->preview(l == brain::Lang::Ru ? "Вот так я теперь говорю!" : "This is how I sound now!", l);
+                        }
+                    }
+                    break;
                 case SDLK_v:
                     if (app_.voices)
                         chooseVoice(app_.voices->cycle(voiceLang(), (e.key.keysym.mod & KMOD_SHIFT) ? -1 : 1, false));
@@ -582,6 +599,10 @@ void Window::drawVoices(int x, int y) {
     y += lh - 2;
     text(x, y, "V / Shift+V next / previous voice", kDim);
     y += lh - 2;
+    char pt[48];
+    std::snprintf(pt, sizeof pt, "[ ] pitch, now %+d semitones", app_.voices->pitch());
+    text(x, y, pt, kDim);
+    y += lh - 2;
     text(x, y, "F4 back   (saved for next time)", kDim);
 }
 
@@ -680,8 +701,13 @@ void Window::drawPanel(int x, int y) {
         y += lh;
         text(x, y, "Voice", kDim);
         const brain::VoiceInfo* cv = app_.voices ? app_.voices->current(pr.lang) : nullptr;
-        utext(x + 90, y - 2, app_.voice != app_.voices ? std::string(app_.voice->name()) : cv ? cv->label() : "babble",
-              kText, kPanelW - 90, 1);
+        std::string vl = app_.voice != app_.voices ? std::string(app_.voice->name()) : cv ? cv->label() : "babble";
+        if (app_.voices && app_.voices->pitch() != 0) {
+            char pt[16];
+            std::snprintf(pt, sizeof pt, " %+d", app_.voices->pitch());
+            vl += pt;
+        }
+        utext(x + 90, y - 2, vl, kText, kPanelW - 90, 1);
         y += lh;
         text(x, y, "Hearing", kDim);
         text(x + 90, y, std::string(app_.hearing) + " + typed", kText);
@@ -725,7 +751,7 @@ void Window::drawPanel(int x, int y) {
         "Up/Down temp  Left/Right battery",
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  F3 memory",
-        "V voice  F4 voices",
+        "V voice  F4 voices  [ ] pitch",
         "Esc quit",
     };
     for (const char* h : help) {

@@ -39,6 +39,7 @@ add_library(toy_brain STATIC
   brain/src/profile.cpp
   brain/src/babble_voice.cpp
   brain/src/voices.cpp
+  brain/src/voice_effects.cpp
   brain/src/introduction.cpp
   brain/src/json.cpp
   brain/src/safety.cpp

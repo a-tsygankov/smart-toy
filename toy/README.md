@@ -30,7 +30,7 @@ build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
 
 Run `toy-sim` from the repository root so it finds `.toy-sim\stt` (or pass `--stt-dir`).
 
-To start it with everything on (saved profile and memories, microphone, LLM keys from `setup-secrets.local.ps1`, the saved voice), use `powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1`. It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
+To start it with everything on (saved profile and memories, microphone, LLM keys from `setup-secrets.local.ps1`, the saved voice), use `powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1`. It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Pitch 5`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
 
 **If the build fails on Windows:**
 
@@ -70,6 +70,7 @@ The toy's screen is on the left, its state on the right.
 | F2 | Save the toy's screen as `toy-sim-N.png` |
 | V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
+| [ / ] | Voice pitch down / up one semitone, for every voice (it says a line at the new pitch; saved) |
 | Esc | Quit |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
@@ -101,6 +102,8 @@ It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--st
 
 **The toy's voice** is a setting of the brain (`toy/brain/voices.hpp`), the one the parent app will control later: the voice chosen for Russian and the one for English, saved in `.toy-sim/brain.voice.bin` ("start over" keeps it). Press **V** (Shift+V goes back) to hear the next voice, or **F4** to pick from the list; `toy-sim --list-voices` prints them with their licences, `--voice <id>` starts with one, and `--say "Привет!" --speaker-wav hello.wav` renders one line to a file and prints how long it took. A voice that speaks both languages is used for both, so the toy keeps one character.
 
+**Pitch.** Every voice is raised by 3 semitones by default, which makes it sound a little cartoonish. Press **]** or **[** in the window to go up or down one semitone (from −4 to +12; 0 is the voice as recorded), or start with `--pitch N`; the value is saved with the voice. The shift keeps the length of the line, so the mouth stays in time, and adds about 20–30 ms per sentence. Higher pitch also moves the formants, so +6 and up sounds like a small animated character; everything from 0 to +6 was still recognised word for word by Parakeet.
+
 | Voices | Where from | Licence |
 |---|---|---|
 | Supertonic 3, ten speakers `supertonic-F1`…`F5`, `M1`…`M5`, Russian and English | `toy\tools\get-tts.ps1` (sherpa-onnx int8 export) | weights OpenRAIL-M (use restrictions, commercial use allowed), code MIT |
@@ -130,7 +133,7 @@ Privacy: the child's words, name and profile go to the provider. Google may use 
 --mic device|tone|silence   --mic-wav input.wav   --speaker-wav out.wav
 --script events.txt   --status   --storage DIR   --no-sound
 --headless   --duration MS   --screenshot frame.png
---brain intro|parrot   --lang ru|en   --voice auto|system|babble|none|<id>   --forget
+--brain intro|parrot   --lang ru|en   --voice auto|system|babble|none|<id>   --pitch N   --forget
 --list-voices   --tts-dir DIR   --say TEXT
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini   --secrets FILE   --show-memory
 ```

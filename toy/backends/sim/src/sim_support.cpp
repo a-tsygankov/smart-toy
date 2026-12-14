@@ -56,6 +56,9 @@ void printUsage(const char* prog) {
         "                           the OS voice, a synthetic babble, or captions only\n"
         "                           (default auto: the saved choice; headless: babble).\n"
         "                           In the window V / Shift+V and F4 change it\n"
+        "  --pitch N                raise (+) or lower (-) every voice by N semitones,\n"
+        "                           -4..12 (default 3: a little cartoonish; 0: as is);\n"
+        "                           saved. In the window [ and ] change it\n"
         "  --list-voices            print the voices this PC can use and exit\n"
         "  --tts-dir DIR            where get-tts put the neural voices (default .toy-sim/tts)\n"
         "  --say TEXT               speak TEXT with the chosen voice (--lang), save it to\n"
@@ -207,6 +210,12 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.ttsDir = v;
         } else if (a == "--say") {
             o.say = v;
+        } else if (a == "--pitch") {
+            char* end = nullptr;
+            const long p = std::strtol(v.c_str(), &end, 10);
+            if (end == v.c_str() || *end || p < -4 || p > 12) return fail("--pitch must be a whole number from -4 to 12");
+            o.pitch = static_cast<int>(p);
+            o.pitchSet = true;
         } else {
             return fail("unknown option " + a);
         }
