@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "toy/brain/age.hpp"
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
@@ -55,6 +57,11 @@ struct DialogueContext {
     std::string gameKind;
     std::string gameQuestion;  // what the toy asked
     std::string gameAnswer;    // expected answer, for judging (never said early)
+    // How to talk to this child (age.hpp) and what a grown-up asked the toy
+    // not to say again (feedback.hpp: active notes for this child, newest first).
+    AgeBand band = AgeBand::ThreeFour;
+    int age = 0;               // today's age, 0 if unknown
+    std::vector<FeedbackNote> notes;
 };
 
 struct Understanding {

@@ -55,6 +55,8 @@ std::string ChildProfile::serialize() const {
       << "child_name=" << clean(childName) << "\n"
       << "toy_name=" << clean(toyName) << "\n"
       << "age=" << age << "\n"
+      << "age_set=" << clean(ageSet) << "\n"
+      << "band=" << clean(bandOverride) << "\n"
       << "colour=" << clean(colourId) << "\n"
       << "animal=" << clean(animal) << "\n"
       << "introduced=" << (introduced ? 1 : 0) << "\n";
@@ -76,6 +78,8 @@ ChildProfile ChildProfile::parse(const std::string& text) {
         else if (k == "child_name") p.childName = v;
         else if (k == "toy_name") p.toyName = v;
         else if (k == "age") p.age = std::atoi(v.c_str());
+        else if (k == "age_set") p.ageSet = v;
+        else if (k == "band") p.bandOverride = v;
         else if (k == "colour") p.colourId = v;
         else if (k == "animal") p.animal = v;
         else if (k == "introduced") p.introduced = v == "1";

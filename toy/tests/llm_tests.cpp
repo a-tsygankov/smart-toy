@@ -6,11 +6,14 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "sim_llm.hpp"
+#include "toy/brain/age.hpp"
 #include "toy/brain/companion.hpp"
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/json.hpp"
 #include "toy/brain/llm.hpp"
@@ -875,6 +878,246 @@ void testCompanion() {
 
 }  // namespace
 
+void testAgeBands() {
+    using brain::AgeBand;
+    CHECK(brain::bandForAge(0) == AgeBand::ThreeFour);  // unknown: talk simply
+    CHECK(brain::bandForAge(1) == AgeBand::Two);
+    CHECK(brain::bandForAge(2) == AgeBand::Two);
+    CHECK(brain::bandForAge(4) == AgeBand::ThreeFour);
+    CHECK(brain::bandForAge(5) == AgeBand::FiveSix);
+    CHECK(brain::bandForAge(8) == AgeBand::SevenEight);
+    CHECK(brain::bandForAge(13) == AgeBand::NinePlus);
+    AgeBand b;
+    CHECK(brain::parseAgeBand("3-4", b) && b == AgeBand::ThreeFour);
+    CHECK(brain::parseAgeBand("9-10+", b) && b == AgeBand::NinePlus);
+    CHECK(!brain::parseAgeBand("11-12", b));
+    // Numbers grow with the band.
+    CHECK(brain::rules(AgeBand::Two).numberMax == 3);
+    CHECK(brain::rules(AgeBand::NinePlus).numberMax == 100);
+
+    // A year later the child is a year older; a pinned band wins.
+    CHECK(brain::yearsBetween("2026-12-14", "2027-12-13") == 0);
+    CHECK(brain::yearsBetween("2026-12-14", "2027-12-14") == 1);
+    CHECK(brain::yearsBetween("garbage", "2027-12-14") == 0);
+    brain::ChildProfile p;
+    p.age = 4;
+    p.ageSet = "2026-12-14";
+    CHECK(brain::currentAge(p, "2028-01-01") == 5);
+    CHECK(brain::bandFor(p, "2026-12-14") == AgeBand::ThreeFour);
+    CHECK(brain::bandFor(p, "2028-12-14") == AgeBand::FiveSix);
+    p.bandOverride = "2";
+    CHECK(brain::bandFor(p, "2028-12-14") == AgeBand::Two);
+    // Saved with the profile.
+    const brain::ChildProfile q = brain::ChildProfile::parse(p.serialize());
+    CHECK_EQ(q.ageSet, std::string("2026-12-14"));
+    CHECK_EQ(q.bandOverride, std::string("2"));
+
+    CHECK(brain::syllables("замечательно") == 5);
+    CHECK(brain::syllables("кот") == 1);
+    CHECK(brain::syllables("dinosaur") == 3);
+}
+
+void testFitToBand() {
+    using brain::AgeBand;
+    using brain::safety::fitToBand;
+    const auto& two = brain::rules(AgeBand::Two);
+    const auto& three = brain::rules(AgeBand::ThreeFour);
+    const auto& nine = brain::rules(AgeBand::NinePlus);
+    CHECK_EQ(fitToBand("Ой, котик! Мяу!", Lang::Ru, two, 3), std::string("Ой, котик! Мяу!"));
+    // Cut at the first sentence that is too long for the age.
+    CHECK_EQ(fitToBand("Котики мягкие! Они очень любят спать на тёплом солнышке у окна.", Lang::Ru, three, 3),
+             std::string("Котики мягкие!"));
+    CHECK_EQ(fitToBand("Котики мягкие! Они очень любят спать на тёплом солнышке у окна.", Lang::Ru, nine, 3),
+             std::string("Котики мягкие! Они очень любят спать на тёплом солнышке у окна."));
+    // Nothing fits: dropped (the scripted line is used).
+    CHECK(fitToBand("Котики очень любят спать на тёплом солнышке у окна весь день.", Lang::Ru, three, 3).empty());
+    // Too many long words for a three-year-old.
+    CHECK(fitToBand("Замечательно! Удивительно интересно!", Lang::Ru, three, 3).empty());
+    // Young children: no skeletons or death; older ones may hear of a friendly ghost.
+    CHECK(fitToBand("Это был скелет.", Lang::Ru, three, 3).empty());
+    CHECK(fitToBand("A friendly ghost lives here.", Lang::En, three, 3).empty());
+    CHECK(!fitToBand("A friendly ghost lives here.", Lang::En, nine, 3).empty());
+    CHECK(!fitToBand("It is warm today.", Lang::En, three, 3).empty());  // "warm" is not "war"
+    // Sentence count: the band's and the caller's limit.
+    CHECK_EQ(fitToBand("Да! Да! Да!", Lang::Ru, nine, 2), std::string("Да! Да!"));
+
+    // The parser cuts a model's reply to the child's band.
+    brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
+    ctx.band = AgeBand::Two;
+    auto u = brain::parseUnderstanding(
+        R"({"intent":"chat","lang":"ru","reaction":"Котик! Котики очень любят играть с клубочком ниток весь вечер."})", ctx,
+        "у меня котик");
+    CHECK(u && u->reaction == "Котик!");
+}
+
+void testFeedbackBook() {
+    brain::FeedbackBook book;
+    brain::SaidLine joke{"Почему рыбки не играют в футбол? Они боятся сетки!", Lang::Ru, "joke.ru.1"};
+    auto n = book.mark(joke, brain::MarkReason::NotFunny, "Маша", "не поняла про сетку", "", "3-4", "2026-12-14");
+    CHECK(n && n->child.empty());  // not funny: the whole family
+    brain::SaidLine hard{"Фотосинтез помогает растениям расти.", Lang::Ru, "llm:groq/x"};
+    n = book.mark(hard, brain::MarkReason::TooHard, "Маша", "", "Цветочкам нужно солнышко.", "3-4", "2026-12-14");
+    CHECK(n && n->child == "Маша");  // too hard: only this child
+    CHECK(!book.mark({"", Lang::Ru, "script"}, brain::MarkReason::Rude, "Маша", "", "", "3-4", "2026-12-14"));
+    // A field separator in a note does not break the file.
+    book.mark({"Ну и ладно.", Lang::Ru, "script"}, brain::MarkReason::Rude, "Маша", "a|b", "", "3-4", "2026-12-14",
+              false);
+
+    CHECK_EQ(book.forChild("Маша").size(), size_t{3});
+    CHECK_EQ(book.forChild("Петя").size(), size_t{1});  // only the family-wide one
+    CHECK(book.blockedItems("Петя").count("joke.ru.1") == 1);
+    CHECK(book.blockedItems("Маша").count("llm:groq/x") == 0);  // models' words are not items
+    CHECK(book.repeatsMarked("Фотосинтез помогает растениям расти!", "Маша"));
+    CHECK(!book.repeatsMarked("Фотосинтез помогает растениям расти!", "Петя"));
+
+    const brain::FeedbackBook again = brain::FeedbackBook::parse(book.serialize());
+    CHECK_EQ(again.notes().size(), size_t{3});
+    CHECK_EQ(again.notes()[1].better, std::string("Цветочкам нужно солнышко."));
+    CHECK_EQ(again.notes()[2].note, std::string("a b"));
+    CHECK_EQ(again.notes()[2].child, std::string("Маша"));  // scope set by hand
+
+    // Switched off: no longer applied.
+    book.notes()[0].active = false;
+    CHECK(book.blockedItems("Петя").empty());
+    // Marking the same line again replaces the note.
+    book.mark(joke, brain::MarkReason::Scary, "Маша", "", "", "3-4", "2026-12-14");
+    CHECK_EQ(book.notes().size(), size_t{3});
+}
+
+void testPromptBandAndNotes() {
+    brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
+    ctx.band = brain::AgeBand::NinePlus;
+    ctx.age = 9;
+    std::string p = brain::systemPrompt(ctx);
+    CHECK(contains(p, "Age band 9-10 (the child is 9)"));
+    CHECK(contains(p, "at most 20 words"));
+    CHECK(!contains(p, "marked these lines"));
+    CHECK(contains(brain::systemPrompt(), "Age band 3-4 (age not known yet)"));
+
+    brain::FeedbackBook book;
+    book.mark({"Фотосинтез помогает растениям расти.", Lang::Ru, "llm:groq/x"}, brain::MarkReason::TooHard, "Маша",
+              "слишком сложно", "Цветочкам нужно солнышко.", "3-4", "2026-12-14");
+    ctx.notes = book.forChild("Маша");
+    p = brain::systemPrompt(ctx);
+    CHECK(contains(p, "marked these lines"));
+    CHECK(contains(p, "\"Фотосинтез помогает растениям расти.\": too hard"));
+    CHECK(contains(p, "instead say something like \"Цветочкам нужно солнышко.\""));
+    CHECK(contains(p, "never relax the safety rules"));
+
+    // A model that says a marked line again is not heard.
+    auto u = brain::parseUnderstanding(
+        R"({"intent":"chat","lang":"ru","reaction":"Фотосинтез помогает растениям расти!"})", ctx, "а цветы");
+    CHECK(u && u->reaction.empty());
+}
+
+void testCompanionBands() {
+    using brain::AgeBand;
+    // A two-year-old: numbers to three, "who says…" riddles, one clue.
+    brain::Companion c(11);
+    c.setBand(AgeBand::Two);
+    auto r = c.turn("загадай число", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "до трёх") && r->caption == "1 - 3");
+    CHECK(std::stoi(c.state().answer) <= 3);
+    CHECK_EQ(r->source, std::string("game.number"));
+    c.stop();
+    for (int i = 0; i < 6; ++i) {
+        r = c.turn("загадай загадку", nullptr, Lang::Ru, "");
+        CHECK(r && contains(c.state().question, "Кто говорит"));
+        CHECK(r && r->source.rfind("riddle.ru.", 0) == 0);
+        c.stop();
+    }
+    r = c.turn("угадай животное", nullptr, Lang::Ru, "");
+    CHECK(r && r->expectAnswer);
+    r = c.turn("не знаю", nullptr, Lang::Ru, "");  // one clue only: the answer comes at once
+    CHECK(r && contains(r->say, "Это "));
+    for (int i = 0; i < 4; ++i) {
+        c.stop();
+        r = c.turn("расскажи шутку", nullptr, Lang::Ru, "");
+        bool young = false;
+        for (const auto& j : brain::jokes(Lang::Ru))
+            if (contains(r->say, j.text)) young = j.minAge <= 2;
+        CHECK(young);
+        CHECK(r && r->source.rfind("joke.ru.", 0) == 0);
+    }
+
+    // Nine: numbers to a hundred, no "who says moo".
+    brain::Companion n(5);
+    n.setBand(AgeBand::NinePlus);
+    r = n.turn("guess my number game", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "from one to a hundred"));
+    r = n.turn("fifty", nullptr, Lang::En, "Sam");
+    CHECK(r && (r->say == "Higher!" || r->say == "Lower!" || contains(r->say, "Well done")));
+    n.stop();
+    for (int i = 0; i < 8; ++i) {
+        n.turn("tell me a riddle", nullptr, Lang::En, "Sam");
+        CHECK(!contains(n.state().question, "Who says"));
+        n.stop();
+    }
+
+    // A marked joke is never told again.
+    brain::Companion m(3);
+    m.setBand(AgeBand::Two);
+    std::set<std::string> blocked;
+    for (size_t i = 0; i < brain::jokes(Lang::Ru).size(); ++i)
+        if (brain::jokes(Lang::Ru)[i].minAge <= 2 && i != 8) blocked.insert("joke.ru." + std::to_string(i));
+    m.setBlocked(blocked);
+    for (int i = 0; i < 5; ++i) {
+        r = m.turn("расскажи шутку", nullptr, Lang::Ru, "");
+        CHECK(r && r->source == "joke.ru.8");
+        m.stop();
+    }
+}
+
+void testScenarioMarks() {
+    // The scenario talks in the child's band and passes the grown-up's notes on.
+    brain::MemoryProfileStore store;
+    brain::FeedbackBook book;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.setToday("2026-12-14");
+    s.setFeedback(&book);
+    s.start();
+    s.answer("меня зовут Маша");
+    s.answer("да");
+    s.answer("Пушок");
+    s.answer("да");
+    CHECK(s.step() == Step::AskAge);
+    CHECK(s.band() == brain::AgeBand::ThreeFour);  // not known yet
+    s.answer("мне два годика");
+    CHECK(s.band() == brain::AgeBand::Two);
+    CHECK_EQ(s.profile().ageSet, std::string("2026-12-14"));
+    CHECK(s.context().band == brain::AgeBand::Two);
+    s.answer("синий");
+    s.answer("котики");
+    CHECK(s.step() == Step::Done);
+
+    brain::Reply r = s.answer("расскажи шутку");
+    CHECK(r.source.rfind("joke.ru.", 0) == 0);
+    book.mark({r.say, r.lang, r.source}, brain::MarkReason::NotFunny, "Маша", "", "", "2", "2026-12-14");
+    CHECK_EQ(s.context().notes.size(), size_t{1});
+    for (int i = 0; i < 4; ++i) {
+        s.answer("нет");
+        brain::Reply again = s.answer("расскажи шутку");
+        CHECK(again.source != r.source);
+    }
+    // A model's words are marked as the model's.
+    auto u = said(Intent::Chat);
+    u.reaction = "Котики мягкие!";
+    u.source = "groq/test";
+    s.answer("нет");
+    r = s.answer("у меня есть котик", &u);
+    CHECK_EQ(r.source, std::string("llm:groq/test"));
+
+    // The grown-up pins a band; a year later the age grows.
+    CHECK(s.setBandOverride("7-8"));
+    CHECK(s.band() == brain::AgeBand::SevenEight);
+    CHECK(!s.setBandOverride("12-13"));
+    CHECK(s.setBandOverride(""));
+    s.setToday("2027-12-20");
+    s.start();
+    CHECK_EQ(s.profile().age, 3);
+    CHECK(s.band() == brain::AgeBand::ThreeFour);
+}
+
 int main() {
     struct {
         const char* name;
@@ -894,6 +1137,12 @@ int main() {
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},
         {"companion", testCompanion},
+        {"age bands", testAgeBands},
+        {"fit to band", testFitToBand},
+        {"feedback book", testFeedbackBook},
+        {"prompt band and notes", testPromptBandAndNotes},
+        {"companion bands", testCompanionBands},
+        {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
         const int before = failures;

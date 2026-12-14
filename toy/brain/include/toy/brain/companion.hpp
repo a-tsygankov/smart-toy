@@ -5,16 +5,23 @@
 // LLM names the activity the child asked for, judges answers loosely and may
 // write a fresh joke; see Understanding::activity and ::correct).
 //
-// Games: riddles (загадки), guess my number 1-10, guess the animal from
-// clues. "хватит" / "stop" ends a game; "не знаю" / "I give up" reveals the
+// Games: riddles (загадки), guess my number, guess the animal from clues.
+// The child's age band (age.hpp) picks which jokes and riddles fit, the
+// number range (1-3 for a two-year-old up to 1-100 from nine) and how many
+// clues are given. Items a grown-up marked (feedback.hpp) are never picked.
+//
+// Item ids ("riddle.ru.3") are positions in the lists below: add new items at
+// the end of a list so stored marks keep pointing at the same item. "хватит" / "stop" ends a game; "не знаю" / "I give up" reveals the
 // answer.
 #pragma once
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "toy/brain/age.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
 
@@ -31,6 +38,8 @@ struct Riddle {
     const char* answer;              // said when revealed
     std::vector<const char*> stems;  // accepted answers, matched as word prefixes
     const char* hint;
+    int minAge = 2;   // youngest age it suits
+    int maxAge = 99;  // oldest age it suits
 };
 const std::vector<Riddle>& riddles(Lang lang);
 
@@ -41,7 +50,15 @@ struct AnimalPuzzle {
 };
 const std::vector<AnimalPuzzle>& animalPuzzles(Lang lang);
 
-const std::vector<const char*>& jokes(Lang lang);
+struct Joke {
+    const char* text;
+    int minAge = 2;
+    int maxAge = 99;
+};
+const std::vector<Joke>& jokes(Lang lang);
+
+// Whether an item made for ages minAge..maxAge suits a band.
+bool fits(AgeBand band, int minAge, int maxAge);
 
 // What the toy says, before the scenario adds colours and language.
 struct CompanionReply {
@@ -50,6 +67,9 @@ struct CompanionReply {
     enum class Show : uint8_t { Eyes, Caption, Number, Celebrate } show = Show::Eyes;
     std::string caption;
     int number = 0;
+    // Where the words came from: "riddle.ru.3", "joke.en.1", "animal.ru.0",
+    // "game.number", "llm:<provider/model>" (a model's joke) or "script".
+    std::string source;
 };
 
 // The game in progress, for the LLM ("toy asked a riddle, answer: ёлка").
@@ -72,6 +92,12 @@ public:
     // The invitation at the end of a greeting; a "да" then starts a game.
     std::string offer(Lang lang);
 
+    // The child's age band (default 5-6) and the built-in items a grown-up
+    // marked (feedback.hpp), set by the scenario before each turn.
+    void setBand(AgeBand band) { band_ = band; }
+    AgeBand band() const { return band_; }
+    void setBlocked(std::set<std::string> ids) { blocked_ = std::move(ids); }
+
     // A guessing game is running (a riddle, a number or an animal).
     bool playing() const { return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal; }
     GameState state() const;
@@ -82,6 +108,13 @@ public:
 private:
     enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke };
 
+    std::optional<CompanionReply> play(const std::string& utterance, const Understanding* u, Lang lang,
+                                       const std::string& childName);
+    // Picks an item index of kind ("riddle", "joke", "animal") that fits the
+    // band and is not blocked, avoiding recent ones.
+    size_t pickItem(const char* kind, Lang lang, size_t count, const std::vector<std::pair<int, int>>& ages,
+                    std::vector<size_t>& used);
+    int numberMax() const { return rules(band_).numberMax; }
     CompanionReply startRiddle(Lang lang, const std::string& lead);
     CompanionReply startNumber(Lang lang, const std::string& lead);
     CompanionReply startAnimal(Lang lang, const std::string& lead);
@@ -99,7 +132,11 @@ private:
     int target_ = 0;              // number game
     int tries_ = 0;
     int clue_ = 0;
+    int firstClue_ = 0;           // younger children get only the easiest clues
     int silences_ = 0;
+    AgeBand band_ = AgeBand::FiveSix;
+    std::set<std::string> blocked_;
+    std::string source_ = "script";  // the item being played or told
     std::vector<size_t> usedRiddles_, usedAnimals_, usedJokes_;
 };
 

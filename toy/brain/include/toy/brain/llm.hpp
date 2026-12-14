@@ -73,7 +73,9 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
 std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string>& ids);
 
 // The instructions and the per-turn message (exposed for tests and tuning).
-std::string systemPrompt();
+// The instructions end with how to talk at the child's age band and the
+// grown-ups' notes (ctx.band, ctx.notes).
+std::string systemPrompt(const DialogueContext& ctx = {});
 std::string userMessage(const DialogueContext& ctx, const std::string& utterance);
 // Turns the model's text into a checked Understanding (nullopt if unusable).
 std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,

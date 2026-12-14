@@ -1,6 +1,6 @@
 # ADR 0003 · Talking to the child's age, and learning from a grown-up's marks
 
-- **Status:** Accepted (December 14, 2026). The owner chose five age bands (2, 3–4, 5–6, 7–8, 9–10+), a mark scope split by reason, and asked for both parts to be built. Not built yet.
+- **Status:** Accepted (December 14, 2026). The owner chose five age bands (2, 3–4, 5–6, 7–8, 9–10+), a mark scope split by reason, and asked for both parts to be built. Built December 14, 2026 (see Implementation).
 - **Deciders:** project owner
 - **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md) (all of this is brain-side of P01), [architecture handoff §10](../handoffs/architecture.md), [companion handoff](../handoffs/companion.md), [P05 parent app](../superpowers/plans/packages/05-parent.md), `toy/brain/src/llm.cpp`, `toy/brain/src/safety.cpp`, `toy/brain/src/companion.cpp`
 
@@ -33,7 +33,7 @@ A table of bands drives every layer below, so "what is right for a 5-year-old" l
 
 | Band | Speech | Topics | Jokes | Games |
 |---|---|---|---|---|
-| **2** "кроха" (owner added December 14) | 1 sentence, ≤ 5 words, names of things, sounds, repetition, no questions that need more than yes/no or one word | animals and their sounds, body parts, home, toys | silly mix-ups ("Кошка сказала «кря-кря»!") | number 1–3, "who says moo?" sound riddles, animal from its sound alone |
+| **2** "кроха" (owner added December 14) | 1–2 tiny sentences, ≤ 5 words each, names of things, sounds, repetition, no questions that need more than yes/no or one word | animals and their sounds, body parts, home, toys | silly mix-ups ("Кошка сказала «кря-кря»!") | number 1–3, "who says moo?" sound riddles, animal from its sound alone |
 | **3–4** "малыши" | 1 sentence, ≤ 8 words, everyday words, present tense, no irony | home, animals, colours, sounds, family | sound and silly-situation jokes ("Корова сказала «гав»!") | number 1–5, animal with 3 clues incl. the sound, simplest riddles only |
 | **5–6** | ≤ 2 sentences, ≤ 12 words each, simple "why/because" | + nature, seasons, simple how-things-work | simple Q&A jokes, no wordplay that needs reading | number 1–10, folk riddles, 2–3 clues |
 | **7–8** | ≤ 2–3 sentences, ≤ 15 words, new words explained in passing | + school-age facts, space, history in a sentence, mildly spooky (friendly ghosts) | wordplay and puns | number 1–20, harder riddles, 2 clues, word chains |
@@ -112,6 +112,18 @@ Build Part 1 option **B** and Part 2 **F1 + F2 + F3** with the simulator capture
 1. **Bands:** *decided December 14, 2026:* four bands, 3–4, 5–6, 7–8 and 9–10+, and then a fifth for two-year-olds: 2, 3–4, 5–6, 7–8, 9–10+.
 2. **Default scope of a mark:** *decided December 14, 2026:* split by reason. Rude, scary, not-funny and wrong-fact marks apply to every child in the family; too hard, too easy and wrong-for-age marks apply to that child only. The grown-up can still change the scope of a single note.
 3. **What to build first:** both parts together (recommended), or age adaptation first and marks later.
+
+## Implementation (December 14, 2026)
+
+Built in `toy/brain` with the simulator as the capture tool; no P01 messages yet.
+
+- **Band table:** `toy/brain/age.hpp` (`AgeBand`, `BandRules`, `bandFor`). Unknown age uses 3–4. The profile stores `age_set` (the day the age was said) and `band` (a pinned band); on start a child whose age was said a year ago or more is counted older. Limits per band (sentences / words per sentence / long words allowed, with "long" meaning ≥ 4–5 vowel groups): 2: 2/5/0, 3–4: 2/8/1, 5–6: 2/12/2, 7–8: 3/15/any, 9–10: 3/20/any. Number game 1–3, 1–5, 1–10, 1–20, 1–100; animal clues 1, 3, 3, 2, 2 (the easiest kept). Scary and sad words (skeleton, monster, ghost, death, war…) are refused up to 6.
+- **L1 prompt:** `systemPrompt(ctx)` adds the band's style, limits, kind of joke and an example reply, then the grown-ups' notes. The fixed "aged 3 to 10" and "a 4-year-old understands" text is gone.
+- **L2 content:** jokes and riddles carry `minAge`/`maxAge`; 4 "who says…" riddles and 3 mix-up jokes per language for the youngest, 3 harder riddles and 2 jokes per language for school age. A shorter offer for 2–4.
+- **L3 post-check:** `safety::fitToBand` after `cleanReaction`: keeps sentences until one is too long, drops the reply if nothing fits, if it has too many long words or a young-band word.
+- **Marks:** `toy/brain/feedback.hpp` (`FeedbackBook`, `brain.feedback` in storage). Every reply carries its source (`joke.ru.3`, `riddle.en.7`, `game.number`, `llm:<provider/model>`, `script`). F1 rules and F3 better lines go into the prompt (newest 12 for this child); F2 blocks marked built-in items in the companion and drops a model reply that overlaps a marked line by 70% of its words.
+- **Simulator:** X marks the last line (reason 1–8, then "note | better line"), F6 lists the marks (on/off, delete), B cycles the band, `--band`, `--show-memory` prints the marks; scripts have `mark` and `band` lines.
+- **Not done yet:** the introduction's own scripted lines are the same for every band (only the offer is shorter for 2–4); the L5 evaluation set against a live model; F5 summarised rules; the P01 `feedback.*` and `age_band` messages.
 
 ## Consequences
 

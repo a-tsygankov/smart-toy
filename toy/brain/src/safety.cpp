@@ -1,5 +1,6 @@
 #include "toy/brain/safety.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace toy::brain::safety {
@@ -170,6 +171,66 @@ std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion
     if (lang == Lang::Ru && sc.cyrillic < sc.latin) return "";
     if (lang == Lang::En && sc.latin < sc.cyrillic) return "";
     return result;
+}
+
+bool hasYoungBandWord(const std::string& text) {
+    // Stems, matched at the start of a word.
+    static const char* const kYoung[] = {"скелет", "монстр", "чудовищ", "призрак", "привидени", "мертв", "мёртв",
+                                         "смерт", "умер", "умира", "умрет", "умрёт", "войн", "гроб", "могил",
+                                         "skeleton", "monster", "ghost", "zombie", "death", "dying", "grave",
+                                         "coffin", "war"};
+    // Whole words: "war" as a stem would refuse "warm".
+    static const char* const kYoungWords[] = {"war", "wars"};
+    for (const auto& w : words(text)) {
+        for (const char* stem : kYoung) {
+            const std::string k = matchKey(stem);
+            if (k == "war") continue;
+            if (w.rfind(k, 0) == 0) return true;
+        }
+        for (const char* whole : kYoungWords)
+            if (w == whole) return true;
+    }
+    return false;
+}
+
+std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences) {
+    if (text.empty()) return "";
+    if (band.youngWords && hasYoungBandWord(text)) return "";
+    const size_t limit = std::min(maxSentences, band.maxSentences);
+    std::vector<std::u32string> sentences;
+    std::u32string cur;
+    const std::u32string u = toU32(text);
+    for (size_t i = 0; i < u.size(); ++i) {
+        cur += u[i];
+        const bool end = u[i] == '.' || u[i] == '!' || u[i] == '?' || u[i] == 0x2026;
+        // "?!" or "..." end one sentence; a closing quote stays with it.
+        const bool more = i + 1 < u.size() && (u[i + 1] == '.' || u[i + 1] == '!' || u[i + 1] == '?' ||
+                                               u[i + 1] == 0xBB || u[i + 1] == '"');
+        if (end && !more) {
+            sentences.push_back(cur);
+            cur.clear();
+        }
+    }
+    sentences.push_back(cur);
+
+    std::string out;
+    size_t kept = 0, longWords = 0;
+    const size_t longAt = lang == Lang::Ru ? band.longWordSyllablesRu : band.longWordSyllablesEn;
+    for (const auto& s : sentences) {
+        const std::string sentence = toUtf8(s);
+        const auto ws = words(sentence);
+        if (ws.empty()) continue;
+        if (kept == limit || ws.size() > band.maxWords) break;
+        for (const auto& w : ws) longWords += syllables(w) >= longAt;
+        size_t a = 0;
+        while (a < sentence.size() && sentence[a] == ' ') ++a;
+        if (!out.empty()) out += ' ';
+        out += sentence.substr(a);
+        ++kept;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (kept == 0 || longWords > band.maxLongWords) return "";
+    return out;
 }
 
 std::string cleanMemory(const std::string& text) {

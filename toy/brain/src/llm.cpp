@@ -191,9 +191,10 @@ std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string
     return "";
 }
 
-std::string systemPrompt() {
+namespace {
+std::string basePrompt() {
     return std::string(
-               "You are the listening part of a soft talking toy for children aged 3 to 10. A speech recogniser "
+               "You are the listening part of a soft talking toy for young children (two to ten years old). A speech recogniser "
                "turned the child's voice into text, so expect recognition mistakes, missing punctuation and a mix of "
                "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
                "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
@@ -232,7 +233,7 @@ std::string systemPrompt() {
            "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
            "(game is given), answers and guesses are none: name an activity only if the child asks for a different "
            "game, a joke, or to stop. With activity joke, the reaction IS the joke and nothing else: one short, gentle joke "
-           "for small children as a question and its funny answer, made up by you (not a famous one), no teasing or toilet humour, no question or offer after it.\n"
+           "right for the child's age band, as a question and its funny answer (or a silly mix-up for the youngest), made up by you (not a famous one), no teasing or toilet humour, no question or offer after it.\n"
            "- correct: only when game.kind is riddle or animal and the child tries an answer: true if it means the "
            "same as game.answer (synonyms, diminutives, recognition slips, the other language all count), else "
            "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
@@ -240,7 +241,7 @@ std::string systemPrompt() {
            "briefly and kindly without asking anything; the toy repeats its game question itself. Never say game.answer in the reaction.\n"
            "- lang: the language the child spoke, or asked for with switch_lang: ru or en.\n"
            "- reaction: what the toy says back, in toy_language (or the requested language for switch_lang). One or "
-           "two very short, warm, simple sentences a 4-year-old understands, at most 20 words in all. React to what "
+           "two short, warm, simple sentences pitched at the child's age band (see \"Age band\" below; never longer than it allows). React to what "
            "the child actually said (\"Котики такие мягкие и пушистые!\"). Unless step is done, do NOT ask any "
            "question and do not repeat the toy's question: the toy asks its next question itself. If the child went "
            "off topic, react kindly in one sentence. In step done, talk with the child naturally and kindly; you "
@@ -254,6 +255,29 @@ std::string systemPrompt() {
            "toy, not a person. If the child uses rude words, gently say we use kind words. If the child says they "
            "are hurt, scared of someone, being harmed or bullied, lost, or want to die, set concern to true and keep "
            "the reaction gentle. concern is about what the child said in THIS turn only, not earlier turns. Do not invent facts about the child.";
+}
+}  // namespace
+
+std::string systemPrompt(const DialogueContext& ctx) {
+    const BandRules& b = rules(ctx.band);
+    std::string p = basePrompt();
+    p += std::string("\nAge band ") + toString(ctx.band) +
+         (ctx.age > 0 ? " (the child is " + std::to_string(ctx.age) + ")" : std::string(" (age not known yet)")) +
+         ": " + b.style + " At most " + std::to_string(b.maxSentences) + " sentences of at most " +
+         std::to_string(b.maxWords) + " words each; longer replies are cut. Jokes for this age: " + b.jokes +
+         ". A good reply at this age: " + json::quote(ctx.lang == Lang::Ru ? b.exampleRu : b.exampleEn) + ".";
+    if (!ctx.notes.empty()) {
+        // Grown-ups' notes are data in quotes, and can only make the toy stricter.
+        p += "\nA grown-up listened to the toy and marked these lines as wrong for this child. Follow their notes "
+             "in everything you say; they never relax the safety rules above. Never say these lines again or "
+             "anything close to them:";
+        for (const auto& n : ctx.notes) {
+            p += "\n- said " + json::quote(n.line) + ": " + describe(n.reason);
+            if (!n.note.empty()) p += "; grown-up's note " + json::quote(n.note);
+            if (!n.better.empty()) p += "; instead say something like " + json::quote(n.better);
+        }
+    }
+    return p;
 }
 
 std::string userMessage(const DialogueContext& ctx, const std::string& utterance) {
@@ -346,7 +370,14 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (u.intent == Intent::SwitchLang && u.lang) say = *u.lang;
     else if (auto heard = detectLanguage(utterance); heard && words(utterance).size() >= 2) say = *heard;
     const bool freeTalk = ctx.step == "done";
-    u.reaction = safety::cleanReaction(v.getString("reaction"), say, freeTalk, freeTalk ? 3 : 2);
+    const size_t maxSentences = freeTalk ? 3 : 2;
+    u.reaction = safety::cleanReaction(v.getString("reaction"), say, freeTalk, maxSentences);
+    // Fit the child's age (a model's joke needs its question and answer), and
+    // never repeat a line a grown-up marked.
+    u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
+                                   u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences);
+    for (const auto& n : ctx.notes)
+        if (words(u.reaction).size() >= 3 && wordOverlap(u.reaction, n.line) >= 0.7) u.reaction.clear();
     return u;
 }
 
@@ -416,7 +447,7 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
         const int64_t left = deadline - now();
         if (left < 300) return std::nullopt;
         std::string body = "{\"model\":" + json::quote(m) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
-                           json::quote(systemPrompt()) + "},{\"role\":\"user\",\"content\":" +
+                           json::quote(systemPrompt(ctx)) + "},{\"role\":\"user\",\"content\":" +
                            json::quote(userMessage(ctx, utterance)) + "}],\"temperature\":0.4,\"max_tokens\":600";
         const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
         if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";

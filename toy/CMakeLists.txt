@@ -44,7 +44,9 @@ add_library(toy_brain STATIC
   brain/src/json.cpp
   brain/src/safety.cpp
   brain/src/llm.cpp
-  brain/src/companion.cpp)
+  brain/src/companion.cpp
+  brain/src/age.cpp
+  brain/src/feedback.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
@@ -188,6 +190,12 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
   set_tests_properties(sim_games_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Слушай загадку.*toy +Это .*Сыграем ещё.*toy +[^\n]*Рассказать ещё"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Age bands and a grown-up's mark (ADR 0003).
+  add_test(NAME sim_marks_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/marks_ru.txt)
+  set_tests_properties(sim_marks_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +У меня в голове число от одного до трёх.*mark +marked not funny for the family: [^\n]*\\[joke\\.ru\\.[0-9]+\\].*toy +У меня в голове число от одного до двадцати.*summary .*band=7-8 marks=1"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   add_test(NAME sim_intro_en
     COMMAND toy-sim --headless --storage "" --lang en --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_en.txt

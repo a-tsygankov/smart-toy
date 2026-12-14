@@ -52,6 +52,7 @@ struct Options {
     std::string llmOrder;      // "groq,cloudflare,openrouter,gemini" (default)
     std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
     bool showMemory = false;   // print what the toy remembers about the child and exit
+    std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt
@@ -74,8 +75,10 @@ const std::vector<Preset>& presets();
 // Scripts that use only absolute times may list lines in any order. Commands: squeeze_down, squeeze_up,
 // squeeze <hold_ms>, stop, mute_on, mute_off, shutter_close, shutter_open,
 // battery <pct>, temp <celsius>, charging <0|1>, shape <round|rect>,
-// resize <WxH>, screenshot <file.png>, quit, and child <words…>: the child
-// squeezes, says the words (simulated recognition) and lets go.
+// resize <WxH>, screenshot <file.png>, quit, child <words…>: the child
+// squeezes, says the words (simulated recognition) and lets go; and, for the
+// grown-up, mark <reason>[|note[|better line]] (marks the toy's last line,
+// feedback.hpp) and band <2|3-4|5-6|7-8|9-10|auto> (pins the age band).
 enum class When : uint8_t { At, AfterPrevious, WhenIdle };
 
 struct ScriptEvent {

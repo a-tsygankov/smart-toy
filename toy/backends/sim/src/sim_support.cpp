@@ -1,5 +1,7 @@
 #include "sim_support.hpp"
 
+#include "toy/brain/age.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -64,8 +66,13 @@ void printUsage(const char* prog) {
         "  --say TEXT               speak TEXT with the chosen voice (--lang), save it to\n"
         "                           --speaker-wav if given, print the timing and exit\n"
         "  --forget                 forget the child's profile before starting\n"
-        "  --show-memory            print what the toy remembers about the child (from\n"
-        "                           --storage) and exit; F3 shows it in the window\n"
+        "  --show-memory            print what the toy remembers about the child and the\n"
+        "                           grown-up's marks (from --storage) and exit; F3 and F6\n"
+        "                           show them in the window\n"
+        "  --band 2|3-4|5-6|7-8|9-10|auto\n"
+        "                           pin the age band the toy talks in, whatever the age\n"
+        "                           (saved with the profile); auto follows the age again.\n"
+        "                           In the window B cycles it\n"
         "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
         "                           microphone, or typed words only (default auto: sherpa\n"
         "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
@@ -139,6 +146,10 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.listVoices = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
+        } else if (a == "--band") {
+            brain::AgeBand b;
+            if (v != "auto" && !brain::parseAgeBand(v, b)) return fail("unknown band " + v + " (2, 3-4, 5-6, 7-8, 9-10, auto)");
+            o.band = v;
         } else if (a == "--preset") {
             auto it = std::find_if(presets().begin(), presets().end(), [&](const Preset& p) { return v == p.name; });
             if (it == presets().end()) return fail("unknown preset " + v);
@@ -263,6 +274,14 @@ bool Script::load(const std::string& path, std::string& error) {
         if (!(in >> ev.command)) {
             error = path + ":" + std::to_string(lineNo) + ": missing command";
             return false;
+        }
+        if (ev.command == "mark") {
+            // mark <reason>[|note[|better line]]: a grown-up marks the toy's last line.
+            std::getline(in >> std::ws, ev.arg);
+            while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
+                ev.arg.pop_back();
+            events_.push_back(ev);
+            continue;
         }
         if (ev.command == "child") {
             // child <words…>: the rest of the line is what the child says.
