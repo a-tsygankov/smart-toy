@@ -12,6 +12,7 @@
 
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
+#include "toy/brain/mood.hpp"
 #include "toy/brain/speech.hpp"
 #include "toy/brain/understanding.hpp"
 #include "toy/core/brain_link.hpp"
@@ -65,7 +66,7 @@ public:
     ~LocalBrainLink() override;
 
 private:
-    void speak(const brain::Reply& r);
+    void speak(const brain::Reply& r, const brain::Understanding* u = nullptr);
     void heard(std::string text);
     void answer(const std::string& text, const std::optional<brain::Understanding>& u);
     void abandonThinking();
@@ -84,10 +85,12 @@ private:
     // Answers nobody waits for any more (stop pressed); dropped once ready.
     std::vector<std::future<std::optional<brain::Understanding>>> abandoned_;
     brain::Reply reply_;
+    brain::Mood mood_ = brain::Mood::Neutral;  // the face for reply_
     std::string lastHeard_;
     brain::SaidLine lastSaid_;
 };
 
 core::DisplayScene toCoreScene(const brain::Scene& s);
+core::Mood toCoreMood(brain::Mood m);
 
 }  // namespace toy::bridge

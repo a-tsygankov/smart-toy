@@ -40,8 +40,15 @@ LocalBrainLink::LocalBrainLink(brain::IntroductionScenario& scenario, brain::Rec
                                brain::Voice& voice, uint32_t sampleRate, Log log)
     : scenario_(scenario), recognizer_(recognizer), voice_(voice), rate_(sampleRate), log_(std::move(log)) {}
 
-void LocalBrainLink::speak(const brain::Reply& r) {
+core::Mood toCoreMood(brain::Mood m) {
+    // The same names in the same order (brain/mood.hpp, core/brain_link.hpp).
+    static_assert(static_cast<int>(brain::Mood::Caring) + 1 == core::kMoodCount, "moods out of step");
+    return static_cast<core::Mood>(m);
+}
+
+void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u) {
     reply_ = r;
+    mood_ = brain::guessMood(r, u);
     pending_ = true;
     if (!r.say.empty()) lastSaid_ = {r.say, r.lang, r.source};
     if (log_ && !r.say.empty()) log_("toy", r.say);
@@ -104,12 +111,13 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
             if (u->concern) facts += " CONCERN";
             if (u->activity != brain::Activity::None) facts += std::string(" activity=") + brain::toString(u->activity);
             if (u->correct) facts += *u->correct ? " correct" : " wrong";
+            if (u->mood) facts += std::string(" mood=") + brain::toString(*u->mood);
             log_("llm", facts + " [" + u->source + "]");
         }
     }
     const brain::Reply r = scenario_.answer(text, u ? &*u : nullptr);
     if (r.concern && log_) log_("llm", "(concern flagged for a grown-up)");
-    speak(r);
+    speak(r, u ? &*u : nullptr);
 }
 
 void LocalBrainLink::abandonThinking() {
@@ -157,6 +165,7 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.expectAnswer = reply_.expectAnswer;
     out.hasAccent = reply_.hasAccent;
     out.accentRgb = reply_.accentRgb;
+    out.mood = toCoreMood(mood_);
     return true;
 }
 

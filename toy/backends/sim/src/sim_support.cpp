@@ -1,9 +1,12 @@
 #include "sim_support.hpp"
 
 #include "toy/brain/age.hpp"
+#include "toy/core/plush_face.hpp"
+#include "toy/core/text.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +37,9 @@ void printUsage(const char* prog) {
         "  --size WxH               same, in one argument\n"
         "  --shape round|rect       panel shape (default round)\n"
         "  --scale N                window zoom (default 2)\n"
+        "  --face plush|classic     face art (default plush; G in the window switches)\n"
+        "  --face-gallery FILE      write a PNG of the face in every mood and mouth shape\n"
+        "                           (at the --preset / --size panel) and exit\n"
         "Audio\n"
         "  --mic device|tone|silence   microphone source (default device; headless: tone)\n"
         "  --mic-wav FILE           use a WAV file as the microphone (16-bit PCM)\n"
@@ -219,6 +225,12 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.voice = v;  // ids are checked once the voices are known
         } else if (a == "--tts-dir") {
             o.ttsDir = v;
+        } else if (a == "--face") {
+            core::FaceStyle fs;
+            if (!core::parseFaceStyle(v, fs)) return fail("--face must be plush or classic");
+            o.face = v;
+        } else if (a == "--face-gallery") {
+            o.faceGallery = v;
         } else if (a == "--say") {
             o.say = v;
         } else if (a == "--pitch") {
@@ -628,6 +640,108 @@ bool writePng(const std::string& path, const std::vector<uint16_t>& px, int w, i
     chunk(f, "IDAT", z);
     chunk(f, "IEND", {});
     return static_cast<bool>(f);
+}
+
+}  // namespace toy::sim
+
+namespace toy::sim {
+
+bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame) {
+    struct Entry {
+        const char* label;
+        core::EyePose pose;
+        bool classic = false;
+    };
+    std::vector<Entry> entries;
+    auto mood = [&](core::Mood m) {
+        core::EyePose p;
+        p.mood = m;
+        p.moodLevel = 1.0f;
+        entries.push_back({core::toString(m), p});
+    };
+    for (int i = 0; i < core::kMoodCount; ++i) mood(static_cast<core::Mood>(i));
+    auto expr = [&](const char* label, core::Expression e) {
+        core::EyePose p;
+        p.expression = e;
+        entries.push_back({label, p});
+    };
+    expr("listening", core::Expression::Listening);
+    expr("thinking", core::Expression::Thinking);
+    expr("mic muted", core::Expression::Muted);
+    expr("too hot", core::Expression::Hot);
+    // Mouth shapes while talking, from the voice: loud and open, round, wide, a hiss.
+    auto talk = [&](const char* label, float open, float wide, float teeth, core::Mood m) {
+        core::EyePose p;
+        p.expression = core::Expression::Talking;
+        p.level = open;
+        p.mouthOpen = open;
+        p.mouthWide = wide;
+        p.mouthTeeth = teeth;
+        p.mood = m;
+        p.moodLevel = 1.0f;
+        entries.push_back({label, p});
+    };
+    talk("talk \"a\"", 0.85f, 0.6f, 0.0f, core::Mood::Happy);
+    talk("talk \"o\"", 0.6f, 0.05f, 0.0f, core::Mood::Neutral);
+    talk("talk \"i\"", 0.35f, 1.0f, 0.0f, core::Mood::Neutral);
+    talk("talk \"s\"", 0.2f, 0.9f, 1.0f, core::Mood::Neutral);
+    talk("talk, sad", 0.5f, 0.4f, 0.0f, core::Mood::Sad);
+    {
+        core::EyePose p;
+        p.blink = 1.0f;
+        entries.push_back({"blink", p});
+    }
+    {
+        core::EyePose p;
+        p.customSkin = true;
+        p.skinRgb = 0xF59AC8;  // a pastel of a favourite pink
+        p.mood = core::Mood::Happy;
+        p.moodLevel = 1.0f;
+        entries.push_back({"favourite pink", p});
+    }
+    {
+        core::EyePose p;
+        entries.push_back({"classic face", p, true});
+    }
+
+    const int cols = 6;
+    const int labelH = 22, gap = 8;
+    const int cellW = tile.width + gap, cellH = tile.height + labelH + gap;
+    const int rows = static_cast<int>((entries.size() + cols - 1) / cols);
+    const int W = cols * cellW + gap, H = rows * cellH + gap;
+    std::vector<uint16_t> sheet(static_cast<size_t>(W) * H, core::rgb565(40, 40, 44));
+    std::vector<uint16_t> fb;
+    if (msPerFrame) {
+        // Time the plush face on a busy pose (talking, excited) over a few frames.
+        core::PlushFaceRenderer r;
+        core::EyePose p = entries[2].pose;
+        const int n = 60;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int k = 0; k < n; ++k) {
+            p.nowMs = static_cast<uint64_t>(k) * 33;
+            r.draw(fb, tile, p);
+        }
+        *msPerFrame = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+    }
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const int x0 = gap + static_cast<int>(i % cols) * cellW, y0 = gap + static_cast<int>(i / cols) * cellH;
+        if (entries[i].classic) {
+            core::EyesRenderer r;
+            r.render(fb, tile, entries[i].pose);
+        } else {
+            core::PlushFaceRenderer r;
+            r.setSmoothing(false);
+            r.draw(fb, tile, entries[i].pose);
+        }
+        for (int y = 0; y < tile.height; ++y)
+            for (int x = 0; x < tile.width; ++x)
+                if (insidePanel(x, y, tile.width, tile.height, tile.shape))
+                    sheet[static_cast<size_t>(y0 + y) * W + x0 + x] = fb[static_cast<size_t>(y) * tile.width + x];
+        const int tw = core::textWidth(core::FontSize::Small, entries[i].label);
+        core::drawText(sheet, W, H, x0 + (tile.width - tw) / 2, y0 + tile.height + 3, core::FontSize::Small,
+                       entries[i].label, core::rgb565(230, 230, 235));
+    }
+    return writePng(path, sheet, W, H, hal::DisplayShape::Rectangle, 100);
 }
 
 }  // namespace toy::sim

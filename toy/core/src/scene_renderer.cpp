@@ -19,6 +19,30 @@ const char* toString(SceneKind k) {
     return "?";
 }
 
+const char* toString(Mood m) {
+    switch (m) {
+        case Mood::Neutral: return "neutral";
+        case Mood::Happy: return "happy";
+        case Mood::Excited: return "excited";
+        case Mood::Sad: return "sad";
+        case Mood::Surprised: return "surprised";
+        case Mood::Curious: return "curious";
+        case Mood::Sleepy: return "sleepy";
+        case Mood::Caring: return "caring";
+    }
+    return "?";
+}
+
+bool parseMood(const std::string& s, Mood& out) {
+    for (int i = 0; i < kMoodCount; ++i) {
+        if (s == toString(static_cast<Mood>(i))) {
+            out = static_cast<Mood>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 int luminance(uint32_t rgb) {
     return static_cast<int>(0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF));
 }
@@ -115,7 +139,7 @@ void SceneRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& info
             p.centred(static_cast<int>(h * 0.74f), scene.text.empty() ? num : num + " " + scene.text, white, black, 1);
             const int n = std::clamp(scene.number, 0, 12);
             if (n > 0) {
-                const float y = h * 0.15f;
+                const float y = h * 0.105f;  // above the brows
                 const float span = std::min<float>(static_cast<float>(p.rowWidth(static_cast<int>(y))), w * 0.8f);
                 const float step = std::min(span / n, h * 0.07f);
                 const float rad = step * 0.36f;

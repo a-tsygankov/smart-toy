@@ -24,6 +24,7 @@ target_include_directories(toy_hal INTERFACE hal/include)
 add_library(toy_core STATIC
   core/src/toy_core.cpp
   core/src/eyes_renderer.cpp
+  core/src/plush_face.cpp
   core/src/scene_renderer.cpp
   core/src/text.cpp)
 target_include_directories(toy_core PUBLIC core/include)
@@ -45,6 +46,7 @@ add_library(toy_brain STATIC
   brain/src/safety.cpp
   brain/src/llm.cpp
   brain/src/companion.cpp
+  brain/src/mood.cpp
   brain/src/age.cpp
   brain/src/feedback.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)

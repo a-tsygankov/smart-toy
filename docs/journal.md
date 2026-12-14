@@ -171,3 +171,11 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Tested** locally with `wrangler dev` and Playwright: the Russian introduction by typing, a mark saved and listed, the same reviewer's toy greeting them by name after a reload, and a second reviewer getting a fresh toy.
 - **Not yet.** Behaviour packs (ADR 0004 step 1), Cloudflare Access instead of the passcode, and a neural voice in the browser.
 
+## December 14, 2026 · a plush face that shows the toy's mood
+
+- **Asked.** Make the simulator's character nicer, try the available design skills and 3D libraries, and make the face follow speech and emotions.
+- **Looked at** LVGL 9 + ThorVG (SVG/Lottie), Rive, raylib/sokol and a mesh rasteriser ([face rendering](research/face-rendering.md)). Decided: a portable analytic renderer in the core, behind a new `FaceRenderer` interface. GPU and Rive faces stay an option for a Pi backend; Lottie stays an option if a designer draws the character.
+- **Built.** The plush face: a lit furry ball, glossy eyes with lids and lashes, brows, cheeks, nose, and a mouth with tongue and teeth. Eight moods (`BrainReply.mood`), chosen by the LLM's new `"mood"` field or by `brain::guessMood`. The mouth now also shows the teeth on hissing sounds. Simulator: `--face`, G, F7, `--face-gallery`. A design-critique pass darkened the brows, thickened the lips, made the surprised "o" and the curious brow bigger, and moved the age candles above the brows.
+- **Measured** on the owner's PC: 1.1 ms per 240×240 frame. Unit tests: moods reach the face and fade 3.5 s after the line; every mood draws differently; the face eases between moods; unknown LLM moods are dropped.
+- **Pending.** Frame time on the XIAO ESP32S3; the owner's taste in fur colour and eye size; `mood` in the P01 contract text.
+

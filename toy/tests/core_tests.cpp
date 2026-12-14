@@ -1,4 +1,5 @@
 // Tests of the toy core against the simulator backend, with a virtual clock.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -215,11 +216,104 @@ void testDisplaysOfAnyShape() {
         CHECK(lit > static_cast<size_t>(d.width) * d.height / 50);  // eyes are visible
         CHECK(litOutside == 0);                                      // nothing drawn off a round panel
     }
+    // The classic face too.
+    for (const auto& d : displays) {
+        core::CoreConfig cfg;
+        cfg.face = core::FaceStyle::Classic;
+        Rig r(d, cfg);
+        r.run(100);
+        CHECK(r.sim.eyes.frameWidth() == d.width);
+    }
     // Changing the panel at run time re-lays out the next frame.
     Rig r;
     r.sim.eyes.setInfo({320, 240, hal::DisplayShape::Rectangle});
     r.run(100);
     CHECK(r.sim.eyes.frameWidth() == 320);
+}
+
+// A brain that answers hello with one line in a given mood.
+class MoodBrain : public core::BrainLink {
+public:
+    explicit MoodBrain(core::Mood m) : mood_(m) {}
+    const char* name() const override { return "mood"; }
+    void begin() override { ready_ = true; }
+    void turn(const std::vector<int16_t>&, uint32_t) override {}
+    void noAnswer() override {}
+    void stopped() override {}
+    bool poll(core::BrainReply& out) override {
+        if (!ready_) return false;
+        ready_ = false;
+        out.pcm.assign(8000, 0);  // half a second
+        for (size_t i = 0; i < out.pcm.size(); ++i) out.pcm[i] = static_cast<int16_t>((i % 40 < 20) ? 8000 : -8000);
+        out.caption = "Hooray!";
+        out.mood = mood_;
+        return true;
+    }
+
+private:
+    core::Mood mood_;
+    bool ready_ = false;
+};
+
+void testReplyMoodShowsOnTheFace() {
+    sim::SimBoard sim(Rig::makeCfg({240, 240, hal::DisplayShape::Round}));
+    MoodBrain brain(core::Mood::Excited);
+    core::CoreConfig cfg;
+    core::ToyCore c(sim.board(), cfg, &brain);
+    c.begin();
+    int16_t buf[128];
+    auto run = [&](uint64_t ms) {
+        for (uint64_t t = 0; t < ms; t += 5) {
+            c.tick();
+            sim.speaker.drain(buf, 80);
+            sim.clock.advance(5);
+        }
+    };
+    run(100);
+    CHECK(c.status().mode == core::Mode::Speaking);
+    CHECK(c.status().mood == core::Mood::Excited);
+    CHECK(c.status().moodLevel == 1.0f);
+    run(1000);  // the line is over; the feeling stays a little
+    CHECK(c.status().mode == core::Mode::Idle);
+    CHECK(c.status().moodLevel == 1.0f);
+    run(cfg.moodLingerMs + 1000);  // then relaxes
+    CHECK(c.status().moodLevel == 0.0f);
+}
+
+void testPlushFaceMoodsDiffer() {
+    const hal::DisplayInfo d{240, 240, hal::DisplayShape::Round};
+    core::Mood m;
+    CHECK(core::parseMood("caring", m) && m == core::Mood::Caring);
+    CHECK(!core::parseMood("angry", m));
+    std::vector<std::vector<uint16_t>> frames;
+    for (int i = 0; i < core::kMoodCount; ++i) {
+        core::PlushFaceRenderer r;
+        r.setSmoothing(false);
+        core::EyePose p;
+        p.mood = static_cast<core::Mood>(i);
+        p.moodLevel = 1.0f;
+        std::vector<uint16_t> fb;
+        r.draw(fb, d, p);
+        CHECK(fb.size() == 240u * 240u);
+        for (const auto& f : frames) CHECK(f != fb);  // every mood looks different
+        frames.push_back(std::move(fb));
+    }
+    // Smoothing eases towards a new mood instead of jumping to it.
+    core::PlushFaceRenderer r;
+    core::EyePose p;
+    std::vector<uint16_t> fb;
+    r.draw(fb, d, p);
+    p.mood = core::Mood::Sad;
+    p.moodLevel = 1.0f;
+    p.nowMs = 33;
+    r.draw(fb, d, p);
+    const float want = core::moodShape(core::Mood::Sad).browAngle;
+    CHECK(r.current().browAngle > 0.0f && r.current().browAngle < want);
+    for (int i = 2; i < 40; ++i) {
+        p.nowMs = 33u * i;
+        r.draw(fb, d, p);
+    }
+    CHECK(std::fabs(r.current().browAngle - want) < 0.01f);
 }
 
 void testScriptParsing() {
@@ -257,6 +351,8 @@ int main() {
         {"eyes dim when idle", testDimsWhenIdle},
         {"displays of any size and shape", testDisplaysOfAnyShape},
         {"script parsing", testScriptParsing},
+        {"reply mood shows on the face", testReplyMoodShowsOnTheFace},
+        {"plush face moods differ", testPlushFaceMoodsDiffer},
     };
     for (const auto& t : tests) {
         const int before = failures;

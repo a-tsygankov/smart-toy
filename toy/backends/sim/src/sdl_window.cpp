@@ -93,6 +93,7 @@ private:
     float micLevel_ = 0.0f;
     std::string notice_;
     uint64_t noticeUntil_ = 0;
+    int moodPreview_ = 0;  // F7
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
     int memoryScroll_ = 0;
@@ -388,6 +389,23 @@ void Window::handle(const SDL_Event& e) {
                         SDL_StartTextInput();
                     }
                     break;
+                case SDLK_g: {
+                    const bool plush = app_.core.status().face == core::FaceStyle::Plush;
+                    app_.core.setFaceStyle(plush ? core::FaceStyle::Classic : core::FaceStyle::Plush);
+                    notice_ = std::string("face: ") + core::toString(app_.core.status().face);
+                    noticeUntil_ = sim_.clock.nowMs() + 2500;
+                    break;
+                }
+                case SDLK_F7: {
+                    // Preview the moods one by one (Shift: back).
+                    const int n = core::kMoodCount;
+                    moodPreview_ = (moodPreview_ + ((e.key.keysym.mod & KMOD_SHIFT) ? n - 1 : 1)) % n;
+                    const auto m = static_cast<core::Mood>(moodPreview_);
+                    app_.core.showMood(m, 4000);
+                    notice_ = std::string("mood: ") + core::toString(m);
+                    noticeUntil_ = sim_.clock.nowMs() + 2500;
+                    break;
+                }
                 case SDLK_F5:
                     if (app_.scenario)
                         sayAsChild(app_.scenario->lang() == brain::Lang::Ru ? "давай заново" : "start over");
@@ -832,7 +850,9 @@ void Window::drawPanel(int x, int y) {
     text(x + 90, y, core::toString(st.mode), kText);
     y += lh;
     text(x, y, "Eyes", kDim);
-    text(x + 90, y, core::toString(st.expression), kText);
+    std::snprintf(tmp, sizeof tmp, "%s  mood %s%s", core::toString(st.expression), core::toString(st.mood),
+                  st.moodLevel > 0.01f ? "" : " (faded)");
+    text(x + 90, y, tmp, kText);
     y += lh + 6;
 
     led(x, y, sim_.mic.started(), kRed);
@@ -949,6 +969,7 @@ void Window::drawPanel(int x, int y) {
         "1-5 presets  F2 screenshot  F3 memory",
         "V voice  F4 voices  [ ] pitch",
         "X mark line  F6 marks  B age band",
+        "G face plush/classic  F7 next mood",
         "Esc quit",
     };
     for (const char* h : help) {
