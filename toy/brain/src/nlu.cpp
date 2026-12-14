@@ -140,7 +140,24 @@ const NumberWord kNumbers[] = {
 }  // namespace
 
 std::optional<int> parseAge(const std::string& u) {
-    for (const auto& w : words(u)) {
+    // Tens first, so "сорок семь" is 47 (too old: asked again), not 7.
+    static const std::pair<const char*, int> kTens[] = {
+        {"двадцать", 20}, {"тридцать", 30}, {"сорок", 40}, {"пятьдесят", 50}, {"шестьдесят", 60},
+        {"семьдесят", 70}, {"восемьдесят", 80}, {"девяносто", 90}, {"сто", 100}, {"twenty", 20},
+        {"thirty", 30}, {"forty", 40}, {"fifty", 50}, {"sixty", 60}, {"seventy", 70}, {"eighty", 80},
+        {"ninety", 90}, {"hundred", 100}};
+    const Words all = words(u);
+    for (size_t i = 0; i < all.size(); ++i) {
+        for (const auto& [word, tens] : kTens) {
+            if (all[i] != word) continue;
+            int unit = 0;
+            if (i + 1 < all.size())
+                for (const auto& n : kNumbers)
+                    if (all[i + 1] == n.word && n.value < 10) unit = n.value;
+            return tens + unit;
+        }
+    }
+    for (const auto& w : all) {
         if (!w.empty() && std::all_of(w.begin(), w.end(), [](char c) { return c >= '0' && c <= '9'; }) && w.size() <= 3)
             return std::stoi(w);
         // "5-ти", "5ть"

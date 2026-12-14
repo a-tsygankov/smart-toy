@@ -571,6 +571,22 @@ void testToyNamedEarly() {
     CHECK(s3.profile().childName.empty());
 }
 
+void testAgeTens() {
+    CHECK(brain::parseAge("Мне сорок семь годиков.") == 47);
+    CHECK(brain::parseAge("forty seven") == 47);
+    CHECK(brain::parseAge("мне семь") == 7);
+    // Seen live: the model gave no age for 47, and the rules must not make it 7.
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    for (const char* line : {"Андрюша", "да", "Киса", "да"}) s.answer(line);
+    CHECK(s.step() == Step::AskAge);
+    auto u = said(Intent::Answer);
+    s.answer("Мне сорок семь годиков.", &u);
+    CHECK(s.step() == Step::AskAge);
+    CHECK_EQ(s.profile().age, 0);
+}
+
 void testMemories() {
     // From the model: at most three, topics checked, unsafe ones dropped.
     const std::string reply = R"({"intent":"chat","reaction":"Ух ты!","remember":[
@@ -731,6 +747,7 @@ int main() {
         {"scenario with understanding", testScenarioWithUnderstanding},
         {"toy named during name confirmation", testToyNamedDuringNameConfirmation},
         {"toy named early", testToyNamedEarly},
+        {"age tens", testAgeTens},
         {"memories", testMemories},
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},
