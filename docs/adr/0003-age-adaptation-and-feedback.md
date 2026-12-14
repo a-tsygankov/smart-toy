@@ -1,6 +1,6 @@
 # ADR 0003 · Talking to the child's age, and learning from a grown-up's marks
 
-- **Status:** Proposed (December 14, 2026). Mark scope decided (split by reason); waiting for the owner to pick the age bands and what to build first.
+- **Status:** Accepted (December 14, 2026). The owner chose four age bands and a mark scope split by reason. Not built yet.
 - **Deciders:** project owner
 - **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md) (all of this is brain-side of P01), [architecture handoff §10](../handoffs/architecture.md), [companion handoff](../handoffs/companion.md), [P05 parent app](../superpowers/plans/packages/05-parent.md), `toy/brain/src/llm.cpp`, `toy/brain/src/safety.cpp`, `toy/brain/src/companion.cpp`
 
@@ -106,9 +106,9 @@ Notes are cleaned like memories (length cap, no personal details) and capped (ab
 
 Build Part 1 option **B** and Part 2 **F1 + F2 + F3** with the simulator capture, in this order: band table and prompt (L1), post-check (L3), content tags and game ranges (L2), turn ids and sources, mark key and `brain.feedback`, F2 block, F1/F3 prompt sections, then the L5 evaluation script. Everything stays in `toy/brain` behind P01; the parent app later only adds screens and the `feedback.*` and `settings.set age_band` messages.
 
-## Open questions for the owner
+## Questions for the owner
 
-1. **Bands:** four bands (3–4, 5–6, 7–8, 9–10+) as above, or three (3–5, 6–8, 9–12)? Four follow speech development more closely; three need less content.
+1. **Bands:** *decided December 14, 2026:* four bands, 3–4, 5–6, 7–8 and 9–10+, as in the table.
 2. **Default scope of a mark:** *decided December 14, 2026:* split by reason. Rude, scary, not-funny and wrong-fact marks apply to every child in the family; too hard, too easy and wrong-for-age marks apply to that child only. The grown-up can still change the scope of a single note.
 3. **What to build first:** both parts together (recommended), or age adaptation first and marks later.
 
