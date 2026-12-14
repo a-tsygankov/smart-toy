@@ -8,6 +8,7 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ public:
     const char* name() const override { return "sherpa-onnx parakeet-v3"; }
     bool slow() const override { return true; }
     std::string transcribe(const std::vector<int16_t>& pcm, uint32_t sampleRate, brain::Lang hint) override;
+    // Decodes a little noise so the first real answer is not slowed by
+    // onnxruntime's first-run setup. Safe to call on a worker thread at start.
+    void warmUp();
 
     struct Api;
 
@@ -33,6 +37,7 @@ private:
     SherpaRecognizer() = default;
     std::unique_ptr<Api> api_;
     const void* recognizer_ = nullptr;
+    std::mutex m_;  // one decode at a time (warm-up vs. the first answer)
 };
 
 // What the child said: typed or scripted words win (they were entered for

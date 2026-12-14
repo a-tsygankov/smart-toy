@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <thread>
 
 #include "sim_app.hpp"
 #include "sim_speech.hpp"
@@ -92,6 +93,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "toy-sim: no speech recognition; type the child's words (Enter)\n");
         }
     }
+    std::thread warmUp;
+    if (sherpa && !opt.headless) warmUp = std::thread([&sherpa] { sherpa->warmUp(); });
     sim::ChildRecognizer recognizer(board, sherpa.get());
     std::unique_ptr<brain::Voice> voice = sim::makeVoice(opt.voice);
     sim::App* appPtr = nullptr;
@@ -114,10 +117,11 @@ int main(int argc, char** argv) {
     }
     appPtr = &app;
     toyCore.begin();
-    if (opt.headless) return sim::runHeadless(app);
+    int rc = 2;
+    if (opt.headless) rc = sim::runHeadless(app);
 #if TOY_SIM_HAS_SDL
-    return sim::runWindow(app);
-#else
-    return 2;
+    else rc = sim::runWindow(app);
 #endif
+    if (warmUp.joinable()) warmUp.join();
+    return rc;
 }

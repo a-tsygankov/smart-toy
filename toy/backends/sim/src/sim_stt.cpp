@@ -130,7 +130,18 @@ SherpaRecognizer::~SherpaRecognizer() {
     if (api_ && recognizer_) api_->destroy(static_cast<const SherpaOnnxOfflineRecognizer*>(recognizer_));
 }
 
+void SherpaRecognizer::warmUp() {
+    std::vector<int16_t> noise(16000);
+    uint32_t x = 12345;
+    for (auto& s : noise) {
+        x = x * 1103515245u + 12345u;
+        s = static_cast<int16_t>(static_cast<int>((x >> 16) % 2000) - 1000);
+    }
+    transcribe(noise, 16000, brain::Lang::Ru);
+}
+
 std::string SherpaRecognizer::transcribe(const std::vector<int16_t>& pcm, uint32_t sampleRate, brain::Lang) {
+    std::lock_guard<std::mutex> lock(m_);
     if (pcm.empty()) return "";
     // Skip near-silence: the model can invent words from room noise.
     int peak = 0;
