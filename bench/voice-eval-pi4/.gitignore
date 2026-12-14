@@ -1,0 +1,5 @@
+# run_pi.sh output (logs and loopback WAVs) and build outputs stay out of git
+results/
+build/
+alt/
+libri/
