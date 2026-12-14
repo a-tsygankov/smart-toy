@@ -1,15 +1,29 @@
 // toy-sim: the toy core running on the desktop simulator backend (ADR 0002).
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "sim_app.hpp"
 #include "sim_llm.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 #if TOY_SIM_HAS_SDL
 #define SDL_MAIN_HANDLED
@@ -18,7 +32,47 @@
 
 using namespace toy;
 
+#ifdef _WIN32
+namespace {
+// The log is UTF-8 (Russian lines); the console's default OEM code page shows
+// it as garbage. Switch to UTF-8 while toy-sim runs and put it back after.
+struct Utf8Console {
+    UINT out = GetConsoleOutputCP();
+    UINT in = GetConsoleCP();
+    Utf8Console() {
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleCP(CP_UTF8);
+    }
+    ~Utf8Console() {
+        SetConsoleOutputCP(out);
+        SetConsoleCP(in);
+    }
+};
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    static Utf8Console utf8Console;
+    // argv comes in the ANSI code page; take the UTF-8 command line so
+    // Cyrillic (--say "Привет", paths) survives.
+    std::vector<std::string> utf8Args;
+    std::vector<char*> utf8Argv;
+    int wargc = 0;
+    if (LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc)) {
+        for (int i = 0; i < wargc; ++i) {
+            const int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
+            std::string a(n > 0 ? static_cast<size_t>(n - 1) : 0, '\0');
+            if (n > 1) WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, a.data(), n, nullptr, nullptr);
+            utf8Args.push_back(std::move(a));
+        }
+        LocalFree(wargv);
+        for (auto& a : utf8Args) utf8Argv.push_back(a.data());
+        utf8Argv.push_back(nullptr);
+        argc = wargc;
+        argv = utf8Argv.data();
+    }
+#endif
 #if TOY_SIM_HAS_SDL
     SDL_SetMainReady();
 #endif
@@ -91,6 +145,64 @@ int main(int argc, char** argv) {
         std::printf("%s", sim::memoryReport(brain::ChildProfile::parse(text)).c_str());
         return 0;
     }
+    // The toy's voice: a brain setting (voices.hpp), kept in storage. Headless
+    // runs read it but never save it, so tests do not change the developer's choice.
+    bridge::HalProfileStore voiceStore(board.storage, "brain.voice");
+    brain::VoiceBox voices(&voiceStore);
+    voices.load();
+    const bool quickVoice = opt.headless && !opt.listVoices && opt.say.empty() &&
+                            (opt.voice == "babble" || opt.voice == "none");
+    sim::VoiceSources sources;
+    sources.osVoices = !quickVoice;  // quick: only babble, no PowerShell or model scan
+    if (!quickVoice) {
+        const char* argv0 = argc > 0 ? argv[0] : nullptr;
+        sources.ttsDir = sim::findTtsDir(opt.ttsDir, argv0);
+        sources.sherpaLibDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+    }
+    for (const auto& line : sim::registerVoices(voices, sources))
+        if (!quickVoice) std::printf("toy-sim: voices: %s\n", line.c_str());
+    const bool saveChoice = !opt.headless;
+    if (opt.voice == "babble") {
+        voices.select(brain::Lang::Ru, "babble", false);
+    } else if (opt.voice == "system") {
+        for (brain::Lang l : {brain::Lang::Ru, brain::Lang::En}) {
+            for (const brain::VoiceInfo* v : voices.voicesFor(l)) {
+                if (v->engine == "Windows" || v->engine == "espeak-ng") {
+                    voices.select(l, v->id, false);
+                    break;
+                }
+            }
+        }
+    } else if (opt.voice != "auto" && opt.voice != "none") {
+        const brain::VoiceInfo* v = voices.find(opt.voice);
+        if (!v) {
+            std::fprintf(stderr, "toy-sim: no voice \"%s\" on this PC; --list-voices shows them\n", opt.voice.c_str());
+            return 2;
+        }
+        voices.select(v->speaks(lang) ? lang : (v->ru ? brain::Lang::Ru : brain::Lang::En), v->id, saveChoice);
+    }
+    if (opt.listVoices) {
+        std::printf("R = Russian voice, E = English voice now (id, languages, name, licence)\n%s",
+                    sim::voiceList(voices).c_str());
+        return 0;
+    }
+    brain::SilentVoice silent;
+    brain::Voice* voiceOrSilence = opt.voice == "none" ? static_cast<brain::Voice*>(&silent) : &voices;
+    if (!opt.say.empty()) {
+        // Audition one line: how long the voice takes and what it sounds like.
+        const auto t0 = std::chrono::steady_clock::now();
+        voiceOrSilence->start(opt.say, lang, opt.sampleRate);
+        std::vector<int16_t> pcm;
+        while (!voiceOrSilence->poll(pcm)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const std::string w = sim::takeVoiceWarning();
+        if (!w.empty()) std::fprintf(stderr, "toy-sim: %s\n", w.c_str());
+        std::printf("toy-sim: say voice=%s lang=%s audio=%.2f s synthesis=%.0f ms\n", voiceOrSilence->name(),
+                    brain::toString(lang), pcm.size() / static_cast<double>(opt.sampleRate), ms);
+        speakerWav.write(pcm.data(), pcm.size());  // --speaker-wav, if given
+        return w.empty() ? 0 : 3;
+    }
+
     brain::IntroductionScenario scenario(profileStore, lang);
     scenario.setToday(sim::todayString());
     // Different jokes and riddles each run in the window; headless runs stay repeatable.
@@ -112,7 +224,7 @@ int main(int argc, char** argv) {
     std::thread warmUp;
     if (sherpa && !opt.headless) warmUp = std::thread([&sherpa] { sherpa->warmUp(); });
     sim::ChildRecognizer recognizer(board, sherpa.get());
-    std::unique_ptr<brain::Voice> voice = sim::makeVoice(opt.voice);
+    brain::Voice* voice = voiceOrSilence;
     // Declared before the link: it may still be waiting on the LLM when destroyed.
     std::unique_ptr<brain::HttpClient> http;
     std::unique_ptr<brain::LlmChain> llm;
@@ -158,10 +270,12 @@ int main(int argc, char** argv) {
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
-        app.voice = voice.get();
+        app.voice = voice;
+        app.voices = &voices;
         app.hearing = recognizer.name();
-        std::printf("toy-sim: brain=introduction lang=%s voice=%s recognizer=%s\n", opt.lang.c_str(), voice->name(),
-                    recognizer.name());
+        const brain::VoiceInfo* cur = voices.current(lang);
+        std::printf("toy-sim: brain=introduction lang=%s voice=%s recognizer=%s\n", opt.lang.c_str(),
+                    opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", recognizer.name());
     }
     appPtr = &app;
     toyCore.begin();

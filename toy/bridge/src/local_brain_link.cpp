@@ -115,6 +115,16 @@ void LocalBrainLink::abandonThinking() {
     if (thinking_.valid()) abandoned_.push_back(std::move(thinking_));
 }
 
+bool LocalBrainLink::preview(const std::string& text, brain::Lang lang) {
+    if (pending_ || hearing_.valid() || thinking_.valid()) return false;
+    brain::Reply r = reply_;
+    r.say = text;
+    r.lang = lang;
+    r.concern = false;
+    speak(r);
+    return true;
+}
+
 void LocalBrainLink::noAnswer() {
     speak(scenario_.noAnswer());  // may be empty: the core then just goes idle
 }

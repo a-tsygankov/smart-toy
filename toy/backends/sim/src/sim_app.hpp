@@ -5,6 +5,7 @@
 #include "sim_board.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/introduction.hpp"
+#include "toy/brain/voices.hpp"
 #include "toy/bridge/local_brain_link.hpp"
 #include "toy/core/toy_core.hpp"
 
@@ -21,6 +22,7 @@ struct App {
     brain::IntroductionScenario* scenario = nullptr;
     bridge::LocalBrainLink* link = nullptr;
     brain::Voice* voice = nullptr;
+    brain::VoiceBox* voices = nullptr;  // the voice setting (V / F4 in the window)
     const char* hearing = "typed";  // what turns the child's words into text
 };
 

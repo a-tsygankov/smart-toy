@@ -50,10 +50,16 @@ void printUsage(const char* prog) {
         "Brain\n"
         "  --brain intro|parrot     introduction scenario (default) or play turns back\n"
         "  --lang ru|en             language the toy starts in (default ru)\n"
-        "  --voice auto|system|babble|none\n"
-        "                           toy voice: OS speech (Windows SAPI, espeak-ng), a\n"
-        "                           synthetic babble, or captions only (default auto;\n"
-        "                           headless: babble)\n"
+        "  --voice auto|system|babble|none|ID\n"
+        "                           toy voice: a voice id from --list-voices (Piper,\n"
+        "                           Supertonic 3, Windows voices; saved for next time),\n"
+        "                           the OS voice, a synthetic babble, or captions only\n"
+        "                           (default auto: the saved choice; headless: babble).\n"
+        "                           In the window V / Shift+V and F4 change it\n"
+        "  --list-voices            print the voices this PC can use and exit\n"
+        "  --tts-dir DIR            where get-tts put the neural voices (default .toy-sim/tts)\n"
+        "  --say TEXT               speak TEXT with the chosen voice (--lang), save it to\n"
+        "                           --speaker-wav if given, print the timing and exit\n"
         "  --forget                 forget the child's profile before starting\n"
         "  --show-memory            print what the toy remembers about the child (from\n"
         "                           --storage) and exit; F3 shows it in the window\n"
@@ -126,6 +132,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.forgetProfile = true;
         } else if (a == "--show-memory") {
             o.showMemory = true;
+        } else if (a == "--list-voices") {
+            o.listVoices = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
         } else if (a == "--preset") {
@@ -194,14 +202,16 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         } else if (a == "--secrets") {
             o.secrets = v;
         } else if (a == "--voice") {
-            o.voice = v;
-            if (o.voice != "auto" && o.voice != "system" && o.voice != "babble" && o.voice != "none")
-                return fail("--voice must be auto, system, babble or none");
+            o.voice = v;  // ids are checked once the voices are known
+        } else if (a == "--tts-dir") {
+            o.ttsDir = v;
+        } else if (a == "--say") {
+            o.say = v;
         } else {
             return fail("unknown option " + a);
         }
     }
-    if (o.headless && o.voice == "auto") o.voice = "babble";
+    if (o.headless && o.voice == "auto" && o.say.empty()) o.voice = "babble";
     if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;

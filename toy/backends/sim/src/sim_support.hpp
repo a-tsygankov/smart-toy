@@ -36,7 +36,10 @@ struct Options {
     // Brain: the introduction scenario (default) or parrot (no brain).
     std::string brain = "intro";
     std::string lang = "ru";
-    std::string voice = "auto";  // auto | system | babble | none
+    std::string voice = "auto";  // auto | system | babble | none | a voice id (--list-voices)
+    std::string ttsDir;          // default: .toy-sim/tts (see toy/tools/get-tts.*)
+    bool listVoices = false;     // print the voices and exit
+    std::string say;             // speak this with the chosen voice and exit
     bool forgetProfile = false;
     std::string stt = "auto";  // auto | sherpa | typed
     std::string sttDir;        // default: .toy-sim/stt (see toy/tools/get-stt.*)

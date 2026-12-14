@@ -24,10 +24,13 @@ cmake -S toy -B build\toy
 cmake --build build\toy --config Release
 ctest --test-dir build\toy -C Release --output-on-failure
 powershell -ExecutionPolicy Bypass -File toy\tools\get-stt.ps1   # once: speech recognition, ~520 MB
+powershell -ExecutionPolicy Bypass -File toy\tools\get-tts.ps1   # once: neural voices, ~420 MB (optional)
 build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
 ```
 
 Run `toy-sim` from the repository root so it finds `.toy-sim\stt` (or pass `--stt-dir`).
+
+To start it with everything on (saved profile and memories, microphone, LLM keys from `setup-secrets.local.ps1`, the saved voice), use `powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1`. It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
 
 **If the build fails on Windows:**
 
@@ -42,6 +45,7 @@ cmake -S toy -B build/toy -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
 ctest --test-dir build/toy --output-on-failure
 toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB
+toy/tools/get-tts.sh                                  # once: neural voices (optional; Piper needs libespeak-ng1)
 ./build/toy/toy-sim --preset gc9a01
 ```
 
@@ -64,6 +68,8 @@ The toy's screen is on the left, its state on the right.
 | + / − | Zoom |
 | 1–5 | Display presets |
 | F2 | Save the toy's screen as `toy-sim-N.png` |
+| V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
+| F4 | List of voices with their licences: Up/Down, Enter to choose |
 | Esc | Quit |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
@@ -93,7 +99,16 @@ toy/tools/get-stt.sh        # Linux x64
 
 It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--stt-dir DIR` points elsewhere. The library is loaded at run time, so building needs no download, and without it the simulator still runs with typed answers. You can always type instead: press **Enter**, type what the child says (Cyrillic works) and press Enter again; typed words win over the microphone for that turn. `--stt typed` turns recognition off. Headless runs use typed and scripted words only.
 
-**The toy's voice** is the PC's own text-to-speech: Windows SAPI through PowerShell, or `espeak-ng` on Linux. Windows needs a Russian voice for Russian (Settings → Time & language → Speech → add Russian); without one the toy uses a synthetic "babble" voice and shows a notice. `--voice babble` always uses the babble voice and `--voice none` shows captions only. Headless runs use babble, so CI needs no speech engine.
+**The toy's voice** is a setting of the brain (`toy/brain/voices.hpp`), the one the parent app will control later: the voice chosen for Russian and the one for English, saved in `.toy-sim/brain.voice.bin` ("start over" keeps it). Press **V** (Shift+V goes back) to hear the next voice, or **F4** to pick from the list; `toy-sim --list-voices` prints them with their licences, `--voice <id>` starts with one, and `--say "Привет!" --speaker-wav hello.wav` renders one line to a file and prints how long it took. A voice that speaks both languages is used for both, so the toy keeps one character.
+
+| Voices | Where from | Licence |
+|---|---|---|
+| Supertonic 3, ten speakers `supertonic-F1`…`F5`, `M1`…`M5`, Russian and English | `toy\tools\get-tts.ps1` (sherpa-onnx int8 export) | weights OpenRAIL-M (use restrictions, commercial use allowed), code MIT |
+| Piper `piper-irina`, `piper-denis`, `piper-dmitri`, `piper-ruslan`, Russian | `get-tts`; phonemes from eSpeak NG (Piper's Windows build, GPL-3, simulator only) | Denis, Dmitri: data CC0; Irina: RHVoice data, licence unknown; Ruslan: CC BY-NC-SA 4.0, **non-commercial**; all fine-tuned from lessac (Blizzard 2013 terms) |
+| Windows voices: Irina Desktop, and the OneCore Irina and Pavel (add more in Settings → Time & language → Speech) | Windows | licensed with Windows, this PC only |
+| `babble` | built in (tests, CI) | ours |
+
+The neural voices run offline on the CPU through sherpa-onnx (the same runtime as recognition), about 1–2 s for a sentence on the first line and faster once loaded; Windows voices take about 0.35 s. Silence around speech is trimmed, and the mouth follows whichever voice speaks. Without the downloads the toy uses the Windows voices (espeak-ng on Linux), as before. `--voice system` uses the OS voice, `--voice babble` the synthetic voice and `--voice none` captions only; headless runs use babble unless `--voice` says otherwise, and never save the choice.
 
 **Understanding the child with an LLM.** Before the scenario answers, the brain can ask a language model what the child meant: which intent (an answer, yes or no, a correction, "start over", a language switch, off-topic chat), which facts (name, toy's name, age, colour, animal), and a short warm reaction in the child's language. So "это я, Маша, а ты кто?", "скоро шесть будет" or "такой как небо" work, an off-topic "у меня есть динозавр" gets a kind reply before the question is asked again, and after the introduction the toy chats freely. The scenario stays in charge of the flow; facts from the model win and the rule-based parsers fill the gaps.
 
@@ -115,7 +130,8 @@ Privacy: the child's words, name and profile go to the provider. Google may use 
 --mic device|tone|silence   --mic-wav input.wav   --speaker-wav out.wav
 --script events.txt   --status   --storage DIR   --no-sound
 --headless   --duration MS   --screenshot frame.png
---brain intro|parrot   --lang ru|en   --voice auto|system|babble|none   --forget
+--brain intro|parrot   --lang ru|en   --voice auto|system|babble|none|<id>   --forget
+--list-voices   --tts-dir DIR   --say TEXT
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini   --secrets FILE   --show-memory
 ```
 

@@ -1,60 +1,76 @@
-// Speech for the simulator's local brain: simulated recognition (typed or
-// scripted words) and the PC's own text-to-speech.
+// Speech for the simulator's local brain: the voices this PC can run, behind
+// the brain's VoiceBox (toy/brain/voices.hpp).
 #pragma once
 
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "sim_board.hpp"
 #include "toy/brain/speech.hpp"
+#include "toy/brain/voices.hpp"
 
 namespace toy::sim {
 
-// Speaks with the operating system's voice: Windows SAPI (System.Speech via
-// PowerShell) or espeak-ng on Linux. Runs on a worker thread so the window
-// keeps drawing; falls back to the babble voice if synthesis fails.
-class SystemVoice : public brain::Voice {
+// A voice that synthesizes on its own worker thread, so the window keeps
+// drawing; falls back to the babble voice if synthesis fails.
+class AsyncVoice : public brain::Voice {
 public:
-    SystemVoice();
-    ~SystemVoice() override;
-    const char* name() const override { return engine_.c_str(); }
+    // Fills pcm at the given rate; on failure returns false and may set warning.
+    using Synth = std::function<bool(const std::string& text, brain::Lang lang, uint32_t rate,
+                                     std::vector<int16_t>& pcm, std::string& warning)>;
+
+    AsyncVoice(std::string name, Synth synth);
+    ~AsyncVoice() override;
+    const char* name() const override { return name_.c_str(); }
     void start(const std::string& text, brain::Lang lang, uint32_t sampleRate) override;
     bool poll(std::vector<int16_t>& pcm) override;
     void cancel() override;
 
-    // True if an OS voice engine looks usable on this machine.
-    static bool available();
-    // Last problem worth telling the user about (e.g. no Russian voice).
-    std::string warning();
-
 private:
     void run();
-    bool synthesize(const std::string& text, brain::Lang lang, uint32_t rate, std::vector<int16_t>& out,
-                    std::string& warning);
 
-    std::string engine_;
-    std::string dir_;
+    std::string name_;
+    Synth synth_;
     std::mutex m_;
     std::condition_variable cv_;
     std::thread worker_;
     bool quit_ = false;
-    uint64_t wanted_ = 0;  // id of the speech the core is waiting for
+    uint64_t wanted_ = 0;  // id of the speech the brain is waiting for
     uint64_t jobId_ = 0;   // id of the queued job (0: none)
     std::string jobText_;
     brain::Lang jobLang_ = brain::Lang::Ru;
     uint32_t jobRate_ = 16000;
     uint64_t doneId_ = 0;
     std::vector<int16_t> done_;
-    std::string warning_;
-    int counter_ = 0;
 };
 
-// Picks the voice for --voice auto|system|babble|none.
-std::unique_ptr<brain::Voice> makeVoice(const std::string& choice);
+// The last voice problem worth showing (no voice files, a failed engine);
+// empty if none. Each warning is returned once.
+std::string takeVoiceWarning();
+
+// Where the simulator's voices come from.
+struct VoiceSources {
+    std::string ttsDir;        // neural voices: .toy-sim/tts (toy/tools/get-tts.*)
+    std::string sherpaLibDir;  // sherpa-onnx runtime, shared with recognition: .toy-sim/stt/lib
+    bool osVoices = true;      // Windows voices / espeak-ng
+};
+
+// Registers every voice this PC can run, best first: Supertonic 3 and Piper
+// (if downloaded), the Windows voices (or espeak-ng), and babble. Returns one
+// line per source for the console ("piper: 4 voices", "supertonic: not
+// downloaded").
+std::vector<std::string> registerVoices(brain::VoiceBox& box, const VoiceSources& src);
+
+// The tts folder: the option, else .toy-sim/tts found from the current
+// directory or next to/above the executable.
+std::string findTtsDir(const std::string& option, const char* argv0);
+
+// One line per voice for --list-voices: id, languages, name, engine, licence.
+std::string voiceList(const brain::VoiceBox& box);
 
 }  // namespace toy::sim

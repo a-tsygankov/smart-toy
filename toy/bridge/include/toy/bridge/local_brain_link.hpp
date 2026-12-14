@@ -54,6 +54,10 @@ public:
     // Analyse what the child says with an LLM chain (understanding.hpp) before
     // the scenario answers. Null: rules only (the offline script).
     void setUnderstander(brain::Understander* u) { understander_ = u; }
+    // Says text now, keeping the display and whether the toy waits for an
+    // answer (a new voice saying hello). False if the toy is busy hearing,
+    // thinking or about to speak.
+    bool preview(const std::string& text, brain::Lang lang);
     ~LocalBrainLink() override;
 
 private:
