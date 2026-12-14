@@ -98,6 +98,24 @@ foreach ($tool in @("node", "npm", "gh")) {
         throw "$tool not found. Install Node.js LTS with: winget install OpenJS.NodeJS.LTS   (then open a new PowerShell window)"
     }
 }
+# wrangler 4 (its undici) needs zstd in node:zlib: Node 22.19+ or 24+. Node 23.0-23.7 and older 22s lack it.
+function Node-Ok {
+    node -e "const z=require('zlib');const v=process.versions.node.split('.').map(Number);process.exit(z.createZstdDecompress&&(v[0]>22||(v[0]===22&&v[1]>=19))?0:1)" 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+if (-not (Node-Ok)) {
+    $v = (node --version)
+    Write-Host "   Node.js $v is too old for wrangler (it needs 22.19 or newer, with zstd)." -ForegroundColor Yellow
+    if ((Get-Command winget -ErrorAction SilentlyContinue) -and (Ask-YesNo "Install the current Node.js LTS with winget now?")) {
+        winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements | Out-Host
+        # pick up the new PATH without opening a new window
+        $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+    }
+    if (-not (Node-Ok)) {
+        throw "Node.js $(node --version) is still too old. Install Node.js 24 LTS from https://nodejs.org (or: winget uninstall OpenJS.NodeJS; winget install OpenJS.NodeJS.LTS), open a new PowerShell window and run this script again."
+    }
+    Ok "Node.js $(node --version)"
+}
 Push-Location $Web
 try {
     if (-not (Test-Path (Join-Path $Web "node_modules\wrangler"))) {
