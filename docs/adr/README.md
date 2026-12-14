@@ -5,3 +5,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-hardware-abstraction-layer.md) | Hardware abstraction layer for the toy | Accepted |
+| [0002](0002-toy-simulator.md) | How to simulate the toy's hardware | Proposed |
