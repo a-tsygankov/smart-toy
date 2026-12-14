@@ -524,6 +524,53 @@ void testToyNamedDuringNameConfirmation() {
     CHECK(offline.step() == Step::ConfirmName);
 }
 
+// Seen in the owner's second voice session: the toy was named before the
+// child's name was confirmed, and the model called that "no".
+void testToyNamedEarly() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    // Named at the very first question: kept, and the name is asked for.
+    auto u = said(Intent::Answer);
+    u.toyName = "Кис";
+    brain::Reply r = s.answer("Давай тебя будем звать кис.", &u);
+    CHECK(s.step() == Step::AskName);
+    CHECK(contains(r.say, "Кис! Красивое имя, я его запомню. А теперь скажи: Как тебя зовут?"));
+    u = said(Intent::Answer);
+    u.childName = "Андрюша";
+    s.answer("Меня зовут Андрюша.", &u);
+    CHECK(s.step() == Step::ConfirmName);
+    u = said(Intent::Yes);
+    r = s.answer("да", &u);
+    CHECK(s.step() == Step::ConfirmToyName);  // the early nickname is not lost
+    CHECK(contains(r.say, "Очень приятно, Андрюша! Меня зовут Кис, правильно?"));
+
+    // Named at the confirmation with intent "no": not a correction.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario s2(store2, Lang::Ru);
+    s2.start();
+    u = said(Intent::Answer);
+    u.childName = "Андрюша";
+    s2.answer("Меня зовут Андрюша.", &u);
+    u = said(Intent::No);
+    u.toyName = "Киса";
+    r = s2.answer("Давай будем звать тебя Киса.", &u);
+    CHECK(s2.step() == Step::ConfirmToyName);
+    CHECK_EQ(s2.profile().childName, std::string("Андрюша"));
+    // A real correction still works.
+    brain::MemoryProfileStore store3;
+    brain::IntroductionScenario s3(store3, Lang::Ru);
+    s3.start();
+    u = said(Intent::Answer);
+    u.childName = "Маша";
+    s3.answer("Маша", &u);
+    u = said(Intent::No);
+    u.childName = "Даша";
+    s3.answer("нет, Даша", &u);
+    CHECK(s3.step() == Step::ConfirmName);
+    CHECK(s3.profile().childName.empty());
+}
+
 void testMemories() {
     // From the model: at most three, topics checked, unsafe ones dropped.
     const std::string reply = R"({"intent":"chat","reaction":"Ух ты!","remember":[
@@ -683,6 +730,7 @@ int main() {
         {"chain edge cases", testChainEdgeCases},
         {"scenario with understanding", testScenarioWithUnderstanding},
         {"toy named during name confirmation", testToyNamedDuringNameConfirmation},
+        {"toy named early", testToyNamedEarly},
         {"memories", testMemories},
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},

@@ -453,6 +453,14 @@ void Window::drawMemory(int x, int y) {
     field("Colour", p.colourId);
     field("Animal", p.animal);
     field("Language", brain::toString(p.lang));
+    // Not saved until the child confirms it: shown so nothing looks lost.
+    std::string waiting = app_.scenario->pending();
+    if (!app_.scenario->offeredToyName().empty())
+        waiting += (waiting.empty() ? "" : ", ") + std::string("toy: ") + app_.scenario->offeredToyName();
+    text(x, y, "Step", kDim);
+    text(x + 90, y, brain::toString(app_.scenario->step()), kText);
+    y += lh;
+    if (!waiting.empty()) field("Unconfirmed", waiting);
     y += 8;
 
     // Newest first; concerns in red at the top.

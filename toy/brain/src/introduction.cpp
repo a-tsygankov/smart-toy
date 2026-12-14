@@ -101,6 +101,7 @@ Reply IntroductionScenario::start() {
     if (text.empty()) profile_.lang = defaultLang_;
     misses_ = silences_ = 0;
     pending_.clear();
+    offeredToyName_.clear();
 
     if (profile_.introduced) return recall();
     if (profile_.childName.empty()) {
@@ -147,6 +148,7 @@ void IntroductionScenario::reset() {
     profile_.lang = defaultLang_;
     step_ = Step::AskName;
     pending_.clear();
+    offeredToyName_.clear();
     misses_ = silences_ = 0;
 }
 
@@ -301,15 +303,28 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
 
     switch (step_) {
         case Step::AskName: {
+            // Children often name the toy first ("Давай звать тебя Киса"): keep
+            // it for later instead of losing it.
+            const bool namedToy = u && !u->toyName.empty();
+            if (namedToy) offeredToyName_ = u->toyName;
             const std::string name = fact(u ? u->childName : "", [&] { return parseName(text); });
-            if (name.empty()) return askAgain("Как-как? ", "Sorry? ", react);
+            if (name.empty()) {
+                if (namedToy)
+                    return askAgain("", "",
+                                    t(offeredToyName_ + "! Красивое имя, я его запомню. А теперь скажи:",
+                                      offeredToyName_ + "! A lovely name, I'll remember it. Now tell me:"));
+                return askAgain("Как-как? ", "Sorry? ", react);
+            }
             pending_ = name;
             return goTo(Step::ConfirmName, "", {SceneKind::Caption, name, 0, 0});
         }
         case Step::ConfirmName: {
             // The child skipped the confirmation and already named the toy:
             // no objection, so keep the name and confirm the nickname.
-            if (u && !u->toyName.empty() && u->childName.empty() && u->intent != Intent::No) {
+            // (The model may call this "no" because it is not a yes; it is only a
+            // correction when another name for the child comes with it.)
+            if (u && !u->toyName.empty() && (u->childName.empty() || u->childName == pending_)) {
+                offeredToyName_.clear();
                 profile_.childName = pending_;
                 pending_ = u->toyName;
                 save();
@@ -324,6 +339,13 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                 profile_.childName = pending_;
                 pending_.clear();
                 save();
+                if (!offeredToyName_.empty()) {  // named before we asked
+                    pending_ = offeredToyName_;
+                    offeredToyName_.clear();
+                    return goTo(Step::ConfirmToyName,
+                                t("Очень приятно, " + profile_.childName + "! ", "Nice to meet you, " + profile_.childName + "! "),
+                                {SceneKind::Caption, pending_, 0, 0});
+                }
                 return goTo(Step::AskToyName,
                             t("Очень приятно, " + profile_.childName +
                                   "! А у меня пока нет имени. Придумай мне имя! ",

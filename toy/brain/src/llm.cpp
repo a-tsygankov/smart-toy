@@ -211,6 +211,8 @@ std::string systemPrompt() {
            colourList() +
            "] or \"\". animal: the animal the child likes, 1-3 words in the child's language and the form they "
            "used (\"котики\", \"dogs\").\n"
+           "- The toy has no name until the child gives one (known.toy_name). If asked its name before that, say "
+           "the child can choose a name for it.\n"
            "- In step done, fill age, colour or animal only when the child says their age or that their favourite "
            "changed (intent answer); a colour or animal merely mentioned is not a new favourite.\n"
            "- When the toy asked to confirm a name and the child says no and gives another, intent is no and the new "

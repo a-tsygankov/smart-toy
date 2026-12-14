@@ -74,6 +74,9 @@ public:
     Step step() const { return step_; }
     Lang lang() const { return profile_.lang; }
     const ChildProfile& profile() const { return profile_; }
+    // Heard but not yet confirmed (shown in the simulator's memory view).
+    const std::string& pending() const { return pending_; }
+    const std::string& offeredToyName() const { return offeredToyName_; }
 
 private:
     std::string t(const std::string& ru, const std::string& en) const;
@@ -92,6 +95,7 @@ private:
     ChildProfile profile_;
     Step step_ = Step::AskName;
     std::string pending_;  // name or nickname waiting for confirmation
+    std::string offeredToyName_;  // a nickname the child gave before being asked
     int misses_ = 0;       // unclear answers to the current question
     int silences_ = 0;     // questions nobody answered
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
