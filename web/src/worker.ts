@@ -1,0 +1,355 @@
+// The hosted simulator's Worker (ADR 0004, option A).
+//
+// - Serves the toy (static files in public/) only to signed-in reviewers.
+// - Gives every reviewer their own toy memory: the brain's storage blobs
+//   (profile and memories, voice, a grown-up's marks) live in D1 under the
+//   reviewer's identity, so each person meets their own toy on any device.
+// - Holds the LLM keys: the brain in the browser sends provider requests to
+//   /api/llm, which checks the host, adds the key and caps calls per reviewer.
+//   Workers AI goes through the AI binding and needs no key.
+//
+// Identity: Cloudflare Access (when ACCESS_TEAM_DOMAIN and ACCESS_AUD are
+// set) or a name + shared passcode login (SIM_PASSCODE secret).
+
+export interface Env {
+	ASSETS: Fetcher;
+	DB: D1Database;
+	AI: Ai;
+	SIM_PASSCODE?: string;
+	ACCESS_TEAM_DOMAIN?: string;
+	ACCESS_AUD?: string;
+	LLM_CALLS_PER_DAY?: string;
+	GROQ_API_KEY?: string;
+	GEMINI_API_KEY?: string;
+	OPENROUTER_API_KEY?: string;
+}
+
+const COOKIE = "toy_session";
+const SESSION_DAYS = 30;
+const STORAGE_KEY = /^brain\.[a-z0-9_.-]{1,40}$/; // brain.profile, brain.voice, brain.feedback
+const MAX_BLOB = 256 * 1024;
+
+// The two headers that make the page cross-origin isolated, which the
+// WebAssembly threads (SharedArrayBuffer) need.
+function isolate(res: Response): Response {
+	const r = new Response(res.body, res);
+	r.headers.set("Cross-Origin-Opener-Policy", "same-origin");
+	r.headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+	r.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+	r.headers.set("X-Content-Type-Options", "nosniff");
+	return r;
+}
+
+function json(data: unknown, status = 200): Response {
+	return isolate(
+		new Response(JSON.stringify(data), {
+			status,
+			headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+		}),
+	);
+}
+
+// ------------------------------------------------------------------ identity
+
+const enc = new TextEncoder();
+
+function b64url(bytes: Uint8Array): string {
+	let s = "";
+	for (const b of bytes) s += String.fromCharCode(b);
+	return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromB64url(s: string): Uint8Array {
+	const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+	return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+async function hmac(secret: string, data: string): Promise<string> {
+	const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+		"sign",
+	]);
+	return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(data))));
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+	if (a.length !== b.length) return false;
+	let d = 0;
+	for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return d === 0;
+}
+
+// A reviewer's name as the key of their memory: trimmed, lower case, letters,
+// digits and a few separators, at most 64 characters.
+export function normalizeUser(name: string): string {
+	return name
+		.trim()
+		.toLowerCase()
+		.replace(/\s+/g, " ")
+		.replace(/[^\p{L}\p{N} @._-]/gu, "")
+		.slice(0, 64);
+}
+
+async function makeSession(env: Env, user: string): Promise<string> {
+	const exp = Date.now() + SESSION_DAYS * 86400_000;
+	const body = `${b64url(enc.encode(user))}.${exp}`;
+	return `${body}.${await hmac(env.SIM_PASSCODE!, body)}`;
+}
+
+async function readSession(env: Env, cookie: string | null): Promise<string | null> {
+	if (!cookie || !env.SIM_PASSCODE) return null;
+	const m = cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+	if (!m) return null;
+	const [u, exp, sig] = m[1].split(".");
+	if (!u || !exp || !sig) return null;
+	if (!timingSafeEqual(sig, await hmac(env.SIM_PASSCODE, `${u}.${exp}`))) return null;
+	if (Number(exp) < Date.now()) return null;
+	return new TextDecoder().decode(fromB64url(u));
+}
+
+let accessKeys: { at: number; keys: JsonWebKey[] } | null = null;
+
+// Cloudflare Access puts a signed JWT on every request it lets through.
+async function accessUser(env: Env, req: Request): Promise<string | null> {
+	const token = req.headers.get("cf-access-jwt-assertion");
+	if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return null;
+	const [h, p, s] = token.split(".");
+	if (!h || !p || !s) return null;
+	const header = JSON.parse(new TextDecoder().decode(fromB64url(h)));
+	const payload = JSON.parse(new TextDecoder().decode(fromB64url(p)));
+	if (!accessKeys || Date.now() - accessKeys.at > 3600_000) {
+		const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`);
+		accessKeys = { at: Date.now(), keys: ((await r.json()) as { keys: JsonWebKey[] }).keys };
+	}
+	const jwk = accessKeys.keys.find((k) => (k as { kid?: string }).kid === header.kid);
+	if (!jwk) return null;
+	const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, [
+		"verify",
+	]);
+	const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromB64url(s), enc.encode(`${h}.${p}`));
+	const aud: string[] = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+	if (!ok || !aud.includes(env.ACCESS_AUD) || payload.exp * 1000 < Date.now()) return null;
+	return typeof payload.email === "string" ? normalizeUser(payload.email) : null;
+}
+
+async function whoIs(env: Env, req: Request): Promise<string | null> {
+	return (await accessUser(env, req)) ?? (await readSession(env, req.headers.get("cookie")));
+}
+
+function loginPage(message = "", status = 200): Response {
+	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart toy simulator · sign in</title><link rel="stylesheet" href="/style.css"></head>
+<body class="login"><main>
+<h1>Smart toy simulator</h1>
+<p>For grown-up reviewers. Please don't bring a child to this page, and don't type real children's names or details.</p>
+<form method="post" action="/login">
+<label>Your name or email <input name="user" autocomplete="username" required maxlength="64"></label>
+<label>Passcode <input name="passcode" type="password" autocomplete="current-password" required></label>
+<button type="submit">Sign in</button>
+${message ? `<p class="error">${message}</p>` : ""}
+</form>
+<p class="dim">Your toy remembers you by this name: sign in with the same name on another device to meet the same toy.</p>
+</main></body></html>`;
+	return isolate(new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8" } }));
+}
+
+// ------------------------------------------------------------------ storage
+
+// D1 hands BLOBs back as an ArrayBuffer or as an array of byte values.
+function bytes(v: ArrayBuffer | number[] | Uint8Array): Uint8Array {
+	return v instanceof Uint8Array ? v : new Uint8Array(v as ArrayBuffer);
+}
+
+async function listBlobs(env: Env, user: string): Promise<Record<string, string>> {
+	const rows = await env.DB.prepare("SELECT key, value FROM blobs WHERE user = ?").bind(user).all<{
+		key: string;
+		value: ArrayBuffer | number[];
+	}>();
+	const out: Record<string, string> = {};
+	for (const r of rows.results) out[r.key] = b64url(bytes(r.value));
+	return out;
+}
+
+// ------------------------------------------------------------------ LLM proxy
+
+interface Provider {
+	name: string;
+	hosts: string[];
+	key: (env: Env) => string | undefined;
+}
+
+const PROVIDERS: Provider[] = [
+	{ name: "groq", hosts: ["api.groq.com"], key: (e) => e.GROQ_API_KEY },
+	{ name: "openrouter", hosts: ["openrouter.ai"], key: (e) => e.OPENROUTER_API_KEY },
+	{ name: "gemini", hosts: ["generativelanguage.googleapis.com"], key: (e) => e.GEMINI_API_KEY },
+];
+
+// Workers AI models offered to the brain (its preference list picks one).
+const WORKERS_AI_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fast"];
+
+export function providersFor(env: Env): string[] {
+	const names: string[] = env.AI ? ["cloudflare"] : [];
+	for (const p of PROVIDERS) if (p.key(env)) names.push(p.name);
+	return names;
+}
+
+async function countCall(env: Env, user: string): Promise<boolean> {
+	const day = new Date().toISOString().slice(0, 10);
+	const cap = Number(env.LLM_CALLS_PER_DAY || "400");
+	const row = await env.DB.prepare(
+		`INSERT INTO usage (user, day, llm_calls) VALUES (?, ?, 1)
+		 ON CONFLICT (user, day) DO UPDATE SET llm_calls = llm_calls + 1 RETURNING llm_calls`,
+	)
+		.bind(user, day)
+		.first<{ llm_calls: number }>();
+	return (row?.llm_calls ?? 0) <= cap;
+}
+
+async function workersAi(env: Env, target: URL, req: Request): Promise<Response> {
+	// The brain speaks the OpenAI-style REST API; answer it from the binding.
+	if (req.method === "GET" && target.pathname.includes("/models")) {
+		return json({ success: true, result: WORKERS_AI_MODELS.map((name) => ({ name })) });
+	}
+	if (req.method === "POST" && target.pathname.endsWith("/chat/completions")) {
+		const body = (await req.json()) as {
+			model?: string;
+			messages: { role: string; content: string }[];
+			max_tokens?: number;
+			temperature?: number;
+		};
+		const model = WORKERS_AI_MODELS.includes(body.model ?? "") ? body.model! : WORKERS_AI_MODELS[0];
+		try {
+			const out = (await env.AI.run(model as Parameters<Ai["run"]>[0], {
+				messages: body.messages,
+				max_tokens: Math.min(body.max_tokens ?? 400, 800),
+				temperature: body.temperature,
+			} as never)) as { response?: unknown; choices?: unknown };
+			if (out && Array.isArray(out.choices)) return json(out);
+			const text = typeof out?.response === "string" ? out.response : JSON.stringify(out?.response ?? "");
+			return json({ model, choices: [{ index: 0, message: { role: "assistant", content: text } }] });
+		} catch (e) {
+			const msg = String(e);
+			return json({ error: { message: msg } }, /429|capacity|limit/i.test(msg) ? 429 : 502);
+		}
+	}
+	return json({ error: { message: "not supported" } }, 404);
+}
+
+async function llmProxy(env: Env, req: Request, user: string): Promise<Response> {
+	const raw = new URL(req.url).searchParams.get("url") ?? "";
+	let target: URL;
+	try {
+		target = new URL(raw);
+	} catch {
+		return json({ error: { message: "bad url" } }, 400);
+	}
+	if (target.protocol !== "https:") return json({ error: { message: "https only" } }, 400);
+	const isModels = req.method === "GET";
+	if (!isModels && !(await countCall(env, user))) {
+		return isolate(
+			new Response(JSON.stringify({ error: { message: "daily limit for this reviewer reached" } }), {
+				status: 429,
+				headers: { "content-type": "application/json", "retry-after": "3600" },
+			}),
+		);
+	}
+	if (target.hostname === "api.cloudflare.com") return workersAi(env, target, req);
+	const p = PROVIDERS.find((x) => x.hosts.includes(target.hostname));
+	const key = p?.key(env);
+	if (!p || !key) return json({ error: { message: "provider not configured" } }, 401);
+	const res = await fetch(target.toString(), {
+		method: req.method,
+		headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+		body: req.method === "GET" ? undefined : await req.text(),
+	});
+	const out = new Response(res.body, {
+		status: res.status,
+		headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
+	});
+	const ra = res.headers.get("retry-after");
+	if (ra) out.headers.set("retry-after", ra);
+	return isolate(out);
+}
+
+// ------------------------------------------------------------------ router
+
+export default {
+	async fetch(req: Request, env: Env): Promise<Response> {
+		const url = new URL(req.url);
+		const path = url.pathname;
+
+		if (path === "/style.css" || path === "/favicon.svg") return isolate(await env.ASSETS.fetch(req));
+
+		if (path === "/login") {
+			if (!env.SIM_PASSCODE) return loginPage("Sign-in is not set up yet (no passcode on the server).", 503);
+			if (req.method !== "POST") return loginPage();
+			const form = await req.formData();
+			const user = normalizeUser(String(form.get("user") ?? ""));
+			const pass = String(form.get("passcode") ?? "");
+			if (!user || !timingSafeEqual(await hmac("cmp", pass), await hmac("cmp", env.SIM_PASSCODE))) {
+				return loginPage("Wrong name or passcode.", 401);
+			}
+			return new Response(null, {
+				status: 303,
+				headers: {
+					location: "/",
+					"set-cookie": `${COOKIE}=${await makeSession(env, user)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`,
+				},
+			});
+		}
+		if (path === "/logout") {
+			return new Response(null, {
+				status: 303,
+				headers: { location: "/login", "set-cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax` },
+			});
+		}
+
+		const user = await whoIs(env, req);
+		if (!user) {
+			if (path.startsWith("/api/")) return json({ error: "sign in first" }, 401);
+			return new Response(null, { status: 303, headers: { location: "/login" } });
+		}
+
+		if (path === "/api/me") {
+			return json({ user, providers: providersFor(env), access: Boolean(env.ACCESS_AUD) });
+		}
+		if (path === "/api/storage" && req.method === "GET") return json(await listBlobs(env, user));
+		if (path.startsWith("/api/storage/")) {
+			const key = decodeURIComponent(path.slice("/api/storage/".length));
+			if (!STORAGE_KEY.test(key)) return json({ error: "unknown key" }, 400);
+			if (req.method === "PUT") {
+				const value = await req.arrayBuffer();
+				if (value.byteLength > MAX_BLOB) return json({ error: "too big" }, 413);
+				await env.DB.prepare(
+					`INSERT INTO blobs (user, key, value, updated_at) VALUES (?, ?, ?, ?)
+					 ON CONFLICT (user, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+				)
+					.bind(user, key, value, new Date().toISOString())
+					.run();
+				return json({ ok: true });
+			}
+			if (req.method === "DELETE") {
+				await env.DB.prepare("DELETE FROM blobs WHERE user = ? AND key = ?").bind(user, key).run();
+				return json({ ok: true });
+			}
+			return json({ error: "method" }, 405);
+		}
+		// Everyone's marks, for reviewers to see what others flagged.
+		if (path === "/api/marks" && req.method === "GET") {
+			const rows = await env.DB.prepare(
+				"SELECT user, value, updated_at FROM blobs WHERE key = 'brain.feedback' ORDER BY updated_at DESC LIMIT 50",
+			).all<{ user: string; value: ArrayBuffer | number[]; updated_at: string }>();
+			return json(
+				rows.results.map((r) => ({
+					user: r.user,
+					updated: r.updated_at,
+					text: new TextDecoder().decode(bytes(r.value)),
+				})),
+			);
+		}
+		if (path === "/api/llm") return llmProxy(env, req, user);
+		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
+
+		return isolate(await env.ASSETS.fetch(req));
+	},
+} satisfies ExportedHandler<Env>;

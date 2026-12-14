@@ -1,6 +1,6 @@
 # ADR 0004 · Running the simulator from Cloudflare so more people can try it, mark it and tune it
 
-- **Status:** Accepted (December 14, 2026). The owner chose option A. Not built yet.
+- **Status:** Accepted (December 14, 2026). The owner chose option A. First version built: see [web/README](../../web/README.md).
 - **Deciders:** project owner
 - **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md) (brain behind P01), [ADR 0002 simulator](0002-toy-simulator.md) (option D "browser build" was left open), [ADR 0003 age and marks](0003-age-adaptation-and-feedback.md) (the mark pipeline a shared sim would feed), [P07 cloud](../superpowers/plans/packages/07-cloud.md), [P09 simulator plan](../superpowers/plans/packages/09-simulator.md), [architecture handoff §10](../handoffs/architecture.md)
 
@@ -140,4 +140,13 @@ This costs nothing on the free plan, needs no Workers AI permission unless step 
 
 ## Decision
 
-Adopt **option A**: core + brain compiled to WebAssembly and served from a Worker, with a TypeScript Worker for the LLM key proxy, D1 marks and behaviour packs, behind Cloudflare Access. Build in the order of the recommendation; move the brain to a Durable Object behind P01 (option B) once P01 exists. Access, speech-in and domain choices are still open.
+Adopt **option A**: core + brain compiled to WebAssembly and served from a Worker, with a TypeScript Worker for the LLM key proxy, D1 marks and behaviour packs, behind Cloudflare Access. Build in the order of the recommendation; move the brain to a Durable Object behind P01 (option B) once P01 exists.
+
+**First version (December 14, 2026; the owner asked to deploy it and give each user their own memory online).** Built without the behaviour packs, which come next:
+
+- `toy/backends/web` builds core + brain + bridge with Emscripten (pthreads for the LLM thread); `web/` holds the Worker and the page.
+- Each reviewer's brain blobs (`brain.profile` with memories, `brain.voice`, `brain.feedback`) live in D1 `smart-toy-sim`, keyed by the reviewer's identity, and load before the toy starts.
+- Sign-in: name + shared passcode (`SIM_PASSCODE`) for now, because setting up Cloudflare Access needs Zero Trust rights the deploy token does not have; Access identities are used automatically once `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set.
+- LLM: Workers AI through the Worker's `AI` binding (no key, free 10,000 neurons a day), plus Groq, Gemini and OpenRouter when their keys are Worker secrets; 400 calls per reviewer per day.
+- Speech: browser recognition or typing; the browser's voice speaks the lines while the mouth follows a babble track of the same line.
+- `.github/workflows/web.yml` builds on pull requests and deploys on pushes to `main`.

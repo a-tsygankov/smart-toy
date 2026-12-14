@@ -164,3 +164,10 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Decided.** Option A. ADR 0004 accepted.
 - **Pending.** Who gets access, whether to add Whisper on Workers AI, the domain, and the go-ahead to build.
 
+## December 14, 2026 · the simulator on Cloudflare, each reviewer with their own toy
+
+- **Asked.** Merge ADR 0004, build option A, adjust the workflows, deploy, and give each user their own memory online.
+- **Built.** A WebAssembly build of the core, brain and bridge (`toy/backends/web`) and a Cloudflare Worker with the page (`web/`). Reviewers sign in with a name and a shared passcode; their toy's profile, memories, voice setting and marks are saved in D1 under that name and come back on any device. The Worker proxies LLM calls (Workers AI through its binding needs no key; Groq, Gemini and OpenRouter keys are optional secrets) and caps 400 calls per reviewer per day. Hold to talk uses the browser's speech recognition; typing always works; the browser's voice speaks the toy's lines. "Mark" on the toy's latest line saves an ADR 0003 mark, and the panel lists everyone's marks. `.github/workflows/web.yml` builds on pull requests and deploys on pushes to `main`.
+- **Tested** locally with `wrangler dev` and Playwright: the Russian introduction by typing, a mark saved and listed, the same reviewer's toy greeting them by name after a reload, and a second reviewer getting a fresh toy.
+- **Not yet.** Behaviour packs (ADR 0004 step 1), Cloudflare Access instead of the passcode, and a neural voice in the browser.
+
