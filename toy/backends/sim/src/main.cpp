@@ -1,4 +1,5 @@
 // toy-sim: the toy core running on the desktop simulator backend (ADR 0002).
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -92,6 +93,9 @@ int main(int argc, char** argv) {
     }
     brain::IntroductionScenario scenario(profileStore, lang);
     scenario.setToday(sim::todayString());
+    // Different jokes and riddles each run in the window; headless runs stay repeatable.
+    if (!opt.headless)
+        scenario.setSeed(static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()));
     std::unique_ptr<sim::SherpaRecognizer> sherpa;
     if (withBrain && opt.stt != "typed") {
         const std::string dir = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr);

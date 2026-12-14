@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "sim_llm.hpp"
+#include "toy/brain/companion.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/json.hpp"
 #include "toy/brain/llm.hpp"
@@ -475,9 +476,9 @@ void testScenarioWithUnderstanding() {
 
     // Free talk afterwards: the LLM answers, and may ask back.
     u = said(Intent::Chat);
-    u.reaction = "Ура, давай играть! Во что поиграем?";
-    r = s.answer("давай играть", &u);
-    CHECK_EQ(r.say, std::string("Ура, давай играть! Во что поиграем?"));
+    u.reaction = "Собаки такие весёлые! Как её зовут?";
+    r = s.answer("у меня есть собака", &u);
+    CHECK_EQ(r.say, std::string("Собаки такие весёлые! Как её зовут?"));
     CHECK(r.expectAnswer);
 
     // The context the analyser gets.
@@ -485,7 +486,7 @@ void testScenarioWithUnderstanding() {
     CHECK_EQ(c.step, std::string("done"));
     CHECK_EQ(c.profile.childName, std::string("Маша"));
     CHECK(!c.recent.empty() && c.recent.size() <= 4);
-    CHECK_EQ(c.recent.back().child, std::string("давай играть"));
+    CHECK_EQ(c.recent.back().child, std::string("у меня есть собака"));
 
     // Restart and language switch from the LLM.
     u = said(Intent::SwitchLang);
@@ -731,6 +732,147 @@ void testSecretsFile() {
     CHECK(v.find("OPENROUTER_API_KEY") == v.end());
 }
 
+
+void testCompanion() {
+    using brain::Activity;
+    using brain::activityRequest;
+    // Offline requests.
+    CHECK(activityRequest("расскажи шутку") == Activity::Joke);
+    CHECK(activityRequest("tell me a joke") == Activity::Joke);
+    CHECK(activityRequest("загадай загадку") == Activity::Riddle);
+    CHECK(activityRequest("загадай число") == Activity::Number);
+    CHECK(activityRequest("давай угадывать животных") == Activity::Animal);
+    CHECK(activityRequest("давай играть") == Activity::Play);
+    CHECK(activityRequest("let's play a game") == Activity::Play);
+    CHECK(activityRequest("хватит") == Activity::Stop);
+    CHECK(activityRequest("моё любимое животное кошка") == Activity::None);
+    CHECK(activityRequest("животные", true) == Activity::Animal);
+    CHECK(brain::givesUp("не знаю"));
+    CHECK(brain::givesUp("I give up"));
+    CHECK(!brain::givesUp("ёлка"));
+
+    // A riddle, solved after a hint, offline.
+    brain::Companion c(7);
+    auto r = c.turn("загадай загадку", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->expectAnswer && c.playing());
+    const brain::GameState g = c.state();
+    CHECK_EQ(g.kind, std::string("riddle"));
+    CHECK(contains(r->say, g.question));
+    r = c.turn("не понимаю", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Подсказка"));
+    // Answer with the first accepted stem of whatever riddle came up.
+    std::string answer;
+    for (const auto& rd : brain::riddles(Lang::Ru))
+        if (rd.question == g.question) answer = rd.answer;
+    r = c.turn(answer, nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Правильно") && contains(r->say, "Молодец, Маша!"));
+    CHECK(!c.playing());
+    // "ещё?" -> another riddle.
+    r = c.turn("давай ещё", nullptr, Lang::Ru, "Маша");
+    CHECK(r && c.state().kind == "riddle" && c.state().question != g.question);
+    r = c.turn("сдаюсь", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Сыграем ещё?"));
+    r = c.turn("нет", nullptr, Lang::Ru, "Маша");
+    CHECK(r && !r->expectAnswer && !c.playing());
+
+    // Guess the number: higher / lower until found.
+    brain::Companion n(3);
+    r = n.turn("guess my number game", nullptr, Lang::En, "Sam");
+    CHECK(r && n.state().kind == "number");
+    const int target = std::stoi(n.state().answer);
+    CHECK(target >= 1 && target <= 10);
+    if (target > 1) {
+        r = n.turn("one", nullptr, Lang::En, "Sam");
+        CHECK(r && r->say == "Higher!");
+    }
+    if (target < 10) {
+        r = n.turn("10", nullptr, Lang::En, "Sam");
+        CHECK(r && r->say == "Lower!");
+    }
+    r = n.turn(std::to_string(target), nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "Well done, Sam!"));
+
+    // Guess the animal with the LLM judging; a chat aside keeps the game.
+    brain::Companion a(5);
+    auto u = said(Intent::Answer);
+    u.activity = Activity::Animal;
+    r = a.turn("угадай животное", &u, Lang::Ru, "");
+    CHECK(r && a.state().kind == "animal");
+    u = said(Intent::Chat);
+    u.reaction = "Интересно!";
+    CHECK(!a.turn("а у меня кот", &u, Lang::Ru, ""));
+    CHECK(a.playing());
+    u = said(Intent::Answer);
+    u.correct = false;
+    u.activity = Activity::Animal;  // repeated by the model: not a new game
+    r = a.turn("жираф", &u, Lang::Ru, "");
+    CHECK(r && contains(r->say, "ещё подсказка"));
+    u.correct = true;
+    r = a.turn("кажется это " + a.state().answer, &u, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Да! Это"));
+
+    // An LLM joke is used as is; silence in a game asks once, then stops.
+    brain::Companion j;
+    u = said(Intent::Chat);
+    u.activity = Activity::Joke;
+    u.reaction = "Почему ёжик колючий? Чтобы его не щекотали!";
+    r = j.turn("пошути", &u, Lang::Ru, "");
+    CHECK(r && contains(r->say, "ёжик колючий") && contains(r->say, "Рассказать ещё?"));
+    r = j.turn("ещё", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Рассказать ещё?"));
+    j.turn("загадку", nullptr, Lang::Ru, "");
+    r = j.noAnswer(Lang::Ru);
+    CHECK(r && r->expectAnswer && contains(r->say, "Ты тут?"));
+    r = j.noAnswer(Lang::Ru);
+    CHECK(r && !r->expectAnswer && !j.playing());
+    j.turn("хватит", nullptr, Lang::Ru, "");
+    CHECK(!j.noAnswer(Lang::Ru));
+
+    // In the scenario: the greeting recalls a memory and offers games; a guess
+    // is not a new favourite animal; the parser keeps game fields to games.
+    brain::MemoryProfileStore store;
+    brain::ChildProfile p;
+    p.childName = "Маша";
+    p.toyName = "Пушок";
+    p.age = 5;
+    p.animal = "котики";
+    p.introduced = true;
+    p.remember({"2026-12-13", "pets", "Есть собака Шарик."});
+    p.remember({"2026-12-13", "concern", "секрет"});
+    store.save(p.serialize());
+    brain::IntroductionScenario s(store, Lang::Ru);
+    auto greet = s.start();
+    CHECK(greet.expectAnswer);
+    CHECK(contains(greet.say, "Есть собака Шарик"));
+    CHECK(!contains(greet.say, "секрет"));
+    CHECK(contains(greet.say, "загадки"));
+    auto sr = s.answer("да");  // yes to the offer: some game starts
+    CHECK(sr.expectAnswer && s.companion().playing());
+    CHECK(!s.context().gameKind.empty() && !s.context().gameAnswer.empty());
+    s.answer("хватит");
+    sr = s.answer("загадай про животное");
+    CHECK(s.context().gameKind == "animal");
+    u = said(Intent::Answer);
+    u.animal = "лиса";
+    u.correct = false;
+    s.answer("лиса", &u);
+    CHECK_EQ(s.profile().animal, std::string("котики"));
+
+    brain::DialogueContext ctx = s.context();
+    const std::string msg = brain::userMessage(ctx, "лиса");
+    CHECK(contains(msg, "\"game\":{\"kind\":\"animal\""));
+    auto parsed = brain::parseUnderstanding(
+        R"({"intent":"answer","animal":"лиса","activity":"none","correct":true,"reaction":"Да!"})", ctx, "лиса");
+    CHECK(parsed && parsed->correct && *parsed->correct && parsed->animal.empty());
+    ctx.gameKind.clear();
+    parsed = brain::parseUnderstanding(R"({"intent":"chat","activity":"joke","correct":true,"reaction":"Ха!"})", ctx,
+                                       "пошути");
+    CHECK(parsed && parsed->activity == Activity::Joke && !parsed->correct);
+    ctx.step = "ask_age";
+    parsed = brain::parseUnderstanding(R"({"intent":"chat","activity":"joke","reaction":"Ха!"})", ctx, "пошути");
+    CHECK(parsed && parsed->activity == Activity::None);
+}
+
 }  // namespace
 
 int main() {
@@ -751,6 +893,7 @@ int main() {
         {"memories", testMemories},
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},
+        {"companion", testCompanion},
     };
     for (const auto& t : tests) {
         const int before = failures;
