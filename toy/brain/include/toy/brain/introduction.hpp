@@ -8,10 +8,12 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <string>
 
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
+#include "toy/brain/understanding.hpp"
 
 namespace toy::brain {
 
@@ -31,6 +33,8 @@ struct Reply {
     bool expectAnswer = false;
     bool hasAccent = false;
     uint32_t accentRgb = 0;
+    // The child said something a grown-up should hear about (safety.hpp).
+    bool concern = false;
 };
 
 enum class Step : uint8_t {
@@ -52,8 +56,14 @@ public:
 
     // The toy woke up: greet a new child, resume, or greet a friend by name.
     Reply start();
-    // One transcribed turn (empty if nothing was understood).
-    Reply answer(const std::string& transcript);
+    // One transcribed turn (empty if nothing was understood). understood:
+    // what an LLM made of it (understanding.hpp), or null to use only the
+    // built-in rules. Facts from the LLM win; the rules fill the gaps.
+    Reply answer(const std::string& transcript, const Understanding* understood = nullptr);
+    // What an Understander needs to know about this moment.
+    DialogueContext context() const;
+    // Today's date for new memories ("2026-12-14"); set by the host.
+    void setToday(std::string day) { today_ = std::move(day); }
     // The child did not answer the last question.
     Reply noAnswer();
     // Physical stop: forget the re-prompt state, keep what was learned.
@@ -64,13 +74,17 @@ public:
     Step step() const { return step_; }
     Lang lang() const { return profile_.lang; }
     const ChildProfile& profile() const { return profile_; }
+    // Heard but not yet confirmed (shown in the simulator's memory view).
+    const std::string& pending() const { return pending_; }
+    const std::string& offeredToyName() const { return offeredToyName_; }
 
 private:
     std::string t(const std::string& ru, const std::string& en) const;
     std::string question(Step s) const;
     Step firstMissing() const;
     Reply reply(const std::string& say, bool expect, Scene scene = {}) const;
-    Reply askAgain(const std::string& ruLead, const std::string& enLead);
+    Reply answerTurn(const std::string& transcript, const Understanding* u);
+    Reply askAgain(const std::string& ruLead, const std::string& enLead, const std::string& reaction = "");
     Reply goTo(Step next, const std::string& lead, Scene scene = {});
     Reply finish(const std::string& lead);
     Reply recall();
@@ -81,8 +95,12 @@ private:
     ChildProfile profile_;
     Step step_ = Step::AskName;
     std::string pending_;  // name or nickname waiting for confirmation
+    std::string offeredToyName_;  // a nickname the child gave before being asked
     int misses_ = 0;       // unclear answers to the current question
     int silences_ = 0;     // questions nobody answered
+    std::deque<Exchange> recent_;  // the last few exchanges (memory only)
+    std::string today_;
+    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };
 
 }  // namespace toy::brain

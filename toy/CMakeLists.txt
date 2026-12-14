@@ -38,7 +38,10 @@ add_library(toy_brain STATIC
   brain/src/nlu.cpp
   brain/src/profile.cpp
   brain/src/babble_voice.cpp
-  brain/src/introduction.cpp)
+  brain/src/introduction.cpp
+  brain/src/json.cpp
+  brain/src/safety.cpp
+  brain/src/llm.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
@@ -55,8 +58,22 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_support.cpp
     backends/sim/src/headless.cpp
     backends/sim/src/sim_speech.cpp
-    backends/sim/src/sim_stt.cpp)
+    backends/sim/src/sim_stt.cpp
+    backends/sim/src/sim_llm.cpp)
   find_package(Threads REQUIRED)
+  # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
+  # (optional: without it the toy uses the offline script).
+  if(WIN32)
+    target_link_libraries(toy_sim_backend PUBLIC winhttp)
+  else()
+    find_package(CURL QUIET)
+    if(CURL_FOUND)
+      target_link_libraries(toy_sim_backend PUBLIC CURL::libcurl)
+      target_compile_definitions(toy_sim_backend PRIVATE TOY_SIM_HAS_CURL=1)
+    else()
+      message(STATUS "toy-sim: libcurl not found; LLM understanding off (offline script only)")
+    endif()
+  endif()
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
   # sherpa-onnx is loaded at run time; only its C header is needed here.
   target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
@@ -114,6 +131,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_brain_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME brain COMMAND toy_brain_tests)
 
+  add_executable(toy_llm_tests tests/llm_tests.cpp)
+  target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME llm COMMAND toy_llm_tests)
+
   # The whole simulator, headless, on a scripted session.
   add_test(NAME sim_headless_turn
     COMMAND toy-sim --headless --storage "" --brain parrot --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/turn.txt
@@ -130,6 +152,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_stt_missing
     COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
   set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
+
+  # Nothing stored yet: --show-memory says so and exits.
+  add_test(NAME sim_show_memory COMMAND toy-sim --headless --storage "" --show-memory)
+  set_tests_properties(sim_show_memory PROPERTIES PASS_REGULAR_EXPRESSION "does not know anyone yet")
 
   # The introduction scenario, headless, in Russian and in English.
   add_test(NAME sim_intro_ru

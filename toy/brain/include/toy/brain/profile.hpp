@@ -2,10 +2,24 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "toy/brain/text.hpp"
 
 namespace toy::brain {
+
+// Something the child told the toy that is worth remembering ("Has a toy
+// dinosaur called Rex"), picked out by the LLM, or a concern the child raised
+// (topic "concern", the child's own words) for a grown-up to look at.
+struct Memory {
+    std::string day;    // "2026-12-14" (when it was said)
+    std::string topic;  // one of memoryTopics(), or "concern"
+    std::string text;   // one short sentence, in the language it was said in
+};
+
+// family, friends, pets, likes, dislikes, activities, plans, feelings, other
+const std::vector<const char*>& memoryTopics();
+bool isMemoryTopic(const std::string& topic);
 
 struct ChildProfile {
     Lang lang = Lang::Ru;
@@ -15,6 +29,13 @@ struct ChildProfile {
     std::string colourId;    // nlu.hpp colour id: "blue"
     std::string animal;      // free answer, as said: "котики"
     bool introduced = false; // the whole introduction was finished once
+    std::vector<Memory> memories;  // oldest first, at most kMaxMemories
+
+    static constexpr size_t kMaxMemories = 60;
+
+    // Adds a memory unless the same (or a near copy) is already known. When
+    // full, the oldest non-concern memory goes. Returns true if added.
+    bool remember(const Memory& m);
 
     // Line-based "key=value" UTF-8 text, stable across versions (unknown keys ignored).
     std::string serialize() const;

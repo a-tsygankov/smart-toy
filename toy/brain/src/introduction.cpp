@@ -1,6 +1,7 @@
 #include "toy/brain/introduction.hpp"
 
 #include "toy/brain/nlu.hpp"
+#include "toy/brain/safety.hpp"
 
 namespace toy::brain {
 
@@ -100,6 +101,7 @@ Reply IntroductionScenario::start() {
     if (text.empty()) profile_.lang = defaultLang_;
     misses_ = silences_ = 0;
     pending_.clear();
+    offeredToyName_.clear();
 
     if (profile_.introduced) return recall();
     if (profile_.childName.empty()) {
@@ -146,6 +148,7 @@ void IntroductionScenario::reset() {
     profile_.lang = defaultLang_;
     step_ = Step::AskName;
     pending_.clear();
+    offeredToyName_.clear();
     misses_ = silences_ = 0;
 }
 
@@ -162,7 +165,8 @@ Reply IntroductionScenario::noAnswer() {
                  true);
 }
 
-Reply IntroductionScenario::askAgain(const std::string& ruLead, const std::string& enLead) {
+Reply IntroductionScenario::askAgain(const std::string& ruLead, const std::string& enLead,
+                                     const std::string& reaction) {
     ++misses_;
     if (misses_ >= 3) {
         misses_ = 0;
@@ -176,7 +180,7 @@ Reply IntroductionScenario::askAgain(const std::string& ruLead, const std::strin
                        "Let's try again later. Squeeze my paw whenever you like."),
                      false);
     }
-    return reply(t(ruLead, enLead) + question(step_), true);
+    return reply((reaction.empty() ? t(ruLead, enLead) : reaction + " ") + question(step_), true);
 }
 
 Reply IntroductionScenario::goTo(Step next, const std::string& lead, Scene scene) {
@@ -208,14 +212,80 @@ Reply IntroductionScenario::finish(const std::string& lead) {
     return reply(say, false, {SceneKind::Celebrate, profile_.childName, 0, 0});
 }
 
-Reply IntroductionScenario::answer(const std::string& raw) {
+DialogueContext IntroductionScenario::context() const {
+    DialogueContext c;
+    c.step = toString(step_);
+    c.question = question(step_);
+    c.pending = pending_;
+    c.lang = profile_.lang;
+    c.profile = profile_;
+    c.recent.assign(recent_.begin(), recent_.end());
+    return c;
+}
+
+void IntroductionScenario::rememberTurn(const std::string& raw, const Understanding* u, const Reply& r) {
+    bool changed = false;
+    if (r.concern) {
+        // The child's own words, for a grown-up; never sent to a model again.
+        std::u32string w = toU32(raw);
+        if (w.size() > 160) w.resize(160);
+        changed = profile_.remember({today_, "concern", toUtf8(w)});
+    } else if (u) {
+        for (Memory m : u->memories) {
+            m.day = today_;
+            changed = profile_.remember(m) || changed;
+        }
+    }
+    if (changed) save();
+}
+
+Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
+    Reply r = answerTurn(raw, u);
+    rememberTurn(raw, u, r);
+    if (!words(raw).empty() && !r.concern) {  // a concern is not sent to a model again
+        recent_.push_back({raw, r.say});
+        while (recent_.size() > 4) recent_.pop_front();
+    }
+    return r;
+}
+
+Reply IntroductionScenario::answerTurn(const std::string& raw, const Understanding* u) {
     silences_ = 0;
-    std::string text = raw;
-    if (isRestartRequest(text)) {
+    const std::string& text = raw;
+    // Hurt, scared, harmed: answer gently and keep the place in the flow.
+    if (safety::concernIn(text) || (u && u->concern)) {
+        Reply r = reply(safety::concernReply(profile_.lang), false);
+        r.concern = true;
+        return r;
+    }
+    // With an LLM: what it says the child meant, and its short reaction.
+    const std::string react = u ? u->reaction : "";
+    const bool offTopic = u && (u->intent == Intent::Chat || u->intent == Intent::Unclear);
+    // When the LLM found some fact, it has read the whole turn: the rules must
+    // not guess another one from the same words ("Давай будем называть тебя
+    // Красавчик" is the toy's name, not a child called "Давай").
+    const bool llmGaveFacts = u && (!u->childName.empty() || !u->toyName.empty() || u->age ||
+                                    !u->colourId.empty() || !u->animal.empty());
+    auto yesNo = [&]() {
+        if (u && u->intent == Intent::Yes) return YesNo::Yes;
+        if (u && u->intent == Intent::No) return YesNo::No;
+        return parseYesNo(text);
+    };
+    // A fact from the LLM, else the rule-based parser, unless the LLM says the
+    // child was talking about something else.
+    auto fact = [&](const std::string& fromLlm, auto rules) -> std::string {
+        if (!fromLlm.empty()) return fromLlm;
+        if (offTopic || llmGaveFacts) return "";
+        return rules();
+    };
+
+    if (isRestartRequest(text) || (u && u->intent == Intent::Restart)) {
         reset();
         return start();
     }
-    if (auto want = languageRequest(text)) {
+    std::optional<Lang> want = languageRequest(text);
+    if (!want && u && u->intent == Intent::SwitchLang && u->lang) want = u->lang;
+    if (want) {
         profile_.lang = *want;
         save();
         const std::string lead = t("Хорошо, буду говорить по-русски. ", "Okay, I'll speak English. ");
@@ -233,18 +303,49 @@ Reply IntroductionScenario::answer(const std::string& raw) {
 
     switch (step_) {
         case Step::AskName: {
-            const std::string name = parseName(text);
-            if (name.empty()) return askAgain("Как-как? ", "Sorry? ");
+            // Children often name the toy first ("Давай звать тебя Киса"): keep
+            // it for later instead of losing it.
+            const bool namedToy = u && !u->toyName.empty();
+            if (namedToy) offeredToyName_ = u->toyName;
+            const std::string name = fact(u ? u->childName : "", [&] { return parseName(text); });
+            if (name.empty()) {
+                if (namedToy)
+                    return askAgain("", "",
+                                    t(offeredToyName_ + "! Красивое имя, я его запомню. А теперь скажи:",
+                                      offeredToyName_ + "! A lovely name, I'll remember it. Now tell me:"));
+                return askAgain("Как-как? ", "Sorry? ", react);
+            }
             pending_ = name;
             return goTo(Step::ConfirmName, "", {SceneKind::Caption, name, 0, 0});
         }
         case Step::ConfirmName: {
-            const YesNo yn = parseYesNo(text);
-            const std::string other = parseName(text);
+            // The child skipped the confirmation and already named the toy:
+            // no objection, so keep the name and confirm the nickname.
+            // (The model may call this "no" because it is not a yes; it is only a
+            // correction when another name for the child comes with it.)
+            if (u && !u->toyName.empty() && (u->childName.empty() || u->childName == pending_)) {
+                offeredToyName_.clear();
+                profile_.childName = pending_;
+                pending_ = u->toyName;
+                save();
+                return goTo(Step::ConfirmToyName,
+                            t("Очень приятно, " + profile_.childName + "! " + pending_ + "! Какое красивое имя! ",
+                              "Nice to meet you, " + profile_.childName + "! " + pending_ + "! What a lovely name! "),
+                            {SceneKind::Caption, pending_, 0, 0});
+            }
+            const YesNo yn = yesNo();
+            const std::string other = fact(u ? u->childName : "", [&] { return parseName(text); });
             if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
                 profile_.childName = pending_;
                 pending_.clear();
                 save();
+                if (!offeredToyName_.empty()) {  // named before we asked
+                    pending_ = offeredToyName_;
+                    offeredToyName_.clear();
+                    return goTo(Step::ConfirmToyName,
+                                t("Очень приятно, " + profile_.childName + "! ", "Nice to meet you, " + profile_.childName + "! "),
+                                {SceneKind::Caption, pending_, 0, 0});
+                }
                 return goTo(Step::AskToyName,
                             t("Очень приятно, " + profile_.childName +
                                   "! А у меня пока нет имени. Придумай мне имя! ",
@@ -260,18 +361,18 @@ Reply IntroductionScenario::answer(const std::string& raw) {
                 pending_.clear();
                 return goTo(Step::AskName, t("Ой, прости! Скажи ещё раз. ", "Oops, sorry! Tell me again. "));
             }
-            return askAgain("Скажи «да» или «нет». ", "Say yes or no. ");
+            return askAgain("Скажи «да» или «нет». ", "Say yes or no. ", react);
         }
         case Step::AskToyName: {
-            const std::string nick = parseNickname(text);
-            if (nick.empty()) return askAgain("Придумай мне любое имя! ", "Any name you like! ");
+            const std::string nick = fact(u ? u->toyName : "", [&] { return parseNickname(text); });
+            if (nick.empty()) return askAgain("Придумай мне любое имя! ", "Any name you like! ", react);
             pending_ = nick;
             return goTo(Step::ConfirmToyName, t(nick + "! Какое красивое имя! ", nick + "! What a lovely name! "),
                         {SceneKind::Caption, nick, 0, 0});
         }
         case Step::ConfirmToyName: {
-            const YesNo yn = parseYesNo(text);
-            const std::string other = parseNickname(text);
+            const YesNo yn = yesNo();
+            const std::string other = fact(u ? u->toyName : "", [&] { return parseNickname(text); });
             if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
                 profile_.toyName = pending_;
                 pending_.clear();
@@ -289,23 +390,26 @@ Reply IntroductionScenario::answer(const std::string& raw) {
                 pending_.clear();
                 return goTo(Step::AskToyName, t("Хорошо, придумай другое имя. ", "Okay, think of another name. "));
             }
-            return askAgain("Скажи «да» или «нет». ", "Say yes or no. ");
+            return askAgain("Скажи «да» или «нет». ", "Say yes or no. ", react);
         }
         case Step::AskAge: {
-            const auto age = parseAge(text);
-            if (!age) return askAgain("Скажи цифру. ", "Tell me a number. ");
+            std::optional<int> age = u ? u->age : std::nullopt;
+            if (!age && !offTopic && !llmGaveFacts) age = parseAge(text);
+            if (!age) return askAgain("Скажи цифру. ", "Tell me a number. ", react);
             if (*age < 1 || *age > 14)
                 return askAgain(*age < 1 ? "Правда? " : "Ого, так много? ", *age < 1 ? "Really? " : "Wow, that many? ");
             profile_.age = *age;
             save();
             const std::string n = std::to_string(*age);
             return goTo(Step::AskColour,
-                        t(n + " " + ruYears(*age) + "! Здорово! А ", n + "! That's great! And "),
+                        react.empty() ? t(n + " " + ruYears(*age) + "! Здорово! А ", n + "! That's great! And ")
+                                      : t(react + " А ", react + " And "),
                         {SceneKind::Number, t(ruYears(*age), *age == 1 ? "year" : "years"), *age, 0});
         }
         case Step::AskColour: {
-            const Colour* c = parseColour(text);
-            if (!c) return askAgain("Такой цвет я пока не знаю. ", "I don't know that colour yet. ");
+            const Colour* c = u ? findColour(u->colourId) : nullptr;
+            if (!c && !offTopic && !llmGaveFacts) c = parseColour(text);
+            if (!c) return askAgain("Такой цвет я пока не знаю. ", "I don't know that colour yet. ", react);
             profile_.colourId = c->id;
             save();
             return goTo(Step::AskAnimal,
@@ -314,13 +418,34 @@ Reply IntroductionScenario::answer(const std::string& raw) {
                         {SceneKind::Colour, t(c->ru, c->en), 0, c->rgb});
         }
         case Step::AskAnimal: {
-            const std::string a = parseFreeAnswer(text);
-            if (a.empty()) return askAgain("Как-как? ", "Sorry? ");
+            const std::string a = fact(u ? u->animal : "", [&] { return parseFreeAnswer(text); });
+            if (a.empty()) return askAgain("Как-как? ", "Sorry? ", react);
             profile_.animal = a;
             save();
-            return finish(t(capFirst(a) + "? Здорово! ", capFirst(a) + "? Great! "));
+            return finish(react.empty() ? t(capFirst(a) + "? Здорово! ", capFirst(a) + "? Great! ") : react + " ");
         }
         case Step::Done:
+            // Free talk can update what the toy knows ("теперь я люблю красный").
+            if (u && u->intent != Intent::Chat) {
+                bool changed = false;
+                if (const Colour* c = findColour(u->colourId); c && profile_.colourId != c->id) {
+                    profile_.colourId = c->id;
+                    changed = true;
+                }
+                if (u->age && *u->age >= 1 && *u->age <= 14 && *u->age != profile_.age) {
+                    profile_.age = *u->age;
+                    changed = true;
+                }
+                if (!u->animal.empty() && u->animal != profile_.animal) {
+                    profile_.animal = u->animal;
+                    changed = true;
+                }
+                if (changed) save();
+            }
+            if (!react.empty()) {  // free talk, answered by the LLM
+                const bool asks = react.back() == '?';
+                return reply(react, asks, {SceneKind::Caption, profile_.childName, 0, 0});
+            }
             return reply(t("Я тебя слушаю, " + profile_.childName + "! Скоро я научусь играть с тобой.",
                            "I'm listening, " + profile_.childName + "! Soon I'll learn to play with you."),
                          false, {SceneKind::Caption, profile_.childName, 0, 0});

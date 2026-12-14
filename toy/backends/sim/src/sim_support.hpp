@@ -40,6 +40,13 @@ struct Options {
     bool forgetProfile = false;
     std::string stt = "auto";  // auto | sherpa | typed
     std::string sttDir;        // default: .toy-sim/stt (see toy/tools/get-stt.*)
+    // LLM understanding of the child (sim_llm.hpp): auto = use the providers
+    // whose keys are found (window default), off = offline rules only
+    // (headless default, so CI stays deterministic).
+    std::string llm = "auto";
+    std::string llmOrder;      // "groq,cloudflare,openrouter,gemini" (default)
+    std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
+    bool showMemory = false;   // print what the toy remembers about the child and exit
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt
