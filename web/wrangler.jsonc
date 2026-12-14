@@ -1,0 +1,34 @@
+// The hosted simulator (ADR 0004): static toy + a thin Worker.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "smart-toy-sim",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    // Every request goes through the Worker first: it checks who you are and
+    // adds the cross-origin isolation headers the WebAssembly threads need.
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "smart-toy-sim",
+      "database_id": "7428a3c0-846f-4d63-86b9-09b02e0b692c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Workers AI through the binding: no API token or key needed at run time.
+  "ai": { "binding": "AI" },
+  "vars": {
+    // LLM calls one reviewer may make per day (the free quotas are shared).
+    "LLM_CALLS_PER_DAY": "400",
+    // Set both to use Cloudflare Access identities instead of the passcode login.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+  // Secrets (wrangler secret put): SIM_PASSCODE (login), and optionally
+  // GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY for more providers.
+}

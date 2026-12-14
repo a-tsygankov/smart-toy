@@ -1,0 +1,37 @@
+# Hosted simulator (ADR 0004)
+
+The toy core and the local brain built to WebAssembly, served by a Cloudflare Worker so reviewers can talk to the toy from a link, mark its lines and keep their own toy memory online. Decision: [ADR 0004](../docs/adr/0004-hosted-simulator.md), option A.
+
+```
+web/
+  src/worker.ts        the Worker: sign-in, per-reviewer storage in D1, LLM proxy, marks
+  public/              the page (index.html, app.js, style.css) + toy-web.js/.wasm (built)
+  migrations/          D1 schema
+  build-wasm.sh        emcmake toy/ -> public/toy-web.{js,wasm}
+  wrangler.jsonc       Worker config (D1 smart-toy-sim, Workers AI binding)
+```
+
+## How it works
+
+- **The toy runs in the browser.** `toy/backends/web/src/web_main.cpp` puts the same `toy_core`, `toy_brain` and `toy_bridge` as the desktop simulator behind a small C API; the page draws the frame, plays the sound and feeds the child's words. The brain's LLM calls run on `std::async` threads (WebAssembly pthreads), so the Worker sends the cross-origin isolation headers.
+- **Each reviewer has their own toy.** The brain's storage blobs (`brain.profile` with memories, `brain.voice`, `brain.feedback` with marks) are saved in D1 under the reviewer's identity and loaded before the toy starts, so the same name on another device meets the same toy. Audio is never stored.
+- **Keys stay on the server.** The brain's `HttpClient` calls `/api/llm?url=<provider URL>`; the Worker checks the host, adds the key and caps calls per reviewer per day (`LLM_CALLS_PER_DAY`). Workers AI is answered from the `AI` binding (no key); Groq, Gemini and OpenRouter are used when their keys are set as Worker secrets.
+- **Speech.** Hold to talk uses the browser's speech recognition (Chrome and Edge send audio to Google, Safari to Apple; Firefox has none), or type. The toy's lines are spoken by the browser's voice (pitch raised a little); the mouth follows a babble track of the same line, which can also be heard instead ("Toy babble").
+- **Marks.** "Mark" on the toy's latest line saves an ADR 0003 mark in the reviewer's `brain.feedback`; the panel lists every reviewer's marks.
+- **Sign-in.** A name and the shared passcode (`SIM_PASSCODE` secret) give a signed 30-day cookie; the name is the key of that reviewer's memory. With Cloudflare Access in front of the Worker, set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` and the Access email is used instead.
+
+## Build and run locally
+
+```bash
+source ~/emsdk/emsdk_env.sh          # Emscripten 7.0.5
+web/build-wasm.sh
+cd web && npm ci
+echo 'SIM_PASSCODE=dev' > .dev.vars
+npx wrangler d1 migrations apply smart-toy-sim --local
+grep -v '"ai": {' wrangler.jsonc > wrangler.local.jsonc   # Workers AI needs a remote session
+npx wrangler dev -c wrangler.local.jsonc
+```
+
+## Deploy
+
+`.github/workflows/web.yml` builds on every pull request and deploys on every push to `main` that touches `toy/` or `web/`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit and D1: Edit on the account), `CLOUDFLARE_ACCOUNT_ID` and `SIM_PASSCODE`, and optionally `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`. The URL is printed in the run summary: `https://smart-toy-sim.<account subdomain>.workers.dev`.
