@@ -27,7 +27,9 @@ Acceptance: `cmake -S toy -B build/toy && cmake --build build/toy --config Relea
 - [x] `toy/bridge`: the scenario behind `BrainLink` with `Recognizer` and `Voice` interfaces; profile in HAL `Storage`.
 - [x] Simulator: typed child words (Enter), scripted `child` lines with `idle+N` / `+N` timing, OS voice (SAPI / espeak-ng) or babble, conversation panel, `--brain`, `--lang`, `--voice`, `--forget`.
 - [x] Tests: brain unit tests (understanding, scenario in both languages, recall, resume, the scenario through the core on the sim board) and headless RU and EN introduction runs in CTest.
-- [ ] sherpa-onnx `Recognizer` and `Voice` for the simulator (Parakeet v3 STT; TTS by listening test).
+- [x] sherpa-onnx `Recognizer` for the simulator: Parakeet TDT 0.6B v3 int8 on the PC mic, loaded at run time from `.toy-sim/stt` (`toy/tools/get-stt.ps1` / `.sh`), worker thread so the window stays live, typed words as fallback.
+- [ ] sherpa-onnx `Voice` (TTS chosen by the listening test).
+- [ ] Word error rate on real children's answers (names, nicknames) at toy distance.
 - [ ] Measure font memory and scene draw time on the ESP32-S3 when the `esp32` backend starts.
 
 Acceptance: `toy-sim` runs the whole introduction in Russian or English with typed answers, shows the name, age and colour, and greets the child by name on the next start.

@@ -72,7 +72,16 @@ When the simulator starts, the toy introduces itself and gets to know the child,
 
 Everything is saved in the child's profile (`.toy-sim/brain.profile.bin`). Next time the toy greets the child by name, or carries on where it stopped. "Давай заново" / "start over" (or F5) forgets the child and starts again; "говори по-английски" / "speak Russian" switches language, and so does a whole answer in the other language. If nobody answers a question, the toy asks once more after about 9 seconds and then waits for a squeeze.
 
-**Speech recognition is simulated for now.** Press **Enter**, type what the child says (Cyrillic works) and press Enter again: the simulator squeezes, uses your words as the transcript and lets go. Squeezing with Space still records the PC microphone, but without a recognizer the toy hears nothing and asks again. A real recognizer (sherpa-onnx, see [speech engines](../docs/research/speech-engines-ru-en.md)) plugs into the same `Recognizer` interface.
+**Talking to the toy.** Hold **Space** (or the mouse on the screen), speak into the PC microphone and let go: the toy recognises Russian or English speech with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and NVIDIA Parakeet TDT 0.6B v3, the pick from the [speech engine comparison](../docs/research/speech-engines-ru-en.md). The model runs offline on the CPU, about half a second for a short answer. Download it once (about 520 MB) from the repository root:
+
+```bat
+powershell -ExecutionPolicy Bypass -File toy\tools\get-stt.ps1
+```
+```bash
+toy/tools/get-stt.sh        # Linux x64
+```
+
+It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--stt-dir DIR` points elsewhere. The library is loaded at run time, so building needs no download, and without it the simulator still runs with typed answers. You can always type instead: press **Enter**, type what the child says (Cyrillic works) and press Enter again; typed words win over the microphone for that turn. `--stt typed` turns recognition off. Headless runs use typed and scripted words only.
 
 **The toy's voice** is the PC's own text-to-speech: Windows SAPI through PowerShell, or `espeak-ng` on Linux. Windows needs a Russian voice for Russian (Settings → Time & language → Speech → add Russian); without one the toy uses a synthetic "babble" voice and shows a notice. `--voice babble` always uses the babble voice and `--voice none` shows captions only. Headless runs use babble, so CI needs no speech engine.
 

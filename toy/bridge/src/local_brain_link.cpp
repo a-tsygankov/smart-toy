@@ -48,7 +48,20 @@ void LocalBrainLink::begin() { speak(scenario_.start()); }
 
 void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) {
     voice_.cancel();
-    lastHeard_ = recognizer_.transcribe(pcm, sampleRate, scenario_.lang());
+    pending_ = false;
+    if (async_ && recognizer_.slow()) {
+        // Keep the core's loop (eyes, stop button) running while the model works.
+        const brain::Lang hint = scenario_.lang();
+        hearing_ = std::async(std::launch::async, [this, pcm, sampleRate, hint] {
+            return recognizer_.transcribe(pcm, sampleRate, hint);
+        });
+        return;
+    }
+    heard(recognizer_.transcribe(pcm, sampleRate, scenario_.lang()));
+}
+
+void LocalBrainLink::heard(std::string text) {
+    lastHeard_ = std::move(text);
     if (log_) log_("child", lastHeard_.empty() ? std::string("(not understood)") : lastHeard_);
     speak(scenario_.answer(lastHeard_));
 }
@@ -60,10 +73,12 @@ void LocalBrainLink::noAnswer() {
 void LocalBrainLink::stopped() {
     voice_.cancel();
     pending_ = false;
+    if (hearing_.valid()) hearing_.get();  // drop what was being recognised
     scenario_.stopped();
 }
 
 bool LocalBrainLink::poll(core::BrainReply& out) {
+    if (hearing_.valid() && hearing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) heard(hearing_.get());
     if (!pending_) return false;
     std::vector<int16_t> pcm;
     if (!voice_.poll(pcm)) return false;

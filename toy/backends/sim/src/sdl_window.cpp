@@ -512,6 +512,9 @@ void Window::drawPanel(int x, int y) {
         std::snprintf(tmp, sizeof tmp, "introduction %s, %s", brain::toString(pr.lang), app_.voice->name());
         text(x + 90, y, tmp, kText);
         y += lh;
+        text(x, y, "Hearing", kDim);
+        text(x + 90, y, std::string(app_.hearing) + " + typed", kText);
+        y += lh;
         text(x, y, "Step", kDim);
         text(x + 90, y, brain::toString(app_.scenario->step()), st.awaitingAnswer ? kYellow : kText);
         y += lh;

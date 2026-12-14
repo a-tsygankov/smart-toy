@@ -15,18 +15,6 @@
 
 namespace toy::sim {
 
-// Returns what the child "said" (SimBoard::childSays) for each turn. Real
-// speech recognition (sherpa-onnx) will implement the same interface.
-class ScriptedRecognizer : public brain::Recognizer {
-public:
-    explicit ScriptedRecognizer(SimBoard& sim) : sim_(sim) {}
-    const char* name() const override { return "typed"; }
-    std::string transcribe(const std::vector<int16_t>& pcm, uint32_t sampleRate, brain::Lang hint) override;
-
-private:
-    SimBoard& sim_;
-};
-
 // Speaks with the operating system's voice: Windows SAPI (System.Speech via
 // PowerShell) or espeak-ng on Linux. Runs on a worker thread so the window
 // keeps drawing; falls back to the babble voice if synthesis fails.

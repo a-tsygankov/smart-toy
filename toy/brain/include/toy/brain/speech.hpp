@@ -15,6 +15,9 @@ class Recognizer {
 public:
     virtual ~Recognizer() = default;
     virtual const char* name() const = 0;
+    // True if transcribe() can take long (a neural model): callers then run
+    // it off the main loop.
+    virtual bool slow() const { return false; }
     // Text of one squeeze-to-talk turn; empty if nothing was understood.
     virtual std::string transcribe(const std::vector<int16_t>& pcm, uint32_t sampleRate, Lang hint) = 0;
 };

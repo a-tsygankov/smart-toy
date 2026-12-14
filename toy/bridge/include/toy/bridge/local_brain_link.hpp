@@ -5,6 +5,7 @@
 #pragma once
 
 #include <functional>
+#include <future>
 #include <string>
 
 #include "toy/brain/introduction.hpp"
@@ -44,9 +45,13 @@ public:
     bool poll(core::BrainReply& out) override;
 
     const std::string& lastHeard() const { return lastHeard_; }
+    // Run a slow recognizer on a worker thread (default). Headless runs on a
+    // virtual clock turn this off so results do not depend on CPU speed.
+    void setAsyncRecognition(bool on) { async_ = on; }
 
 private:
     void speak(const brain::Reply& r);
+    void heard(std::string text);
 
     brain::IntroductionScenario& scenario_;
     brain::Recognizer& recognizer_;
@@ -54,6 +59,8 @@ private:
     uint32_t rate_;
     Log log_;
     bool pending_ = false;
+    bool async_ = true;
+    std::future<std::string> hearing_;  // a slow recognizer at work
     brain::Reply reply_;
     std::string lastHeard_;
 };

@@ -7,6 +7,7 @@
 
 #include "sim_board.hpp"
 #include "sim_speech.hpp"
+#include "sim_stt.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/nlu.hpp"
@@ -250,7 +251,7 @@ void testThroughCore() {
     sim::MicSource mic(sim::MicMode::Tone, 16000, 440.0f);
     bridge::HalProfileStore store(board.storage);
     brain::IntroductionScenario scenario(store, Lang::Ru);
-    sim::ScriptedRecognizer recognizer(board);
+    sim::ChildRecognizer recognizer(board, nullptr);
     brain::BabbleVoice voice;
     std::vector<std::string> log;
     bridge::LocalBrainLink link(scenario, recognizer, voice, 16000,

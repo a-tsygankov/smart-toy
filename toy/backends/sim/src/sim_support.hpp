@@ -38,6 +38,8 @@ struct Options {
     std::string lang = "ru";
     std::string voice = "auto";  // auto | system | babble | none
     bool forgetProfile = false;
+    std::string stt = "auto";  // auto | sherpa | typed
+    std::string sttDir;        // default: .toy-sim/stt (see toy/tools/get-stt.*)
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt

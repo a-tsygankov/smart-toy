@@ -54,7 +54,11 @@ void printUsage(const char* prog) {
         "                           toy voice: OS speech (Windows SAPI, espeak-ng), a\n"
         "                           synthetic babble, or captions only (default auto;\n"
         "                           headless: babble)\n"
-        "  --forget                 forget the child's profile before starting\n\n"
+        "  --forget                 forget the child's profile before starting\n"
+        "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
+        "                           microphone, or typed words only (default auto: sherpa\n"
+        "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
+        "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -163,6 +167,11 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         } else if (a == "--lang") {
             o.lang = v;
             if (o.lang != "ru" && o.lang != "en") return fail("--lang must be ru or en");
+        } else if (a == "--stt") {
+            o.stt = v;
+            if (o.stt != "auto" && o.stt != "sherpa" && o.stt != "typed") return fail("--stt must be auto, sherpa or typed");
+        } else if (a == "--stt-dir") {
+            o.sttDir = v;
         } else if (a == "--voice") {
             o.voice = v;
             if (o.voice != "auto" && o.voice != "system" && o.voice != "babble" && o.voice != "none")
@@ -172,6 +181,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         }
     }
     if (o.headless && o.voice == "auto") o.voice = "babble";
+    if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
     if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
     return o;

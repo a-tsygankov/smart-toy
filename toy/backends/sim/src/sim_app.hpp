@@ -21,6 +21,7 @@ struct App {
     brain::IntroductionScenario* scenario = nullptr;
     bridge::LocalBrainLink* link = nullptr;
     brain::Voice* voice = nullptr;
+    const char* hearing = "typed";  // what turns the child's words into text
 };
 
 // One-line description of the toy, for --status and the window title.

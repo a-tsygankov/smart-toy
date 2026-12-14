@@ -9,13 +9,6 @@
 
 namespace toy::sim {
 
-std::string ScriptedRecognizer::transcribe(const std::vector<int16_t>&, uint32_t, brain::Lang) {
-    if (sim_.childSays.empty()) return "";
-    std::string s = sim_.childSays.front();
-    sim_.childSays.pop_front();
-    return s;
-}
-
 namespace {
 
 #ifdef _WIN32

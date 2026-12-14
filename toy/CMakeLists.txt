@@ -54,10 +54,13 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_board.cpp
     backends/sim/src/sim_support.cpp
     backends/sim/src/headless.cpp
-    backends/sim/src/sim_speech.cpp)
+    backends/sim/src/sim_speech.cpp
+    backends/sim/src/sim_stt.cpp)
   find_package(Threads REQUIRED)
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
-  target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge Threads::Threads)
+  # sherpa-onnx is loaded at run time; only its C header is needed here.
+  target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
+  target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge Threads::Threads ${CMAKE_DL_LIBS})
   target_compile_options(toy_sim_backend PRIVATE ${TOY_WARNINGS})
 
   set(TOY_SDL_TARGET "")
@@ -122,6 +125,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --brain parrot --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mechanics.txt)
   set_tests_properties(sim_headless_rect PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=resting eyes=hot .* display=320x240")
+
+  # Asking for real speech recognition without the downloaded files fails cleanly.
+  add_test(NAME sim_stt_missing
+    COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
+  set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
 
   # The introduction scenario, headless, in Russian and in English.
   add_test(NAME sim_intro_ru
