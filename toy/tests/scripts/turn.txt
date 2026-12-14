@@ -1,0 +1,5 @@
+# One squeeze-to-talk turn: hold for 1.1 s, then the toy parrots it back.
+# Times are milliseconds from start.
+200   squeeze 1100
+1800  screenshot turn-speaking.png
+3000  battery 95       # keep running until playback has finished

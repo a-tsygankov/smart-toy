@@ -1,0 +1,10 @@
+# Mechanics: mute switch, shutter, display resize, heat.
+100   mute_on
+300   squeeze 500        # muted: the toy shows muted eyes, nothing is captured
+1000  mute_off
+1100  shutter_close
+1200  shutter_open
+1300  resize 320x240
+1500  battery 40
+1600  temp 62            # too hot: the toy rests
+2500  stop

@@ -1,0 +1,474 @@
+#include "sim_support.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <sstream>
+
+namespace toy::sim {
+
+// ---------------------------------------------------------------- presets
+const std::vector<Preset>& presets() {
+    static const std::vector<Preset> p = {
+        {"gc9a01", {240, 240, hal::DisplayShape::Round}, "Waveshare 1.28in GC9A01 round LCD (XIAO toy plan)"},
+        {"amoled175", {466, 466, hal::DisplayShape::Round}, "Waveshare ESP32-S3 AMOLED 1.75in round (bench board)"},
+        {"st7789", {240, 320, hal::DisplayShape::Rectangle}, "2.0in ST7789 240x320 rectangle"},
+        {"square240", {240, 240, hal::DisplayShape::Rectangle}, "1.3/1.54in 240x240 square"},
+        {"pi-hdmi", {480, 320, hal::DisplayShape::Rectangle}, "3.5in 480x320 Pi screen"},
+    };
+    return p;
+}
+
+void printUsage(const char* prog) {
+    std::printf(
+        "Usage: %s [options]\n\n"
+        "Display\n"
+        "  --preset NAME            display preset (see below)\n"
+        "  --width N --height N     resolution in pixels (default 240x240)\n"
+        "  --size WxH               same, in one argument\n"
+        "  --shape round|rect       panel shape (default round)\n"
+        "  --scale N                window zoom (default 2)\n"
+        "Audio\n"
+        "  --mic device|tone|silence   microphone source (default device; headless: tone)\n"
+        "  --mic-wav FILE           use a WAV file as the microphone (16-bit PCM)\n"
+        "  --tone HZ                tone frequency for --mic tone (default 440)\n"
+        "  --speaker-wav FILE       also record the speaker to a WAV file\n"
+        "  --no-sound               do not open the PC speaker\n"
+        "  --rate HZ                sample rate (default 16000)\n"
+        "Other\n"
+        "  --script FILE            timed events (see toy/README.md)\n"
+        "  --headless               no window or sound card; virtual clock\n"
+        "  --duration MS            stop after MS (headless default: script end + 1000)\n"
+        "  --screenshot FILE.png    headless: save the last frame\n"
+        "  --storage DIR            persistent storage folder (default .toy-sim; '' = memory)\n"
+        "  --camera-jpeg FILE       image returned by camera captures\n"
+        "  --status                 print status changes to stdout\n\n"
+        "Presets:\n",
+        prog);
+    for (const auto& p : presets())
+        std::printf("  %-10s %dx%d %-5s %s\n", p.name, p.display.width, p.display.height,
+                    p.display.shape == hal::DisplayShape::Round ? "round" : "rect", p.description);
+}
+
+namespace {
+bool parseSize(const std::string& s, uint16_t& w, uint16_t& h) {
+    unsigned a = 0, b = 0;
+    char x = 0;
+    std::istringstream in(s);
+    if (!(in >> a >> x >> b) || (x != 'x' && x != 'X') || a < 16 || b < 16 || a > 2048 || b > 2048) return false;
+    w = static_cast<uint16_t>(a);
+    h = static_cast<uint16_t>(b);
+    return true;
+}
+
+bool parseShape(const std::string& s, hal::DisplayShape& shape) {
+    if (s == "round" || s == "circle") shape = hal::DisplayShape::Round;
+    else if (s == "rect" || s == "rectangle" || s == "square") shape = hal::DisplayShape::Rectangle;
+    else return false;
+    return true;
+}
+}  // namespace
+
+std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
+    Options o;
+    bool micSet = false;
+    exitCode = 0;
+    auto fail = [&](const std::string& msg) -> std::optional<Options> {
+        std::fprintf(stderr, "toy-sim: %s (try --help)\n", msg.c_str());
+        exitCode = 2;
+        return std::nullopt;
+    };
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&](std::string& v) {
+            if (i + 1 >= argc) return false;
+            v = argv[++i];
+            return true;
+        };
+        std::string v;
+        if (a == "-h" || a == "--help") {
+            printUsage(argv[0]);
+            return std::nullopt;
+        } else if (a == "--headless") {
+            o.headless = true;
+        } else if (a == "--no-sound") {
+            o.muteAudioOut = true;
+        } else if (a == "--status") {
+            o.printStatus = true;
+        } else if (!next(v)) {
+            return fail("missing value or unknown option " + a);
+        } else if (a == "--preset") {
+            auto it = std::find_if(presets().begin(), presets().end(), [&](const Preset& p) { return v == p.name; });
+            if (it == presets().end()) return fail("unknown preset " + v);
+            o.display = it->display;
+        } else if (a == "--width") {
+            int n = std::atoi(v.c_str());
+            if (n < 16 || n > 2048) return fail("bad width");
+            o.display.width = static_cast<uint16_t>(n);
+        } else if (a == "--height") {
+            int n = std::atoi(v.c_str());
+            if (n < 16 || n > 2048) return fail("bad height");
+            o.display.height = static_cast<uint16_t>(n);
+        } else if (a == "--size") {
+            if (!parseSize(v, o.display.width, o.display.height)) return fail("bad size " + v);
+        } else if (a == "--shape") {
+            if (!parseShape(v, o.display.shape)) return fail("bad shape " + v);
+        } else if (a == "--scale") {
+            o.scale = std::clamp(std::atoi(v.c_str()), 1, 8);
+        } else if (a == "--mic") {
+            micSet = true;
+            if (v == "device") o.mic = MicMode::Device;
+            else if (v == "tone") o.mic = MicMode::Tone;
+            else if (v == "silence") o.mic = MicMode::Silence;
+            else return fail("bad mic mode " + v);
+        } else if (a == "--mic-wav") {
+            micSet = true;
+            o.mic = MicMode::Wav;
+            o.micWav = v;
+        } else if (a == "--tone") {
+            o.toneHz = static_cast<float>(std::atof(v.c_str()));
+        } else if (a == "--speaker-wav") {
+            o.speakerWav = v;
+        } else if (a == "--rate") {
+            int r = std::atoi(v.c_str());
+            if (r < 8000 || r > 48000) return fail("bad rate");
+            o.sampleRate = static_cast<uint32_t>(r);
+        } else if (a == "--script") {
+            o.script = v;
+        } else if (a == "--duration") {
+            o.durationMs = static_cast<uint64_t>(std::atoll(v.c_str()));
+        } else if (a == "--screenshot") {
+            o.screenshot = v;
+        } else if (a == "--storage") {
+            o.storageDir = v;
+        } else if (a == "--camera-jpeg") {
+            o.cameraJpeg = v;
+        } else {
+            return fail("unknown option " + a);
+        }
+    }
+    if (o.headless && !micSet) o.mic = MicMode::Tone;
+    if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
+    return o;
+}
+
+// ----------------------------------------------------------------- script
+bool Script::load(const std::string& path, std::string& error) {
+    std::ifstream f(path);
+    if (!f) {
+        error = "cannot open script " + path;
+        return false;
+    }
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(f, line)) {
+        ++lineNo;
+        if (auto hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+        std::istringstream in(line);
+        ScriptEvent ev;
+        if (!(in >> ev.atMs)) {
+            if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
+            error = path + ":" + std::to_string(lineNo) + ": expected '<ms> <command> [arg]'";
+            return false;
+        }
+        if (!(in >> ev.command)) {
+            error = path + ":" + std::to_string(lineNo) + ": missing command";
+            return false;
+        }
+        in >> ev.arg;
+        if (ev.command == "squeeze") {
+            // Shorthand: squeeze <hold_ms> expands to down + up.
+            uint64_t hold = ev.arg.empty() ? 1000 : std::strtoull(ev.arg.c_str(), nullptr, 10);
+            events_.push_back({ev.atMs, "squeeze_down", ""});
+            events_.push_back({ev.atMs + hold, "squeeze_up", ""});
+            continue;
+        }
+        events_.push_back(ev);
+    }
+    std::stable_sort(events_.begin(), events_.end(),
+                     [](const ScriptEvent& a, const ScriptEvent& b) { return a.atMs < b.atMs; });
+    return true;
+}
+
+std::vector<ScriptEvent> Script::due(uint64_t nowMs) {
+    std::vector<ScriptEvent> out;
+    while (next_ < events_.size() && events_[next_].atMs <= nowMs) out.push_back(events_[next_++]);
+    return out;
+}
+
+bool applyCommand(SimBoard& sim, const std::string& c, const std::string& arg, std::string& error) {
+    using K = hal::InputKind;
+    auto& p = sim.power.state();
+    if (c == "squeeze_down") sim.press(K::SqueezeDown);
+    else if (c == "squeeze_up") sim.press(K::SqueezeUp);
+    else if (c == "stop") sim.press(K::StopPressed);
+    else if (c == "mute_on") sim.press(K::MuteOn);
+    else if (c == "mute_off") sim.press(K::MuteOff);
+    else if (c == "shutter_close") sim.press(K::ShutterClosed);
+    else if (c == "shutter_open") sim.press(K::ShutterOpen);
+    else if (c == "battery") p.batteryPercent = static_cast<uint8_t>(std::clamp(std::atoi(arg.c_str()), 0, 100));
+    else if (c == "temp") p.temperatureC = static_cast<float>(std::atof(arg.c_str()));
+    else if (c == "charging") p.charging = arg == "1" || arg == "on" || arg == "true";
+    else if (c == "shape") {
+        auto info = sim.eyes.info();
+        if (!parseShape(arg, info.shape)) {
+            error = "bad shape " + arg;
+            return true;
+        }
+        sim.eyes.setInfo(info);
+    } else if (c == "resize") {
+        auto info = sim.eyes.info();
+        if (!parseSize(arg, info.width, info.height)) {
+            error = "bad size " + arg;
+            return true;
+        }
+        sim.eyes.setInfo(info);
+    } else if (c == "screenshot") {
+        if (!writePng(arg, sim.eyes.frame(), sim.eyes.frameWidth(), sim.eyes.frameHeight(), sim.eyes.info().shape,
+                      sim.eyes.brightness()))
+            error = "cannot write " + arg;
+    } else if (c == "quit") {
+        return false;
+    } else {
+        error = "unknown command " + c;
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------ audio
+namespace {
+uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
+uint16_t le16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+void put32(std::ostream& o, uint32_t v) {
+    char b[4] = {char(v), char(v >> 8), char(v >> 16), char(v >> 24)};
+    o.write(b, 4);
+}
+void put16(std::ostream& o, uint16_t v) {
+    char b[2] = {char(v), char(v >> 8)};
+    o.write(b, 2);
+}
+}  // namespace
+
+bool readWav(const std::string& path, uint32_t wantRate, std::vector<int16_t>& out, std::string& error) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        error = "cannot open " + path;
+        return false;
+    }
+    std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) || std::memcmp(d.data() + 8, "WAVE", 4)) {
+        error = path + " is not a WAV file";
+        return false;
+    }
+    uint16_t fmt = 0, channels = 0, bits = 0;
+    uint32_t rate = 0;
+    size_t pos = 12;
+    const uint8_t* pcm = nullptr;
+    size_t pcmLen = 0;
+    while (pos + 8 <= d.size()) {
+        uint32_t len = le32(&d[pos + 4]);
+        const uint8_t* body = &d[pos + 8];
+        size_t avail = std::min<size_t>(len, d.size() - pos - 8);
+        if (!std::memcmp(&d[pos], "fmt ", 4) && avail >= 16) {
+            fmt = le16(body);
+            channels = le16(body + 2);
+            rate = le32(body + 4);
+            bits = le16(body + 14);
+        } else if (!std::memcmp(&d[pos], "data", 4)) {
+            pcm = body;
+            pcmLen = avail;
+        }
+        pos += 8 + len + (len & 1);
+    }
+    if (fmt != 1 || bits != 16 || channels == 0 || !pcm) {
+        error = path + ": only 16-bit PCM WAV is supported";
+        return false;
+    }
+    const size_t frames = pcmLen / (2u * channels);
+    std::vector<int16_t> mono(frames);
+    for (size_t i = 0; i < frames; ++i) {
+        int32_t sum = 0;
+        for (uint16_t c = 0; c < channels; ++c) sum += static_cast<int16_t>(le16(pcm + 2 * (i * channels + c)));
+        mono[i] = static_cast<int16_t>(sum / channels);
+    }
+    if (rate == wantRate || rate == 0) {
+        out = std::move(mono);
+        return true;
+    }
+    // Linear resample to the toy's rate.
+    const size_t n = static_cast<size_t>(static_cast<double>(frames) * wantRate / rate);
+    out.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        double src = static_cast<double>(i) * rate / wantRate;
+        size_t a = static_cast<size_t>(src);
+        size_t b = std::min(a + 1, frames - 1);
+        double t = src - a;
+        out[i] = static_cast<int16_t>(mono[a] * (1 - t) + mono[b] * t);
+    }
+    return true;
+}
+
+bool WavWriter::open(const std::string& path, uint32_t rate) {
+    rate_ = rate;
+    f_.open(path, std::ios::binary | std::ios::trunc);
+    if (!f_) return false;
+    f_.write("RIFF\0\0\0\0WAVEfmt ", 16);
+    put32(f_, 16);
+    put16(f_, 1);
+    put16(f_, 1);
+    put32(f_, rate);
+    put32(f_, rate * 2);
+    put16(f_, 2);
+    put16(f_, 16);
+    f_.write("data\0\0\0\0", 8);
+    return true;
+}
+
+void WavWriter::write(const int16_t* s, size_t n) {
+    if (!f_.is_open()) return;
+    for (size_t i = 0; i < n; ++i) put16(f_, static_cast<uint16_t>(s[i]));
+    samples_ += n;
+}
+
+void WavWriter::close() {
+    if (!f_.is_open()) return;
+    const uint32_t bytes = static_cast<uint32_t>(samples_ * 2);
+    f_.seekp(4);
+    put32(f_, 36 + bytes);
+    f_.seekp(40);
+    put32(f_, bytes);
+    f_.close();
+}
+
+MicSource::MicSource(MicMode mode, uint32_t rate, float toneHz, std::vector<int16_t> wav)
+    : mode_(mode), rate_(rate), toneHz_(toneHz), wav_(std::move(wav)) {}
+
+void MicSource::pump(SimMic& mic, uint64_t nowMs) {
+    const uint64_t elapsed = nowMs - lastMs_;
+    lastMs_ = nowMs;
+    if (!mic.started()) return;
+    if (mic.startCount() != lastStart_) {
+        // New capture: the WAV plays from its start, like a child starting to talk.
+        lastStart_ = mic.startCount();
+        wavPos_ = 0;
+        carry_ = 0;
+        return;
+    }
+    carry_ += static_cast<double>(elapsed) * rate_ / 1000.0;
+    const size_t n = static_cast<size_t>(carry_);
+    carry_ -= static_cast<double>(n);
+    if (n == 0) return;
+    std::vector<int16_t> buf(n, 0);
+    if (mode_ == MicMode::Tone) {
+        // A warbling tone so playback is easy to tell from the input.
+        for (size_t i = 0; i < n; ++i) {
+            const double f = toneHz_ * (1.0 + 0.15 * std::sin(phase_ * 0.0007));
+            phase_ += 2.0 * 3.14159265358979 * f / rate_;
+            buf[i] = static_cast<int16_t>(9000.0 * std::sin(phase_));
+        }
+    } else if (mode_ == MicMode::Wav) {
+        for (size_t i = 0; i < n && wavPos_ < wav_.size(); ++i) buf[i] = wav_[wavPos_++];
+    }
+    mic.feed(buf.data(), buf.size());
+}
+
+// ------------------------------------------------------------ screenshots
+bool insidePanel(int x, int y, int w, int h, hal::DisplayShape shape) {
+    if (shape == hal::DisplayShape::Rectangle) return true;
+    const double r = std::min(w, h) / 2.0;
+    const double dx = x + 0.5 - w / 2.0;
+    const double dy = y + 0.5 - h / 2.0;
+    return dx * dx + dy * dy <= r * r;
+}
+
+namespace {
+uint32_t crc32(const uint8_t* d, size_t n, uint32_t crc = 0) {
+    static std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i) crc = table[(crc ^ d[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+void be32(std::vector<uint8_t>& v, uint32_t x) {
+    v.push_back(uint8_t(x >> 24));
+    v.push_back(uint8_t(x >> 16));
+    v.push_back(uint8_t(x >> 8));
+    v.push_back(uint8_t(x));
+}
+
+void chunk(std::ofstream& f, const char* type, const std::vector<uint8_t>& data) {
+    std::vector<uint8_t> buf;
+    be32(buf, static_cast<uint32_t>(data.size()));
+    buf.insert(buf.end(), type, type + 4);
+    buf.insert(buf.end(), data.begin(), data.end());
+    be32(buf, crc32(buf.data() + 4, buf.size() - 4));
+    f.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+}
+}  // namespace
+
+bool writePng(const std::string& path, const std::vector<uint16_t>& px, int w, int h, hal::DisplayShape shape,
+              uint8_t brightness) {
+    if (w <= 0 || h <= 0 || px.size() != static_cast<size_t>(w) * h) return false;
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    f.write("\x89PNG\r\n\x1a\n", 8);
+    std::vector<uint8_t> ihdr;
+    be32(ihdr, static_cast<uint32_t>(w));
+    be32(ihdr, static_cast<uint32_t>(h));
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});  // 8-bit RGB
+    chunk(f, "IHDR", ihdr);
+
+    std::vector<uint8_t> raw;
+    raw.reserve(static_cast<size_t>(h) * (1 + 3 * w));
+    for (int y = 0; y < h; ++y) {
+        raw.push_back(0);
+        for (int x = 0; x < w; ++x) {
+            if (!insidePanel(x, y, w, h, shape)) {
+                raw.insert(raw.end(), {40, 40, 44});
+                continue;
+            }
+            const uint16_t p = px[static_cast<size_t>(y) * w + x];
+            const int r = ((p >> 11) & 0x1F) * 255 / 31, g = ((p >> 5) & 0x3F) * 255 / 63, b = (p & 0x1F) * 255 / 31;
+            raw.push_back(uint8_t(r * brightness / 100));
+            raw.push_back(uint8_t(g * brightness / 100));
+            raw.push_back(uint8_t(b * brightness / 100));
+        }
+    }
+    // zlib stream with stored (uncompressed) deflate blocks.
+    std::vector<uint8_t> z = {0x78, 0x01};
+    size_t pos = 0;
+    do {
+        const size_t n = std::min<size_t>(65535, raw.size() - pos);
+        const bool last = pos + n == raw.size();
+        z.push_back(last ? 1 : 0);
+        z.push_back(uint8_t(n));
+        z.push_back(uint8_t(n >> 8));
+        z.push_back(uint8_t(~n));
+        z.push_back(uint8_t(~n >> 8));
+        z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(pos), raw.begin() + static_cast<std::ptrdiff_t>(pos + n));
+        pos += n;
+    } while (pos < raw.size());
+    uint32_t a = 1, b = 0;
+    for (uint8_t c : raw) {
+        a = (a + c) % 65521;
+        b = (b + a) % 65521;
+    }
+    be32(z, (b << 16) | a);
+    chunk(f, "IDAT", z);
+    chunk(f, "IEND", {});
+    return static_cast<bool>(f);
+}
+
+}  // namespace toy::sim

@@ -63,6 +63,13 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Decision (accepted, option D).** [ADR 0001](adr/0001-hardware-abstraction-layer.md): a portable C++ toy core (state machine, turn queue, P01 client, offline reflexes) over small HAL interfaces with `esp32`, `linux` and `host` backends, and all behaviour (dialogue, games, memory, speech) behind the P01 protocol so it can run on the house or on a Linux board inside the toy. Options compared: C++ HAL alone, protocol boundary alone, a cross-platform script runtime (Moddable XS or WAMR), and the layered design.
 - **Pending.** Loopback P01 latency and reflex latency on a Linux backend.
 
+## December 14, 2026 · hardware simulator
+
+- **Decision (accepted, option A).** [ADR 0002](adr/0002-toy-simulator.md): simulate the toy with a native desktop `sim` HAL backend on SDL2. Compared with WSL2 or a VM running the `linux` backend, QEMU for Arm/Pi, Espressif QEMU and Wokwi for the ESP32, and a WebAssembly browser build. No VM or emulator simulates the round LCD, mic, amplifier or servo, so the fakes are needed anyway; emulators join CI later (P09 phase 5).
+- **Built (simulated evidence).** `toy/`: HAL interfaces, the first core slice (squeeze-to-talk, half-duplex playback, stop, mute, heat and battery rest, dimming, blinking eyes, persisted turn counter, parrot playback until P01) and `toy-sim` with a configurable round or rectangular display, keyboard/mouse mechanics, ear servo gauge, PC mic and speaker, WAV in/out, scripts, PNG screenshots and a headless mode. 11 core tests and 2 scripted headless runs pass with GCC 13 and Clang on Linux, with and without SDL. Windows build runs in CI (`.github/workflows/toy.yml`).
+- **Plan.** [P09](superpowers/plans/packages/09-simulator.md) added to the master plan. Architecture handoff revision 4 adds §10 on software layers and the simulator.
+- **Pending.** Windows build confirmed on the owner's PC; P01 client and mock brain; simulator latency baseline for squeeze-to-eyes and stop-to-silence.
+
 ## December 14, 2026 · Russian and English speech engines
 
 - **Question.** Which compact offline STT, TTS and wake-word engines handle both Russian and English on the simulator (Windows/Linux), the ESP32-S3 and Arm Linux boards?

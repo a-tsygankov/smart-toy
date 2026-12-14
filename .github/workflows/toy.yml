@@ -1,0 +1,42 @@
+name: toy
+
+on:
+  push:
+    paths: ["toy/**", ".github/workflows/toy.yml"]
+  pull_request:
+    paths: ["toy/**", ".github/workflows/toy.yml"]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ninja-build
+      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sim-screenshots-linux
+          path: build/*.png
+
+  headless-only:
+    # Proves the core and simulator logic build with no SDL at all.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S toy -B build -DTOY_SIM_WINDOW=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S toy -B build
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toy-sim-windows
+          path: build/Release/toy-sim.exe
