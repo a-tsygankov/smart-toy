@@ -35,3 +35,11 @@ npx wrangler dev -c wrangler.local.jsonc
 ## Deploy
 
 `.github/workflows/web.yml` builds on every pull request and deploys on every push to `main` that touches `toy/` or `web/`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit and D1: Edit on the account), `CLOUDFLARE_ACCOUNT_ID` and `SIM_PASSCODE`, and optionally `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`. The URL is printed in the run summary: `https://smart-toy-sim.<account subdomain>.workers.dev`.
+
+To set all of this up from a Windows PC in one go, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File web\setup-cloudflare.ps1
+```
+
+It signs in to GitHub (`gh auth login`) and Cloudflare (`wrangler login`, in the browser), picks the account (the one in `setup-secrets.local.ps1`, the only one, or asks), opens Cloudflare's token page pre-filled with Workers Scripts Edit, D1 Edit and Account Settings Read (Cloudflare lets no script create tokens, so you press Create and paste the token; it is checked against the account's Workers and the `smart-toy-sim` database), makes a reviewer passcode, saves `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SIM_PASSCODE` and any `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` from the secrets file as repository secrets (`gh secret set`, values piped, never printed), starts the `web` workflow, follows it and prints the link and passcode. The deploy token and passcode are saved in `setup-secrets.local.ps1` (`CLOUDFLARE_DEPLOY_TOKEN`, `SIM_PASSCODE`), so a second run asks nothing. `-NoDeploy` sets secrets only, `-NewToken` and `-NewPasscode` replace the saved ones. Needs Node.js and the GitHub CLI (`winget install GitHub.cli`).

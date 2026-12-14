@@ -179,3 +179,8 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Measured** on the owner's PC: 1.1 ms per 240×240 frame. Unit tests: moods reach the face and fade 3.5 s after the line; every mood draws differently; the face eases between moods; unknown LLM moods are dropped.
 - **Pending.** Frame time on the XIAO ESP32S3; the owner's taste in fur colour and eye size; `mood` in the P01 contract text.
 
+## December 14, 2026 · one script to set up the simulator's deploy
+
+- **Asked.** A script that signs in to Cloudflare and gets and sets the deploy secrets itself, because the first deploy stopped on missing secrets.
+- **Built.** `web/setup-cloudflare.ps1` (PowerShell 5.1 and 7): GitHub and Cloudflare sign-ins in the browser, the account from the sign-in, a deploy token from Cloudflare's pre-filled token page (Cloudflare lets no script create tokens, so the owner presses Create and pastes it), a generated passcode, the repository secrets set with `gh secret set`, then the `web` workflow started and followed to the link. Values are saved in `setup-secrets.local.ps1`; tokens are never printed.
+- **Tested** here: the script parses in PowerShell 7.4, and reading and writing `setup-secrets.local.ps1` lines keeps their `$env:` style and placeholders. Not yet run on Windows against the real accounts.
