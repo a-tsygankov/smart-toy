@@ -197,7 +197,8 @@ std::string systemPrompt() {
                "turned the child's voice into text, so expect recognition mistakes, missing punctuation and a mix of "
                "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
                "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
-               "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false}\n"
+               "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false,"
+               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}]}\n"
                "Fields:\n"
                "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
                "confirm something; restart = wants to start getting to know each other again; switch_lang = asks the "
@@ -210,8 +211,20 @@ std::string systemPrompt() {
            colourList() +
            "] or \"\". animal: the animal the child likes, 1-3 words in the child's language and the form they "
            "used (\"котики\", \"dogs\").\n"
+           "- In step done, fill age, colour or animal only when the child says their age or that their favourite "
+           "changed (intent answer); a colour or animal merely mentioned is not a new favourite.\n"
            "- When the toy asked to confirm a name and the child says no and gives another, intent is no and the new "
            "name goes in child_name or toy_name.\n"
+           "- remember: 0 to 3 NEW things worth remembering that the child told in THIS turn about themselves, "
+           "their family, friends, pets, toys, likes, dislikes, activities, plans or feelings, each one short "
+           "third-person sentence in toy_language (\"Есть игрушечный динозавр Рекс, он рычит.\", \"Has a little "
+           "brother called Tom.\"). topic: one of family, friends, pets, likes, dislikes, activities, plans, "
+           "feelings, other. Leave out what is already in known (name, age, colour, animal, memories) and anything that "
+           "goes in child_name, toy_name, age, colour or animal this turn (no \"Likes cats\" when animal is cats, no "
+           "\"Named the toy Bobo\"), small talk, "
+           "questions to the toy, and anything identifying or private: addresses, phone numbers, surnames, school or "
+           "kindergarten names, health details. Usually the list is empty.\n"
+           "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
            "- lang: the language the child spoke, or asked for with switch_lang: ru or en.\n"
            "- reaction: what the toy says back, in toy_language (or the requested language for switch_lang). One or "
            "two very short, warm, simple sentences a 4-year-old understands, at most 20 words in all. React to what "
@@ -242,6 +255,16 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
     if (ctx.profile.age > 0) add("age", std::to_string(ctx.profile.age));
     add("colour", ctx.profile.colourId);
     add("animal", ctx.profile.animal);
+    // What the toy already remembers (concerns are never sent back).
+    std::string mem;
+    size_t shown = 0;
+    for (auto it = ctx.profile.memories.rbegin(); it != ctx.profile.memories.rend() && shown < 20; ++it) {
+        if (it->topic == "concern") continue;
+        if (!mem.empty()) mem += ",";
+        mem += json::quote(it->topic + ": " + it->text);
+        ++shown;
+    }
+    if (!mem.empty()) known += std::string(known.size() > 1 ? "," : "") + "\"memories\":[" + mem + "]";
     known += "}";
 
     std::string recent = "[";
@@ -276,6 +299,14 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (parseLang(lower(v.getString("lang")), l)) u.lang = l;
     const json::Value& concern = v["concern"];
     u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
+
+    for (const auto& item : v["remember"].items()) {
+        if (u.memories.size() == 3) break;
+        std::string topic = lower(item.getString("topic"));
+        if (!isMemoryTopic(topic)) topic = "other";
+        const std::string fact = safety::cleanMemory(item.getString("fact"));
+        if (!fact.empty()) u.memories.push_back({"", topic, fact});
+    }
 
     // The reaction is said in the toy's language, or the one asked for.
     Lang say = ctx.lang;

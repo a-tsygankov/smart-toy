@@ -62,6 +62,8 @@ public:
     Reply answer(const std::string& transcript, const Understanding* understood = nullptr);
     // What an Understander needs to know about this moment.
     DialogueContext context() const;
+    // Today's date for new memories ("2026-12-14"); set by the host.
+    void setToday(std::string day) { today_ = std::move(day); }
     // The child did not answer the last question.
     Reply noAnswer();
     // Physical stop: forget the re-prompt state, keep what was learned.
@@ -93,6 +95,8 @@ private:
     int misses_ = 0;       // unclear answers to the current question
     int silences_ = 0;     // questions nobody answered
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
+    std::string today_;
+    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };
 
 }  // namespace toy::brain

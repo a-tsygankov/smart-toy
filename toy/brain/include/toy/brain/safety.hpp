@@ -32,6 +32,10 @@ bool asksPersonalDetails(const std::string& text);
 // '?' (free talk); otherwise they are removed.
 std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion, size_t maxSentences = 2);
 
+// One remembered fact: a single plain sentence up to 120 characters, no
+// blocked words, personal details, links or long numbers; "" if not acceptable.
+std::string cleanMemory(const std::string& text);
+
 // A name or an animal: at most maxWords words of letters (and inner hyphens
 // or apostrophes), no blocked words; "" if not acceptable.
 std::string cleanFact(const std::string& text, size_t maxWords);

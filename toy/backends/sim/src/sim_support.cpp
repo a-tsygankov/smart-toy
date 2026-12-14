@@ -55,6 +55,8 @@ void printUsage(const char* prog) {
         "                           synthetic babble, or captions only (default auto;\n"
         "                           headless: babble)\n"
         "  --forget                 forget the child's profile before starting\n"
+        "  --show-memory            print what the toy remembers about the child (from\n"
+        "                           --storage) and exit; F3 shows it in the window\n"
         "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
         "                           microphone, or typed words only (default auto: sherpa\n"
         "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
@@ -122,6 +124,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.printStatus = true;
         } else if (a == "--forget") {
             o.forgetProfile = true;
+        } else if (a == "--show-memory") {
+            o.showMemory = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
         } else if (a == "--preset") {

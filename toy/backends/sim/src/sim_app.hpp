@@ -29,6 +29,11 @@ struct App {
 std::string statusLine(App& app, bool withEar = true);
 // What the brain knows: step, language and the child's profile.
 std::string profileLine(App& app);
+// What the toy remembers about the child, as readable text (--show-memory).
+std::string memoryReport(const brain::ChildProfile& p);
+// Today's local date, "2026-12-14", for dating memories.
+std::string todayString();
+
 // Prints one line of the conversation ("toy: …", "child: …") with the time.
 void logSpeech(App& app, const char* who, const std::string& text);
 

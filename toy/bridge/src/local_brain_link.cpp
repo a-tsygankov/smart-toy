@@ -99,6 +99,7 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
             if (u->age) facts += " age=" + std::to_string(*u->age);
             if (!u->colourId.empty()) facts += " colour=" + u->colourId;
             if (!u->animal.empty()) facts += " animal=" + u->animal;
+            for (const auto& m : u->memories) facts += " remember{" + m.topic + ": " + m.text + "}";
             if (u->concern) facts += " CONCERN";
             log_("llm", facts + " [" + u->source + "]");
         }

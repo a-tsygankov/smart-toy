@@ -153,6 +153,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
   set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
 
+  # Nothing stored yet: --show-memory says so and exits.
+  add_test(NAME sim_show_memory COMMAND toy-sim --headless --storage "" --show-memory)
+  set_tests_properties(sim_show_memory PROPERTIES PASS_REGULAR_EXPRESSION "does not know anyone yet")
+
   # The introduction scenario, headless, in Russian and in English.
   add_test(NAME sim_intro_ru
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_ru.txt

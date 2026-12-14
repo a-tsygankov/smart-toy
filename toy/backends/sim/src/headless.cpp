@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <ctime>
 #include <sstream>
 
 #include "sim_app.hpp"
@@ -25,9 +26,46 @@ std::string profileLine(App& app) {
     std::ostringstream o;
     o << "brain=intro step=" << brain::toString(app.scenario->step()) << " lang=" << brain::toString(p.lang)
       << " child=\"" << p.childName << "\" toy=\"" << p.toyName << "\" age=" << p.age << " colour=" << p.colourId
-      << " animal=\"" << p.animal << "\" replies=" << app.core.status().replies
+      << " animal=\"" << p.animal << "\" memories=" << p.memories.size() << " replies=" << app.core.status().replies
       << " scene=" << core::toString(app.core.status().scene.kind);
     return o.str();
+}
+
+std::string memoryReport(const brain::ChildProfile& p) {
+    std::ostringstream o;
+    auto field = [&o](const char* k, const std::string& v) { o << "  " << k << (v.empty() ? "-" : v) << "\n"; };
+    o << "What the toy knows\n";
+    field("child:        ", p.childName);
+    field("toy's name:   ", p.toyName);
+    field("age:          ", p.age ? std::to_string(p.age) : "");
+    field("colour:       ", p.colourId);
+    field("animal:       ", p.animal);
+    field("language:     ", brain::toString(p.lang));
+    field("introduced:   ", p.introduced ? "yes" : "no");
+    size_t concerns = 0;
+    for (const auto& m : p.memories) concerns += m.topic == "concern";
+    o << "Remembered (" << p.memories.size() - concerns << ")\n";
+    for (const auto& m : p.memories)
+        if (m.topic != "concern") o << "  " << (m.day.empty() ? "?" : m.day) << "  " << m.topic << ": " << m.text << "\n";
+    if (concerns) {
+        o << "For a grown-up (" << concerns << ")\n";
+        for (const auto& m : p.memories)
+            if (m.topic == "concern") o << "  " << (m.day.empty() ? "?" : m.day) << "  \"" << m.text << "\"\n";
+    }
+    return o.str();
+}
+
+std::string todayString() {
+    const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char buf[16];
+    std::strftime(buf, sizeof buf, "%Y-%m-%d", &tm);
+    return buf;
 }
 
 void logSpeech(App& app, const char* who, const std::string& text) {

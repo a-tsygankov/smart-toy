@@ -1,5 +1,6 @@
 #include "toy/brain/profile.hpp"
 
+#include <cstdlib>
 #include <sstream>
 
 namespace toy::brain {
@@ -11,9 +12,45 @@ std::string clean(const std::string& v) {
 }
 }  // namespace
 
+const std::vector<const char*>& memoryTopics() {
+    static const std::vector<const char*> k = {"family", "friends", "pets",     "likes", "dislikes",
+                                                 "activities", "plans", "feelings", "other"};
+    return k;
+}
+
+bool isMemoryTopic(const std::string& topic) {
+    for (const char* t : memoryTopics())
+        if (topic == t) return true;
+    return false;
+}
+
+bool ChildProfile::remember(const Memory& m) {
+    if (m.text.empty()) return false;
+    const std::string key = matchKey(m.text);
+    for (auto& old : memories) {
+        if (old.topic != m.topic) continue;
+        const std::string k = matchKey(old.text);
+        // "Has a dog" vs "Has a dog called Rex": keep the longer one.
+        if (k == key || k.find(key) != std::string::npos) return false;
+        if (key.find(k) != std::string::npos) {
+            old.text = m.text;
+            old.day = m.day;
+            return true;
+        }
+    }
+    if (memories.size() >= kMaxMemories) {
+        auto it = memories.begin();
+        while (it != memories.end() && it->topic == "concern") ++it;
+        if (it == memories.end()) it = memories.begin();
+        memories.erase(it);
+    }
+    memories.push_back(m);
+    return true;
+}
+
 std::string ChildProfile::serialize() const {
     std::ostringstream o;
-    o << "version=1\n"
+    o << "version=2\n"
       << "lang=" << toString(lang) << "\n"
       << "child_name=" << clean(childName) << "\n"
       << "toy_name=" << clean(toyName) << "\n"
@@ -21,6 +58,8 @@ std::string ChildProfile::serialize() const {
       << "colour=" << clean(colourId) << "\n"
       << "animal=" << clean(animal) << "\n"
       << "introduced=" << (introduced ? 1 : 0) << "\n";
+    // memory=<day>|<topic>|<text>, one per line, oldest first.
+    for (const auto& m : memories) o << "memory=" << clean(m.day) << "|" << clean(m.topic) << "|" << clean(m.text) << "\n";
     return o.str();
 }
 
@@ -40,6 +79,11 @@ ChildProfile ChildProfile::parse(const std::string& text) {
         else if (k == "colour") p.colourId = v;
         else if (k == "animal") p.animal = v;
         else if (k == "introduced") p.introduced = v == "1";
+        else if (k == "memory") {
+            const auto a = v.find('|');
+            const auto b = a == std::string::npos ? a : v.find('|', a + 1);
+            if (b != std::string::npos) p.memories.push_back({v.substr(0, a), v.substr(a + 1, b - a - 1), v.substr(b + 1)});
+        }
     }
     return p;
 }

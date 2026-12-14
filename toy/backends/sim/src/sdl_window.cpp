@@ -50,6 +50,7 @@ private:
     void pumpAudio(uint64_t now);
     void render();
     void drawPanel(int x, int y);
+    void drawMemory(int x, int y);
     void text(int x, int y, const std::string& s, Color c, int scale = 1);
     // UTF-8 (Cyrillic) text in the core's font, wrapped. Returns the height used.
     int utext(int x, int y, const std::string& s, Color c, int maxWidth, int maxLines);
@@ -84,6 +85,8 @@ private:
     std::string notice_;
     uint64_t noticeUntil_ = 0;
     std::string micLabel_;
+    bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
+    int memoryScroll_ = 0;
     bool typing_ = false;  // the child's words are being typed
     std::string typed_;
     uint64_t releaseAt_ = 0;  // auto-release of the squeeze after typed words
@@ -240,6 +243,12 @@ void Window::handle(const SDL_Event& e) {
                     layout();
                     break;
                 case SDLK_F2: screenshot(); break;
+                case SDLK_F3:
+                    memoryView_ = !memoryView_;
+                    memoryScroll_ = 0;
+                    break;
+                case SDLK_PAGEDOWN: memoryScroll_ += 5; break;
+                case SDLK_PAGEUP: memoryScroll_ = std::max(0, memoryScroll_ - 5); break;
                 case SDLK_RETURN:
                 case SDLK_KP_ENTER:
                     if (app_.link) {
@@ -427,7 +436,60 @@ void Window::led(int x, int y, bool on, Color c) {
     SDL_RenderFillRect(ren_, &r);
 }
 
+void Window::drawMemory(int x, int y) {
+    const auto& p = app_.scenario->profile();
+    const int lh = 18;
+    const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad);
+    text(x, y, "WHAT THE TOY REMEMBERS", kAccent);
+    y += lh + 6;
+    auto field = [&](const char* k, const std::string& v) {
+        text(x, y, k, kDim);
+        utext(x + 90, y - 2, v.empty() ? "-" : v, kText, kPanelW - 94, 1);
+        y += lh;
+    };
+    field("Child", p.childName);
+    field("Toy name", p.toyName);
+    field("Age", p.age ? std::to_string(p.age) : "");
+    field("Colour", p.colourId);
+    field("Animal", p.animal);
+    field("Language", brain::toString(p.lang));
+    y += 8;
+
+    // Newest first; concerns in red at the top.
+    std::vector<const brain::Memory*> list;
+    for (auto it = p.memories.rbegin(); it != p.memories.rend(); ++it)
+        if (it->topic == "concern") list.push_back(&*it);
+    const size_t concerns = list.size();
+    for (auto it = p.memories.rbegin(); it != p.memories.rend(); ++it)
+        if (it->topic != "concern") list.push_back(&*it);
+    char tmp[96];
+    std::snprintf(tmp, sizeof tmp, "Remembered %zu   for a grown-up %zu", list.size() - concerns, concerns);
+    text(x, y, tmp, kDim);
+    y += lh + 2;
+    if (list.empty()) {
+        text(x, y, "Nothing yet: talk to the toy.", kDim);
+        y += lh;
+    }
+    memoryScroll_ = std::min(memoryScroll_, std::max(0, static_cast<int>(list.size()) - 1));
+    for (size_t i = static_cast<size_t>(memoryScroll_); i < list.size() && y < bottom - 60; ++i) {
+        const brain::Memory& m = *list[i];
+        const bool concern = m.topic == "concern";
+        const std::string head = (m.day.size() >= 10 ? m.day.substr(5) : m.day) + " " + m.topic;
+        text(x, y, head, concern ? kRed : kYellow);
+        y += lh - 2;
+        y += utext(x + 12, y - 2, concern ? "\"" + m.text + "\"" : m.text, kText, kPanelW - 16, 3) + 4;
+    }
+    y = std::max(y, bottom - 52);
+    text(x, y, "F3 back   PgUp/PgDn scroll", kDim);
+    y += lh - 2;
+    text(x, y, "toy-sim --show-memory prints this", kDim);
+}
+
 void Window::drawPanel(int x, int y) {
+    if (memoryView_ && app_.scenario) {
+        drawMemory(x, y);
+        return;
+    }
     const auto& st = app_.core.status();
     const auto info = sim_.eyes.info();
     const auto pw = sim_.power.status();
@@ -525,6 +587,10 @@ void Window::drawPanel(int x, int y) {
         if (!pr.animal.empty()) facts += " / " + pr.animal;
         text(x, y, "Profile", kDim);
         utext(x + 90, y - 2, facts, kText, kPanelW - 90, 1);
+        y += lh;
+        std::snprintf(tmp, sizeof tmp, "%zu things  (F3 to see)", pr.memories.size());
+        text(x, y, "Memory", kDim);
+        text(x + 90, y, tmp, kText);
         y += lh + 4;
         text(x, y, "Toy", kGreen);
         y += utext(x + 40, y - 2, st.caption, kText, kPanelW - 44, 4) + 4;
@@ -549,7 +615,8 @@ void Window::drawPanel(int x, int y) {
         "S stop   M mute   C shutter  F5 restart",
         "Up/Down temp  Left/Right battery",
         "P charger  R round/rect  +/- zoom",
-        "1-5 presets  F2 screenshot  Esc quit",
+        "1-5 presets  F2 screenshot  F3 memory",
+        "Esc quit",
     };
     for (const char* h : help) {
         text(x, y, h, kDim);

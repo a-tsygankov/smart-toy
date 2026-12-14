@@ -46,6 +46,7 @@ struct Options {
     std::string llm = "auto";
     std::string llmOrder;      // "groq,cloudflare,openrouter,gemini" (default)
     std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
+    bool showMemory = false;   // print what the toy remembers about the child and exit
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt

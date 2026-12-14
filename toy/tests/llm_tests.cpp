@@ -524,6 +524,89 @@ void testToyNamedDuringNameConfirmation() {
     CHECK(offline.step() == Step::ConfirmName);
 }
 
+void testMemories() {
+    // From the model: at most three, topics checked, unsafe ones dropped.
+    const std::string reply = R"({"intent":"chat","reaction":"Ух ты!","remember":[
+        {"topic":"pets","fact":"Есть игрушечный динозавр Рекс, он рычит."},
+        {"topic":"weather","fact":"Любит дождь."},
+        {"topic":"family","fact":"Живёт по адресу Ленина 5."},
+        {"topic":"family","fact":"Есть старший брат Петя."},
+        {"topic":"likes","fact":"Любит блины."}]})";
+    auto u = brain::parseUnderstanding(reply, ctxAt("done", Lang::Ru), "у меня динозавр рекс");
+    CHECK(u.has_value());
+    if (!u) return;
+    CHECK_EQ(u->memories.size(), size_t(3));
+    CHECK_EQ(u->memories[0].topic, std::string("pets"));
+    CHECK_EQ(u->memories[1].topic, std::string("other"));
+    CHECK_EQ(u->memories[2].text, std::string("Есть старший брат Петя."));
+
+    // The profile: no duplicates, a longer version replaces a shorter one,
+    // a full list drops the oldest non-concern, and it all survives storage.
+    brain::ChildProfile p;
+    CHECK(p.remember({"2026-12-14", "pets", "Есть собака"}));
+    CHECK(!p.remember({"2026-12-15", "pets", "есть собака"}));
+    CHECK(p.remember({"2026-12-15", "pets", "Есть собака Бим"}));
+    CHECK_EQ(p.memories.size(), size_t(1));
+    CHECK_EQ(p.memories[0].text, std::string("Есть собака Бим"));
+    CHECK_EQ(p.memories[0].day, std::string("2026-12-15"));
+    CHECK(p.remember({"2026-12-15", "concern", "меня обижают | в саду"}));
+    for (int i = 0; i < 70; ++i) p.remember({"2026-12-16", "likes", "Likes thing number " + std::to_string(i)});
+    CHECK_EQ(p.memories.size(), brain::ChildProfile::kMaxMemories);
+    CHECK_EQ(p.memories[0].topic, std::string("concern"));
+    const brain::ChildProfile back = brain::ChildProfile::parse(p.serialize());
+    CHECK_EQ(back.memories.size(), p.memories.size());
+    CHECK_EQ(back.memories[0].text, std::string("меня обижают | в саду"));
+    CHECK_EQ(back.memories.back().text, std::string("Likes thing number 69"));
+
+    // The scenario dates and saves what the model picked out, and keeps a
+    // concern in the child's own words; concerns never go back to a model.
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.setToday("2026-12-14");
+    s.start();
+    auto name = said(Intent::Answer);
+    name.childName = "Маша";
+    name.memories.push_back({"", "pets", "Есть кот Мурзик."});
+    s.answer("я маша у меня кот мурзик", &name);
+    CHECK_EQ(s.profile().memories.size(), size_t(1));
+    CHECK_EQ(s.profile().memories[0].day, std::string("2026-12-14"));
+    s.answer("меня бьют");
+    CHECK_EQ(s.profile().memories.size(), size_t(2));
+    CHECK_EQ(s.profile().memories[1].topic, std::string("concern"));
+    CHECK_EQ(s.profile().memories[1].text, std::string("меня бьют"));
+    std::string saved;
+    CHECK(store.load(saved));
+    CHECK(contains(saved, "memory=2026-12-14|pets|Есть кот Мурзик."));
+    CHECK(contains(saved, "memory=2026-12-14|concern|меня бьют"));
+    const std::string msg = brain::userMessage(s.context(), "привет");
+    CHECK(contains(msg, "pets: Есть кот Мурзик."));
+    CHECK(!contains(msg, "меня бьют"));
+
+    // After the introduction, a changed favourite is stored; a mention is not.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario d(store2, Lang::En);
+    brain::ChildProfile done;
+    done.lang = Lang::En;
+    done.childName = "Sam";
+    done.toyName = "Bobo";
+    done.age = 6;
+    done.colourId = "green";
+    done.animal = "dogs";
+    done.introduced = true;
+    store2.save(done.serialize());
+    d.start();
+    auto mention = said(Intent::Chat);
+    mention.colourId = "red";
+    d.answer("I have a red car", &mention);
+    CHECK_EQ(d.profile().colourId, std::string("green"));
+    auto changed = said(Intent::Answer);
+    changed.colourId = "red";
+    changed.reaction = "Red is so bright!";
+    d.answer("now my favourite colour is red", &changed);
+    CHECK_EQ(d.profile().colourId, std::string("red"));
+    CHECK(store2.load(saved) && contains(saved, "colour=red"));
+}
+
 void testLinkUsesUnderstander() {
     brain::MemoryProfileStore store;
     brain::IntroductionScenario s(store, Lang::En);
@@ -600,6 +683,7 @@ int main() {
         {"chain edge cases", testChainEdgeCases},
         {"scenario with understanding", testScenarioWithUnderstanding},
         {"toy named during name confirmation", testToyNamedDuringNameConfirmation},
+        {"memories", testMemories},
         {"link uses understander", testLinkUsesUnderstander},
         {"secrets file", testSecretsFile},
     };

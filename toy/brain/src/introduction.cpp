@@ -221,9 +221,26 @@ DialogueContext IntroductionScenario::context() const {
     return c;
 }
 
+void IntroductionScenario::rememberTurn(const std::string& raw, const Understanding* u, const Reply& r) {
+    bool changed = false;
+    if (r.concern) {
+        // The child's own words, for a grown-up; never sent to a model again.
+        std::u32string w = toU32(raw);
+        if (w.size() > 160) w.resize(160);
+        changed = profile_.remember({today_, "concern", toUtf8(w)});
+    } else if (u) {
+        for (Memory m : u->memories) {
+            m.day = today_;
+            changed = profile_.remember(m) || changed;
+        }
+    }
+    if (changed) save();
+}
+
 Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
     Reply r = answerTurn(raw, u);
-    if (!words(raw).empty()) {
+    rememberTurn(raw, u, r);
+    if (!words(raw).empty() && !r.concern) {  // a concern is not sent to a model again
         recent_.push_back({raw, r.say});
         while (recent_.size() > 4) recent_.pop_front();
     }
@@ -386,6 +403,23 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             return finish(react.empty() ? t(capFirst(a) + "? Здорово! ", capFirst(a) + "? Great! ") : react + " ");
         }
         case Step::Done:
+            // Free talk can update what the toy knows ("теперь я люблю красный").
+            if (u && u->intent != Intent::Chat) {
+                bool changed = false;
+                if (const Colour* c = findColour(u->colourId); c && profile_.colourId != c->id) {
+                    profile_.colourId = c->id;
+                    changed = true;
+                }
+                if (u->age && *u->age >= 1 && *u->age <= 14 && *u->age != profile_.age) {
+                    profile_.age = *u->age;
+                    changed = true;
+                }
+                if (!u->animal.empty() && u->animal != profile_.animal) {
+                    profile_.animal = u->animal;
+                    changed = true;
+                }
+                if (changed) save();
+            }
             if (!react.empty()) {  // free talk, answered by the LLM
                 const bool asks = react.back() == '?';
                 return reply(react, asks, {SceneKind::Caption, profile_.childName, 0, 0});

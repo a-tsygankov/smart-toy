@@ -172,6 +172,17 @@ std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion
     return result;
 }
 
+std::string cleanMemory(const std::string& text) {
+    // Same rules as a reply, any script (a Russian child's English toy name is
+    // fine), one sentence; questions are not facts.
+    if (text.find("http") != std::string::npos || text.find("www.") != std::string::npos) return "";
+    if (hasBlockedWord(text) || asksPersonalDetails(text)) return "";
+    const ScriptCount sc = countScripts(text);
+    std::string out = cleanReaction(text, sc.cyrillic >= sc.latin ? Lang::Ru : Lang::En, false, 1);
+    if (out.size() > 160 || toU32(out).size() > 120) return "";
+    return out;
+}
+
 std::string cleanFact(const std::string& text, size_t maxWords) {
     if (hasBlockedWord(text) || asksPersonalDetails(text)) return "";
     std::u32string u = toU32(text);

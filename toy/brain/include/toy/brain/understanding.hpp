@@ -63,6 +63,9 @@ struct Understanding {
     // The child said something a grown-up should hear about (hurt, scared,
     // someone being unkind). The toy answers gently and logs it.
     bool concern = false;
+    // New things worth remembering from this turn (day left empty; the
+    // scenario dates them). At most three, already safety-checked.
+    std::vector<Memory> memories;
     // Where this came from, for logs: "groq/openai/gpt-oss-20b".
     std::string source;
 };

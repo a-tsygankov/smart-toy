@@ -80,7 +80,18 @@ int main(int argc, char** argv) {
     brain::parseLang(opt.lang, lang);
     bridge::HalProfileStore profileStore(board.storage);
     if (opt.forgetProfile) profileStore.clear();
+    if (opt.showMemory) {
+        std::string text;
+        if (!profileStore.load(text)) {
+            std::printf("The toy does not know anyone yet (storage: %s).\n",
+                        opt.storageDir.empty() ? "memory" : opt.storageDir.c_str());
+            return 0;
+        }
+        std::printf("%s", sim::memoryReport(brain::ChildProfile::parse(text)).c_str());
+        return 0;
+    }
     brain::IntroductionScenario scenario(profileStore, lang);
+    scenario.setToday(sim::todayString());
     std::unique_ptr<sim::SherpaRecognizer> sherpa;
     if (withBrain && opt.stt != "typed") {
         const std::string dir = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr);
