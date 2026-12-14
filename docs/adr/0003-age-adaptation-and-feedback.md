@@ -1,6 +1,6 @@
 # ADR 0003 · Talking to the child's age, and learning from a grown-up's marks
 
-- **Status:** Accepted (December 14, 2026). The owner chose four age bands and a mark scope split by reason. Not built yet.
+- **Status:** Accepted (December 14, 2026). The owner chose five age bands (2, 3–4, 5–6, 7–8, 9–10+), a mark scope split by reason, and asked for both parts to be built. Not built yet.
 - **Deciders:** project owner
 - **Related:** [ADR 0001 HAL](0001-hardware-abstraction-layer.md) (all of this is brain-side of P01), [architecture handoff §10](../handoffs/architecture.md), [companion handoff](../handoffs/companion.md), [P05 parent app](../superpowers/plans/packages/05-parent.md), `toy/brain/src/llm.cpp`, `toy/brain/src/safety.cpp`, `toy/brain/src/companion.cpp`
 
@@ -29,10 +29,11 @@ There is also no way to mark a bad line: the toy's lines go to the log and the F
 
 ### Age bands
 
-A table of bands drives every layer below, so "what is right for a 5-year-old" lives in one place and is testable. Proposed default (four bands):
+A table of bands drives every layer below, so "what is right for a 5-year-old" lives in one place and is testable. Bands (the owner chose four, then added a fifth for two-year-olds):
 
 | Band | Speech | Topics | Jokes | Games |
 |---|---|---|---|---|
+| **2** "кроха" (owner added December 14) | 1 sentence, ≤ 5 words, names of things, sounds, repetition, no questions that need more than yes/no or one word | animals and their sounds, body parts, home, toys | silly mix-ups ("Кошка сказала «кря-кря»!") | number 1–3, "who says moo?" sound riddles, animal from its sound alone |
 | **3–4** "малыши" | 1 sentence, ≤ 8 words, everyday words, present tense, no irony | home, animals, colours, sounds, family | sound and silly-situation jokes ("Корова сказала «гав»!") | number 1–5, animal with 3 clues incl. the sound, simplest riddles only |
 | **5–6** | ≤ 2 sentences, ≤ 12 words each, simple "why/because" | + nature, seasons, simple how-things-work | simple Q&A jokes, no wordplay that needs reading | number 1–10, folk riddles, 2–3 clues |
 | **7–8** | ≤ 2–3 sentences, ≤ 15 words, new words explained in passing | + school-age facts, space, history in a sentence, mildly spooky (friendly ghosts) | wordplay and puns | number 1–20, harder riddles, 2 clues, word chains |
@@ -40,8 +41,8 @@ A table of bands drives every layer below, so "what is right for a 5-year-old" l
 
 Rules around the table:
 
-- **Unknown age** (before the introduction gets there, or the child would not say): use the youngest band's language. Being too simple for an older child costs less than being too hard or too scary for a young one.
-- **Ages outside 3–10** clamp to the nearest band (the profile accepts 1–14).
+- **Unknown age** (before the introduction gets there, or the child would not say): use the 3–4 band. Being too simple for an older child costs less than being too hard or too scary for a young one; the 2 band is too limited to guess.
+- **Ages outside 2–10** clamp to the nearest band (the profile accepts 1–14).
 - **Age goes stale.** Store `age_set=<day>` with the age and add a year after 12 months (or use a birthday once the parent app sets one). The toy can then say "Тебе ведь уже пять?" and let the child correct it.
 - **Grown-up override.** The parent app (and the simulator) can pin a band regardless of age: children differ, and a 6-year-old who is a second-language speaker may need the 3–4 language in that language. Overrides per language are a later refinement.
 - **Safety does not loosen with age.** The bands change style and difficulty only; the blocklist and personal-details checks stay the same for every band. A few words are *added* for young bands (see L3).
@@ -108,7 +109,7 @@ Build Part 1 option **B** and Part 2 **F1 + F2 + F3** with the simulator capture
 
 ## Questions for the owner
 
-1. **Bands:** *decided December 14, 2026:* four bands, 3–4, 5–6, 7–8 and 9–10+, as in the table.
+1. **Bands:** *decided December 14, 2026:* four bands, 3–4, 5–6, 7–8 and 9–10+, and then a fifth for two-year-olds: 2, 3–4, 5–6, 7–8, 9–10+.
 2. **Default scope of a mark:** *decided December 14, 2026:* split by reason. Rude, scary, not-funny and wrong-fact marks apply to every child in the family; too hard, too easy and wrong-for-age marks apply to that child only. The grown-up can still change the scope of a single note.
 3. **What to build first:** both parts together (recommended), or age adaptation first and marks later.
 
