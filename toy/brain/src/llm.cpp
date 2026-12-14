@@ -198,7 +198,7 @@ std::string systemPrompt() {
                "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
                "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
                "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false,"
-               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}]}\n"
+               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}],\"activity\":\"none\",\"correct\":null}\n"
                "Fields:\n"
                "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
                "confirm something; restart = wants to start getting to know each other again; switch_lang = asks the "
@@ -227,6 +227,17 @@ std::string systemPrompt() {
            "questions to the toy, and anything identifying or private: addresses, phone numbers, surnames, school or "
            "kindergarten names, health details. Usually the list is empty.\n"
            "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
+           "- activity (step done only, else \"none\"): joke = asks for a joke or something funny; riddle = asks "
+           "for a riddle; number = wants to guess a number; animal = wants to guess an animal; play = wants to play "
+           "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
+           "(game is given), answers and guesses are none: name an activity only if the child asks for a different "
+           "game, a joke, or to stop. With activity joke, the reaction IS the joke and nothing else: one short, gentle joke "
+           "for small children as a question and its funny answer, made up by you (not a famous one), no teasing or toilet humour, no question or offer after it.\n"
+           "- correct: only when game.kind is riddle or animal and the child tries an answer: true if it means the "
+           "same as game.answer (synonyms, diminutives, recognition slips, the other language all count), else "
+           "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
+           "empty and remember nothing about it. If the child talks about something else during a game, answer "
+           "briefly and kindly without asking anything; the toy repeats its game question itself. Never say game.answer in the reaction.\n"
            "- lang: the language the child spoke, or asked for with switch_lang: ru or en.\n"
            "- reaction: what the toy says back, in toy_language (or the requested language for switch_lang). One or "
            "two very short, warm, simple sentences a 4-year-old understands, at most 20 words in all. React to what "
@@ -276,9 +287,14 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
     }
     recent += "]";
 
+    std::string game;
+    if (!ctx.gameKind.empty())
+        game = ",\"game\":{\"kind\":" + json::quote(ctx.gameKind) + ",\"question\":" + json::quote(ctx.gameQuestion) +
+               ",\"answer\":" + json::quote(ctx.gameAnswer) + "}";
+
     return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"step\":" + json::quote(ctx.step) +
            ",\"toy_asked\":" + json::quote(ctx.question) + ",\"waiting_to_confirm\":" + json::quote(ctx.pending) +
-           ",\"known\":" + known + ",\"recent\":" + recent + ",\"child_said\":" + json::quote(utterance) + "}";
+           ",\"known\":" + known + ",\"recent\":" + recent + game + ",\"child_said\":" + json::quote(utterance) + "}";
 }
 
 std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
@@ -308,6 +324,21 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
         if (!isMemoryTopic(topic)) topic = "other";
         const std::string fact = safety::cleanMemory(item.getString("fact"));
         if (!fact.empty()) u.memories.push_back({"", topic, fact});
+    }
+
+    Activity act = Activity::None;
+    if (ctx.step == "done" && parseActivity(v.getString("activity"), act)) u.activity = act;
+    const json::Value& correct = v["correct"];
+    if (!ctx.gameKind.empty()) {
+        if (correct.isBool()) u.correct = correct.boolean();
+        else if (correct.isString() && (lower(correct.str()) == "true" || lower(correct.str()) == "false"))
+            u.correct = lower(correct.str()) == "true";
+    }
+    // A guess in a game is not a new favourite animal.
+    if (ctx.gameKind == "riddle" || ctx.gameKind == "animal" || ctx.gameKind == "number") {
+        u.animal.clear();
+        u.colourId.clear();
+        u.age.reset();
     }
 
     // The reaction is said in the toy's language, or the one asked for.

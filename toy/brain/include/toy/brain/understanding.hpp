@@ -32,6 +32,11 @@ enum class Intent : uint8_t {
 const char* toString(Intent i);
 bool parseIntent(const std::string& s, Intent& out);
 
+// What the child asks the toy to do after the introduction (companion.hpp).
+enum class Activity : uint8_t { None, Joke, Play, Riddle, Number, Animal, Stop };
+const char* toString(Activity a);
+bool parseActivity(const std::string& s, Activity& out);
+
 // One line of recent conversation (kept in memory only, never stored).
 struct Exchange {
     std::string child;
@@ -46,6 +51,10 @@ struct DialogueContext {
     Lang lang = Lang::Ru;
     ChildProfile profile;      // what is known so far
     std::vector<Exchange> recent;  // last few exchanges, oldest first
+    // A game in progress (companion.hpp): "riddle", "number", "animal" or "".
+    std::string gameKind;
+    std::string gameQuestion;  // what the toy asked
+    std::string gameAnswer;    // expected answer, for judging (never said early)
 };
 
 struct Understanding {
@@ -63,6 +72,10 @@ struct Understanding {
     // The child said something a grown-up should hear about (hurt, scared,
     // someone being unkind). The toy answers gently and logs it.
     bool concern = false;
+    // After the introduction: a joke, a game, or stop the game.
+    Activity activity = Activity::None;
+    // During a game: whether the child's answer is right (nullopt: not an answer).
+    std::optional<bool> correct;
     // New things worth remembering from this turn (day left empty; the
     // scenario dates them). At most three, already safety-checked.
     std::vector<Memory> memories;

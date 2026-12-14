@@ -187,7 +187,8 @@ void testScenarioRussian() {
 
     r = s.answer("кошка");
     CHECK(s.step() == Step::Done);
-    CHECK(!r.expectAnswer);
+    CHECK(r.expectAnswer);  // offers a joke or a game
+    CHECK(contains(r.say, "загадки"));
     CHECK(s.profile().introduced);
     CHECK(contains(r.say, "тебе 4 года"));
 
