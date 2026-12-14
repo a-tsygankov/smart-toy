@@ -70,3 +70,13 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Plan.** [P09](superpowers/plans/packages/09-simulator.md) added to the master plan. Architecture handoff revision 4 adds §10 on software layers and the simulator.
 - **Pending.** Windows build confirmed on the owner's PC; P01 client and mock brain; simulator latency baseline for squeeze-to-eyes and stop-to-silence.
 
+## December 14, 2026 · Russian and English speech engines
+
+- **Question.** Which compact offline STT, TTS and wake-word engines handle both Russian and English on the simulator (Windows/Linux), the ESP32-S3 and Arm Linux boards?
+- **Method.** Model cards, release notes and sherpa-onnx pages only; no new measurements. Published in [speech engines RU/EN](research/speech-engines-ru-en.md).
+- **Findings.**
+  - New since the November software research: GigaAM v3 (Russian, MIT), T-one (Russian streaming, Apache-2.0), Parakeet TDT 0.6B v3 (25 languages incl. RU and EN, CC-BY-4.0), a streaming Zipformer Vosk RU model, Supertonic 3 (31 languages, OpenRAIL-M), Kokoro-ru and Silero v5 (Russian only).
+  - Moonshine, Oído, Pocket TTS, tiny-voca and Picovoice Cheetah have no Russian.
+  - On the ESP32-S3 only the wake word is available in Russian (ESP-SR WakeNet10 `wn10_ru_privetesp`, or a custom microWakeWord model). ESP-SR MultiNet commands are Chinese/English only.
+- **Provisional decision.** Use sherpa-onnx as the single speech runtime behind the brain's `Stt`/`Tts` interfaces on the simulator, the house and any Arm board. The ESP32 stays a thin client for speech.
+- **Pending.** WER and latency of Parakeet v3, GigaAM v3, T-one and Vosk streaming RU on toy-distance recordings in the simulator; a blind listening test of Supertonic 3, Kokoro, Piper, Vosk-TTS and Silero v5; Silero v5 and Kitten TTS licence terms; Oído weight licence at the pinned commit.

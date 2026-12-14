@@ -83,6 +83,8 @@ Additions:
 | Voice | Piper or Silero Russian/English voices. Licensing is in the [software research](../research/software.md). | Piper |
 | Memory | SQLite household store per P02 (provenance, corrections, deletion ledger). A vector index is optional later. | Same schema if promoted |
 
+**Speech engines (update, December 14, 2026).** The [RU/EN speech engine comparison](../research/speech-engines-ru-en.md) recommends sherpa-onnx as the one speech runtime for the simulator, the house and any Arm board. Candidates for the house: Parakeet TDT 0.6B v3 (RU+EN in one model) or GigaAM v3 (Russian, MIT) for recognition; Supertonic 3, Kokoro, Piper or Silero v5 for the voice, chosen by a blind listening test. On a Pi-class board inside the toy: streaming Zipformer or T-one for Russian and Moonshine for English. The ESP32-S3 cannot run Russian speech; it keeps VAD, an optional Russian wake word (ESP-SR WakeNet10 or microWakeWord) and cached clips. Nothing here is measured yet.
+
 **Rejected:**
 - **DigitalOcean VPS:** 2–4 s of network plus CPU-inference latency, high recurring cost for GPU instances, and child audio leaving the house.
 - **Raspberry Pi Zero 2 W:** about 40 s per turn with 512 MB RAM, and severe thermal throttling.
