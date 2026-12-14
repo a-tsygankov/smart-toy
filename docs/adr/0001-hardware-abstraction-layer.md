@@ -1,6 +1,6 @@
 # ADR 0001 · Hardware abstraction layer for the toy
 
-- **Status:** Proposed (December 14, 2026). Becomes Accepted when the owner picks an option.
+- **Status:** Accepted (December 14, 2026). The owner chose option D.
 - **Deciders:** project owner
 - **Related:** [architecture handoff](../handoffs/architecture.md), [P01 contracts](../superpowers/plans/packages/01-contracts.md), [P04 device](../superpowers/plans/packages/04-device.md), [Arm and STM32 options](../research/arm-and-stm32-board-options.md), [phone-class Arm](../research/phone-class-arm-boards.md), [budget Zero-size Linux](../research/budget-zero-size-linux-boards.md), [on-device voice bench](../../bench/voice-eval/README.md)
 
@@ -62,7 +62,7 @@ Write the toy logic once in JavaScript/TypeScript (Moddable SDK / XS, which targ
 - **−** GC pauses and interpreter overhead on the audio and stop paths; the drivers are still native, so the HAL still has to be written.
 - **−** Smaller ecosystem; debugging spans two runtimes on two platforms. A bet on a toolchain rather than a boundary.
 
-### D. Layered: native reflex core over a HAL, behaviour behind the P01 protocol (recommended)
+### D. Layered: native reflex core over a HAL, behaviour behind the P01 protocol (chosen)
 
 Combine A and B, cutting at the two places that already exist in the plan:
 
@@ -111,7 +111,7 @@ How the topologies map:
 | Up-front effort | Medium | Low–medium | High, uncertain | Medium |
 | Risk | Low | Safety regressions | Toolchain and memory | Low |
 
-## Decision (proposed)
+## Decision
 
 Adopt **option D**.
 
