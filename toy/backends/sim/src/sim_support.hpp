@@ -1,0 +1,123 @@
+// Options, event scripts, audio sources/sinks and screenshots shared by the
+// windowed and headless simulator. No SDL here.
+#pragma once
+
+#include <cstdint>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "sim_board.hpp"
+#include "toy/hal/hal.hpp"
+
+namespace toy::sim {
+
+// ---------------------------------------------------------------- options
+enum class MicMode { Device, Tone, Wav, Silence };
+
+struct Options {
+    hal::DisplayInfo display{240, 240, hal::DisplayShape::Round};
+    int scale = 2;
+    uint32_t sampleRate = 16000;
+    bool headless = false;
+    uint64_t durationMs = 0;  // 0: until quit (headless defaults to script end + 1 s)
+    MicMode mic = MicMode::Device;
+    std::string micWav;
+    float toneHz = 440.0f;
+    std::string speakerWav;  // record everything the speaker plays
+    std::string script;
+    std::string screenshot;  // headless: PNG of the last frame
+    std::string storageDir = ".toy-sim";
+    std::string cameraJpeg;
+    bool muteAudioOut = false;  // windowed: do not open the PC speaker
+    bool printStatus = false;
+};
+
+// Parses argv. On error or --help, prints to stderr/stdout and returns nullopt
+// with exitCode set.
+std::optional<Options> parseOptions(int argc, char** argv, int& exitCode);
+void printUsage(const char* prog);
+
+struct Preset {
+    const char* name;
+    hal::DisplayInfo display;
+    const char* description;
+};
+const std::vector<Preset>& presets();
+
+// ----------------------------------------------------------------- script
+// Lines: "<ms> <command> [arg]". '#' starts a comment. Times are absolute
+// milliseconds from start. Commands: squeeze_down, squeeze_up,
+// squeeze <hold_ms>, stop, mute_on, mute_off, shutter_close, shutter_open,
+// battery <pct>, temp <celsius>, charging <0|1>, shape <round|rect>,
+// resize <WxH>, screenshot <file.png>, quit.
+struct ScriptEvent {
+    uint64_t atMs;
+    std::string command;
+    std::string arg;
+};
+
+class Script {
+public:
+    bool load(const std::string& path, std::string& error);
+    // Returns events due at or before now, in order.
+    std::vector<ScriptEvent> due(uint64_t nowMs);
+    uint64_t lastMs() const { return events_.empty() ? 0 : events_.back().atMs; }
+    bool empty() const { return events_.empty(); }
+
+private:
+    std::vector<ScriptEvent> events_;
+    size_t next_ = 0;
+};
+
+// Applies one scripted or interactive command to the board. Returns false for
+// "quit". Unknown commands set error.
+bool applyCommand(SimBoard& sim, const std::string& command, const std::string& arg, std::string& error);
+
+// ---------------------------------------------------------- audio helpers
+bool readWav(const std::string& path, uint32_t wantRate, std::vector<int16_t>& out, std::string& error);
+
+class WavWriter {
+public:
+    bool open(const std::string& path, uint32_t rate);
+    void write(const int16_t* s, size_t n);
+    void close();
+    ~WavWriter() { close(); }
+    uint64_t samples() const { return samples_; }
+
+private:
+    std::ofstream f_;
+    uint32_t rate_ = 16000;
+    uint64_t samples_ = 0;
+};
+
+// Produces microphone samples for Tone / Wav / Silence modes, paced by time.
+class MicSource {
+public:
+    MicSource(MicMode mode, uint32_t rate, float toneHz, std::vector<int16_t> wav = {});
+    // Feeds the samples for elapsedMs into the mic (only while it is started).
+    void pump(SimMic& mic, uint64_t nowMs);
+
+private:
+    MicMode mode_;
+    uint32_t rate_;
+    float toneHz_;
+    std::vector<int16_t> wav_;
+    uint64_t lastMs_ = 0;
+    uint64_t lastStart_ = 0;
+    double phase_ = 0;
+    size_t wavPos_ = 0;
+    double carry_ = 0;
+};
+
+// ------------------------------------------------------------ screenshots
+// Writes the frame as PNG, with pixels outside a round panel shown dark grey.
+bool writePng(const std::string& path, const std::vector<uint16_t>& rgb565, int w, int h, hal::DisplayShape shape,
+              uint8_t brightness);
+
+// True if (x, y) is a lit pixel on a panel of this shape.
+bool insidePanel(int x, int y, int w, int h, hal::DisplayShape shape);
+
+}  // namespace toy::sim

@@ -1,0 +1,274 @@
+#include "toy/core/toy_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+namespace toy::core {
+
+const char* toString(Mode m) {
+    switch (m) {
+        case Mode::Idle: return "idle";
+        case Mode::Listening: return "listening";
+        case Mode::Speaking: return "speaking";
+        case Mode::Resting: return "resting";
+    }
+    return "?";
+}
+
+namespace {
+constexpr const char* kTurnsKey = "core.turns";
+constexpr float kEarRest = 45.0f;
+constexpr float kEarPerk = 120.0f;
+constexpr uint32_t kBlinkMs = 140;
+constexpr uint32_t kMutedFlashMs = 1200;
+}  // namespace
+
+ToyCore::ToyCore(hal::Board& board, CoreConfig config) : b_(board), cfg_(config) {}
+
+uint32_t ToyCore::msToSamples(uint32_t ms) const {
+    return static_cast<uint32_t>(static_cast<uint64_t>(ms) * sampleRate_ / 1000);
+}
+
+void ToyCore::begin() {
+    const uint64_t now = b_.clock.nowMs();
+    sampleRate_ = b_.mic.format().sampleRate;
+    std::vector<uint8_t> raw;
+    if (b_.storage.get(kTurnsKey, raw) && raw.size() == 4) {
+        status_.turns = raw[0] | (raw[1] << 8) | (raw[2] << 16) | (static_cast<uint32_t>(raw[3]) << 24);
+    }
+    b_.speaker.setVolume(cfg_.volumePercent);
+    b_.eyes.setBrightness(100);
+    setMotor(kEarRest);
+    lastActivityMs_ = now;
+    nextBlinkMs_ = now + 2500;
+    begun_ = true;
+    drawEyes(now);
+}
+
+void ToyCore::tick() {
+    if (!begun_) begin();
+    const uint64_t now = b_.clock.nowMs();
+
+    hal::InputEvent ev{};
+    while (b_.inputs.poll(ev)) handleInput(ev, now);
+
+    updatePower(now);
+    if (status_.mode == Mode::Listening) pumpMic(now);
+    if (status_.mode == Mode::Speaking) pumpSpeaker(now);
+
+    if (status_.mode == Mode::Idle && !status_.dimmed && now - lastActivityMs_ >= cfg_.dimAfterMs) {
+        status_.dimmed = true;
+        b_.eyes.setBrightness(cfg_.dimPercent);
+    }
+
+    updateEar(now);
+    if (now - lastFrameMs_ >= cfg_.frameIntervalMs) drawEyes(now);
+}
+
+void ToyCore::wake(uint64_t now) {
+    lastActivityMs_ = now;
+    if (status_.dimmed && status_.mode != Mode::Resting) {
+        status_.dimmed = false;
+        b_.eyes.setBrightness(100);
+    }
+}
+
+void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
+    wake(now);
+    switch (ev.kind) {
+        case hal::InputKind::StopPressed:
+            silenceAll();
+            b_.motor.disable();
+            status_.motorEnabled = false;
+            status_.mode = status_.mode == Mode::Resting ? Mode::Resting : Mode::Idle;
+            break;
+        case hal::InputKind::MuteOn:
+            status_.muted = true;
+            if (status_.mode == Mode::Listening) {
+                // Drop what was captured: the child asked for the mic off.
+                b_.mic.stop();
+                capture_.clear();
+                status_.capturedSamples = 0;
+                status_.mode = Mode::Idle;
+            }
+            break;
+        case hal::InputKind::MuteOff: status_.muted = false; break;
+        case hal::InputKind::ShutterClosed: status_.shutterClosed = true; break;
+        case hal::InputKind::ShutterOpen: status_.shutterClosed = false; break;
+        case hal::InputKind::SqueezeDown:
+            if (status_.mode == Mode::Resting) break;
+            if (status_.muted) {
+                mutedFlashUntilMs_ = now + kMutedFlashMs;
+                if (status_.mode == Mode::Speaking) {
+                    silenceAll();
+                    status_.mode = Mode::Idle;
+                }
+                break;
+            }
+            if (status_.mode == Mode::Speaking) silenceAll();  // a squeeze interrupts the toy
+            startListening(now);
+            break;
+        case hal::InputKind::SqueezeUp:
+            if (status_.mode == Mode::Listening) finishListening(now);
+            break;
+    }
+}
+
+void ToyCore::startListening(uint64_t now) {
+    capture_.clear();
+    capture_.reserve(msToSamples(cfg_.maxCaptureMs));
+    status_.capturedSamples = 0;
+    if (!b_.mic.start()) {
+        status_.mode = Mode::Idle;
+        return;
+    }
+    status_.mode = Mode::Listening;
+    (void)now;
+}
+
+void ToyCore::pumpMic(uint64_t now) {
+    if (collectMic()) finishListening(now);
+}
+
+bool ToyCore::collectMic() {
+    const size_t limit = msToSamples(cfg_.maxCaptureMs);
+    int16_t chunk[512];
+    while (capture_.size() < limit) {
+        const size_t want = std::min(sizeof(chunk) / sizeof(chunk[0]), limit - capture_.size());
+        const size_t got = b_.mic.read(chunk, want);
+        if (got == 0) break;
+        capture_.insert(capture_.end(), chunk, chunk + got);
+    }
+    status_.capturedSamples = static_cast<uint32_t>(capture_.size());
+    return capture_.size() >= limit;
+}
+
+void ToyCore::finishListening(uint64_t now) {
+    collectMic();  // collect the tail
+    b_.mic.stop();
+    status_.capturedSamples = static_cast<uint32_t>(capture_.size());
+    if (capture_.size() < msToSamples(cfg_.minCaptureMs)) {
+        capture_.clear();
+        status_.mode = Mode::Idle;
+        return;
+    }
+    ++status_.turns;
+    const uint32_t t = status_.turns;
+    b_.storage.put(kTurnsKey, {static_cast<uint8_t>(t), static_cast<uint8_t>(t >> 8), static_cast<uint8_t>(t >> 16),
+                               static_cast<uint8_t>(t >> 24)});
+    // P01 client goes here: turn.begin / PCM frames / turn.end to the brain.
+    // Until then, parrot the turn back so the audio path can be heard.
+    startSpeaking(now);
+}
+
+void ToyCore::startSpeaking(uint64_t now) {
+    playPos_ = 0;
+    speechLevel_ = 0.0f;
+    if (!b_.speaker.start()) {
+        status_.mode = Mode::Idle;
+        return;
+    }
+    status_.mode = Mode::Speaking;
+    pumpSpeaker(now);
+}
+
+void ToyCore::pumpSpeaker(uint64_t now) {
+    if (playPos_ < capture_.size()) {
+        const size_t accepted = b_.speaker.write(capture_.data() + playPos_, capture_.size() - playPos_);
+        playPos_ += accepted;
+    }
+    // Loudness of what is being heard now, for the talking eyes.
+    const size_t heardPos = playPos_ > b_.speaker.pending() ? playPos_ - b_.speaker.pending() : 0;
+    const size_t win = std::min<size_t>(sampleRate_ / 50, capture_.size());
+    if (win > 0 && heardPos < capture_.size()) {
+        const size_t start = heardPos >= win ? heardPos - win : 0;
+        int32_t peak = 0;
+        for (size_t i = start; i < heardPos; ++i) peak = std::max<int32_t>(peak, std::abs(capture_[i]));
+        speechLevel_ = std::min(1.0f, peak / 12000.0f);
+    }
+    if (playPos_ >= capture_.size() && b_.speaker.pending() == 0) {
+        b_.speaker.stop();
+        status_.mode = Mode::Idle;
+        speechLevel_ = 0.0f;
+        lastActivityMs_ = now;
+    }
+}
+
+void ToyCore::silenceAll() {
+    b_.mic.stop();
+    b_.speaker.stop();
+    capture_.clear();
+    playPos_ = 0;
+    speechLevel_ = 0.0f;
+}
+
+void ToyCore::updatePower(uint64_t now) {
+    const hal::PowerStatus p = b_.power.status();
+    const bool hot = p.temperatureC >= cfg_.hotEnterC;
+    const bool flat = p.batteryPercent <= cfg_.lowBatteryPercent && !p.charging;
+    if (status_.mode != Mode::Resting && (hot || flat)) {
+        silenceAll();
+        status_.mode = Mode::Resting;
+        status_.dimmed = true;
+        b_.eyes.setBrightness(cfg_.dimPercent);
+    } else if (status_.mode == Mode::Resting && p.temperatureC < cfg_.hotExitC &&
+               (p.batteryPercent > cfg_.lowBatteryPercent || p.charging)) {
+        status_.mode = Mode::Idle;
+        status_.dimmed = false;
+        b_.eyes.setBrightness(100);
+        lastActivityMs_ = now;
+    }
+}
+
+void ToyCore::setMotor(float degrees) {
+    status_.earDegrees = degrees;
+    status_.motorEnabled = true;
+    b_.motor.setPosition(degrees);
+}
+
+void ToyCore::updateEar(uint64_t now) {
+    if (!status_.motorEnabled && status_.mode == Mode::Idle) return;  // stay limp after stop
+    float target = kEarRest;
+    if (status_.mode == Mode::Listening) target = kEarPerk;
+    if (status_.mode == Mode::Speaking) target = 90.0f + 25.0f * std::sin(static_cast<float>(now % 100000) / 160.0f);
+    if (status_.mode == Mode::Resting) target = 10.0f;
+    if (std::fabs(target - status_.earDegrees) >= 1.0f) setMotor(target);
+}
+
+void ToyCore::drawEyes(uint64_t now) {
+    lastFrameMs_ = now;
+    EyePose pose;
+    if (status_.mode == Mode::Resting) {
+        pose.expression = b_.power.status().temperatureC >= cfg_.hotExitC ? Expression::Hot : Expression::Sleepy;
+    } else if (now < mutedFlashUntilMs_) {
+        pose.expression = Expression::Muted;
+    } else if (status_.mode == Mode::Listening) {
+        pose.expression = Expression::Listening;
+    } else if (status_.mode == Mode::Speaking) {
+        pose.expression = Expression::Talking;
+        pose.level = speechLevel_;
+    } else if (status_.dimmed) {
+        pose.expression = Expression::Sleepy;
+    }
+
+    // Idle blinking and a slow glance.
+    if (status_.mode == Mode::Idle) {
+        if (now >= nextBlinkMs_) {
+            const uint64_t into = now - nextBlinkMs_;
+            if (into < kBlinkMs) {
+                pose.blink = 1.0f - std::fabs(2.0f * into / kBlinkMs - 1.0f);
+            } else {
+                nextBlinkMs_ = now + 2500 + (now * 7919) % 3000;
+            }
+        }
+        pose.lookX = 0.5f * std::sin(static_cast<float>(now % 600000) / 2300.0f);
+    }
+
+    status_.expression = pose.expression;
+    renderer_.render(frame_, b_.eyes.info(), pose);
+    b_.eyes.present(frame_.data(), frame_.size());
+    ++status_.framesDrawn;
+}
+
+}  // namespace toy::core
