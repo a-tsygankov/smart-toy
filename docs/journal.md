@@ -186,6 +186,12 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 - **Tested** here: the script parses in PowerShell 7.4, and reading and writing `setup-secrets.local.ps1` lines keeps their `$env:` style and placeholders. Not yet run on Windows against the real accounts.
 - **First run on the owner's PC** stopped at the Cloudflare sign-in: Node.js 23.7 has no zstd in `node:zlib`, which wrangler's undici needs (wrangler 4 asks for Node 22.19+). The script now checks Node first and offers to install the current LTS with winget; `web/package.json` states `engines.node >=22.19.0`.
 
+## December 15, 2026 · a language switch on the online simulator
+
+- **Asked.** A visible way to switch the online simulator to English.
+- **Built.** RU and EN buttons next to Start over. They ask the toy the way a child would ("speak English", "говори по-русски"), so the brain answers, keeps the current question and saves the language in that reviewer's profile; the active button follows the toy's language, also when it switches because the child spoke the other language. `?lang=en` still picks English for a brand-new toy.
+- **Tested** with `wrangler dev` and Playwright: EN switched the toy ("Okay, I'll speak English. What's your name?"), it greeted in English after a reload, and RU switched back.
+
 ## December 14, 2026 · reviewer comments carry context, and a daily session analyses them
 
 - **Asked.** A separate session that checks the online simulator every day, downloads new reviewer comments with the state, picture, log and the questionable worker or LLM request and response, analyses them, and writes readable reports that confirm or reject each problem, explain its likely cause and list ways to fix it.
