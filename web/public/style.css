@@ -18,7 +18,7 @@ button.big { padding:14px; font-size:17px; background:var(--accent); color:#fff;
 button.big.on { background:#d6455b; }
 button.active { background:#ffe7c2; }
 form#typed { display:flex; gap:8px; }
-input, select { font:inherit; padding:7px 9px; border-radius:8px; border:1px solid var(--line); background:#fff; }
+input, select, textarea { font:inherit; padding:7px 9px; border-radius:8px; border:1px solid var(--line); background:#fff; }
 #words { flex:1; min-width:0; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .panel h2 { font-size:15px; margin:16px 0 8px; } .panel h2:first-child { margin-top:0; }
@@ -48,3 +48,4 @@ body.login button { background:var(--accent); color:#fff; border:none; padding:1
 .seg button { border-radius:0; }
 .seg button:first-child { border-radius:8px 0 0 8px; }
 .seg button:last-child { border-radius:0 8px 8px 0; border-left:none; }
+.panel > .row { margin-top:8px; }

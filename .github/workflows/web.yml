@@ -9,6 +9,7 @@ name: web
 #   SIM_PASSCODE           the reviewers' sign-in passcode
 #   GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY   optional extra LLM providers
 #                          (Workers AI works through the binding with no key)
+#   FEEDBACK_EXPORT_TOKEN  optional: bearer token for GET /api/comments/export
 
 on:
   push:
@@ -84,7 +85,7 @@ jobs:
         id: deploy
         working-directory: web
         run: |
-          npx wrangler deploy | tee deploy.log
+          npx wrangler deploy --var BUILD_SHA:${GITHUB_SHA} | tee deploy.log
           url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "### Simulator: $url" >> "$GITHUB_STEP_SUMMARY"
@@ -95,8 +96,9 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          FEEDBACK_EXPORT_TOKEN: ${{ secrets.FEEDBACK_EXPORT_TOKEN }}
         run: |
-          for name in SIM_PASSCODE GROQ_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY; do
+          for name in SIM_PASSCODE GROQ_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY FEEDBACK_EXPORT_TOKEN; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s' "$value" | npx wrangler secret put "$name" > /dev/null
