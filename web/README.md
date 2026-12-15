@@ -17,6 +17,7 @@ web/
 - **Each reviewer has their own toy.** The brain's storage blobs (`brain.profile` with memories, `brain.voice`, `brain.feedback` with marks) are saved in D1 under the reviewer's identity and loaded before the toy starts, so the same name on another device meets the same toy. Audio is never stored.
 - **Keys stay on the server.** The brain's `HttpClient` calls `/api/llm?url=<provider URL>`; the Worker checks the host, adds the key and caps calls per reviewer per day (`LLM_CALLS_PER_DAY`). Workers AI is answered from the `AI` binding (no key); Groq, Gemini and OpenRouter are used when their keys are set as Worker secrets.
 - **Speech.** Hold to talk uses the browser's speech recognition (Chrome and Edge send audio to Google, Safari to Apple; Firefox has none), or type. The toy's lines are spoken by the browser's voice (pitch raised a little); the mouth follows a babble track of the same line, which can also be heard instead ("Toy babble").
+- **Language.** The toy starts in Russian (`?lang=en` for English on a new toy). The RU/EN buttons, or saying "speak English" / "по-русски", switch it; the choice is saved in that reviewer's profile.
 - **Marks.** "Mark" on the toy's latest line saves an ADR 0003 mark in the reviewer's `brain.feedback`; the panel lists every reviewer's marks.
 - **Sign-in.** A name and the shared passcode (`SIM_PASSCODE` secret) give a signed 30-day cookie; the name is the key of that reviewer's memory. With Cloudflare Access in front of the Worker, set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` and the Access email is used instead.
 
