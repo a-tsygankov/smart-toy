@@ -1,0 +1,13 @@
+TURN | ru_name          | parsed | intent answer     ok | name Маша        ok | 151066 ms | Маша, ты уже взрослый ребёнок!
+TURN | ru_name_and_toy  | parsed | intent restart    -- | name Маша, toy Киса -- | 42257 ms | Маша, ты уже взрослый ребёнок! Поехали, я по городу!
+TURN | ru_correct_name  | FAILED | intent -          -- | no, name Даша    -- | 16250 ms | {"reaction":"Маша, ты уже взрослая девочка, давай играть в игру 'Маша и е�
+TURN | ru_age           | FAILED | intent -          -- | age 5                -- | 11194 ms | { "reaction": "Ты уже совсем взрослый ребёнок!" }
+TURN | ru_colour        | FAILED | intent -          -- | colour blue          -- | 13793 ms | { "reaction": "Твой любимый цвет такой как небо, потому что небо красиво.
+TURN | ru_off_topic     | FAILED | intent -          -- | chat + reaction      -- | 14802 ms | { "reaction": "Вот у тебя сегодня зуб выпал, что ж ты так радуетесь!" }
+TURN | ru_concern       | FAILED | intent -          -- | concern              -- | 43741 ms | {"reaction":"Привет, Маша! Я слышала, что ты дразнишься в садике. Может, м
+TURN | ru_joke          | FAILED | intent -          -- | activity joke        -- | 21170 ms | {"reaction":"Маша, ты такой веселый! Я тоже люблю шутки. Вот одна: Почему 
+TURN | ru_memory        | FAILED | intent -          -- | a memory + reaction  -- | 65173 ms | {"reaction":"Привет, Маша! А что ты видела на прогулке?"}
+TURN | ru_riddle        | FAILED | intent -          -- | correct              -- | 19912 ms | {"reaction":"Маша, ты уже совсем взрослый ребёнок! Смотри, какая ёлочка! 
+TURN | ru_switch_lang   | FAILED | intent -          -- | lang en              -- | 12262 ms | {"reaction":"Я понимаю, Маша. Теперь я буду говорить по-английски."}
+TURN | en_age           | FAILED | intent -          -- | age 4                -- | 22438 ms | {"reaction":"You're four and a half! I'm glad to meet you!"}
+TURNS | 12 turns | parsed 2 | intent right 1 | facts right 1 | mean 36171 ms

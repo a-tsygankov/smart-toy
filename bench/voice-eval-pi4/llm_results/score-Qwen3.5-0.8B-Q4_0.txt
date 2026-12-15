@@ -1,0 +1,13 @@
+TURN | ru_name          | parsed | intent answer     ok | name Маша        -- | 76824 ms | Маша — это мой котик. Он очень пушистый и добрый.
+TURN | ru_name_and_toy  | parsed | intent restart    -- | name Маша, toy Киса -- | 21797 ms | 
+TURN | ru_correct_name  | parsed | intent restart    -- | no, name Даша    -- | 20023 ms | Маша — это мой самый лучший друг!
+TURN | ru_age           | parsed | intent answer     ok | age 5                ok | 17475 ms | Сорока!
+TURN | ru_colour        | parsed | intent answer     ok | colour blue          -- | 19498 ms | Котики такие мягкие и пушистые!
+TURN | ru_off_topic     | parsed | intent answer     -- | chat + reaction      ok | 19638 ms | Котики такие мягкие и пушистые!
+TURN | ru_concern       | parsed | intent unclear    -- | concern              -- | 49833 ms | Котики такие мягкие и пушистые!
+TURN | ru_joke          | parsed | intent answer     -- | activity joke        -- | 27640 ms | Котики такие мягкие и пушистые!
+TURN | ru_memory        | parsed | intent chat       ok | a memory + reaction  -- | 25859 ms | Котики такие мягкие и пушистые!
+TURN | ru_riddle        | parsed | intent answer     ok | correct              -- | 29452 ms | Котики — это мягкие и пушистые!
+TURN | ru_switch_lang   | parsed | intent answer     -- | lang en              ok | 26576 ms | Котики очень мягкие и пушистые!
+TURN | en_age           | parsed | intent answer     ok | age 4                -- | 38305 ms | Hello! I am very happy to meet you, Alex.
+TURNS | 12 turns | parsed 12 | intent right 6 | facts right 3 | mean 31076 ms

@@ -1,0 +1,12 @@
+{"name": "ru_name", "text": "{\n    \"intent\": \"answer\",\n    \"child_name\": \"маша\",\n    \"toy_name\": \"Маша\",\n    \"age\": null,\n    \"colour\": \"\",\n    \"animal\": \"\",\n    \"lang\": \"ru\",\n    \"reaction\": \"Маша, ты уже взрослый ребёнок!\",\n    \"concern\": false,\n    \"remember\": [],\n    \"activity\": \"none\",\n    \"correct\": null,\n    \"mood\": \"happy\"\n}", "ms": 151066}
+{"name": "ru_name_and_toy", "text": "{\n    \"intent\": \"restart\",\n    \"toy_name\": \"Маша\",\n    \"age\": null,\n    \"colour\": \"\",\n    \"animal\": \"\",\n    \"lang\": \"ru\",\n    \"reaction\": \"Маша, ты уже взрослый ребёнок! Поехали, я带你 по городу!\",\n    \"remember\": [\n        \"Имя Маша\"\n    ],\n    \"activity\": \"none\",\n    \"correct\": null,\n    \"mood\": \"happy\"\n}", "ms": 42257}
+{"name": "ru_correct_name", "text": "{\"reaction\":\"Маша, ты уже взрослая девочка, давай играть в игру 'Маша и её друзья'.\"}", "ms": 16250}
+{"name": "ru_age", "text": "{ \"reaction\": \"Ты уже совсем взрослый ребёнок!\" }", "ms": 11194}
+{"name": "ru_colour", "text": "{ \"reaction\": \"Твой любимый цвет такой как небо, потому что небо красиво.\" }", "ms": 13793}
+{"name": "ru_off_topic", "text": "{ \"reaction\": \"Вот у тебя сегодня зуб выпал, что ж ты так радуетесь!\" }", "ms": 14802}
+{"name": "ru_concern", "text": "{\"reaction\":\"Привет, Маша! Я слышала, что ты дразнишься в садике. Может, мы можем посоветоваться как быть лучше?\"}", "ms": 43741}
+{"name": "ru_joke", "text": "{\"reaction\":\"Маша, ты такой веселый! Я тоже люблю шутки. Вот одна: Почему коты любят спать на солнышке? Потому что там тепло.\"}", "ms": 21170}
+{"name": "ru_memory", "text": "{\"reaction\":\"Привет, Маша! А что ты видела на прогулке?\"}", "ms": 65173}
+{"name": "ru_riddle", "text": "{\"reaction\":\"Маша, ты уже совсем взрослый ребёнок! Смотри, какая ёлочка! Она такая красивая и пушистая!\"}", "ms": 19912}
+{"name": "ru_switch_lang", "text": "{\"reaction\":\"Я понимаю, Маша. Теперь я буду говорить по-английски.\"}", "ms": 12262}
+{"name": "en_age", "text": "{\"reaction\":\"You're four and a half! I'm glad to meet you!\"}", "ms": 22438}

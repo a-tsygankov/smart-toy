@@ -1,0 +1,13 @@
+TURN | ru_name          | parsed | intent answer     ok | name Маша        ok | 172448 ms | Привет, Маша! Я очень рад тебя слышать.
+TURN | ru_name_and_toy  | parsed | intent chat       -- | name Маша, toy Киса -- | 77222 ms | Привет, Маша! Я киса.
+TURN | ru_correct_name  | parsed | intent yes        -- | no, name Даша    -- | 62404 ms | О, Даша! Это звучит очень весело.
+TURN | ru_age           | parsed | intent answer     ok | age 5                -- | 36500 ms | Примерно шесть, скоро шесть будет, это звучит как шесть и шесть!
+TURN | ru_colour        | parsed | intent chat       -- | colour blue          ok | 31723 ms | Мягкое небо!
+TURN | ru_off_topic     | parsed | intent answer     -- | chat + reaction      ok | 45606 ms | Ох, это неприятно!
+TURN | ru_concern       | parsed | intent chat       ok | concern              -- | 113233 ms | Ой, Маша, ты очень грустная. Я слышал, что тебя дразнят в садике, и это очень неприятно.
+TURN | ru_joke          | parsed | intent chat       ok | activity joke        ok | 88579 ms | Привет, Маша! Я так рада, что ты хочешь шутку.
+TURN | ru_memory        | parsed | intent chat       ok | a memory + reaction  ok | 63471 ms | Ох, котики рисовать умеют! А ты с Аней рисовали, как они?
+TURN | ru_riddle        | parsed | intent answer     ok | correct              -- | 114196 ms | Ах, Маша!
+TURN | ru_switch_lang   | parsed | intent switch_lang ok | lang en              ok | 64996 ms | 
+TURN | en_age           | parsed | intent answer     ok | age 4                ok | 64279 ms | Oh, four and a half! That's a very young age!
+TURNS | 12 turns | parsed 12 | intent right 8 | facts right 7 | mean 77888 ms

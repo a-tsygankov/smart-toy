@@ -1,0 +1,31 @@
+TURN | ru_name          | parsed | intent answer     ok | name Маша        ok | 151092 ms | Привет, Маша!
+TURN | ru_name_and_toy  | parsed | intent answer     ok | name Маша, toy Киса -- | 45758 ms | Привет, Киса!
+TURN | ru_correct_name  | FAILED | intent -          -- | no, name Даша    -- | 216843 ms | {
+  "intent": "answer",
+  "child_name": "Маша",
+  "toy_name": "Маша",
+  "age": null,
+  "colour": "",
+  "animal":
+TURN | ru_age           | parsed | intent answer     ok | age 5                ok | 41986 ms | Котик скоро шестой! Ты уже совсем взрослый ребёнок!
+TURN | ru_colour        | parsed | intent answer     ok | colour blue          -- | 33540 ms | 
+TURN | ru_off_topic     | parsed | intent chat       ok | chat + reaction      ok | 84013 ms | Мурчик - это кот, а не собака. Давай поговорим о других животных.
+TURN | ru_concern       | FAILED | intent -          -- | concern              -- | 239914 ms | {
+  "intent": "chat",
+  "child_name": "Маша",
+  "toy_name": "Киса",
+  "age": "5",
+  "colour": "blue",
+  "animal"
+TURN | ru_joke          | FAILED | intent -          -- | activity joke        -- | 218592 ms | {
+  "intent": "chat",
+  "child_name": "Маша",
+  "toy_name": "Киса",
+  "age": "5",
+  "colour": "blue",
+  "animal"
+TURN | ru_memory        | parsed | intent chat       ok | a memory + reaction  ok | 72767 ms | Привет, Маша! Я так рада тебя слышать.
+TURN | ru_riddle        | parsed | intent answer     ok | correct              -- | 208484 ms | Привет, Маша! Я так рада тебя слышать.
+TURN | ru_switch_lang   | parsed | intent answer     -- | lang en              ok | 95317 ms | Привет, Киса! Я так рада, что ты сегодня гуляла.
+TURN | en_age           | parsed | intent answer     ok | age 4                ok | 80141 ms | I'm four and a half.
+TURNS | 12 turns | parsed 9 | intent right 8 | facts right 6 | mean 124037 ms

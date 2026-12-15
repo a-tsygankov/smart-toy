@@ -1,0 +1,14 @@
+## Qwen3.5-2B-Q4_0 (llama-server, 4 threads); RSS after load: 2145496 KB
+LLM | ru_name          | 172448 ms | prompt 1623 tok in 133466 ms (12.2/s), cached 0 | gen 92 tok in 38858 ms (2.3/s)
+LLM | ru_name_and_toy  | 77222 ms | prompt 63 tok in 7944 ms (7.9/s), cached 1567 | gen 160 tok in 69252 ms (2.3/s)
+LLM | ru_correct_name  | 62404 ms | prompt 62 tok in 6290 ms (9.9/s), cached 1567 | gen 131 tok in 56096 ms (2.3/s)
+LLM | ru_age           | 36500 ms | prompt 54 tok in 5614 ms (9.6/s), cached 1567 | gen 73 tok in 30868 ms (2.3/s)
+LLM | ru_colour        | 31723 ms | prompt 54 tok in 5652 ms (9.6/s), cached 1567 | gen 60 tok in 26054 ms (2.3/s)
+LLM | ru_off_topic     | 45606 ms | prompt 60 tok in 5910 ms (10.2/s), cached 1567 | gen 93 tok in 39678 ms (2.3/s)
+LLM | ru_concern       | 113233 ms | prompt 659 tok in 58350 ms (11.3/s), cached 1107 | gen 127 tok in 54854 ms (2.3/s)
+LLM | ru_joke          | 88579 ms | prompt 198 tok in 18426 ms (10.7/s), cached 1568 | gen 164 tok in 70134 ms (2.3/s)
+LLM | ru_memory        | 63471 ms | prompt 203 tok in 19486 ms (10.4/s), cached 1568 | gen 104 tok in 43968 ms (2.3/s)
+LLM | ru_riddle        | 114196 ms | prompt 221 tok in 20111 ms (11.0/s), cached 1568 | gen 219 tok in 94065 ms (2.3/s)
+LLM | ru_switch_lang   | 64996 ms | prompt 199 tok in 18209 ms (10.9/s), cached 1568 | gen 108 tok in 46770 ms (2.3/s)
+LLM | en_age           | 64279 ms | prompt 369 tok in 32845 ms (11.2/s), cached 1250 | gen 74 tok in 31417 ms (2.3/s)
+RSS at end: 2238008 KB

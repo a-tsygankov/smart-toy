@@ -110,6 +110,52 @@ through the same loopback (resampled 22.05 → 16 kHz, Oído v2b, beam 2).
 - Licences: Piper is GPL-3.0; the `hfc_female` voice is CC BY-NC-SA 4.0, `lessac` the Blizzard 2013 licence, `amy`
   per its model card. tiny-voca stays the only commercially usable option here.
 
+## A local LLM brain
+
+The toy's brain (`toy/brain`) asks a cloud LLM to read each turn: a fixed ~1,600-token system prompt (rules, JSON
+schema, age band) plus a per-turn JSON message (step, profile, up to 20 memories, recent exchanges), answered with one
+JSON object of 60–200 tokens. Today Gemini Flash-Lite does it in 0.5–0.8 s. Can the Pi do it locally?
+
+[brain_turns.cpp](brain_turns.cpp) builds the brain's exact prompts for 12 moments with a known right answer (Russian
+name, name plus toy name, a name correction, "скоро шесть будет" → 5, "такой как небо" → blue, an off-topic aside, a
+concern, a joke request, a new memory, a riddle answer, "говори по-английски", English age) and scores the replies with
+the brain's own parser (`parseUnderstanding`). [llm_turns.py](llm_turns.py) sends them to `llama-server` in order, as
+`LlmChain` does (temperature 0.4, `max_tokens` 600, JSON mode, Qwen3.5 thinking off); the server keeps the system
+prompt cached, so only the first turn reads all of it. Pi 4, four threads, llama.cpp `f5b4584`, Q4_0 weights:
+
+| Model (Q4_0) | Russian | RAM | Valid JSON | Right intent | Right facts | First turn | Mean turn | Generation |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3.5-0.8B | yes | 1.1 GB | 12/12 | 6/12 | 3/12 | 77 s | 31 s | 4.5 tok/s |
+| Qwen2.5-1.5B-Instruct | yes | 1.9 GB | 2/12 | 1/12 | 1/12 | 151 s | 36 s | 2.9 tok/s |
+| Vikhr-Qwen-2.5-1.5B (Russian fine-tune) | strong | 1.9 GB | 9/12 | 8/12 | 6/12 | 151 s | 124 s | 2.8 tok/s |
+| Qwen3.5-2B | yes | 2.2 GB | 12/12 | 8/12 | **7/12** | 172 s | 78 s | 2.3 tok/s |
+
+- **No local model is usable as the brain.** The best one, Qwen3.5-2B, gets 7 of 12 facts right and takes 78 s a turn
+  (172 s for the first); the cloud takes under a second. Even a perfect model would wait 15–40 s per reply here: a
+  100-token JSON answer at 2–5 tokens/s.
+- **The small ones fail in their own ways.** Qwen3.5-0.8B writes valid JSON but invents names ("Sergey", "Masha" in
+  Latin letters) and repeats a remembered fact ("Котики такие мягкие и пушистые!") as the reply to everything.
+  Qwen2.5-1.5B drops the schema after two turns (`{"reaction": …}` only). Vikhr understands Russian best but
+  rambles: 3 of 12 replies ran to the 600-token cap (3.5 minutes each).
+- Per-turn replies are in [llm_results/](llm_results/) (`score-*.txt`: the parser's verdict per turn).
+
+**Engines and formats** (`llama-bench` / MNN `llm_bench`, 512-token prompt, 64 generated tokens, four threads):
+
+| Model | llama.cpp Q4_K_M | llama.cpp Q4_0 | llama.cpp Q8_0 | MNN 4-bit |
+|---|---|---|---|---|
+| Qwen3.5-0.8B (prompt / generation, tok/s) | 15.7 / 5.2 | **29.8** / 5.4 | 26.5 / 3.8 | 26.5 / **6.1** |
+| Qwen2.5-1.5B | | **16.3** / 3.6 | | 11.1 / **3.7** |
+| Qwen3.5-2B | | **13.0** / 2.5 | | 12.8 / **2.7** |
+
+- **Q4_0 is the format for the A72.** llama.cpp repacks Q4_0 weights at load (`q4_0_4x8`, its path for ARM cores
+  without `SDOT`), which doubles prompt reading against Q4_K_M. Q8_0 reads no faster and generates 30 % slower.
+- **MNN** (Alibaba, its own exports from `taobao-mnn`) generates 5–13 % faster and reads prompts up to 30 % slower.
+  It is a wash, and it has no OpenAI-style server.
+- **Not tried:** ik_llama.cpp (its fast ARM kernels need `SDOT`, so on the A72 it is plain ggml); the GPU (see below).
+- **What would make a local brain work:** a much shorter task (classify intent and fill two fields in ~150 prompt
+  tokens and ~20 output tokens: a few seconds here, unmeasured), or a faster house computer. A Pi 5 has `SDOT` and
+  `i8mm` and roughly 2–3× the A72's speed per core; that alone does not bring a 2B model under a second either.
+
 ## GPU and other acceleration on a Pi 4
 
 - **There is no NPU, and the GPU does not help.** The Pi 4's VideoCore VI has a Vulkan 1.2 driver (Mesa `v3dv`,
@@ -139,6 +185,7 @@ transcripts, 30 MB of RAM), and it has room for better models. Recommended Pi co
    not accurate enough on the toy's recordings, `oido_stream` (WER 0.081, 157 ms after speech, one core at 30 %).
 2. **TTS:** tiny-voca on two threads (first audio 71 ms), or a Piper medium voice on four cores if a nicer voice is worth 4× the CPU and 0.3–0.8 s first audio.
 3. No GPU: the Pi 4's GPU cannot run any of these. Spend the spare cores instead.
+4. **Brain: keep the cloud LLM.** The best local model (Qwen3.5-2B) takes 78 s a turn and gets 7 of 12 facts right.
 
 The toy's real problem is unchanged: recognition of live, distant children's speech is unproven; LibriSpeech is clean
 adult read speech. And the models are English-only and non-commercial (Oído and its LM: CC BY-NC-SA 4.0), while the house
@@ -220,3 +267,9 @@ PAR=4 SUSTAIN=600 ./run_pi.sh
 
 Larger models: `./alt_models.sh fetch` and `./build_whisper.sh` (in the container) on the Mac, a folder `libri/` of
 16 kHz WAVs with a `refs.tsv` (name, tab, transcript), then `./alt_models.sh oido`, `piper` and `whisper` on the Pi.
+
+Local LLM: clone `llama.cpp` and `MNN` into `alt/`, run `./llm_fetch.sh` on the Mac and `./build_llm.sh` in the
+container, build `brain_turns` on the Mac (`c++ -std=c++17 -I../../toy/brain/include brain_turns.cpp` plus the
+`toy/brain/src` files except the voice ones), `brain_turns dump > alt/llm/turns.jsonl`, rsync `alt/llm`,
+`llm_turns.py` and `llm_bench.sh`, then `./llm_bench.sh MODEL.gguf …` on the Pi and
+`brain_turns check < alt/llm/replies-MODEL.jsonl` on the Mac.
