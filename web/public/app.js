@@ -196,6 +196,8 @@ function showStatus() {
     return [dt, dd];
   }));
   $("mute").classList.toggle("active", s.muted);
+  $("langRu").classList.toggle("active", s.lang !== "en");
+  $("langEn").classList.toggle("active", s.lang === "en");
 }
 
 // ------------------------------------------------------------------ talking
@@ -345,6 +347,9 @@ async function main() {
   let muted = false;
   $("mute").onclick = () => { muted = !muted; M._toy_press(muted ? 3 : 4); };
   $("restart").onclick = () => sayTyped(lang === "en" ? "start over" : "давай заново");
+  // The language buttons ask the toy the way a child would; the brain saves it in the profile.
+  $("langRu").onclick = () => { if (lang !== "ru") sayTyped("говори по-русски"); };
+  $("langEn").onclick = () => { if (lang !== "en") sayTyped("speak English"); };
   $("band").onchange = () => withString($("band").value, (b) => M._toy_set_band(b));
   document.addEventListener("pointerdown", ensureAudio, { once: true });
 
