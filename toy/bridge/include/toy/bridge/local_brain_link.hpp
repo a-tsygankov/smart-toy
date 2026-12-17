@@ -4,6 +4,8 @@
 // and talk to the house instead; the core does not change.
 #pragma once
 
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <future>
 #include <optional>
@@ -34,6 +36,16 @@ private:
     std::string key_;
 };
 
+// One of the toy's recent lines, as a grown-up can mark it later: the words,
+// where they came from, and who heard them in which age band at that moment.
+struct SaidRecord {
+    uint32_t id = 0;          // 1, 2, 3... per run; 0 = none
+    brain::SaidLine said;
+    std::string child;        // the child who heard it; lines before the name was given
+                              // get it once it is known ("" until then)
+    std::string band;         // the age band it was said in ("5-6")
+};
+
 class LocalBrainLink : public core::BrainLink {
 public:
     // who: "toy", "child" or "llm"; for logs and subtitles.
@@ -53,6 +65,16 @@ public:
     // The toy's last non-empty line and where it came from, for a grown-up's
     // mark (feedback.hpp).
     const brain::SaidLine& lastSaid() const { return lastSaid_; }
+    // The toy's recent lines, oldest first (at most kSaidHistory), so a
+    // grown-up can mark any of them, not only the last one.
+    static constexpr size_t kSaidHistory = 64;
+    const std::deque<SaidRecord>& saidHistory() const { return said_; }
+    // A recent line by id, or null if it is too old or unknown.
+    const SaidRecord* said(uint32_t id) const;
+    uint32_t lastSaidId() const { return said_.empty() ? 0 : said_.back().id; }
+    // Called for each new line, before it is logged (the web page tags its
+    // conversation lines with the id).
+    void setOnSaid(std::function<void(const SaidRecord&)> f) { onSaid_ = std::move(f); }
     // Run a slow recognizer on a worker thread (default). Headless runs on a
     // virtual clock turn this off so results do not depend on CPU speed.
     void setAsyncRecognition(bool on) { async_ = on; }
@@ -88,6 +110,9 @@ private:
     brain::Mood mood_ = brain::Mood::Neutral;  // the face for reply_
     std::string lastHeard_;
     brain::SaidLine lastSaid_;
+    std::deque<SaidRecord> said_;
+    uint32_t nextSaidId_ = 1;
+    std::function<void(const SaidRecord&)> onSaid_;
 };
 
 core::DisplayScene toCoreScene(const brain::Scene& s);

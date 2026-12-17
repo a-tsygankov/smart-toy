@@ -50,9 +50,25 @@ void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u)
     reply_ = r;
     mood_ = brain::guessMood(r, u);
     pending_ = true;
-    if (!r.say.empty()) lastSaid_ = {r.say, r.lang, r.source};
+    if (!r.say.empty()) {
+        lastSaid_ = {r.say, r.lang, r.source};
+        SaidRecord rec{nextSaidId_++, lastSaid_, scenario_.profile().childName, brain::toString(scenario_.band())};
+        // Lines said before the child gave their name were heard by this
+        // child: fill them in, back to the last line with a name.
+        if (!rec.child.empty())
+            for (auto it = said_.rbegin(); it != said_.rend() && it->child.empty(); ++it) it->child = rec.child;
+        said_.push_back(rec);
+        while (said_.size() > kSaidHistory) said_.pop_front();
+        if (onSaid_) onSaid_(rec);
+    }
     if (log_ && !r.say.empty()) log_("toy", r.say);
     voice_.start(r.say, r.lang, rate_);
+}
+
+const SaidRecord* LocalBrainLink::said(uint32_t id) const {
+    for (const auto& r : said_)
+        if (r.id == id) return &r;
+    return nullptr;
 }
 
 void LocalBrainLink::begin() { speak(scenario_.start()); }

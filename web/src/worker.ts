@@ -279,7 +279,9 @@ async function llmProxy(env: Env, req: Request, user: string): Promise<Response>
 
 const MAX_COMMENT = 900 * 1024; // the whole JSON body, screenshots included
 const MAX_SHOT = 300 * 1024;
-const KINDS = new Set(["mark", "comment"]);
+// mark: an ADR 0003 mark on a toy line; comment: a comment on a toy line;
+// general: a comment not about one line (line and source empty).
+const KINDS = new Set(["mark", "comment", "general"]);
 
 function str(v: unknown, max: number): string {
 	return typeof v === "string" ? v.slice(0, max) : "";
@@ -309,7 +311,7 @@ export async function saveComment(env: Env, user: string, req: Request): Promise
 	const kind = str(b.kind, 16);
 	if (!KINDS.has(kind)) return json({ error: "unknown kind" }, 400);
 	const text = str(b.text, 2000);
-	if (kind === "comment" && !text.trim()) return json({ error: "empty comment" }, 400);
+	if (kind !== "mark" && !text.trim()) return json({ error: "empty comment" }, 400);
 	const row = await env.DB.prepare(
 		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,

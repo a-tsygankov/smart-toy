@@ -34,6 +34,13 @@ If neither works (connector missing or expired, host blocked), stop and say exac
 
 If the `comments` table does not exist yet (the change that adds it is not deployed), do only the backfill.
 
+### What a row means
+
+- `kind` is `mark` (an ADR 0003 mark on one toy line: `category` is the reason, `better` an optional better line), `comment` (a free-text comment on one toy line) or `general` (a comment not about one line: `line`, `source` and `screenshot` are empty; judge it from `text`, `state`, `log`, `llm` and `screenshot_now`).
+- Since December 17, 2026 reviewers can mark or comment on **any** of the toy's last 64 lines, not only the latest. `state.about` says which: `{ "line": <id>, "lineAt": "<ISO time the page showed it>", "band": "<band when said>", "linesAgo": <n>, "latest": <bool> }`, or `"general"`. Use `lineAt` to find the line in `log` (entries `who: "toy"` with a nearby `t`), and judge the turns **before** that line, not the last turns of the log. `screenshot` is the face when that line was said; `screenshot_now` is the face when the comment was written.
+- Rows without `state.about` are older: the `line` is the toy's latest line when the reviewer wrote, and a `comment` might not be about it at all (the old form always attached the last line).
+- The scope of a mark follows its reason (ADR 0003): rude, scary, not funny, wrong fact and other apply to the whole family; too hard, too easy and wrong for age apply to the child who heard the line then.
+
 ## 3. Analyse each comment
 
 Check out the commit in `build` (`git fetch origin <build> && git worktree add /tmp/build-<short> <build>`) when it is set, so the code you read is the code that ran; otherwise use `main` and say so.
@@ -64,7 +71,7 @@ Group comments that share a cause into one finding and list all their ids.
 ```markdown
 # Feedback report YYYY-MM-DD
 
-Comments #<first>–#<last> (<n> new: <m> marks, <k> comments), builds <short shas>. <One-sentence overall picture.>
+Comments #<first>–#<last> (<n> new: <m> marks, <k> line comments, <g> general), builds <short shas>. <One-sentence overall picture.>
 
 | # | Reviewer | Kind | About | Verdict | Severity | In one line |
 |---|---|---|---|---|---|---|
@@ -72,7 +79,7 @@ Comments #<first>–#<last> (<n> new: <m> marks, <k> comments), builds <short sh
 ## #<id> · <short title>
 
 - **Reviewer said:** R1, <kind>/<category>, band <band>, <lang>, <time UTC>: "<their words>" (better line: "<…>")
-- **Toy said:** "<line>" (source `<source>`)
+- **Toy said:** "<line>" (source `<source>`; <latest line | n lines before the comment>; leave out for general comments)
 - **Verdict:** Confirmed · **Severity:** High
 - **What happened:** <a few sentences, with the turns that matter>
 - **Likely cause:** <files:lines / prompt part / provider>; confidence <high/medium/low>
