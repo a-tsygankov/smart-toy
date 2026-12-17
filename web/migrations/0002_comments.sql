@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL,
   user TEXT NOT NULL,
-  kind TEXT NOT NULL,            -- 'mark' (on the toy's line) or 'comment'
+  kind TEXT NOT NULL,            -- 'mark' (on a toy line), 'comment' (on a toy line) or 'general' (not about one line)
   category TEXT NOT NULL DEFAULT '', -- mark reason (too_hard, scary...) or comment topic (bug, behaviour, ui, idea)
   text TEXT NOT NULL DEFAULT '', -- the reviewer's note
   better TEXT NOT NULL DEFAULT '', -- a better line, for marks

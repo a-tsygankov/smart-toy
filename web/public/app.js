@@ -11,8 +11,11 @@ const DISPLAY = { width: 240, height: 240, round: 1 };
 let M = null; // the WebAssembly module
 let voiceMode = localStorage.getItem("toy.voice") || "browser";
 let lang = "ru";
-let lastToyLine = "";
-let lastToyShot = "";   // the toy's face when it said lastToyLine (PNG data URL)
+// The toy's recent lines by id (the WebAssembly keeps the same last 64), so
+// a reviewer can mark or comment on any of them, not only the latest.
+const SAID_MAX = 64;
+const said = new Map(); // id -> { id, text, source, band, at, shot, li }
+let lastSaidId = 0;
 let buildSha = "";
 
 // The last lines of conversation and diagnostics, sent with a reviewer's
@@ -164,7 +167,7 @@ function drawFrame() {
 
 // ------------------------------------------------------------------ conversation
 const log = $("log");
-function addLine(who, text) {
+function addLine(who, text, ev) {
   if (who === "llm" && !/^intent=|^\(offline|^\(concern/.test(text)) return; // keep the provider chatter out
   const li = document.createElement("li");
   li.className = who;
@@ -175,17 +178,31 @@ function addLine(who, text) {
   t.className = "text";
   t.textContent = text;
   li.append(w, t);
-  if (who === "toy") {
-    lastToyLine = text;
+  if (who === "toy" && ev && ev.id) {
+    const entry = { id: ev.id, text, source: ev.source || "", band: ev.band || "", at: new Date().toISOString(), shot: "", li };
+    said.set(entry.id, entry);
+    lastSaidId = entry.id;
     // The face a moment after the line starts, when the mood has settled.
-    setTimeout(() => { if (lastToyLine === text) lastToyShot = snapshot(); }, 250);
-    for (const b of log.querySelectorAll("button.markbtn")) b.remove();
-    const b = document.createElement("button");
-    b.className = "markbtn";
-    b.textContent = "Mark";
-    b.title = "Mark this line as wrong for a child";
-    b.onclick = () => openMark(text);
-    li.append(b);
+    setTimeout(() => { if (lastSaidId === entry.id) entry.shot = snapshot(); }, 250);
+    while (said.size > SAID_MAX) {
+      const [oldId, old] = said.entries().next().value;
+      for (const b of old.li.querySelectorAll("button.markbtn")) b.remove();
+      said.delete(oldId);
+    }
+    const acts = document.createElement("span");
+    acts.className = "acts";
+    const mk = document.createElement("button");
+    mk.className = "markbtn";
+    mk.textContent = "Mark";
+    mk.title = "Mark this line as wrong for a child";
+    mk.onclick = () => openMark(entry);
+    const cm = document.createElement("button");
+    cm.className = "markbtn";
+    cm.textContent = "Comment";
+    cm.title = "Comment on this line; the toy's state, face, log and last LLM calls go with it";
+    cm.onclick = () => openComment(entry);
+    acts.append(mk, cm);
+    li.append(acts);
   }
   log.append(li);
   log.scrollTop = log.scrollHeight;
@@ -194,7 +211,7 @@ function addLine(who, text) {
 function handleEvents() {
   const events = JSON.parse(takeString(M._toy_take_events()));
   for (const e of events) {
-    if (e.type === "log") { remember(e.a, e.b); addLine(e.a, e.b); }
+    if (e.type === "log") { remember(e.a, e.b); addLine(e.a, e.b, e); }
     else if (e.type === "say") { $("caption").textContent = e.a; lang = e.b || lang; sayLine(e.a, e.b); }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") queueWrite(e.a, b64ToBytes(e.b));
@@ -280,24 +297,50 @@ function sayTyped(text) {
 }
 
 // ------------------------------------------------------------------ marks
-function openMark(line) {
-  $("markLine").textContent = "“" + line + "”";
+let markTarget = null;
+// Which line, said how long ago, for the form's heading and the analysis.
+function linesAgo(entry) {
+  let n = 0;
+  for (const id of said.keys()) if (id > entry.id) n++;
+  return n;
+}
+function quoteFor(entry) {
+  const ago = linesAgo(entry);
+  return "“" + entry.text + "”" + (ago ? " (" + ago + (ago === 1 ? " line" : " lines") + " ago)" : " (the latest line)");
+}
+function openMark(entry) {
+  markTarget = entry;
+  $("commentForm").hidden = true;
+  $("markLine").textContent = quoteFor(entry);
   $("note").value = "";
   $("better").value = "";
   $("mark").hidden = false;
+  $("mark").scrollIntoView({ block: "nearest" });
   $("reason").focus();
 }
-$("markCancel").onclick = () => { $("mark").hidden = true; };
+$("markCancel").onclick = () => { $("mark").hidden = true; markTarget = null; };
 $("mark").onsubmit = (e) => {
   e.preventDefault();
-  const msg = withString($("reason").value, (r) => withString($("note").value, (n) =>
-    withString($("better").value, (b) => takeString(M._toy_mark(r, n, b)))));
+  const target = markTarget;
+  if (!target) return;
+  const reason = $("reason").value, note = $("note").value, better = $("better").value;
+  const msg = withString(reason, (r) => withString(note, (n) =>
+    withString(better, (b) => takeString(M._toy_mark_line(target.id, r, n, b)))));
   $("mark").hidden = true;
+  markTarget = null;
   addLine("llm", "(" + msg + ")");
   $("hearing").textContent = msg;
   if (msg.startsWith("Marked")) {
-    sendComment({ kind: "mark", category: $("reason").value, text: $("note").value, better: $("better").value })
-      .catch((err) => console.warn("comment not saved", err));
+    target.li.classList.add("marked");
+    // The mark is already in the toy's memory; this copy carries the context
+    // for the daily analysis, so try again once before giving up.
+    const fields = { kind: "mark", category: reason, text: note, better };
+    sendComment(fields, target)
+      .catch(() => new Promise((ok) => setTimeout(ok, 3000)).then(() => sendComment(fields, target)))
+      .catch((err) => {
+        console.warn("mark context not saved", err);
+        $("hearing").textContent = msg + " (its context could not be saved: " + err.message + ")";
+      });
   }
 };
 
@@ -328,28 +371,43 @@ function toyContext() {
     screenshotNow: snapshot(),
   };
 }
-async function sendComment(fields) {
+// target: the toy's line it is about, or null for a general comment.
+async function sendComment(fields, target) {
   const ctx = toyContext();
-  const body = { ...fields, ...ctx, line: lastToyLine, source: ctx.state.lastSource || "", screenshot: lastToyShot };
+  ctx.state.about = target
+    ? { line: target.id, lineAt: target.at, band: target.band, linesAgo: linesAgo(target), latest: target.id === lastSaidId }
+    : "general";
+  const body = { ...fields, ...ctx, line: target ? target.text : "", source: target ? target.source : "", screenshot: target ? target.shot : "" };
   const r = await api("/api/comments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error("HTTP " + r.status);
   return (await r.json()).id;
 }
 
-$("commentOpen").onclick = () => {
-  $("commentLine").textContent = lastToyLine ? "Last line: “" + lastToyLine + "”" : "";
+let commentTarget = null;
+// entry: a toy line from the conversation, or null for a general comment.
+function openComment(entry) {
+  commentTarget = entry;
+  $("mark").hidden = true;
+  $("commentTitle").textContent = entry ? "Comment on the toy's line" : "General comment";
+  $("commentLine").textContent = entry ? quoteFor(entry) : "Not about one line: the toy, the conversation, this page or an idea.";
+  $("commentTopic").value = entry ? "behaviour" : "idea";
   $("commentText").value = "";
   $("commentForm").hidden = false;
+  $("commentForm").scrollIntoView({ block: "nearest" });
   $("commentText").focus();
-};
-$("commentCancel").onclick = () => { $("commentForm").hidden = true; };
+}
+$("commentOpen").onclick = () => openComment(null);
+$("commentCancel").onclick = () => { $("commentForm").hidden = true; commentTarget = null; };
 $("commentForm").onsubmit = async (e) => {
   e.preventDefault();
   const text = $("commentText").value.trim();
   if (!text) return;
+  const target = commentTarget;
   $("commentForm").hidden = true;
+  commentTarget = null;
   try {
-    const id = await sendComment({ kind: "comment", category: $("commentTopic").value, text });
+    const id = await sendComment({ kind: target ? "comment" : "general", category: $("commentTopic").value, text }, target);
+    if (target) target.li.classList.add("commented");
     $("hearing").textContent = "Comment #" + id + " saved with the toy's state, face, log and last LLM calls. Thank you!";
   } catch (err) {
     console.warn("comment not saved", err);
@@ -381,7 +439,7 @@ async function loadMarks() {
         count++;
       }
     }
-    if (!count) box.textContent = "No marks yet. Use Mark next to the toy's latest line.";
+    if (!count) box.textContent = "No marks yet. Use Mark next to any of the toy's lines.";
   } catch (e) { $("marks").textContent = "Could not load marks."; }
 }
 

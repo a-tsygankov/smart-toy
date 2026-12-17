@@ -46,7 +46,7 @@
     <h2>Conversation</h2>
     <ol id="log" class="log"></ol>
     <form id="mark" class="mark" hidden>
-      <h3>Mark the toy's last line</h3>
+      <h3>Mark the toy's line</h3>
       <p id="markLine" class="quote"></p>
       <label>Why
         <select id="reason">
@@ -64,9 +64,10 @@
       <label>Better line <input id="better" maxlength="200"></label>
       <div class="row"><button type="submit">Save mark</button><button type="button" id="markCancel">Cancel</button></div>
     </form>
-    <div class="row"><button type="button" id="commentOpen" title="Tell us about a problem or an idea; the toy's state, face, log and last LLM calls go with it">Comment or report a problem</button></div>
+    <div class="row"><button type="button" id="commentOpen" title="A comment not about one line: a problem, the page or an idea; the toy's state, face, log and last LLM calls go with it">General comment or problem</button>
+      <span class="dim">Mark or Comment next to any of the toy's lines to talk about that line.</span></div>
     <form id="commentForm" class="mark" hidden>
-      <h3>Comment</h3>
+      <h3 id="commentTitle">Comment</h3>
       <p id="commentLine" class="quote"></p>
       <label>About
         <select id="commentTopic">

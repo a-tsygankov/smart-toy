@@ -384,6 +384,34 @@ void testThroughCore() {
     CHECK(contains(saved, "toy_name=Пушок"));
     CHECK(contains(saved, "colour=blue"));
     CHECK(log.size() >= 12);
+
+    // Every line is kept with an id, so a grown-up can mark any recent one
+    // (the online simulator), not only the last.
+    const auto& said = link.saidHistory();
+    CHECK(said.size() >= 6);
+    CHECK_EQ(said.back().id, link.lastSaidId());
+    CHECK_EQ(said.back().said.text, link.lastSaid().text);
+    for (size_t i = 1; i < said.size(); ++i) CHECK(said[i].id == said[i - 1].id + 1);
+    // The greeting came before the name; it is filled in once she gave it.
+    CHECK_EQ(said.front().child, std::string("Маша"));
+    CHECK_EQ(said.back().child, std::string("Маша"));
+    CHECK(link.said(said.front().id) == &said.front());
+    CHECK(link.said(0) == nullptr);
+    CHECK(link.said(link.lastSaidId() + 1) == nullptr);
+    // An early line marked "too hard" goes to the child who heard it then.
+    const bridge::SaidRecord* early = nullptr;
+    for (const auto& r : said)
+        if (r.id != link.lastSaidId()) { early = &r; break; }
+    CHECK(early != nullptr);
+    if (early) {
+        brain::FeedbackBook book;
+        const auto n = book.mark(early->said, brain::MarkReason::TooHard, early->child, "", "", early->band, "2026-12-17");
+        CHECK(n.has_value());
+        if (n) {
+            CHECK_EQ(n->line, early->said.text);
+            CHECK_EQ(n->child, std::string("Маша"));
+        }
+    }
 }
 
 void testTextRendering() {

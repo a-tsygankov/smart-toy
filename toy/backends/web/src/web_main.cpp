@@ -302,13 +302,48 @@ struct Toy {
           scenario(profileStore, lang),
           recognizer(sim),
           link(scenario, recognizer, voice, cfg.sampleRate,
-               [](const char* who, const std::string& text) { event("log", who, text); }),
-          core(board, {}, &link) {}
+               [](const char* who, const std::string& text) {
+                   // The toy's own lines come from the said hook below, with their id.
+                   if (std::string(who) != "toy") event("log", who, text);
+               }),
+          core(board, {}, &link) {
+        // Each toy line carries its id and source, so the page can mark or
+        // comment on any recent line, not only the last one.
+        link.setOnSaid([](const bridge::SaidRecord& r) {
+            pushEvent(std::string("{\"type\":\"log\",\"a\":\"toy\",\"b\":\"") + jsonEscape(r.said.text) +
+                      "\",\"id\":" + std::to_string(r.id) + ",\"source\":\"" + jsonEscape(r.said.source) +
+                      "\",\"band\":\"" + jsonEscape(r.band) + "\"}");
+        });
+    }
 };
 
 std::unique_ptr<Toy> gToy;
 WebStorage* gPreload = nullptr;  // blobs handed over before start
 std::vector<std::pair<std::string, std::vector<uint8_t>>> gPending;
+
+// A grown-up's mark on one of the toy's recent lines (id from the "log"
+// event; 0 = the last line). Reason id as in feedback.hpp. The scope follows
+// the reason (ADR 0003): family-wide, or the child who heard the line then.
+std::string markLine(uint32_t id, const char* reason, const char* note, const char* better) {
+    if (!gToy) return "not started";
+    Toy& t = *gToy;
+    brain::MarkReason r;
+    if (!brain::parseMarkReason(reason ? reason : "", r)) return "unknown reason";
+    if (!id) id = t.link.lastSaidId();
+    const bridge::SaidRecord* rec = t.link.said(id);
+    if (!rec) return id ? "that line is too old to mark" : "the toy has not said anything yet";
+    const auto n = t.feedback.mark(rec->said, r, rec->child, note ? note : "", better ? better : "", rec->band, today());
+    if (!n) return "the toy has not said anything yet";
+    t.feedbackStore.save(t.feedback.serialize());
+    return std::string("Marked ") + brain::describe(r) + (n->child.empty() ? " for the family" : " for " + n->child) +
+           ": \"" + n->line + "\"";
+}
+
+char* dupString(const std::string& s) {
+    char* p = static_cast<char*>(std::malloc(s.size() + 1));
+    std::memcpy(p, s.c_str(), s.size() + 1);
+    return p;  // the page frees it
+}
 
 }  // namespace
 
@@ -482,29 +517,13 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
     return p;
 }
 
-// A grown-up's mark on the toy's last line: reason id as in feedback.hpp.
+EMSCRIPTEN_KEEPALIVE char* toy_mark_line(unsigned id, const char* reason, const char* note, const char* better) {
+    return dupString(markLine(id, reason, note, better));
+}
+
+// The toy's last line (kept for older pages).
 EMSCRIPTEN_KEEPALIVE char* toy_mark(const char* reason, const char* note, const char* better) {
-    std::string msg;
-    if (!gToy) msg = "not started";
-    else {
-        Toy& t = *gToy;
-        brain::MarkReason r;
-        if (!brain::parseMarkReason(reason ? reason : "", r)) {
-            msg = "unknown reason";
-        } else {
-            const auto n = t.feedback.mark(t.link.lastSaid(), r, t.scenario.profile().childName, note ? note : "",
-                                           better ? better : "", brain::toString(t.scenario.band()), today());
-            if (!n) msg = "the toy has not said anything yet";
-            else {
-                t.feedbackStore.save(t.feedback.serialize());
-                msg = std::string("Marked ") + brain::describe(r) +
-                      (n->child.empty() ? " for the family" : " for " + n->child) + ": \"" + n->line + "\"";
-            }
-        }
-    }
-    char* p = static_cast<char*>(std::malloc(msg.size() + 1));
-    std::memcpy(p, msg.c_str(), msg.size() + 1);
-    return p;
+    return dupString(markLine(0, reason, note, better));
 }
 
 // The last LLM exchanges (request and response bodies), newest last, for a
