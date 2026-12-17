@@ -332,8 +332,15 @@ $("mark").onsubmit = (e) => {
   $("hearing").textContent = msg;
   if (msg.startsWith("Marked")) {
     target.li.classList.add("marked");
-    sendComment({ kind: "mark", category: reason, text: note, better }, target)
-      .catch((err) => console.warn("comment not saved", err));
+    // The mark is already in the toy's memory; this copy carries the context
+    // for the daily analysis, so try again once before giving up.
+    const fields = { kind: "mark", category: reason, text: note, better };
+    sendComment(fields, target)
+      .catch(() => new Promise((ok) => setTimeout(ok, 3000)).then(() => sendComment(fields, target)))
+      .catch((err) => {
+        console.warn("mark context not saved", err);
+        $("hearing").textContent = msg + " (its context could not be saved: " + err.message + ")";
+      });
   }
 };
 

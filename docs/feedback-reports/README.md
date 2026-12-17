@@ -2,12 +2,12 @@
 
 Reviewers of the [hosted simulator](../../web/README.md) leave two kinds of feedback, and both are analysed here once a day:
 
-- **Marks** on the toy's latest line (ADR 0003): too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other, with an optional note and a better line.
-- **Comments** ("Comment or report a problem" on the page): free text about what the toy said or did, something that broke, hearing or voice, the page, or an idea.
+- **Marks** on any of the toy's recent lines (ADR 0003): too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other, with an optional note and a better line.
+- **Comments** on one of the toy's lines ("Comment" next to it), or **general comments** about no line ("General comment or problem"): free text about what the toy said or did, something that broke, hearing or voice, the page, or an idea.
 
 Every mark and comment is saved in the `comments` table of the `smart-toy-sim` D1 database with the context needed to judge it: the toy's state (profile, band, mode, language, voice, browser), the git commit that was deployed, the toy's face when it said the line and when the comment was written, the last 120 conversation and diagnostic lines, and the last 8 LLM requests and responses (prompts included; keys never pass through the page).
 
-A scheduled Claude session runs every day, reads comments newer than [cursor.json](cursor.json), analyses each one by [PROCEDURE.md](PROCEDURE.md) and opens a pull request with a report named `YYYY-MM-DD.md` in this folder. Each finding says whether the problem is confirmed or rejected, describes it, gives the likely cause in the code or the prompt, and lists ways to fix it (code changes, extra guards on LLM replies, more or different context, prompt changes, content changes) with one recommended. Reports propose fixes; they do not make them.
+A scheduled Claude session runs every day, reads every comment newer than [cursor.json](cursor.json), checks the count and cross-checks marks against the reviewers' toy memory so a mark whose context failed to save is not lost, analyses each one by [PROCEDURE.md](PROCEDURE.md) and opens a pull request with a report named `YYYY-MM-DD.md` in this folder. Each finding says whether the problem is confirmed or rejected, describes it, gives the likely cause in the code or the prompt, and lists ways to fix it (code changes, extra guards on LLM replies, more or different context, prompt changes, content changes) with one recommended. Reports propose fixes; they do not make them.
 
 This repository is public, so reports name reviewers as R1, R2… and leave out children's names and other personal details from the logs.
 
