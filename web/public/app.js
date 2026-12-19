@@ -154,13 +154,20 @@ function hush() { if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 // ------------------------------------------------------------------ screen
 const canvas = $("screen");
 const ctx = canvas.getContext("2d");
+let character = ToyCharacters.load(localStorage), characterState = {};
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+$("character").value = character;
+function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); }
+labelCharacter();
+$("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
 function drawFrame() {
   const ptr = M._toy_frame();
   if (ptr) {
     const w = M._toy_frame_width(), h = M._toy_frame_height();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
-    ctx.putImageData(img, 0, 0);
+    if (character === "plush") ctx.putImageData(img, 0, 0);
+    else ToyCharacters.draw(ctx,w,h,character,performance.now(),{...characterState,listening:holding,speaking:voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime},reducedMotion.matches);
   }
   requestAnimationFrame(drawFrame);
 }
@@ -222,6 +229,7 @@ function handleEvents() {
 let statusTimer = 0;
 function showStatus() {
   const s = JSON.parse(takeString(M._toy_status()));
+  characterState = s;
   lang = s.lang || lang;
   const rows = [
     ["Child", s.child || "–"], ["Toy's name", s.toy || "–"], ["Age", s.age || "–"],
@@ -359,6 +367,7 @@ function toyContext() {
     state: {
       ...status,
       voiceMode,
+      character,
       bandOverride: $("band").value,
       build: buildSha,
       userAgent: navigator.userAgent,
