@@ -164,6 +164,8 @@ int main(int argc, char** argv) {
     bridge::HalProfileStore voiceStore(board.storage, "brain.voice");
     brain::VoiceBox voices(&voiceStore);
     voices.load();
+    // Named voice setups saved from the window's voice studio (Ctrl+V).
+    bridge::HalProfileStore favouritesStore(board.storage, "brain.voice.favourites");
     const bool quickVoice = opt.headless && !opt.listVoices && opt.say.empty() &&
                             (opt.voice == "babble" || opt.voice == "none");
     sim::VoiceSources sources;
@@ -300,6 +302,7 @@ int main(int argc, char** argv) {
         app.link = &link;
         app.voice = voice;
         app.voices = &voices;
+        app.favouritesStore = &favouritesStore;
         app.hearing = recognizer.name();
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;

@@ -45,6 +45,45 @@ VoiceSettings VoiceSettings::parse(const std::string& text) {
     return v;
 }
 
+namespace {
+std::string oneLine(std::string s) {
+    for (char& c : s)
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return s;
+}
+}  // namespace
+
+std::string serializeFavourites(const std::vector<VoiceFavourite>& list) {
+    std::string s;
+    for (const auto& f : list)
+        s += oneLine(f.name) + "\t" + oneLine(f.ru) + "\t" + oneLine(f.en) + "\t" + std::to_string(f.pitch) + "\n";
+    return s;
+}
+
+std::vector<VoiceFavourite> parseFavourites(const std::string& text) {
+    std::vector<VoiceFavourite> out;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::vector<std::string> f;
+        size_t from = 0;
+        for (size_t tab; (tab = line.find('\t', from)) != std::string::npos; from = tab + 1)
+            f.push_back(line.substr(from, tab - from));
+        f.push_back(line.substr(from));
+        if (f.size() != 4 || f[0].empty()) continue;
+        char* stop = nullptr;
+        const long p = std::strtol(f[3].c_str(), &stop, 10);
+        if (stop == f[3].c_str()) continue;
+        out.push_back({f[0], f[1], f[2], static_cast<int>(std::clamp<long>(p, VoiceSettings::kMinPitch,
+                                                                           VoiceSettings::kMaxPitch))});
+    }
+    return out;
+}
+
 VoiceBox::VoiceBox(ProfileStore* store) : store_(store) {}
 
 void VoiceBox::add(VoiceInfo info, Factory make) {
@@ -113,6 +152,31 @@ int VoiceBox::setPitch(int semitones, bool save) {
     settings_.pitch = std::clamp(semitones, VoiceSettings::kMinPitch, VoiceSettings::kMaxPitch);
     if (save) persist();
     return settings_.pitch;
+}
+
+VoiceFavourite VoiceBox::favourite(const std::string& name) const {
+    VoiceFavourite f;
+    f.name = name;
+    if (const VoiceInfo* v = current(Lang::Ru)) f.ru = v->id;
+    if (const VoiceInfo* v = current(Lang::En)) f.en = v->id;
+    f.pitch = settings_.pitch;
+    return f;
+}
+
+bool VoiceBox::apply(const VoiceFavourite& fav, bool save) {
+    bool any = false;
+    // Straight into the settings: select() would let a two-language voice
+    // overwrite the other language's saved choice.
+    for (Lang l : {Lang::Ru, Lang::En}) {
+        const std::string& id = l == Lang::Ru ? fav.ru : fav.en;
+        if (const VoiceInfo* v = find(id); v && v->speaks(l)) {
+            settings_.forLang(l) = id;
+            any = true;
+        }
+    }
+    settings_.pitch = std::clamp(fav.pitch, VoiceSettings::kMinPitch, VoiceSettings::kMaxPitch);
+    if (save) persist();
+    return any;
 }
 
 Voice* VoiceBox::instance(const std::string& id) {

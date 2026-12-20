@@ -217,3 +217,9 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 
 ## Shared 3D trunk companions
 Added three procedural 3D character shapes and six material options, a hollow flexible trunk, animated eyes and mouth, live state, rotation and persistent appearance selectors for both desktop and hosted simulator. Shared simulator-only C++ renderer with SDL geometry and WASM Canvas projection; retained the original display and previous browser characters. Added geometry tests over 216 combinations; CI and hardware visual/performance verification pending. Detailed sculpted textures, true skeletal GLB assets and native companion screenshots are future refinements.
+
+## December 20, 2026 · voice drop-down, voice studio with favourites, and a key list in the simulator
+
+- **Asked.** Shift+V for a drop-down of voices; Ctrl+V for a page with the model's details, a pitch slider, a model drop-down, a name field and a Save button that records the voice and pitch as a favourite, and browsing saved favourites to make one current; ? for all keyboard shortcuts with descriptions.
+- **Built.** In `toy/brain/voices.hpp`: `VoiceInfo::model`, `VoiceFavourite` with its text form, and `VoiceBox::favourite` / `apply`. The simulator stores favourites under `brain.voice.favourites` and the window gets the Shift+V drop-down, the Ctrl+V voice studio (keyboard with Tab between fields, or the mouse; the slider drags) and a ? / F1 shortcut page. Shift+V used to step back through the voices; the list replaces that.
+- **Tested.** New `testFavourites` unit test (text round trip, bad lines skipped, pitch clamped, capture and apply, a favourite whose voices are gone only sets the pitch); all 15 ctest tests pass on Linux. Drove the window under Xvfb with synthetic keys: the drop-down, the studio and the key page render, a favourite saved from the studio is written to storage and applies.

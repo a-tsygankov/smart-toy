@@ -177,6 +177,7 @@ void registerWindowsVoices(brain::VoiceBox& box, std::vector<std::string>& lines
         v.engine = "Windows";
         v.gender = f.size() > 3 ? (f[3] == "Female" ? "female" : f[3] == "Male" ? "male" : "") : "";
         v.licence = "Microsoft voice licensed with Windows: for this PC only, not redistributable";
+        v.model = "Windows speech (SAPI) voice " + token;
         const std::string label = v.label();
         box.add(v, [token, label] {
             return std::make_unique<AsyncVoice>(label, [token, label](const std::string& text, brain::Lang,
@@ -196,7 +197,8 @@ void registerEspeakVoice(brain::VoiceBox& box, std::vector<std::string>& lines) 
         lines.push_back("espeak-ng: not installed");
         return;
     }
-    brain::VoiceInfo v{"espeak-ng", "eSpeak NG", "espeak-ng", "", true, true, "GPL-3.0 engine and data"};
+    brain::VoiceInfo v{"espeak-ng", "eSpeak NG", "espeak-ng", "", true, true, "GPL-3.0 engine and data",
+                       "espeak-ng program on the PATH (formant synthesis, no model file)"};
     box.add(v, [] {
         return std::make_unique<AsyncVoice>("eSpeak NG", [](const std::string& text, brain::Lang lang, uint32_t rate,
                                                            std::vector<int16_t>& pcm, std::string& w) {
@@ -293,8 +295,9 @@ void registerPiper(brain::VoiceBox& box, const VoiceSources& src, std::vector<st
                 v.licence = k.licence;
             }
         }
-        const std::string label = v.label();
         const std::string espeakVoice = piperEspeakVoice(d, lang);
+        v.model = "VITS (Piper) " + lang + ", eSpeak phonemes \"" + espeakVoice + "\", in " + d.string();
+        const std::string label = v.label();
         auto engine = std::make_shared<SherpaTts>(SherpaTts::Kind::Piper, src.sherpaLibDir, d.string());
         box.add(v, [engine, label, espeakDir, espeakVoice] {
             return std::make_unique<AsyncVoice>(
@@ -348,6 +351,7 @@ void registerSupertonic(brain::VoiceBox& box, const VoiceSources& src, std::vect
         v.gender = female ? "female" : "male";
         v.ru = v.en = true;
         v.licence = "Supertonic 3: weights OpenRAIL-M (use restrictions, commercial use allowed), code MIT";
+        v.model = "Supertonic 3 speaker " + std::to_string(sid) + " of 10 (style " + style + "), in " + dir;
         const std::string label = v.label();
         box.add(v, [engine, sid, label] {
             return std::make_unique<AsyncVoice>(label, [engine, sid, label](const std::string& text, brain::Lang lang,
@@ -488,7 +492,8 @@ std::vector<std::string> registerVoices(brain::VoiceBox& box, const VoiceSources
         registerEspeakVoice(box, lines);
 #endif
     }
-    box.add({"babble", "babble", "babble", "", true, true, "ours: a synthetic tone per syllable"},
+    box.add({"babble", "babble", "babble", "", true, true, "ours: a synthetic tone per syllable",
+             "built in: a tone per syllable, no model"},
             [] { return std::make_unique<brain::BabbleVoice>(); });
     return lines;
 }

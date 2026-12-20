@@ -24,6 +24,7 @@ struct App {
     bridge::LocalBrainLink* link = nullptr;
     brain::Voice* voice = nullptr;
     brain::VoiceBox* voices = nullptr;  // the voice setting (V / F4 in the window)
+    brain::ProfileStore* favouritesStore = nullptr;  // saved voice setups (Ctrl+V in the window)
     const char* hearing = "typed";  // what turns the child's words into text
     // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
     brain::FeedbackBook* feedback = nullptr;

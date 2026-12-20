@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,31 @@ private:
     void drawVoices(int x, int y);
     void drawMark(int x, int y);
     void drawNotes(int x, int y);
+    // Shift+V: a drop-down list of voices over the panel.
+    void openVoiceDrop();
+    void drawVoiceDrop();
+    void voiceDropKey(const SDL_KeyboardEvent& k);
+    void voiceDropClick(int x, int y);
+    // Ctrl+V: the voice studio page (details, pitch slider, favourites).
+    void openStudio();
+    void closeStudio();
+    void drawStudio();
+    void studioKey(const SDL_KeyboardEvent& k);
+    void studioClick(int x, int y);
+    void studioWheel(int dy);
+    void pitchFromMouse(int x, bool save);
+    void saveFavourite();
+    void applyFavourite(int i);
+    void persistFavourites();
+    void syncTextInput();
+    // ? / F1: every key and what it does.
+    void drawHelp();
+    void pitchChanged(int now, bool hear);
+    void previewVoice();
+    void fill(const SDL_Rect& r, Color c, Uint8 alpha = 255);
+    void frame(const SDL_Rect& r, Color c);
+    int windowW() const;
+    int windowH() const;
     void submitMark();
     void cycleBand();
     void say(const std::string& msg);
@@ -117,6 +143,29 @@ private:
     bool typing_ = false;  // the child's words (or a mark's note) are being typed
     std::string typed_;
     uint64_t releaseAt_ = 0;  // auto-release of the squeeze after typed words
+
+    bool voiceDrop_ = false;  // Shift+V
+    int dropCursor_ = 0;
+    int dropFirst_ = 0;
+    SDL_Rect dropBox_{};
+    std::vector<SDL_Rect> dropRows_;
+
+    enum StudioField { kModelField, kPitchField, kNameField, kSaveField, kFavesField, kFieldCount };
+    bool studio_ = false;  // Ctrl+V
+    int studioFocus_ = kModelField;
+    bool modelOpen_ = false;  // the model drop-down is unfolded
+    int modelCursor_ = 0;
+    int modelFirst_ = 0;
+    int favesCursor_ = 0;
+    int favesFirst_ = 0;
+    bool pitchDrag_ = false;
+    std::string faveName_;
+    std::vector<brain::VoiceFavourite> faves_;
+    bool favesLoaded_ = false;
+    SDL_Rect modelBox_{}, pitchTrack_{}, nameBox_{}, saveBtn_{}, favesBox_{};
+    std::vector<SDL_Rect> modelRows_, faveRows_;
+
+    bool help_ = false;  // ? or F1
 };
 
 bool Window::init() {
@@ -210,6 +259,18 @@ void Window::handle(const SDL_Event& e) {
     switch (e.type) {
         case SDL_QUIT: running_ = false; break;
         case SDL_MOUSEBUTTONDOWN:
+            if (help_) {
+                help_ = false;
+                break;
+            }
+            if (studio_) {
+                if (e.button.button == SDL_BUTTON_LEFT) studioClick(e.button.x, e.button.y);
+                break;
+            }
+            if (voiceDrop_) {
+                if (e.button.button == SDL_BUTTON_LEFT) voiceDropClick(e.button.x, e.button.y);
+                break;
+            }
             if (e.button.button == SDL_BUTTON_LEFT) {
                 SDL_Point pt{e.button.x, e.button.y};
                 if (SDL_PointInRect(&pt, &disp_)) {
@@ -218,7 +279,23 @@ void Window::handle(const SDL_Event& e) {
                 }
             }
             break;
+        case SDL_MOUSEMOTION:
+            if (pitchDrag_) pitchFromMouse(e.motion.x, false);
+            break;
+        case SDL_MOUSEWHEEL:
+            if (studio_) studioWheel(e.wheel.y);
+            else if (voiceDrop_ && app_.voices) {
+                const int n = static_cast<int>(app_.voices->voicesFor(voiceLang()).size());
+                if (n) dropCursor_ = std::clamp(dropCursor_ - e.wheel.y, 0, n - 1);
+            }
+            break;
         case SDL_MOUSEBUTTONUP:
+            if (e.button.button == SDL_BUTTON_LEFT && pitchDrag_) {
+                pitchDrag_ = false;
+                pitchFromMouse(e.button.x, true);
+                pitchChanged(app_.voices->pitch(), true);
+                break;
+            }
             if (e.button.button == SDL_BUTTON_LEFT && mouseSqueeze_) {
                 mouseSqueeze_ = false;
                 apply("squeeze_up");
@@ -230,6 +307,8 @@ void Window::handle(const SDL_Event& e) {
                 const bool skip = !skipText_.empty() && skipText_ == e.text.text;
                 skipText_.clear();
                 if (!skip) typed_ += e.text.text;
+            } else if (studio_ && studioFocus_ == kNameField && faveName_.size() < 48) {
+                faveName_ += e.text.text;
             }
             break;
         case SDL_KEYUP:
@@ -257,6 +336,19 @@ void Window::handle(const SDL_Event& e) {
                         if ((c & 0xC0) != 0x80) break;
                     }
                 }
+                break;
+            }
+            if (help_) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_ESCAPE || k == SDLK_F1 || k == SDLK_SLASH || k == SDLK_QUESTION) help_ = false;
+                break;
+            }
+            if (studio_) {
+                studioKey(e.key);
+                break;
+            }
+            if (voiceDrop_) {
+                voiceDropKey(e.key);
                 break;
             }
             if (markView_) {
@@ -380,24 +472,23 @@ void Window::handle(const SDL_Event& e) {
                     break;
                 case SDLK_LEFTBRACKET:
                 case SDLK_RIGHTBRACKET:
-                    if (app_.voices) {
-                        const int now = app_.voices->setPitch(app_.voices->pitch() +
-                                                            (e.key.keysym.sym == SDLK_RIGHTBRACKET ? 1 : -1));
-                        char msg[48];
-                        std::snprintf(msg, sizeof msg, "pitch %+d semitones", now);
-                        notice_ = msg;
-                        noticeUntil_ = sim_.clock.nowMs() + 3000;
-                        std::printf("toy-sim: voice %s\n", msg);
-                        std::fflush(stdout);
-                        if (app_.link && app_.voice == app_.voices) {
-                            const brain::Lang l = voiceLang();
-                            app_.link->preview(l == brain::Lang::Ru ? "Вот так я теперь говорю!" : "This is how I sound now!", l);
-                        }
-                    }
+                    if (app_.voices)
+                        pitchChanged(app_.voices->setPitch(app_.voices->pitch() +
+                                                           (e.key.keysym.sym == SDLK_RIGHTBRACKET ? 1 : -1)),
+                                     true);
                     break;
                 case SDLK_v:
-                    if (app_.voices)
-                        chooseVoice(app_.voices->cycle(voiceLang(), (e.key.keysym.mod & KMOD_SHIFT) ? -1 : 1, false));
+                    if (!app_.voices) break;
+                    if (e.key.keysym.mod & KMOD_CTRL) openStudio();
+                    else if (e.key.keysym.mod & KMOD_SHIFT) openVoiceDrop();
+                    else chooseVoice(app_.voices->cycle(voiceLang(), 1, false));
+                    break;
+                case SDLK_F1:
+                case SDLK_QUESTION:
+                    help_ = true;
+                    break;
+                case SDLK_SLASH:
+                    if (e.key.keysym.mod & KMOD_SHIFT) help_ = true;  // '?'
                     break;
                 case SDLK_PAGEDOWN: memoryScroll_ += 5; break;
                 case SDLK_PAGEUP: memoryScroll_ = std::max(0, memoryScroll_ - 5); break;
@@ -799,8 +890,26 @@ void Window::chooseVoice(const brain::VoiceInfo* v) {
     noticeUntil_ = sim_.clock.nowMs() + 3000;
     std::printf("toy-sim: voice %s = %s\n", brain::toString(l), v->id.c_str());
     std::fflush(stdout);
-    if (app_.link && app_.voice == app_.voices)
-        app_.link->preview(l == brain::Lang::Ru ? "Привет! Теперь у меня такой голос." : "Hi! This is my new voice.", l);
+    previewVoice();
+}
+
+void Window::previewVoice() {
+    if (!app_.link || app_.voice != app_.voices) return;
+    const brain::Lang l = voiceLang();
+    app_.link->preview(l == brain::Lang::Ru ? "Привет! Теперь у меня такой голос." : "Hi! This is my new voice.", l);
+}
+
+void Window::pitchChanged(int now, bool hear) {
+    char msg[48];
+    std::snprintf(msg, sizeof msg, "pitch %+d semitones", now);
+    notice_ = msg;
+    noticeUntil_ = sim_.clock.nowMs() + 3000;
+    std::printf("toy-sim: voice %s\n", msg);
+    std::fflush(stdout);
+    if (hear && app_.link && app_.voice == app_.voices) {
+        const brain::Lang l = voiceLang();
+        app_.link->preview(l == brain::Lang::Ru ? "Вот так я теперь говорю!" : "This is how I sound now!", l);
+    }
 }
 
 void Window::drawVoices(int x, int y) {
@@ -830,7 +939,7 @@ void Window::drawVoices(int x, int y) {
     y = std::max(y + 8, bottom - 70);
     text(x, y, "Up/Down pick   Enter choose + hear", kDim);
     y += lh - 2;
-    text(x, y, "V / Shift+V next / previous voice", kDim);
+    text(x, y, "V next  Shift+V list  Ctrl+V studio", kDim);
     y += lh - 2;
     char pt[48];
     std::snprintf(pt, sizeof pt, "[ ] pitch, now %+d semitones", app_.voices->pitch());
@@ -995,16 +1104,603 @@ void Window::drawPanel(int x, int y) {
         "Up/Down temp  Left/Right battery",
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  F3 memory",
-        "V voice  F4 voices  [ ] pitch",
+        "V voice  Shift+V list  Ctrl+V voice studio",
         "X mark line  F6 marks  B age band",
         "G face plush/classic  F7 next mood",
-        "Esc quit",
+        "F4 voices  [ ] pitch  ? all keys  Esc quit",
     };
     for (const char* h : help) {
         text(x, y, h, kDim);
         y += lh - 2;
     }
     if (!notice_.empty() && sim_.clock.nowMs() < noticeUntil_) text(x, y + 6, notice_, kYellow);
+}
+
+int Window::windowW() const {
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win_, &w, &h);
+    return w;
+}
+
+int Window::windowH() const {
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win_, &w, &h);
+    return h;
+}
+
+void Window::fill(const SDL_Rect& r, Color c, Uint8 alpha) {
+    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, alpha);
+    SDL_RenderFillRect(ren_, &r);
+}
+
+void Window::frame(const SDL_Rect& r, Color c) {
+    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, 255);
+    SDL_RenderDrawRect(ren_, &r);
+}
+
+namespace {
+bool inside(const SDL_Rect& r, int x, int y) {
+    const SDL_Point p{x, y};
+    return SDL_PointInRect(&p, &r);
+}
+
+// Keeps the cursor row on screen: the first row to show.
+int scrollFirst(int cursor, int first, int rows, int n) {
+    if (cursor < first) first = cursor;
+    if (cursor >= first + rows) first = cursor - rows + 1;
+    return std::clamp(first, 0, std::max(0, n - rows));
+}
+
+void popUtf8(std::string& s) {
+    while (!s.empty()) {
+        const auto c = static_cast<unsigned char>(s.back());
+        s.pop_back();
+        if ((c & 0xC0) != 0x80) break;
+    }
+}
+
+constexpr Color kPanelBg{34, 37, 44};
+constexpr Color kRowBg{50, 56, 70};
+constexpr Color kFieldBg{44, 48, 58};
+}  // namespace
+
+// ---- Shift+V: voice drop-down ------------------------------------------------
+
+void Window::openVoiceDrop() {
+    voiceDrop_ = true;
+    studio_ = help_ = false;
+    const auto list = app_.voices->voicesFor(voiceLang());
+    const auto it = std::find(list.begin(), list.end(), app_.voices->current(voiceLang()));
+    dropCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
+    dropFirst_ = 0;
+}
+
+void Window::voiceDropKey(const SDL_KeyboardEvent& e) {
+    const SDL_Keycode k = e.keysym.sym;
+    const auto list = app_.voices->voicesFor(voiceLang());
+    const int n = static_cast<int>(list.size());
+    if (k == SDLK_UP && n) dropCursor_ = (dropCursor_ + n - 1) % n;
+    else if (k == SDLK_DOWN && n) dropCursor_ = (dropCursor_ + 1) % n;
+    else if (k == SDLK_PAGEUP && n) dropCursor_ = std::max(0, dropCursor_ - 8);
+    else if (k == SDLK_PAGEDOWN && n) dropCursor_ = std::min(n - 1, dropCursor_ + 8);
+    else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && n) {
+        voiceDrop_ = false;
+        chooseVoice(list[static_cast<size_t>(dropCursor_)]);
+    } else if (k == SDLK_ESCAPE || k == SDLK_v) {
+        voiceDrop_ = false;
+    }
+}
+
+void Window::voiceDropClick(int x, int y) {
+    const auto list = app_.voices->voicesFor(voiceLang());
+    for (size_t i = 0; i < dropRows_.size(); ++i) {
+        if (!inside(dropRows_[i], x, y)) continue;
+        const size_t at = static_cast<size_t>(dropFirst_) + i;
+        voiceDrop_ = false;
+        if (at < list.size()) chooseVoice(list[at]);
+        return;
+    }
+    if (!inside(dropBox_, x, y)) voiceDrop_ = false;  // a click outside folds it
+}
+
+void Window::drawVoiceDrop() {
+    const brain::Lang l = voiceLang();
+    const auto list = app_.voices->voicesFor(l);
+    const brain::VoiceInfo* cur = app_.voices->current(l);
+    const int n = static_cast<int>(list.size());
+    const int rowH = 20;
+    const int x = disp_.x + disp_.w + 2 * kPad - 6;
+    const int y = kPad + 24;
+    const int w = kPanelW + 4;
+    const int rows = std::max(1, std::min(n, (windowH() - y - 60) / rowH));
+    dropCursor_ = std::clamp(dropCursor_, 0, std::max(0, n - 1));
+    dropFirst_ = scrollFirst(dropCursor_, dropFirst_, rows, n);
+    dropBox_ = {x, y, w, 28 + std::max(1, std::min(n, rows)) * rowH + 24};
+    fill(dropBox_, kPanelBg, 250);
+    frame(dropBox_, kAccent);
+    text(x + 8, y + 7, l == brain::Lang::Ru ? "CHOOSE A VOICE: RUSSIAN" : "CHOOSE A VOICE: ENGLISH", kAccent);
+    dropRows_.clear();
+    int ry = y + 28;
+    if (n == 0) text(x + 8, ry + 3, "No voices: the toy babbles.", kDim);
+    for (int i = dropFirst_; i < n && i < dropFirst_ + rows; ++i) {
+        const brain::VoiceInfo& v = *list[static_cast<size_t>(i)];
+        const SDL_Rect row{x + 2, ry, w - 4, rowH};
+        dropRows_.push_back(row);
+        if (i == dropCursor_) fill(row, kRowBg);
+        text(x + 8, ry + 3, &v == cur ? ">" : " ", kGreen);
+        std::string label = v.label() + (v.multilingual() ? "  RU+EN" : "");
+        if (!v.gender.empty()) label += "  " + v.gender;
+        utext(x + 22, ry + 1, label, &v == cur ? kGreen : kText, w - 30, 1);
+        ry += rowH;
+    }
+    if (n > rows) {
+        char more[48];
+        std::snprintf(more, sizeof more, "%d-%d of %d", dropFirst_ + 1, std::min(n, dropFirst_ + rows), n);
+        text(x + w - 8 - static_cast<int>(std::strlen(more)) * kGlyphW, y + 7, more, kDim);
+    }
+    text(x + 8, dropBox_.y + dropBox_.h - 20, "Up/Down  Enter choose + hear  Esc close", kDim);
+}
+
+// ---- Ctrl+V: voice studio ----------------------------------------------------
+
+void Window::openStudio() {
+    studio_ = true;
+    voiceDrop_ = help_ = false;
+    modelOpen_ = false;
+    pitchDrag_ = false;
+    studioFocus_ = kModelField;
+    if (!favesLoaded_) {
+        std::string t;
+        if (app_.favouritesStore && app_.favouritesStore->load(t)) faves_ = brain::parseFavourites(t);
+        favesLoaded_ = true;
+    }
+    syncTextInput();
+}
+
+void Window::closeStudio() {
+    studio_ = false;
+    modelOpen_ = false;
+    pitchDrag_ = false;
+    syncTextInput();
+}
+
+void Window::syncTextInput() {
+    if (typing_ || (studio_ && studioFocus_ == kNameField)) SDL_StartTextInput();
+    else SDL_StopTextInput();
+}
+
+void Window::persistFavourites() {
+    if (app_.favouritesStore) app_.favouritesStore->save(brain::serializeFavourites(faves_));
+}
+
+void Window::saveFavourite() {
+    std::string name = faveName_;
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+    if (name.empty()) name = "Favourite " + std::to_string(faves_.size() + 1);
+    const brain::VoiceFavourite fav = app_.voices->favourite(name);
+    auto it = std::find_if(faves_.begin(), faves_.end(), [&](const brain::VoiceFavourite& f) { return f.name == name; });
+    if (it != faves_.end()) *it = fav;  // the same name again: updated
+    else it = faves_.insert(faves_.end(), fav);
+    favesCursor_ = static_cast<int>(it - faves_.begin());
+    persistFavourites();
+    faveName_.clear();
+    say("saved favourite \"" + name + "\"");
+}
+
+void Window::applyFavourite(int i) {
+    if (i < 0 || i >= static_cast<int>(faves_.size())) return;
+    const brain::VoiceFavourite& f = faves_[static_cast<size_t>(i)];
+    favesCursor_ = i;
+    if (!app_.voices->apply(f)) {
+        say("favourite \"" + f.name + "\": its voices are not on this PC (pitch set)");
+        return;
+    }
+    const brain::VoiceInfo* v = app_.voices->current(voiceLang());
+    char pt[16];
+    std::snprintf(pt, sizeof pt, " %+d", f.pitch);
+    say("favourite \"" + f.name + "\": " + (v ? v->id : std::string("babble")) + pt);
+    previewVoice();
+}
+
+void Window::pitchFromMouse(int x, bool save) {
+    if (pitchTrack_.w <= 0) return;
+    const float t = std::clamp((x - pitchTrack_.x) / static_cast<float>(pitchTrack_.w), 0.0f, 1.0f);
+    const int lo = brain::VoiceSettings::kMinPitch, hi = brain::VoiceSettings::kMaxPitch;
+    app_.voices->setPitch(lo + static_cast<int>(std::lround(t * (hi - lo))), save);
+}
+
+void Window::studioKey(const SDL_KeyboardEvent& e) {
+    const SDL_Keycode k = e.keysym.sym;
+    const bool shift = (e.keysym.mod & KMOD_SHIFT) != 0;
+    const bool enter = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+    if (k == SDLK_v && (e.keysym.mod & KMOD_CTRL)) {
+        closeStudio();
+        return;
+    }
+    if (k == SDLK_ESCAPE) {
+        if (modelOpen_) modelOpen_ = false;
+        else closeStudio();
+        return;
+    }
+    if (k == SDLK_TAB) {
+        modelOpen_ = false;
+        studioFocus_ = (studioFocus_ + (shift ? kFieldCount - 1 : 1)) % kFieldCount;
+        syncTextInput();
+        return;
+    }
+    const brain::Lang l = voiceLang();
+    switch (studioFocus_) {
+        case kModelField: {
+            const auto list = app_.voices->voicesFor(l);
+            const int n = static_cast<int>(list.size());
+            if (!n) return;
+            if (!modelOpen_) {
+                if (enter || k == SDLK_SPACE || k == SDLK_DOWN || k == SDLK_UP) {
+                    const auto it = std::find(list.begin(), list.end(), app_.voices->current(l));
+                    modelCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
+                    modelOpen_ = true;
+                }
+                return;
+            }
+            if (k == SDLK_UP) modelCursor_ = (modelCursor_ + n - 1) % n;
+            else if (k == SDLK_DOWN) modelCursor_ = (modelCursor_ + 1) % n;
+            else if (k == SDLK_PAGEUP) modelCursor_ = std::max(0, modelCursor_ - 8);
+            else if (k == SDLK_PAGEDOWN) modelCursor_ = std::min(n - 1, modelCursor_ + 8);
+            else if (enter || k == SDLK_SPACE) {
+                modelOpen_ = false;
+                chooseVoice(list[static_cast<size_t>(std::clamp(modelCursor_, 0, n - 1))]);
+            }
+            return;
+        }
+        case kPitchField: {
+            int step = 0;
+            if (k == SDLK_LEFT || k == SDLK_DOWN || k == SDLK_LEFTBRACKET) step = -1;
+            if (k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_RIGHTBRACKET) step = 1;
+            if (k == SDLK_HOME) step = -100;
+            if (k == SDLK_END) step = 100;
+            if (k == SDLK_0) step = -app_.voices->pitch();
+            if (step) pitchChanged(app_.voices->setPitch(app_.voices->pitch() + step), !e.repeat);
+            else if (enter || k == SDLK_SPACE) pitchChanged(app_.voices->pitch(), true);  // hear it again
+            return;
+        }
+        case kNameField:
+            if (enter) saveFavourite();
+            else if (k == SDLK_BACKSPACE) popUtf8(faveName_);
+            return;
+        case kSaveField:
+            if (enter || k == SDLK_SPACE) saveFavourite();
+            return;
+        case kFavesField: {
+            const int n = static_cast<int>(faves_.size());
+            if (!n) return;
+            if (k == SDLK_UP) favesCursor_ = (favesCursor_ + n - 1) % n;
+            else if (k == SDLK_DOWN) favesCursor_ = (favesCursor_ + 1) % n;
+            else if (enter || k == SDLK_SPACE) applyFavourite(favesCursor_);
+            else if (k == SDLK_DELETE || k == SDLK_BACKSPACE) {
+                const std::string gone = faves_[static_cast<size_t>(favesCursor_)].name;
+                faves_.erase(faves_.begin() + favesCursor_);
+                favesCursor_ = std::clamp(favesCursor_, 0, std::max(0, n - 2));
+                persistFavourites();
+                say("removed favourite \"" + gone + "\"");
+            }
+            return;
+        }
+        default: return;
+    }
+}
+
+void Window::studioClick(int x, int y) {
+    const brain::Lang l = voiceLang();
+    if (modelOpen_) {
+        const auto list = app_.voices->voicesFor(l);
+        for (size_t i = 0; i < modelRows_.size(); ++i) {
+            if (!inside(modelRows_[i], x, y)) continue;
+            const size_t at = static_cast<size_t>(modelFirst_) + i;
+            modelOpen_ = false;
+            if (at < list.size()) chooseVoice(list[at]);
+            return;
+        }
+        modelOpen_ = false;  // a click outside the list folds it
+        if (!inside(modelBox_, x, y)) return;
+        studioFocus_ = kModelField;
+        syncTextInput();
+        return;
+    }
+    if (inside(modelBox_, x, y)) {
+        studioFocus_ = kModelField;
+        const auto list = app_.voices->voicesFor(l);
+        const auto it = std::find(list.begin(), list.end(), app_.voices->current(l));
+        modelCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
+        modelOpen_ = !list.empty();
+    } else if (inside({pitchTrack_.x - 8, pitchTrack_.y - 10, pitchTrack_.w + 16, pitchTrack_.h + 20}, x, y)) {
+        studioFocus_ = kPitchField;
+        pitchDrag_ = true;
+        pitchFromMouse(x, false);
+    } else if (inside(nameBox_, x, y)) {
+        studioFocus_ = kNameField;
+    } else if (inside(saveBtn_, x, y)) {
+        studioFocus_ = kSaveField;
+        saveFavourite();
+    } else {
+        for (size_t i = 0; i < faveRows_.size(); ++i) {
+            if (!inside(faveRows_[i], x, y)) continue;
+            studioFocus_ = kFavesField;
+            applyFavourite(favesFirst_ + static_cast<int>(i));
+            break;
+        }
+    }
+    syncTextInput();
+}
+
+void Window::studioWheel(int dy) {
+    if (modelOpen_) {
+        const int n = static_cast<int>(app_.voices->voicesFor(voiceLang()).size());
+        if (n) modelCursor_ = std::clamp(modelCursor_ - dy, 0, n - 1);
+    } else if (studioFocus_ == kPitchField) {
+        pitchChanged(app_.voices->setPitch(app_.voices->pitch() + (dy > 0 ? 1 : -1)), false);
+    } else if (!faves_.empty()) {
+        favesCursor_ = std::clamp(favesCursor_ - dy, 0, static_cast<int>(faves_.size()) - 1);
+    }
+}
+
+void Window::drawStudio() {
+    const brain::Lang l = voiceLang();
+    const auto list = app_.voices->voicesFor(l);
+    const brain::VoiceInfo* cur = app_.voices->current(l);
+    const int W = windowW(), H = windowH();
+    fill({0, 0, W, H}, {10, 11, 14}, 200);
+    const SDL_Rect box{kPad, kPad, W - 2 * kPad, H - 2 * kPad};
+    fill(box, kPanelBg, 252);
+    frame(box, kAccent);
+    const int lh = 18;
+    const int colW = (box.w - 3 * kPad) / 2;
+    const int lx = box.x + kPad, rx = lx + colW + kPad;
+    int y = box.y + 12;
+    text(lx, y, l == brain::Lang::Ru ? "VOICE STUDIO: RUSSIAN" : "VOICE STUDIO: ENGLISH", kAccent, 1);
+    text(box.x + box.w - kPad - 21 * kGlyphW, y, "Ctrl+V or Esc: close", kDim);
+    y += lh + 10;
+
+    const auto focusFrame = [&](const SDL_Rect& r, int field) {
+        if (studioFocus_ == field) {
+            frame({r.x - 2, r.y - 2, r.w + 4, r.h + 4}, kAccent);
+            frame({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, kAccent);
+        }
+    };
+
+    // Model drop-down (unfolded at the end, over everything else).
+    text(lx, y, "Model", kDim);
+    y += lh;
+    modelBox_ = {lx, y, colW, 24};
+    fill(modelBox_, kFieldBg);
+    frame(modelBox_, {70, 76, 88});
+    utext(lx + 6, y + 3, cur ? cur->label() : std::string("babble (no voice)"), kText, colW - 30, 1);
+    text(lx + colW - 16, y + 6, modelOpen_ ? "^" : "v", kAccent);
+    focusFrame(modelBox_, kModelField);
+    y += 24 + 12;
+
+    // Details of the model: the highlighted one while the list is open.
+    const brain::VoiceInfo* shown = cur;
+    if (modelOpen_ && !list.empty()) shown = list[static_cast<size_t>(std::clamp(modelCursor_, 0, static_cast<int>(list.size()) - 1))];
+    text(lx, y, modelOpen_ ? "DETAILS (highlighted)" : "DETAILS", kAccent);
+    y += lh + 2;
+    const auto field = [&](const char* k, const std::string& v, int lines) {
+        text(lx, y, k, kDim);
+        y += std::max(lh, utext(lx + 76, y - 2, v.empty() ? "-" : v, kText, colW - 76, lines)) + 2;
+    };
+    if (!shown) {
+        text(lx, y, "No voice for this language: the toy babbles.", kDim);
+        y += lh;
+    } else {
+        field("Name", shown->name, 1);
+        field("Id", shown->id, 1);
+        field("Engine", shown->engine, 1);
+        field("Gender", shown->gender, 1);
+        field("Speaks", shown->multilingual() ? "Russian and English" : shown->ru ? "Russian" : "English", 1);
+        field("Model", shown->model, 4);
+        field("Licence", shown->licence, 4);
+        field("Status", shown == cur ? "speaking now" : "Enter to choose and hear", 1);
+    }
+    y += 8;
+
+    // Pitch slider.
+    const int lo = brain::VoiceSettings::kMinPitch, hi = brain::VoiceSettings::kMaxPitch;
+    const int pitch = app_.voices->pitch();
+    char pt[64];
+    std::snprintf(pt, sizeof pt, "Pitch  %+d semitones%s", pitch,
+                  pitch == brain::VoiceSettings::kDefaultPitch ? " (default)" : pitch == 0 ? " (as recorded)" : "");
+    text(lx, y, pt, studioFocus_ == kPitchField ? kText : kDim);
+    y += lh + 8;
+    pitchTrack_ = {lx + 8, y + 6, colW - 16, 6};
+    fill(pitchTrack_, {60, 64, 74});
+    const auto px = [&](int v) { return pitchTrack_.x + pitchTrack_.w * (v - lo) / (hi - lo); };
+    fill({pitchTrack_.x, pitchTrack_.y, px(pitch) - pitchTrack_.x, pitchTrack_.h}, kAccent);
+    for (int v = lo; v <= hi; ++v)
+        fill({px(v), pitchTrack_.y + 9, 1, v == 0 || v == brain::VoiceSettings::kDefaultPitch ? 7 : 4}, kDim);
+    const SDL_Rect knob{px(pitch) - 5, pitchTrack_.y - 7, 11, 20};
+    fill(knob, pitchDrag_ ? kYellow : kText);
+    focusFrame({pitchTrack_.x - 6, pitchTrack_.y - 8, pitchTrack_.w + 12, 22}, kPitchField);
+    y += 30;
+    char ends[16];
+    std::snprintf(ends, sizeof ends, "%+d", lo);
+    text(pitchTrack_.x - 4, y, ends, kDim);
+    std::snprintf(ends, sizeof ends, "%+d", hi);
+    text(pitchTrack_.x + pitchTrack_.w - 16, y, ends, kDim);
+    text(px(0) - 3, y, "0", kDim);
+    y += lh + 12;
+
+    // Name + save.
+    text(lx, y, "Save as favourite", kDim);
+    y += lh;
+    nameBox_ = {lx, y, colW - 96, 24};
+    fill(nameBox_, studioFocus_ == kNameField ? Color{60, 66, 80} : kFieldBg);
+    frame(nameBox_, {70, 76, 88});
+    if (faveName_.empty() && studioFocus_ != kNameField) {
+        text(lx + 6, y + 6, "name this setup", kDim);
+    } else {
+        const bool caret = studioFocus_ == kNameField && (sim_.clock.nowMs() / 500) % 2 == 0;
+        utext(lx + 6, y + 3, faveName_ + (caret ? "|" : " "), kText, nameBox_.w - 12, 1);
+    }
+    focusFrame(nameBox_, kNameField);
+    saveBtn_ = {lx + colW - 84, y, 84, 24};
+    fill(saveBtn_, studioFocus_ == kSaveField ? Color{40, 120, 128} : Color{36, 90, 96});
+    text(saveBtn_.x + (84 - 4 * kGlyphW) / 2, y + 6, "Save", kText);
+    focusFrame(saveBtn_, kSaveField);
+
+    // Favourites, on the right.
+    int fy = box.y + 12 + lh + 10;
+    char head[48];
+    std::snprintf(head, sizeof head, "FAVOURITES (%zu)", faves_.size());
+    text(rx, fy, head, kAccent);
+    fy += lh + 4;
+    const int rowH = 2 * lh + 4;
+    favesBox_ = {rx, fy, colW, box.y + box.h - 60 - fy};
+    fill(favesBox_, {28, 31, 37});
+    focusFrame(favesBox_, kFavesField);
+    faveRows_.clear();
+    const int n = static_cast<int>(faves_.size());
+    const int rows = std::max(1, favesBox_.h / rowH);
+    favesCursor_ = std::clamp(favesCursor_, 0, std::max(0, n - 1));
+    favesFirst_ = scrollFirst(favesCursor_, favesFirst_, rows, n);
+    if (n == 0) {
+        utext(rx + 8, fy + 6, "Nothing saved yet. Pick a model and a pitch, name them on the left and press Save.",
+              kDim, colW - 16, 3);
+    }
+    const brain::VoiceFavourite now = app_.voices->favourite("");
+    const auto labelOf = [&](const std::string& id) {
+        if (id.empty()) return std::string("-");
+        const brain::VoiceInfo* v = app_.voices->find(id);
+        return v ? v->label() : id + " (not on this PC)";
+    };
+    for (int i = favesFirst_; i < n && i < favesFirst_ + rows; ++i) {
+        const brain::VoiceFavourite& f = faves_[static_cast<size_t>(i)];
+        const SDL_Rect row{rx + 2, fy + (i - favesFirst_) * rowH + 2, colW - 4, rowH - 2};
+        faveRows_.push_back(row);
+        if (i == favesCursor_ && studioFocus_ == kFavesField) fill(row, kRowBg);
+        const bool active = f.ru == now.ru && f.en == now.en && f.pitch == now.pitch;
+        char p2[16];
+        std::snprintf(p2, sizeof p2, "  %+d", f.pitch);
+        text(row.x + 6, row.y + 3, active ? ">" : " ", kGreen);
+        utext(row.x + 20, row.y + 1, f.name + p2, active ? kGreen : kYellow, row.w - 26, 1);
+        const std::string voices = f.ru == f.en ? labelOf(f.ru) : "RU " + labelOf(f.ru) + "  EN " + labelOf(f.en);
+        utext(row.x + 20, row.y + lh + 1, voices, kDim, row.w - 26, 1);
+    }
+    if (n > rows) {
+        char more[48];
+        std::snprintf(more, sizeof more, "%d-%d of %d", favesFirst_ + 1, std::min(n, favesFirst_ + rows), n);
+        text(rx + colW - static_cast<int>(std::strlen(more)) * kGlyphW, box.y + 12 + lh + 10, more, kDim);
+    }
+    text(rx, favesBox_.y + favesBox_.h + 8, "Click or Enter: use it   Del: remove", kDim);
+
+    // Keys.
+    text(lx, box.y + box.h - 26,
+         "Tab next field   Up/Down/Enter lists   Left/Right pitch   type a name, Enter saves", kDim);
+
+    // The unfolded model list goes on top.
+    modelRows_.clear();
+    if (modelOpen_ && !list.empty()) {
+        const int rh = 20;
+        const int top = modelBox_.y + modelBox_.h + 2;
+        const int ln = static_cast<int>(list.size());
+        const int rows2 = std::max(1, std::min(ln, (box.y + box.h - 40 - top) / rh));
+        modelCursor_ = std::clamp(modelCursor_, 0, ln - 1);
+        modelFirst_ = scrollFirst(modelCursor_, modelFirst_, rows2, ln);
+        const SDL_Rect drop{modelBox_.x, top, modelBox_.w, rows2 * rh + 4};
+        fill(drop, kPanelBg, 255);
+        frame(drop, kAccent);
+        for (int i = modelFirst_; i < ln && i < modelFirst_ + rows2; ++i) {
+            const brain::VoiceInfo& v = *list[static_cast<size_t>(i)];
+            const SDL_Rect row{drop.x + 2, top + 2 + (i - modelFirst_) * rh, drop.w - 4, rh};
+            modelRows_.push_back(row);
+            if (i == modelCursor_) fill(row, kRowBg);
+            text(row.x + 4, row.y + 3, &v == cur ? ">" : " ", kGreen);
+            utext(row.x + 18, row.y + 1, v.label() + (v.multilingual() ? "  RU+EN" : ""), &v == cur ? kGreen : kText,
+                  row.w - 24, 1);
+        }
+    }
+}
+
+// ---- ? / F1: all keys ----------------------------------------------------------
+
+void Window::drawHelp() {
+    struct Key {
+        const char* key;
+        const char* what;
+    };
+    struct Group {
+        const char* title;
+        std::vector<Key> keys;
+    };
+    const std::vector<Group> groups = {
+        {"TALK TO THE TOY",
+         {{"Space / hold click", "squeeze the toy (hold to talk)"},
+          {"Enter", "type what the child says"},
+          {"S", "stop the toy"},
+          {"M", "mute switch"},
+          {"C", "camera shutter"},
+          {"F5", "start over (\"давай заново\")"},
+          {"B", "age band: auto, 2, 3-4 ... 9-10"}}},
+        {"GROWN-UP",
+         {{"F3", "what the toy remembers"},
+          {"PgUp / PgDn", "scroll the memory"},
+          {"X", "mark the toy's last line"},
+          {"F6", "the marks (Space on/off, Del)"}}},
+        {"VOICE",
+         {{"V", "next voice"},
+          {"Shift+V", "voice list (drop-down)"},
+          {"Ctrl+V", "voice studio: details, pitch, faves"},
+          {"F4", "voices page"},
+          {"[  ]", "pitch down / up"}}},
+        {"DEVICE",
+         {{"Up / Down", "temperature"},
+          {"Left / Right", "battery"},
+          {"P", "charger on/off"},
+          {"R", "round / rectangular screen"},
+          {"1-5", "display presets"},
+          {"+  -", "zoom"},
+          {"F2", "screenshot"}}},
+        {"FACE",
+         {{"G", "face: plush / classic"},
+          {"F7 / Shift+F7", "next / previous mood"},
+          {"F8", "3D character"},
+          {"F9", "material"},
+          {"F10", "quality"},
+          {"F11", "auto-rotate"},
+          {"F12", "movement"},
+          {",  .", "turn the character"}}},
+        {"WINDOW",
+         {{"? or F1", "this list"},
+          {"Esc", "close a page, else quit"}}},
+    };
+    const int W = windowW(), H = windowH();
+    fill({0, 0, W, H}, {10, 11, 14}, 200);
+    const SDL_Rect box{kPad, kPad, W - 2 * kPad, H - 2 * kPad};
+    fill(box, kPanelBg, 252);
+    frame(box, kAccent);
+    const int lh = 17;
+    const int colW = (box.w - 3 * kPad) / 2;
+    text(box.x + kPad, box.y + 12, "KEYBOARD SHORTCUTS", kAccent);
+    text(box.x + box.w - kPad - 28 * kGlyphW, box.y + 12, "? / F1 / Esc / click: close", kDim);
+    // Two columns, filled top to bottom.
+    int col = 0;
+    int y = box.y + 44;
+    const int top = y;
+    for (const auto& g : groups) {
+        const int need = (static_cast<int>(g.keys.size()) + 1) * lh + 10;
+        if (col == 0 && y + need > box.y + box.h - 16) {
+            col = 1;
+            y = top;
+        }
+        const int x = box.x + kPad + col * (colW + kPad);
+        text(x, y, g.title, kYellow);
+        y += lh + 2;
+        for (const auto& k : g.keys) {
+            text(x + 8, y, k.key, kText);
+            utext(x + 8 + 20 * kGlyphW, y - 2, k.what, kDim, colW - 8 - 20 * kGlyphW, 1);
+            y += lh;
+        }
+        y += 10;
+    }
 }
 
 void Window::screenshot() {
@@ -1073,6 +1769,9 @@ void Window::render() {
     text(disp_.x,disp_.y+disp_.h+8,"F8 character  F9 material  F10 quality",kText);
     text(disp_.x,disp_.y+disp_.h+26,"F11 rotate  F12 movement  , . turn  G original",kDim);
     drawPanel(disp_.x + disp_.w + 2 * kPad, kPad);
+    if (voiceDrop_ && app_.voices) drawVoiceDrop();
+    if (studio_ && app_.voices) drawStudio();
+    if (help_) drawHelp();
     SDL_RenderPresent(ren_);
 }
 

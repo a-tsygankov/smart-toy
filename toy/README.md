@@ -76,13 +76,16 @@ The toy's screen is on the left, its state on the right.
 | F2 | Save the toy's screen as `toy-sim-N.png` |
 | G | Plush / classic face |
 | F7 / Shift+F7 | Show the next / previous mood for a few seconds |
-| V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
+| V | Next voice for the toy's language (it says hello in the new voice; saved) |
+| Shift+V | Drop-down list of the voices over the panel: Up/Down or the mouse, Enter or a click chooses, Esc closes |
+| Ctrl+V | Voice studio page: details of the model (engine, gender, languages, model files, licence), a model drop-down, a pitch slider (mouse or Left/Right), a name field and Save to keep the voice and pitch as a favourite, and the saved favourites (click or Enter makes one current, Delete removes it). Tab moves between fields; Esc closes |
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
 | [ / ] | Voice pitch down / up one semitone, for every voice (it says a line at the new pitch; saved) |
 | X | Mark the toy's last line as wrong for the child: 1–8 picks the reason, then type an optional note, `|`, and an optional better line; Enter saves |
 | F6 | The grown-up's marks: Up/Down, Space switches one off or on, Delete removes it |
 | B | Age band: follow the age → 2 → 3–4 → 5–6 → 7–8 → 9–10 → follow the age (saved with the profile) |
-| Esc | Quit |
+| ? or F1 | Every key and what it does |
+| Esc | Close the open page or list, else quit |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
 
@@ -111,7 +114,7 @@ toy/tools/get-stt.sh        # Linux x64
 
 It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--stt-dir DIR` points elsewhere. The library is loaded at run time, so building needs no download, and without it the simulator still runs with typed answers. You can always type instead: press **Enter**, type what the child says (Cyrillic works) and press Enter again; typed words win over the microphone for that turn. `--stt typed` turns recognition off. Headless runs use typed and scripted words only.
 
-**The toy's voice** is a setting of the brain (`toy/brain/voices.hpp`), the one the parent app will control later: the voice chosen for Russian and the one for English, saved in `.toy-sim/brain.voice.bin` ("start over" keeps it). Press **V** (Shift+V goes back) to hear the next voice, or **F4** to pick from the list; `toy-sim --list-voices` prints them with their licences, `--voice <id>` starts with one, and `--say "Привет!" --speaker-wav hello.wav` renders one line to a file and prints how long it took. A voice that speaks both languages is used for both, so the toy keeps one character.
+**The toy's voice** is a setting of the brain (`toy/brain/voices.hpp`), the one the parent app will control later: the voice chosen for Russian and the one for English, saved in `.toy-sim/brain.voice.bin` ("start over" keeps it). Press **V** to hear the next voice, **Shift+V** or **F4** to pick from a list, or **Ctrl+V** for the voice studio, where named favourites (a voice for each language plus the pitch) are saved in `.toy-sim/brain.voice.favourites.bin`; `toy-sim --list-voices` prints them with their licences, `--voice <id>` starts with one, and `--say "Привет!" --speaker-wav hello.wav` renders one line to a file and prints how long it took. A voice that speaks both languages is used for both, so the toy keeps one character.
 
 **Pitch.** Every voice is raised by 3 semitones by default, which makes it sound a little cartoonish. Press **]** or **[** in the window to go up or down one semitone (from −4 to +12; 0 is the voice as recorded), or start with `--pitch N`; the value is saved with the voice. The shift keeps the length of the line, so the mouth stays in time, and adds about 20–30 ms per sentence. Higher pitch also moves the formants, so +6 and up sounds like a small animated character; everything from 0 to +6 was still recognised word for word by Parakeet.
 
