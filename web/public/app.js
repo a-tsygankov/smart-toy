@@ -178,7 +178,7 @@ function drawFrame(now=performance.now()) {
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
     const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,($('movement').selectedIndex||$('preview').selectedIndex?Math.max(0,now-previewEpoch):now)/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
-    const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4);
+    const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4).slice();
     ctx.putImageData(new ImageData(data,w,h),0,0);
     return;
   }
