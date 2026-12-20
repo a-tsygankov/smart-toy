@@ -59,7 +59,10 @@ std::string ChildProfile::serialize() const {
       << "band=" << clean(bandOverride) << "\n"
       << "colour=" << clean(colourId) << "\n"
       << "animal=" << clean(animal) << "\n"
-      << "introduced=" << (introduced ? 1 : 0) << "\n";
+      << "introduced=" << (introduced ? 1 : 0) << "\n"
+      << "birthday=" << clean(birthday) << "\n";
+    for (const auto& t : avoidTopics)
+        if (!t.empty()) o << "avoid=" << clean(t) << "\n";
     // memory=<day>|<topic>|<text>, one per line, oldest first.
     for (const auto& m : memories) o << "memory=" << clean(m.day) << "|" << clean(m.topic) << "|" << clean(m.text) << "\n";
     return o.str();
@@ -83,6 +86,10 @@ ChildProfile ChildProfile::parse(const std::string& text) {
         else if (k == "colour") p.colourId = v;
         else if (k == "animal") p.animal = v;
         else if (k == "introduced") p.introduced = v == "1";
+        else if (k == "birthday") p.birthday = v;
+        else if (k == "avoid") {
+            if (!v.empty() && p.avoidTopics.size() < kMaxAvoidTopics) p.avoidTopics.push_back(v);
+        }
         else if (k == "memory") {
             const auto a = v.find('|');
             const auto b = a == std::string::npos ? a : v.find('|', a + 1);

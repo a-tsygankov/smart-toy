@@ -129,8 +129,12 @@ Reply IntroductionScenario::start() {
     std::string text;
     profile_ = store_.load(text) ? ChildProfile::parse(text) : ChildProfile{};
     if (text.empty()) profile_.lang = defaultLang_;
-    // A year later the child is a year older.
-    if (profile_.age > 0 && !today_.empty()) {
+    // A year later the child is a year older; a birthday from a grown-up wins.
+    if (!today_.empty() && profile_.age == 0 && currentAge(profile_, today_) > 0) {
+        profile_.age = currentAge(profile_, today_);
+        profile_.ageSet = today_;
+        save();
+    } else if (profile_.age > 0 && !today_.empty()) {
         if (profile_.ageSet.empty()) {
             profile_.ageSet = today_;
             save();
@@ -211,8 +215,12 @@ void IntroductionScenario::stopped() {
 
 void IntroductionScenario::reset() {
     store_.clear();
+    // The grown-up's topics to avoid are family rules: "start over" keeps them.
+    std::vector<std::string> avoid = std::move(profile_.avoidTopics);
     profile_ = ChildProfile{};
     profile_.lang = defaultLang_;
+    profile_.avoidTopics = std::move(avoid);
+    if (!profile_.avoidTopics.empty()) save();
     step_ = Step::AskName;
     pending_.clear();
     offeredToyName_.clear();
@@ -557,7 +565,8 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                 profile_.toyName = pending_;
                 pending_.clear();
                 save();
-                return goTo(Step::AskAge,
+                // A birthday from the parent app already gave the age.
+                return goTo(profile_.age > 0 ? Step::AskColour : Step::AskAge,
                             t("Ура! Теперь меня зовут " + profile_.toyName + "! " + profile_.childName + ", а ",
                               "Hooray! My name is " + profile_.toyName + " now! " + profile_.childName + ", "),
                             {SceneKind::Celebrate, profile_.toyName, 0, 0});

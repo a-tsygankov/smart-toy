@@ -31,9 +31,15 @@ struct ChildProfile {
     std::string colourId;    // nlu.hpp colour id: "blue"
     std::string animal;      // free answer, as said: "котики"
     bool introduced = false; // the whole introduction was finished once
+    // Set by a grown-up in the parent app, never asked of the child.
+    std::string birthday;    // "2021-05-17" (or ""): the age follows it when set
+    // Topics the toy must not bring up ("смерть", "dinosaurs"), for the whole
+    // family: they survive "start over" like the grown-up's marks.
+    std::vector<std::string> avoidTopics;
     std::vector<Memory> memories;  // oldest first, at most kMaxMemories
 
     static constexpr size_t kMaxMemories = 60;
+    static constexpr size_t kMaxAvoidTopics = 20;
 
     // Adds a memory unless the same (or a near copy) is already known. When
     // full, the oldest non-concern memory goes. Returns true if added.
