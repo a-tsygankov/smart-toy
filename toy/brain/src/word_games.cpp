@@ -297,6 +297,207 @@ std::vector<WordGame> makeGames() {
                  "«какого цвета»", "what colour",
                  "Смотри на мой экран и говори, какой это цвет.", "Look at my screen and tell me the colour.",
                  "", "", {}, {}, {}, {}});
+    // Phase 2. Stories with questions (dialogic reading): folk tales retold
+    // in our own words, with happy endings for the young.
+    g.push_back({"story", Activity::Story, WordEngine::Story, 3, 6,
+                 "«сказку с вопросами»", "a story with questions",
+                 "Слушай сказку! А я буду тебя спрашивать.", "Listen to a story! I'll ask you questions as we go.",
+                 "", "", {}, {},
+                 {
+                     {"Посадил дед репку. Выросла репка большая-пребольшая!",
+                      "Мышка за кошку, кошка за Жучку, Жучка за внучку, внучка за бабку, бабка за дедку, дедка за "
+                      "репку — тянут-потянут и вытянули репку! Вот что значит дружно. Конец!",
+                      {}, false, 3, 6,
+                      {"Стал дед репку тянуть: тянет-потянет, вытянуть не может. Как думаешь, кого он позовёт на "
+                       "помощь?",
+                       "Позвал дед бабку, бабка — внучку, внучка — Жучку. Тянут-потянут — не вытянут! Кто ещё может "
+                       "помочь?",
+                       "Позвала Жучка кошку, а кошка — мышку. А мышка совсем маленькая. Как думаешь, получится у них?"}},
+                     {"Испекла бабушка колобок и положила на окошко остывать.",
+                      "А колобок был умный: «Нет, лиса, мне домой пора!» — и покатился к бабушке и дедушке. Конец!",
+                      {}, false, 3, 6,
+                      {"Колобок полежал-полежал да и покатился по дорожке! Как думаешь, кого он встретит в лесу?",
+                       "Встретил колобок зайчика, потом волка и медведя и от всех укатился с весёлой песенкой. А кто, "
+                       "по-твоему, самый хитрый в лесу?",
+                       "Вот и лиса! Лиса говорит: «Сядь ко мне на носок, спой ещё разок». Что ты посоветуешь "
+                       "колобку?"}},
+                     {"Стоит в поле теремок, он не низок, не высок.",
+                      "Звери подумали и построили новый теремок, большой-пребольшой, чтобы всем хватило места. Конец!",
+                      {}, false, 3, 6,
+                      {"Прибежала мышка-норушка: «Кто в теремочке живёт?» Никого! Стала мышка там жить. Кто, как "
+                       "думаешь, прибежит следующим?",
+                       "Прискакала лягушка-квакушка, потом зайчик-побегайчик и лисичка-сестричка. Всем места хватило! "
+                       "А кого ты хочешь позвать в теремок?",
+                       "А потом пришёл медведь. Медведь большой, а теремок маленький! Что же делать?"}},
+                 },
+                 {
+                     {"Once upon a time, three little pigs each built a house.",
+                      "The wolf huffed and puffed, but the brick house stood strong. The wolf gave up and went away, "
+                      "and the three pigs had a party. The end!",
+                      {}, false, 3, 6,
+                      {"The first pig built a house of straw. Do you think a straw house is strong?",
+                       "Whoosh! The wind blew the straw house down, so the pig ran to the house of sticks. What do "
+                       "you think happened next?",
+                       "The stick house fell down too! So the pigs ran to the house of bricks. What would you build a "
+                       "house from?"}},
+                     {"A little red hen found some grains of wheat.",
+                      "The hen said, \"Next time, help me work, and then we'll all share!\" And next time, everyone "
+                      "helped. The end!",
+                      {}, false, 3, 6,
+                      {"\"Who will help me plant the wheat?\" she asked. \"Not I,\" said the cat, the dog and the duck. "
+                       "Was that kind of them?",
+                       "So the hen planted it, cut it and made flour all by herself. Then she baked bread. Mmm! How "
+                       "do you think it smelled?",
+                       "\"Who will help me eat the bread?\" \"I will!\" said everyone. What do you think the hen "
+                       "said?"}},
+                     {"Goldilocks went for a walk in the woods and found a little house.",
+                      "Goldilocks said sorry to the bears, and they all had fresh porridge together. The end!",
+                      {}, false, 3, 6,
+                      {"Inside were three bowls of porridge: one too hot, one too cold and one just right. Which one "
+                       "would you eat?",
+                       "Then she sat on three chairs, and the tiny one broke! Oops. What should she do now?",
+                       "Then the three bears came home and found Goldilocks asleep in a little bed! How do you think "
+                       "she felt when she woke up?"}},
+                 }});
+
+    // Pretend play: the toy asks for help, the child leads.
+    g.push_back({"pretend", Activity::Pretend, WordEngine::Story, 3, 6,
+                 "«понарошку»", "pretend play",
+                 "Давай играть понарошку!", "Let's play pretend!",
+                 "", "", {}, {},
+                 {
+                     {"Ой, у меня лапка болит! Ты доктор, а я пациент.",
+                      "Ура, лапка совсем не болит! Спасибо, доктор, ты самый лучший доктор!", {}, false, 3, 6,
+                      {"Доктор, посмотри мою лапку. Что там?", "А что нужно сделать, чтобы лапка не болела?",
+                       "Спасибо, доктор! А что мне делать дома?"}},
+                     {"Давай играть в магазин! Ты продавец, а я покупатель.",
+                      "Спасибо большое! Приду к вам завтра ещё. До свидания!", {}, false, 3, 6,
+                      {"Здравствуйте! Что у вас сегодня продаётся?", "Как интересно! А сколько это стоит?",
+                       "Хорошо, беру! А что ещё у вас есть вкусного?"}},
+                     {"Давай полетим в космос! Наша ракета уже готова.",
+                      "Мягкая посадка! Какое было путешествие! Конец полёта.", {}, false, 3, 6,
+                      {"Пристегнись! Считаем вместе: три, два, один… Пуск! Что ты видишь в окошко?",
+                       "Мы на Луне! Что будем здесь делать?", "Пора домой! Что ты расскажешь дома про наш полёт?"}},
+                 },
+                 {
+                     {"Ouch, my paw hurts! You be the doctor, and I'll be the patient.",
+                      "Hooray, my paw feels all better! Thank you, doctor, you're the best!", {}, false, 3, 6,
+                      {"Doctor, can you look at my paw? What do you see?", "What should we do so it stops hurting?",
+                       "Thank you, doctor! What should I do at home?"}},
+                     {"Let's play shop! You're the shopkeeper, and I'm buying.",
+                      "Thank you so much! I'll come back tomorrow. Bye-bye!", {}, false, 3, 6,
+                      {"Hello! What are you selling today?", "Ooh, how much is it?",
+                       "I'll take it! What else do you have that's yummy?"}},
+                     {"Let's fly to space! Our rocket is ready.", "Soft landing! What a trip! The end of our flight.",
+                      {}, false, 3, 6,
+                      {"Buckle up! Let's count: three, two, one… Blast off! What can you see out of the window?",
+                       "We're on the moon! What shall we do here?", "Time to go home! What will you tell everyone "
+                       "about our trip?"}},
+                 }});
+
+    // «Что лучше?» / would you rather: no right answer. The toy's own choice
+    // avoids gendered Russian forms ("я бы выбрал").
+    g.push_back({"choose", Activity::Choose, WordEngine::Open, 5, 99,
+                 "«что лучше»", "would you rather",
+                 "Я спрашиваю, что лучше, а ты выбираешь. Тут нет неправильных ответов!",
+                 "I ask which you'd rather, and you choose. There are no wrong answers!",
+                 "", "", {}, {},
+                 {
+                     {"Что лучше: уметь летать или дышать под водой?", "А мне хочется летать и смотреть на всё сверху!"},
+                     {"Что лучше: жить в домике на дереве или в замке?", "Мне нравится домик на дереве: там поют птички."},
+                     {"Что лучше: дружить с дракончиком или с единорогом?",
+                      "Мне больше нравится дракончик: зимой он греет, как печка!"},
+                     {"Что лучше: чтобы всегда было лето или всегда зима?",
+                      "Мне нравится лето, но без снеговиков было бы грустно!"},
+                     {"Что лучше: быть огромным, как слон, или крошечным, как мышка?",
+                      "Мне интересно быть мышкой: можно спрятаться где угодно!"},
+                     {"Что лучше: разговаривать с животными или становиться невидимкой?",
+                      "Мне хочется разговаривать с животными. Интересно, о чём думают котики!"},
+                     {"Что лучше: полететь на Луну или опуститься на дно океана?",
+                      "Мне хочется на дно океана: там столько рыбок!"},
+                     {"Что лучше: каждый день есть только мороженое или только пиццу?",
+                      "Мороженое! Но, наверное, через день захочется супа."},
+                 },
+                 {
+                     {"Would you rather fly or breathe underwater?", "I'd rather fly and see everything from above!"},
+                     {"Would you rather live in a tree house or a castle?", "I'd pick the tree house: birds sing there."},
+                     {"Would you rather have a pet dragon or a unicorn?",
+                      "A dragon for me: it would keep me warm in winter!"},
+                     {"Would you rather have summer all year or winter all year?",
+                      "I like summer, but no snowmen would be sad!"},
+                     {"Would you rather be as big as an elephant or as tiny as a mouse?",
+                      "I'd be a mouse: I could hide anywhere!"},
+                     {"Would you rather talk to animals or be invisible?",
+                      "I'd talk to animals. I wonder what cats think about!"},
+                     {"Would you rather fly to the moon or dive to the bottom of the sea?",
+                      "The bottom of the sea for me: so many fish!"},
+                     {"Would you rather eat only ice cream or only pizza for a week?",
+                      "Ice cream! But I'd probably miss soup by Tuesday."},
+                 }});
+
+    // «Что было бы, если…» / what if: imagination and opinion, from seven.
+    g.push_back({"whatif", Activity::WhatIf, WordEngine::Open, 7, 99,
+                 "«что было бы, если»", "what if",
+                 "Давай пофантазируем! Я спрашиваю, а ты придумываешь.", "Let's imagine! I ask, and you make it up.",
+                 "", "", {}, {},
+                 {
+                     {"Что было бы, если бы кошки умели говорить?",
+                      "Мне кажется, они бы всё время просили молока и рассказывали свои сны."},
+                     {"Что было бы, если бы не было ночи?", "Наверное, все бы очень устали. Ночь нужна, чтобы отдыхать."},
+                     {"Что было бы, если бы у людей были крылья?", "Наверное, никто бы не ездил на автобусе!"},
+                     {"Что было бы, если бы игрушки оживали ночью?", "Тогда каждую ночь у нас был бы праздник!"},
+                     {"Что было бы, если бы дождь шёл из лимонада?", "Все бы ходили липкие, но довольные!"},
+                     {"Что было бы, если бы можно было на один день стать великаном?",
+                      "Можно было бы перешагивать через реки!"},
+                     {"Что было бы, если бы деревья умели ходить?",
+                      "Наверное, лес каждое утро стоял бы на новом месте!"},
+                     {"Что было бы, если бы в школе учились динозавры?", "Им бы понадобились очень большие парты!"},
+                 },
+                 {
+                     {"What if cats could talk?", "I think they'd ask for milk all day and tell us their dreams."},
+                     {"What if there was no night?", "Everyone would be so tired. Night is for resting."},
+                     {"What if people had wings?", "Then nobody would take the bus!"},
+                     {"What if toys came alive at night?", "Then every night would be a party!"},
+                     {"What if rain was lemonade?", "Everyone would be sticky, but happy!"},
+                     {"What if you could be a giant for one day?", "You could step over rivers!"},
+                     {"What if trees could walk?", "The forest would be somewhere new every morning!"},
+                     {"What if dinosaurs went to school?", "They'd need really big desks!"},
+                 }});
+
+    // «Сочиним сказку» / story builder: one sentence each.
+    g.push_back({"build", Activity::Build, WordEngine::Builder, 5, 99,
+                 "«сочиним сказку»", "make up a story",
+                 "Давай сочиним сказку! Я начну, а ты продолжишь.", "Let's make up a story! I'll start, and you go on.",
+                 "", "", {}, {},
+                 {
+                     {"Жил-был маленький дракончик, который боялся темноты.",
+                      "И с тех пор дракончик больше не боялся темноты. Конец!", {}, false, 5, 99,
+                      {"И тут на небе зажглась первая звёздочка.", "Вдруг из-за куста выглянул ёжик с фонариком.",
+                       "А потом подул тёплый ветер и запахло пирогами.", "И все вместе они пошли дальше."}},
+                     {"Однажды котёнок нашёл на крыше волшебный ключик.",
+                      "Вот так ключик привёл котёнка к самым настоящим друзьям. Конец!", {}, false, 5, 99,
+                      {"Ключик вдруг тихонько зазвенел.", "И тут на крышу прилетела весёлая ворона.",
+                       "А внизу кто-то постучал в маленькую дверцу.", "И дверца со скрипом открылась."}},
+                     {"В одном городе жил робот, который очень хотел научиться смеяться.",
+                      "И робот засмеялся так звонко, что засмеялся весь город. Конец!", {}, false, 5, 99,
+                      {"Однажды утром он услышал, как смеются дети.", "Тогда робот решил спросить совета у кошки.",
+                       "Кошка подумала и показала ему смешной фокус.", "У робота внутри что-то защекотало."}},
+                 },
+                 {
+                     {"Once upon a time there was a little dragon who was afraid of the dark.",
+                      "And from then on, the little dragon was never afraid of the dark again. The end!", {}, false, 5,
+                      99,
+                      {"Just then, the first star lit up in the sky.", "Suddenly a hedgehog with a torch peeked out.",
+                       "Then a warm wind blew, and it smelled of pies.", "And they all went on together."}},
+                     {"One day a kitten found a magic key on the roof.",
+                      "And so the little key led the kitten to real friends. The end!", {}, false, 5, 99,
+                      {"The key began to jingle softly.", "Just then a cheerful crow landed on the roof.",
+                       "Down below, someone knocked on a tiny door.", "And the door creaked open."}},
+                     {"In a big city lived a robot who really wanted to learn to laugh.",
+                      "And the robot laughed so loudly that the whole city laughed too. The end!", {}, false, 5, 99,
+                      {"One morning he heard children laughing.", "So the robot asked a cat for advice.",
+                       "The cat thought hard and showed him a funny trick.", "Something inside the robot tickled."}},
+                 }});
     return g;
 }
 

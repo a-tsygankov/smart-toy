@@ -149,6 +149,7 @@ Every new item list is reviewed by a grown-up before it ships (model-written dra
 ## 9. Questions for Andrey
 
 1. **Order:** phase 1 first as proposed, or start with stories (phase 2), which may be the most engaging for 3–6?
+   *Phase 2 built December 20, 2026* (revision 35): stories with questions, pretend play, would you rather, what if and the story builder. Odd one out moved to phase 4 as planned.
 2. **Movement games:** the toy cannot see the child, so "Copy me" runs on trust. Keep them, or leave them out until a camera game exists?
 3. **Winning and scores:** the toy never wins or scores up to 6 and may from 7. Is that the line you want?
 4. **Fact quizzes:** only from a checked list (safer, more work), or let the model ask questions with a fact-check step?
