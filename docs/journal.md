@@ -295,8 +295,15 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testExportedMark` in `cloud_marks_tests`; all 25 ctest tests pass on Linux. The export ran headless against a marked storage folder and reported the missing HTTPS/credentials correctly; it has not been run against Cloudflare from here (the cloud session cannot reach the API).
 - **Pending.** Andrey runs `toy-sim --export-marks` on the Windows PC (and the Mac) once `cloud-secrets.local.env` is in place.
 
+## December 20, 2026 · games and conversation topics for each age band
+
+- **Asked.** Andrey asked to suggest and plan other games and conversation topics for each age band (singing and the introduction are separate threads).
+- **Found.** The toy has three games (riddles, guess the number, guess the animal) and jokes; the band already sets the number range, clue count and which items fit. Research on preschoolers and voice agents: children repair failed turns by repeating and getting louder and should never be blamed for a recognition failure (Cheng et al. 2018); a voice agent asking questions during a story matched a human reader for 3–6-year-olds (Xu et al. 2022); Russian kindergarten word games give familiar one-word-answer games.
+- **Planned.** [Games and topics research](research/games-and-topics.md): about 25 games on eight reusable engines, a starter set and round length per band, topics and question starters per band in Russian and English, a code shape (`GameDef` in `Companion`) and five phases. Architecture handoff revision 31.
+- **Pending.** Andrey's answers to the five questions at the end of that document; building waits for his go-ahead.
+
 ## December 20, 2026 · singing games research
 
 - **Asked.** Andrey asked for research on options for singing games (singing along, karaoke and the like), building on the sing-along design (PR 24).
 - **Found.** Fifteen formats fit the toy; most of the value needs no pitch tracking: lullaby, finish the line, echo song, name and birthday song, silly swap, sing it like a mouse, freeze the music, clap back and "guess the toy's tune" (the toy hums, the child names it) all run on today's half-duplex hardware. Early-childhood guidance names the same activities for ages 1 to 4. New singing synthesiser SoulX-Singer (Apache-2.0, February 2026) covers Mandarin, English and Cantonese only, so DiffSinger stays the route for Russian.
-- **Written.** [Singing games](research/singing-games.md): games per age band, three tiers by hardware, new parts (note synth, clap detector, sung slots from the TTS voice, `Activity::Sing`), where each game runs, a revised build order and four new owner decisions. Architecture handoff revision 31. Nothing built; documentation only, so no module version changes.
+- **Written.** [Singing games](research/singing-games.md): games per age band, three tiers by hardware, new parts (note synth, clap detector, sung slots from the TTS voice, `Activity::Sing`), where each game runs, a revised build order and four new owner decisions. Architecture handoff revision 32. Nothing built; documentation only, so no module version changes.
