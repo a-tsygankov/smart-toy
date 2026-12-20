@@ -39,10 +39,13 @@ bool parseIntent(const std::string& s, Intent& out);
 // Word games (companion.hpp wordGames()): Eat «съедобное — несъедобное»,
 // Silly «бывает — не бывает», Rhyme «доскажи словечко», Babies «чей малыш»,
 // Opposites «скажи наоборот», Diminutive «назови ласково», Plural «один —
-// много», Colour «какого цвета».
+// много», Colour «какого цвета»; phase 2: Story «сказка с вопросами»,
+// Pretend «понарошку», Choose «что лучше», WhatIf «что было бы, если»,
+// Build «сочиним сказку».
 enum class Activity : uint8_t {
     None, Joke, Play, Riddle, Number, Animal, Stop,
-    Eat, Silly, Rhyme, Babies, Opposites, Diminutive, Plural, Colour
+    Eat, Silly, Rhyme, Babies, Opposites, Diminutive, Plural, Colour,
+    Story, Pretend, Choose, WhatIf, Build
 };
 const char* toString(Activity a);
 bool parseActivity(const std::string& s, Activity& out);

@@ -326,6 +326,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `word games` test in `llm_tests` (offline requests, every game's content, rounds per band, kind lines for the young, hints from 5, the model's judgement, free talk mid-game, the colour on the screen, Russian-only game in English, marked items, offers by band, prompt topics); `sim_games_ru` now also plays «съедобное — несъедобное». All 25 ctest tests pass on Linux (headless build, warnings as errors). Not yet heard on the board.
 - **Pending.** Andrey reviews the content lists; phase 2 (stories, would you rather, what if, pretend play).
 
+## December 20, 2026 · stories, pretend play and open questions
+
+- **Asked.** Andrey: continue implementing the games plan without supervision.
+- **Built.** Phase 2: stories with questions (three folk tales per language retold in our own words, happy endings), pretend play (doctor, shop, space), «что лучше» / would you rather, «что было бы, если» / what if, and «сочиним сказку» / story builder, on three new engines in `Companion`. The model's reaction to the child is used when there is one; fixed lines offline. Architecture handoff revision 35.
+- **Tested.** New `talk games` test in `llm_tests` (requests, every step welcomed, the model's reaction used, the ending and "ещё сказку?", "why?" only from seven, what if not offered under seven, the builder with and without the model, prompt guidance). All 25 ctest tests pass on Linux.
+- **Pending.** Andrey reviews the stories and questions; phase 3 (word chain, name three, picnic list, cities, hidden rule, twenty questions).
+
 ## December 20, 2026 · a local model for the introduction and the games
 
 - **Asked.** Andrey: continue without supervision with character behaviour and games on local models; the plan was a small local LLM behind the existing LLM interface, with a download script, falling back from local to the online providers.

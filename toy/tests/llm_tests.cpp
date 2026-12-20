@@ -1142,7 +1142,11 @@ void testWordGames() {
         for (Lang l : {Lang::Ru, Lang::En})
             for (const auto& it : brain::wordItems(g, l)) {
                 CHECK(it.prompt && *it.prompt && it.answer && *it.answer);
-                if (g.engine != brain::WordEngine::YesNo) CHECK(!it.stems.empty());
+                const bool answers = g.engine == brain::WordEngine::Gap || g.engine == brain::WordEngine::Transform ||
+                                     g.engine == brain::WordEngine::Colour;
+                if (answers) CHECK(!it.stems.empty());
+                if (g.engine == brain::WordEngine::Story || g.engine == brain::WordEngine::Builder)
+                    CHECK(it.steps.size() >= 3);
             }
     }
 
@@ -1288,6 +1292,95 @@ void testWordGames() {
     CHECK(pu && pu->colourId.empty() && pu->correct && *pu->correct);
 }
 
+void testTalkGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    CHECK(activityRequest("расскажи сказку") == Activity::Story);
+    CHECK(activityRequest("tell me a story") == Activity::Story);
+    CHECK(activityRequest("давай сочиним сказку") == Activity::Build);
+    CHECK(activityRequest("let's make up a story") == Activity::Build);
+    CHECK(activityRequest("давай играть в доктора") == Activity::Pretend);
+    CHECK(activityRequest("let's play pretend") == Activity::Pretend);
+    CHECK(activityRequest("давай поиграем в что лучше") == Activity::Choose);
+    CHECK(activityRequest("would you rather") == Activity::Choose);
+    CHECK(activityRequest("что лучше суп или каша") == Activity::None);
+    CHECK(activityRequest("давай пофантазируем") == Activity::WhatIf);
+    CHECK(activityRequest("what if it rains") == Activity::None);
+
+    // A story with questions at 3-4: every answer is welcome, then the ending.
+    brain::Companion c(5);
+    c.setBand(brain::AgeBand::ThreeFour);
+    auto r = c.turn("расскажи сказку", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->expectAnswer && c.state().kind == "story" && c.state().answer.empty());
+    CHECK(r && contains(r->say, "Слушай сказку!") && contains(r->say, "?"));
+    const std::string q1 = c.state().question;
+    r = c.turn("бабушку", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Интересно!") && c.state().question != q1);
+    // A model's warm words are used in place of the fixed ones.
+    brain::Understanding u;
+    u.intent = brain::Intent::Chat;
+    u.reaction = "Какая хорошая мысль!";
+    r = c.turn("собачку позовёт", &u, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Какая хорошая мысль!") && c.playing());
+    r = c.turn("не знаю", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Ничего!") && contains(r->say, "Конец!") &&
+          contains(r->say, "Рассказать ещё сказку?") && !c.playing());
+
+    // Pretend play in English never says "story".
+    brain::Companion p(3);
+    r = p.turn("let's play doctor", nullptr, Lang::En, "");
+    CHECK(r && p.state().kind == "pretend" && contains(r->say, "Let's play pretend!"));
+    for (int i = 0; i < 3; ++i) r = p.turn("a bandage", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "Shall we play again?"));
+
+    // Would you rather at 7-8: "why?" once, then the toy's own choice.
+    brain::Companion w(7);
+    w.setBand(brain::AgeBand::SevenEight);
+    r = w.turn("would you rather", nullptr, Lang::En, "Sam");
+    CHECK(r && w.state().kind == "choose" && contains(r->say, "Would you rather"));
+    r = w.turn("fly", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "Why?"));
+    r = w.turn("because it's fun", nullptr, Lang::En, "Sam");
+    CHECK(r && w.playing() && contains(r->say, "Would you rather"));
+    // A reason given straight away needs no "why".
+    r = w.turn("the castle because it's big", nullptr, Lang::En, "Sam");
+    CHECK(r && !contains(r->say, "Why?"));
+    r = w.turn("ice cream because yum", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "Shall we play again?") && contains(r->say, "Well done, Sam!"));
+    // At 5-6 there is no "why".
+    brain::Companion w5(7);
+    w5.setBand(brain::AgeBand::FiveSix);
+    w5.turn("давай поиграем в что лучше", nullptr, Lang::Ru, "");
+    r = w5.turn("летать", nullptr, Lang::Ru, "");
+    CHECK(r && !contains(r->say, "А почему?") && contains(r->say, "Что лучше"));
+
+    // What if: offered from seven only.
+    brain::Companion f(2);
+    f.setBand(brain::AgeBand::FiveSix);
+    for (int i = 0; i < 8; ++i) CHECK(!contains(f.offer(Lang::Ru), "что было бы"));
+
+    // A story made together: the child's line, the toy's line, then the ending.
+    brain::Companion b(4);
+    b.setBand(brain::AgeBand::FiveSix);
+    r = b.turn("давай сочиним сказку", nullptr, Lang::Ru, "");
+    CHECK(r && b.state().kind == "build" && contains(r->say, "А что было дальше?"));
+    r = b.turn("он нашёл фонарик", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "А что было дальше?"));
+    brain::Understanding cont;
+    cont.intent = brain::Intent::Chat;
+    cont.reaction = "И фонарик засветился ярко-ярко.";
+    r = b.turn("фонарик был волшебный", &cont, Lang::Ru, "");
+    CHECK(r && contains(r->say, "И фонарик засветился ярко-ярко."));
+    r = b.turn("и все пошли домой", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Конец!") && contains(r->say, "Сочиним ещё одну?"));
+    r = b.turn("давай", nullptr, Lang::Ru, "");
+    CHECK(r && b.state().kind == "build");
+
+    // The prompt tells the model how to react in these games.
+    CHECK(contains(brain::systemPrompt(), "When game.kind is build"));
+    CHECK(contains(brain::systemPrompt(), "story = wants a story told"));
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1422,6 +1515,7 @@ int main() {
         {"prompt band and notes", testPromptBandAndNotes},
         {"companion bands", testCompanionBands},
         {"word games", testWordGames},
+        {"talk games", testTalkGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
