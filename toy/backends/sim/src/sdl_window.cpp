@@ -98,7 +98,7 @@ private:
     companion3d::Raster companionRaster_;
     SDL_Texture* companionTex_=nullptr;
     int companionSize_=0;
-    int companionId_ = 0, materialId_ = 0, qualityId_ = 0;
+    int companionId_ = 0, materialId_ = 6, qualityId_ = 0;
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
     int moodPreview_ = 0;  // F7
