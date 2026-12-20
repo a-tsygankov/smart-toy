@@ -203,6 +203,8 @@ void logSpeech(App& app, const char* who, const std::string& text) {
 int runHeadless(App& app) {
     constexpr uint64_t kStepMs = 5;
     const Options& o = app.opt;
+    // Headless takes the PC's copy at once (into the speaker WAV): a player that never lags.
+    if (app.device) app.device->setPcPlayer(true);
     // Without --duration: run to the script's end, let the toy finish talking,
     // then one more second (at most 10 virtual minutes).
     // Device mode runs until --duration (or forever): the device drives it.

@@ -581,7 +581,8 @@ void registerTinyVocaRu(brain::VoiceBox& box, const VoiceSources& src, std::vect
     // OpenRAIL-M licence (section I(e)) and carries that licence.
     const char* stLicence =
         "tiny-voca-ru Supertonic: weights OpenRAIL-M (distilled from Supertonic 3; Attachment A use restrictions, "
-        "commercial use allowed), tiny-voca-ru code Apache-2.0; text from Tatoeba (CC BY 2.0 FR)";
+        "commercial use allowed), from egnch/tiny-voca-ru (Apache-2.0, CC BY 4.0 data); code Apache-2.0; "
+        "text from Tatoeba (CC BY 2.0 FR)";
     const std::vector<std::string> stVoices{"F1", "F2", "F3", "F4", "F5"};
     const TinyVocaRuModel stFp32{"tiny-voca-ru-supertonic", "tinyvoca-ru-supertonic-", "tiny-voca-ru Supertonic fp32 ",
                                  "tiny-voca-ru", stLicence,

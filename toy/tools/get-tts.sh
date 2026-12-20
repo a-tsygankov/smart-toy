@@ -87,32 +87,43 @@ PY=""
 for c in python3.13 python3.12 python3.14 python3.11 python3; do
   if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))'; then PY=$c; break; fi
 done
-if [ -z "$PY" ]; then
-  echo "tiny-voca-ru skipped: needs Python 3.11-3.14 (brew install python@3.13)"
-else
-  # A venv whose Python moved or was upgraded away cannot run: rebuild it.
+# A failure here (no venv module, offline pip, a bad download) skips these
+# voices only; the rest of the script still runs. set -e does not apply
+# inside a function called with ||, so every step checks itself.
+install_tiny_voca_ru() {
+  local f want pair new=0
   if [ -x "$RU/venv/bin/tiny-voca-ru-speak" ] && "$RU/venv/bin/python" -c 'import tiny_voca_ru, onnxruntime' 2>/dev/null; then
     have "tiny-voca-ru 0.2.3 (Python package)"
   else
+    # A venv whose Python moved or was upgraded away cannot run: rebuild it.
     echo "Installing tiny-voca-ru 0.2.3 with $PY..."
     rm -rf "$RU/venv"
-    "$PY" -m venv "$RU/venv"
-    "$RU/venv/bin/pip" install -q --disable-pip-version-check "tiny-voca-ru[onnx]==0.2.3"
+    if ! { "$PY" -m venv "$RU/venv" &&
+           "$RU/venv/bin/pip" install -q --disable-pip-version-check "tiny-voca-ru[onnx]==0.2.3"; }; then
+      rm -rf "$RU/venv"
+      echo "tiny-voca-ru: could not install the Python package (on Debian/Ubuntu: sudo apt install python3-venv)" >&2
+      return 1
+    fi
   fi
-  mkdir -p "$RU/onnx"
-  RU_NEW=0
+  mkdir -p "$RU/onnx" || return 1
   for pair in onnx/model.onnx:52427c7cba5cd0ae92634d93fd52ed7fb42935617bb3393f0d89a9d069210f42 \
               onnx/omograph.onnx:420bb1c83a5c3b5de01692fc7f73be333c6ffb181c30fe32b42294ebaa205b7d \
               onnx/model.json:7d2e5e81352cc4bf84dad569dc52ce5d1e444e3010685564bdb68b38c68d5ee7; do
     f=${pair%%:*}; want=${pair#*:}
     [ -f "$RU/$f" ] && [ "$(sha256 "$RU/$f")" = "$want" ] && continue
-    echo "Downloading tiny-voca-ru $f..."; RU_NEW=1
-    curl -fL -o "$TMP/ru.part" "$RU_HF/$f"
-    if [ "$(sha256 "$TMP/ru.part")" != "$want" ]; then echo "tiny-voca-ru $f: checksum mismatch" >&2; exit 1; fi
-    mv "$TMP/ru.part" "$RU/$f"
+    echo "Downloading tiny-voca-ru $f..."; new=1
+    curl -fL -o "$TMP/ru.part" "$RU_HF/$f" || return 1
+    if [ "$(sha256 "$TMP/ru.part")" != "$want" ]; then echo "tiny-voca-ru $f: checksum mismatch" >&2; return 1; fi
+    mv "$TMP/ru.part" "$RU/$f" || return 1
   done
-  for f in LICENSE NOTICE; do [ -f "$RU/$f" ] || curl -fsSL -o "$RU/$f" "$RU_HF/$f"; done
-  [ "$RU_NEW" = 0 ] && have "tiny-voca-ru model"
+  for f in LICENSE NOTICE; do [ -f "$RU/$f" ] || curl -fsSL -o "$RU/$f" "$RU_HF/$f" || return 1; done
+  [ "$new" = 0 ] && have "tiny-voca-ru model"
+  return 0
+}
+if [ -z "$PY" ]; then
+  echo "tiny-voca-ru skipped: needs Python 3.11-3.14 (brew install python@3.13)"
+else
+  install_tiny_voca_ru || echo "tiny-voca-ru skipped (see above); the other voices are unaffected" >&2
 fi
 
 # tiny-voca-ru Supertonic (F1-F5): tiny-voca-ru fine-tuned on Supertonic 3's
@@ -132,13 +143,14 @@ elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs" && \
          git -C "$ST_SRC" lfs pull --include "toy/voices/tiny-voca-ru-supertonic/**" &&
          ! head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs"; }; then
   echo "tiny-voca-ru Supertonic: git lfs pull failed; only Git LFS pointers are checked out" >&2
-elif [ -f "$ST_DST/model.onnx" ] && [ -f "$ST_DST/int8/model.onnx" ] && \
+elif [ -f "$ST_DST/model.onnx" ] && [ -f "$ST_DST/int8/model.onnx" ] && [ -f "$ST_DST/LICENSE-tiny-voca-ru" ] && \
      cmp -s "$ST_SRC/model.onnx" "$ST_DST/model.onnx" && cmp -s "$ST_SRC/int8/model.onnx" "$ST_DST/int8/model.onnx"; then
   have "tiny-voca-ru Supertonic (fp32 model.onnx, int8 int8/model.onnx)"
 else
   echo "Installing tiny-voca-ru Supertonic (F1-F5, fp32 and int8) from toy/voices..."
   mkdir -p "$ST_DST/int8"
-  cp "$ST_SRC/model.onnx" "$ST_SRC/model.json" "$ST_SRC/LICENSE" "$ST_SRC/NOTICE" "$ST_DST/"
+  cp "$ST_SRC/model.onnx" "$ST_SRC/model.json" "$ST_SRC/LICENSE" "$ST_SRC/NOTICE" \
+     "$ST_SRC/LICENSE-tiny-voca-ru" "$ST_SRC/NOTICE-tiny-voca-ru" "$ST_DST/"
   cp "$ST_SRC/int8/model.onnx" "$ST_SRC/int8/model.json" "$ST_DST/int8/"
 fi
 

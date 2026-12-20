@@ -26,5 +26,7 @@ lines): 0.6–1.6% (int8 0.8–1.4%), against 2.2–5.1% for Supertonic F1–F5.
 
 **Licences.** The weights are a Derivative of Supertonic 3 and are under its
 OpenRAIL-M licence (`toy/voices/tiny-voca-ru-supertonic/LICENSE`, `NOTICE`):
-pass on the licence and its Attachment A use restrictions. The sentences are
-CC BY 2.0 FR (Tatoeba contributors). tiny-voca-ru's code is Apache-2.0.
+pass on the licence and its Attachment A use restrictions. They start from
+egnch/tiny-voca-ru, whose weights and code are Apache-2.0 (`LICENSE-tiny-voca-ru`,
+`NOTICE-tiny-voca-ru`; trained on a CC BY 4.0 dataset), so those notices come
+along too. The sentences are CC BY 2.0 FR (Tatoeba contributors).

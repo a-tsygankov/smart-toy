@@ -14,6 +14,12 @@ anyone you pass the model on to; you must pass on the licence and its use
 restrictions. Commercial use is allowed. The tiny-voca-ru code that runs the
 model stays Apache-2.0.
 
+Base model: the starting weights, egnch/tiny-voca-ru, are Apache-2.0
+(LICENSE-tiny-voca-ru, a copy, with its NOTICE as NOTICE-tiny-voca-ru) and
+were trained on egnch/tiny-voca-ru-dataset (CC BY 4.0). tiny-voca-ru is based
+on tiny-voca, Copyright 2026 Muhammed Nazeem (Apache-2.0). Their notices
+apply to these weights too.
+
 Training text: 4,000 sentences from Tatoeba (https://tatoeba.org), CC BY 2.0 FR,
 by Tatoeba contributors; 2,000 of them used for training.
 Modified: yes (fine-tuned weights, new speaker embeddings F1-F5).

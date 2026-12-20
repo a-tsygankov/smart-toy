@@ -65,6 +65,10 @@ public:
     // --laptop-speaker: samples the PC has queued but not yet played; the toy
     // keeps talking (speaker pending) until they are played too.
     void setLaptopQueued(size_t samples) { laptopQueued_ = samples; }
+    // Whether the PC can play its copy (the window has a playback device).
+    // Without one, --laptop-speaker keeps nothing for the PC and never holds
+    // a line open for it. Off until the window says so.
+    void setPcPlayer(bool on) { pcPlayer_ = on; }
     // The menu's live switch for --laptop-speaker. With a device linked it
     // takes effect at once (off: the PC's queue stops counting; the window
     // flushes it). With none linked it switches the link model, between
@@ -142,6 +146,7 @@ private:
     uint64_t echoGiven_ = 0;       // speakerSent_ index of echo_.front()
     uint64_t laptopTaken_ = 0;
     size_t laptopQueued_ = 0;     // the PC's own queue (setLaptopQueued)
+    bool pcPlayer_ = false;       // setPcPlayer
     bool wantLaptop_ = false;     // setLaptopSpeaker, applied between lines when no device is linked
     void applyLaptopSpeaker();
     uint8_t lastVolume_ = 255;

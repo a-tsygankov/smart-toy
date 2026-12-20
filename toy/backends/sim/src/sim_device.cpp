@@ -355,7 +355,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
             sinkFrame(now, f);
-            if (cfg_.laptopSpeaker && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
+            if (cfg_.laptopSpeaker && pcPlayer_ && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
             streamSent_ += n;
             if (!simulatedLink()) speakerSent_ += n;  // samples that went to the device
         }
@@ -373,7 +373,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
     // line is over only when the PC's own queue is empty too. Otherwise the
     // core's end-of-line stop would flush the PC's last words and reopen the
     // mic while the PC is still talking.
-    const size_t pcLeft = cfg_.laptopSpeaker && server_.connected() ? echo_.size() + laptopQueued_ : 0;
+    const size_t pcLeft = cfg_.laptopSpeaker && pcPlayer_ && server_.connected() ? echo_.size() + laptopQueued_ : 0;
     sim_.speaker.setDevicePending(std::max(left, pcLeft));
 }
 

@@ -280,7 +280,10 @@ void testTurnOverTheLink() {
 // --laptop-speaker turns, three ways: the PC queue holds the line; the menu
 // turns it off mid-line (the line ends without the PC); the menu turns it on
 // in a run started without it (the PC gets the voice).
-enum class LaptopCase { HoldsLine, OffMidLine, OnLive };
+// NoPlayer: --laptop-speaker but the PC has no audio output (no SDL playback
+// device, or headless): nothing ever takes the PC's copy, so it must not hold
+// the line open (the toy would stay Speaking for ever and never listen).
+enum class LaptopCase { HoldsLine, OffMidLine, OnLive, NoPlayer };
 
 void laptopTurn(LaptopCase c) {
     sim::SimConfig sc;
@@ -295,6 +298,7 @@ void laptopTurn(LaptopCase c) {
     std::string err;
     CHECK(pump.start(pc, err));
     if (c == LaptopCase::OnLive) pump.setLaptopSpeaker(true);
+    if (c != LaptopCase::NoPlayer) pump.setPcPlayer(true);
 
     link::FakeDevice dev;
     link::DeviceHello hello;
@@ -315,7 +319,8 @@ void laptopTurn(LaptopCase c) {
         pump.tick();
         int16_t buf[512];
         size_t n;
-        while ((n = pump.takeLaptopAudio(buf, 512)) > 0) taken += n;
+        if (c != LaptopCase::NoPlayer)
+            while ((n = pump.takeLaptopAudio(buf, 512)) > 0) taken += n;
         link::FakeDevice::Received r;
         while (dev.poll(r))
             if (r.kind == link::FakeDevice::Received::Kind::Audio) heard += r.audio.pcm.size();
@@ -343,6 +348,13 @@ void laptopTurn(LaptopCase c) {
     // Wait until the parrot reply has started, then pretend the PC lags behind.
     for (int i = 0; i < 400 && core.status().mode != core::Mode::Speaking; ++i) step();
     CHECK(core.status().mode == core::Mode::Speaking);
+    if (c == LaptopCase::NoPlayer) {
+        // No PC player: the line ends once the device has played it.
+        for (int i = 0; i < 1500 && core.status().mode == core::Mode::Speaking; ++i) step();
+        CHECK(core.status().mode == core::Mode::Idle);
+        dev.close();
+        return;
+    }
     macQueue = 8000;  // half a second still to play on the PC
     if (c == LaptopCase::OffMidLine) {
         // Off: the PC's queue no longer counts (the window flushes it), so the
@@ -371,6 +383,7 @@ void laptopTurn(LaptopCase c) {
 void testLaptopQueueHoldsTheLine() { laptopTurn(LaptopCase::HoldsLine); }
 void testLaptopSpeakerOffMidLine() { laptopTurn(LaptopCase::OffMidLine); }
 void testLaptopSpeakerOnLive() { laptopTurn(LaptopCase::OnLive); }
+void testLaptopSpeakerNoPlayer() { laptopTurn(LaptopCase::NoPlayer); }
 
 }  // namespace
 
@@ -527,6 +540,7 @@ int main() {
         {"laptop speaker: the PC queue holds the line", testLaptopQueueHoldsTheLine},
         {"laptop speaker: off mid-line ends the line", testLaptopSpeakerOffMidLine},
         {"laptop speaker: on while running", testLaptopSpeakerOnLive},
+        {"laptop speaker: no PC audio output", testLaptopSpeakerNoPlayer},
         {"simulated link: delay", testLinkSimDelay},
         {"simulated link: underrun and prebuffer", testLinkSimUnderrun},
         {"simulated link: stop arrives late", testLinkSimStopArrivesLate},

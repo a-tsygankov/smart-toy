@@ -252,6 +252,7 @@ bool Window::init() {
         if (play_) SDL_PauseAudioDevice(play_, 0);
         else std::fprintf(stderr, "toy-sim: no speaker device (%s); audio is not played\n", SDL_GetError());
     }
+    if (app_.device) app_.device->setPcPlayer(play_ != 0);  // --laptop-speaker needs a player
     micLabel_ = opt_.mic == MicMode::Tone ? "tone" : opt_.mic == MicMode::Wav ? "wav file" : "silence";
     if (opt_.mic == MicMode::Device) {
         cap_ = audio ? SDL_OpenAudioDevice(nullptr, 1, &want, &have, 0) : 0;
