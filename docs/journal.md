@@ -254,3 +254,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** Shift+V for a drop-down of voices; Ctrl+V for a page with the model's details, a pitch slider, a model drop-down, a name field and a Save button that records the voice and pitch as a favourite, and browsing saved favourites to make one current; ? for all keyboard shortcuts with descriptions.
 - **Built.** In `toy/brain/voices.hpp`: `VoiceInfo::model`, `VoiceFavourite` with its text form, and `VoiceBox::favourite` / `apply`. The simulator stores favourites under `brain.voice.favourites` and the window gets the Shift+V drop-down, the Ctrl+V voice studio (keyboard with Tab between fields, or the mouse; the slider drags) and a ? / F1 shortcut page. Shift+V used to step back through the voices; the list replaces that.
 - **Tested.** New `testFavourites` unit test (text round trip, bad lines skipped, pitch clamped, capture and apply, a favourite whose voices are gone only sets the pitch); all 15 ctest tests pass on Linux. Drove the window under Xvfb with synthetic keys: the drop-down, the studio and the key page render, a favourite saved from the studio is written to storage and applies.
+
+## December 20, 2026 · the minion plush body
+
+- **Asked.** Whether the repository has specs for this minion toy. It had none: only the eye's colours from the owner's photo.
+- **Found.** From the owner's photos and answers: Thinkway Toys Stuart plush (labels PA-18832 and 09T-01334713 name the maker and filling, not the model; closest match Talking Tumbling Stuart, item 20194), battery boxes in the legs, goggle ring about 79 mm outside and 51 mm inside. Written up in [minion body notes](research/minion-body.md).
+- **Pending.** Switch it on to see what moves; battery voltage; any built-in speaker; the board's outline in millimetres before opening the goggle.
+
