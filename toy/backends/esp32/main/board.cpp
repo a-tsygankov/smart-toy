@@ -331,6 +331,10 @@ void setVolume(int percent) {
     if (s_spk) esp_codec_dev_set_out_vol(s_spk, std::clamp(percent, 0, 100));
 }
 
+namespace {
+int s_touchX = 0, s_touchY = 0;
+}  // namespace
+
 bool touchPressed() {
     if (!s_touch) return false;
     esp_lcd_touch_read_data(s_touch);
@@ -341,7 +345,16 @@ bool touchPressed() {
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     const bool got = esp_lcd_touch_get_coordinates(s_touch, x, y, strength, &count, 1);
 #pragma GCC diagnostic pop
+    if (got && count > 0) {
+        s_touchX = x[0];
+        s_touchY = y[0];
+    }
     return got && count > 0;
+}
+
+void touchPoint(int& x, int& y) {
+    x = s_touchX;
+    y = s_touchY;
 }
 
 bool bootPressed() { return gpio_get_level(GPIO_NUM_0) == 0; }

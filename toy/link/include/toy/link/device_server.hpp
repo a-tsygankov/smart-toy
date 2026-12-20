@@ -67,6 +67,9 @@ public:
     bool sendText(const std::string& json);
     bool sendAudio(const AudioFrame& frame);
     LinkStats stats() const;
+    // What the beacon says about this simulator; the server fills in device
+    // (who is linked) itself. Thread-safe; the next beacon carries it.
+    void setStatus(const SimStatus& status);
 
 private:
     struct Pending {
@@ -93,6 +96,9 @@ private:
     uint64_t lastHeardMs_ = 0;
     uint64_t lastPingMs_ = 0;
     uint32_t session_ = 0;
+    std::mutex statusMu_;
+    SimStatus status_;
+    std::string linkedDevice_;  // guarded by statusMu_
 };
 
 uint64_t steadyMs();

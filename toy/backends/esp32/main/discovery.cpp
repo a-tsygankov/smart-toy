@@ -41,7 +41,7 @@ void close() {
     s_sock = -1;
 }
 
-bool poll(uint64_t now, bool searching, Found& out) {
+bool poll(uint64_t now, bool searching, toy::front::SimList& sims) {
     if (s_sock < 0) return false;
     if (searching && now - s_lastProbe >= 1000) {
         s_lastProbe = now;
@@ -62,10 +62,9 @@ bool poll(uint64_t now, bool searching, Found& out) {
         if (!toy::front::parseBeacon(std::string(buf, static_cast<size_t>(n)), b)) continue;  // our own probe, too
         char ip[16];
         inet_ntoa_r(from.sin_addr, ip, sizeof ip);
-        out.ip = ip;
-        out.beacon = b;
-        found = true;
+        if (sims.heard(ip, b, now)) found = true;
     }
+    sims.expire(now);
     return found;
 }
 

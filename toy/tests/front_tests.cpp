@@ -457,6 +457,67 @@ void testDiscovery() {
     CHECK(!parseHostPort("", host, port));
 }
 
+int countColour(const std::vector<uint16_t>& fb, uint16_t c);
+
+void testSimPicker() {
+    // A beacon with the simulator's status (spec §3).
+    Beacon b;
+    CHECK(parseBeacon(R"({"type":"smarttoy.sim","proto":1,"name":"Andrey-PC","port":8765,"path":"/v1/device",)"
+                      R"("os":"windows","state":"idle","busy":true,"device":"front-4b00","toy":"Киса","lang":"ru","uptime_s":42})",
+                      b));
+    CHECK(b.os == "windows" && b.state == "idle" && b.busy && b.device == "front-4b00" && b.toy == "Киса");
+    CHECK(b.lang == "ru" && b.uptimeS == 42);
+
+    auto beacon = [](const std::string& name, bool busy = false, const std::string& dev = "") {
+        Beacon x;
+        x.name = name;
+        x.os = "macos";
+        x.state = "idle";
+        x.busy = busy;
+        x.device = dev;
+        return x;
+    };
+    SimList list(5000);
+    CHECK(autoPick(list, "", "front-1") == nullptr);  // nothing heard yet
+    CHECK(list.heard("192.168.1.20", beacon("Windows-PC"), 1000));
+    CHECK(!list.heard("192.168.1.20", beacon("Windows-PC"), 1500));  // the same one again
+    const SimEntry* only = autoPick(list, "", "front-1");
+    CHECK(only && only->beacon.name == "Windows-PC");  // the only one: no question
+    CHECK(list.heard("192.168.1.30", beacon("MacBook"), 1600));
+    CHECK(list.entries().size() == 2 && list.entries()[0].beacon.name == "MacBook");  // sorted by name
+    CHECK(autoPick(list, "", "front-1") == nullptr);  // two free: the person chooses
+    const SimEntry* pref = autoPick(list, "Windows-PC", "front-1");
+    CHECK(pref && pref->ip == "192.168.1.20");  // the remembered one
+    // A simulator busy with another device does not count as free.
+    list.heard("192.168.1.30", beacon("MacBook", true, "front-other"), 1700);
+    const SimEntry* freeOne = autoPick(list, "", "front-1");
+    CHECK(freeOne && freeOne->beacon.name == "Windows-PC");
+    // ... but busy with this very device it does (it is us).
+    list.heard("192.168.1.20", beacon("Windows-PC", true, "front-1"), 1800);
+    CHECK(list.freeCount("front-1") == 1);
+    CHECK(list.find("192.168.1.20:8765") && !list.find("192.168.1.20:9999"));
+    // Silent simulators leave the list.
+    CHECK(!list.expire(5000));
+    list.heard("192.168.1.20", beacon("Windows-PC"), 9000);
+    CHECK(list.expire(9000) && list.entries().size() == 1);
+
+    // The picker screen: rows by touch, the linked one marked.
+    FrontScreen screen({466, 466, hal::DisplayShape::Round}, 2);
+    list.heard("192.168.1.30", beacon("MacBook"), 9000);
+    std::vector<uint16_t> fb;
+    screen.drawPicker(fb, list, list.entries()[1].key(), "front-1 192.168.1.133");
+    CHECK(fb.size() == 233u * 233u);
+    CHECK(countColour(fb, core::rgb565(30, 70, 50)) > 100);   // the linked row
+    CHECK(countColour(fb, core::rgb565(34, 38, 50)) > 100);   // the other row
+    CHECK(screen.pickerRowAt(list, 233, 2 * 60) == 0);        // touch in panel pixels
+    CHECK(screen.pickerRowAt(list, 233, 2 * 95) == 1);
+    CHECK(screen.pickerRowAt(list, 233, 2 * 140) == -1);      // below the last row
+    CHECK(screen.pickerRowAt(list, 233, 10) == -1);           // the title
+    SimList empty;
+    screen.drawPicker(fb, empty, "", "");
+    CHECK(fb.size() == 233u * 233u);
+}
+
 // ------------------------------------------------------------------ Screen
 int countColour(const std::vector<uint16_t>& fb, uint16_t c) {
     int n = 0;
@@ -556,6 +617,7 @@ int main() {
     testDisconnectResets();
     testBackoff();
     testDiscovery();
+    testSimPicker();
     testCaptionPages();
     testScreenDraws();
     testAnimatorBlinksAndGlances();

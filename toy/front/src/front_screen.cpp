@@ -286,3 +286,86 @@ void FrontScreen::drawMicDot(std::vector<uint16_t>& fb) {
 }
 
 }  // namespace toy::front
+
+namespace toy::front {
+
+namespace {
+constexpr int kPickerTop = 50;   // first row, in drawn pixels (233 on the AMOLED)
+constexpr int kPickerRowH = 38;
+
+std::string osLabel(const std::string& os) {
+    if (os == "windows") return "Windows";
+    if (os == "macos") return "Mac";
+    if (os == "linux") return "Linux";
+    return os;
+}
+
+void fillRect(std::vector<uint16_t>& fb, int w, int h, int x0, int y0, int x1, int y1, uint16_t c) {
+    for (int y = std::max(0, y0); y < std::min(h, y1); ++y)
+        for (int x = std::max(0, x0); x < std::min(w, x1); ++x) fb[static_cast<size_t>(y) * w + x] = c;
+}
+
+// Cuts s (UTF-8) until it fits maxW pixels, adding "..." when cut.
+std::string fit(const std::string& s, int maxW) {
+    if (core::textWidth(core::FontSize::Small, s) <= maxW) return s;
+    std::string t = s;
+    while (!t.empty() && core::textWidth(core::FontSize::Small, t + "...") > maxW) {
+        t.pop_back();
+        while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();  // whole letters
+        if (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0xC0) t.pop_back();
+    }
+    return t + "...";
+}
+}  // namespace
+
+void FrontScreen::drawPicker(std::vector<uint16_t>& fb, const SimList& list, const std::string& linkedKey,
+                             const std::string& footer, size_t firstRow) {
+    const int w = info_.width, h = info_.height;
+    fb.assign(static_cast<size_t>(w) * h, rgb565(12, 14, 20));
+    const auto title = std::string(list.entries().empty() ? "Looking for simulators..." : "Choose a simulator");
+    core::drawText(fb, w, h, (w - core::textWidth(core::FontSize::Small, title)) / 2, kPickerTop - 26,
+                   core::FontSize::Small, title, rgb565(250, 210, 60));
+    const auto& e = list.entries();
+    for (int r = 0; r < kPickerRows && firstRow + r < e.size(); ++r) {
+        const SimEntry& s = e[firstRow + r];
+        const int y = kPickerTop + r * kPickerRowH;
+        const int rw = std::min(rowWidth(info_, y), rowWidth(info_, y + kPickerRowH)) - 16;
+        const int x0 = (w - rw) / 2;
+        const bool linked = s.key() == linkedKey;
+        fillRect(fb, w, h, x0, y + 2, x0 + rw, y + kPickerRowH - 2,
+                 linked ? rgb565(30, 70, 50) : rgb565(34, 38, 50));
+        std::string top = s.label();
+        if (!s.beacon.toy.empty()) top += " (" + s.beacon.toy + ")";
+        std::string sub = osLabel(s.beacon.os);
+        if (linked) sub += sub.empty() ? "linked" : " - linked";
+        else if (s.beacon.busy) sub += (sub.empty() ? "busy: " : " - busy: ") + s.beacon.device;
+        else if (!s.beacon.state.empty()) sub += (sub.empty() ? "" : " - ") + s.beacon.state;
+        if (sub.empty()) sub = s.ip;
+        core::drawText(fb, w, h, x0 + 6, y + 3, core::FontSize::Small, fit(top, rw - 12), rgb565(245, 245, 245));
+        core::drawText(fb, w, h, x0 + 6, y + 19, core::FontSize::Small, fit(sub, rw - 12),
+                       s.beacon.busy && !linked ? rgb565(230, 120, 90) : rgb565(150, 160, 175));
+    }
+    if (e.size() > firstRow + kPickerRows) {
+        const std::string more = "+" + std::to_string(e.size() - firstRow - kPickerRows) + " more";
+        core::drawText(fb, w, h, (w - core::textWidth(core::FontSize::Small, more)) / 2,
+                       kPickerTop + kPickerRows * kPickerRowH, core::FontSize::Small, more, rgb565(150, 160, 175));
+    }
+    if (!footer.empty()) {
+        const int fy = h - 34;
+        const std::string f = fit(footer, rowWidth(info_, fy + 15) - 20);
+        core::drawText(fb, w, h, (w - core::textWidth(core::FontSize::Small, f)) / 2, fy, core::FontSize::Small, f,
+                       rgb565(120, 130, 145));
+    }
+}
+
+int FrontScreen::pickerRowAt(const SimList& list, int panelX, int panelY, size_t firstRow) const {
+    (void)panelX;  // rows span the panel's width
+    const int y = panelY / std::max(1, scale_);
+    if (y < kPickerTop) return -1;
+    const int r = (y - kPickerTop) / kPickerRowH;
+    if (r >= kPickerRows) return -1;
+    const size_t i = firstRow + static_cast<size_t>(r);
+    return i < list.entries().size() ? static_cast<int>(i) : -1;
+}
+
+}  // namespace toy::front

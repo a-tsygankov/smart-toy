@@ -88,6 +88,18 @@ void DevicePump::tick() {
             case link::DeviceEvent::Kind::Log: log_(ev.text); break;
         }
     }
+    {
+        // What the beacon tells devices about this simulator (spec §3).
+        const uint64_t t = steadyMs();
+        if (t - statusAtMs_ >= 1000 || !statusAtMs_) {
+            statusAtMs_ = t;
+            link::SimStatus st;
+            st.os = link::hostOs();
+            st.state = core::toString(core_.status().mode);
+            if (cfg_.status) cfg_.status(st);
+            server_.setStatus(st);
+        }
+    }
     if (!server_.connected()) {
         // --laptop-speaker with no device linked: the voice crosses the link model.
         if (simulatedLink()) pumpSpeaker(steadyMs());

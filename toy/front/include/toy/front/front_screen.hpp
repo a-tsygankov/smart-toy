@@ -16,6 +16,7 @@
 
 #include "toy/core/eyes_renderer.hpp"
 #include "toy/core/scene_renderer.hpp"
+#include "toy/front/discovery.hpp"
 #include "toy/front/front_session.hpp"
 
 namespace toy::front {
@@ -66,6 +67,16 @@ public:
     // The size drawn (the panel divided by the scale).
     const hal::DisplayInfo& info() const { return info_; }
     int scale() const { return scale_; }
+
+    // The simulator picker (front link v1 §3): a title, one row per simulator
+    // heard (kPickerRows at a time from firstRow), the linked one marked, and
+    // a footer line. A tap on a row picks that simulator.
+    static constexpr int kPickerRows = 4;
+    void drawPicker(std::vector<uint16_t>& fb, const SimList& list, const std::string& linkedKey,
+                    const std::string& footer, size_t firstRow = 0);
+    // The list index of the row at panel pixel (x, y) (touch coordinates, the
+    // panel's own size), or -1 outside the rows.
+    int pickerRowAt(const SimList& list, int panelX, int panelY, size_t firstRow = 0) const;
 
 private:
     core::FaceRenderer& renderer(const std::string& style);

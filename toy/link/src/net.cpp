@@ -250,6 +250,11 @@ SocketHandle udpOpen(uint16_t port, std::string& error) {
     int one = 1;
     setsockopt(native(s), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&one), sizeof one);
     setsockopt(native(s), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
+#if defined(SO_REUSEPORT) && !defined(_WIN32)
+    // macOS and the BSDs share a UDP port between programs only with this
+    // (two simulators on one computer both hear probes).
+    setsockopt(native(s), SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<const char*>(&one), sizeof one);
+#endif
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_port = htons(port);

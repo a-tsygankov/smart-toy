@@ -2,8 +2,13 @@
 // AMOLED board as the laptop simulator's face, ears and voice.
 //
 // Tasks:
-//   main (core 0)    the app loop below: Wi-Fi and laptop state, link
-//                    messages, inputs, status, and drawing the face (~20 fps)
+//   main (core 0)    the app loop below: Wi-Fi and laptop state, the list of
+//                    simulators heard and the picker, link messages, inputs,
+//                    status, and drawing the face (~20 fps)
+//
+// The board keeps nothing about the child: conversation history, facts and
+// the profile live in the simulator it is linked to. It is that simulator's
+// remote microphone, speaker, screen and buttons.
 //   speaker (core 1) pulls 20 ms from the playout buffer and writes it to the
 //                    codec, silence when idle; the codec paces the loop
 //   mic (core 1)     reads 20 ms blocks and queues them while the mic is wanted
@@ -50,11 +55,13 @@ namespace {
 
 const char* TAG = "front";
 constexpr const char* kFirmware = "toy-front";
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.2.0";
 constexpr int kRenderScale = 2;          // draw 233x233, show 466x466
 constexpr uint32_t kFrameMs = 50;        // ~20 fps face
 constexpr uint32_t kConnectTimeoutMs = 6000;
-constexpr uint32_t kInfoHoldMs = 2000;   // BOOT long-press: the device's info page
+constexpr uint32_t kPickerHoldMs = 2000;   // BOOT long-press: choose a simulator
+constexpr uint32_t kListenMs = 1500;       // hear beacons this long before choosing alone
+constexpr uint32_t kPickerIdleMs = 30000;  // an open picker closes after this when linked
 constexpr uint32_t kWipeHoldMs = 10000;  // BOOT held at power-on: forget everything
 
 struct MicBlock {
@@ -67,6 +74,7 @@ Settings g_settings;
 std::atomic<bool> g_micWanted{false};
 std::atomic<uint32_t> g_sendFails{0};  // text sends that timed out (kept and retried)
 std::atomic<float> g_hearLevel{0.0f};  // mic loudness 0..1, for the eye while listening
+std::string g_simsText;                // the simulators heard, for "front sims" (under g_settingsMu)
 QueueHandle_t g_micQueue = nullptr;
 Playout* g_playout = nullptr;
 FrontSession* g_session = nullptr;
@@ -111,11 +119,12 @@ void micTask(void*) {
 // ---------------------------------------------------------------- console
 std::string infoLine() {
     std::lock_guard<std::mutex> lock(g_settingsMu);
-    char b[220];
-    std::snprintf(b, sizeof b, "%s %s name=%s wifi=%s ip=%s rssi=%d host=%s:%u token=%s send_retries=%u", kFirmware, kVersion,
-                  g_settings.name.c_str(), wifi::ssid().c_str(), wifi::ip().c_str(), wifi::rssi(),
+    char b[260];
+    std::snprintf(b, sizeof b, "%s %s name=%s wifi=%s ip=%s rssi=%d host=%s:%u sim=%s token=%s send_retries=%u", kFirmware,
+                  kVersion, g_settings.name.c_str(), wifi::ssid().c_str(), wifi::ip().c_str(), wifi::rssi(),
                   g_settings.host.empty() ? "(discover)" : g_settings.host.c_str(), g_settings.port,
-                  g_settings.token.empty() ? "none" : "set", static_cast<unsigned>(g_sendFails.load()));
+                  g_settings.pick.empty() ? "(ask)" : g_settings.pick.c_str(), g_settings.token.empty() ? "none" : "set",
+                  static_cast<unsigned>(g_sendFails.load()));
     return b;
 }
 
@@ -148,6 +157,14 @@ std::string onCommand(const std::string& line) {
         return "joined " + value + " as " + wifi::ip();
     }
     std::lock_guard<std::mutex> lock(g_settingsMu);
+    if (cmd == "sims") return g_simsText.empty() ? "no simulators heard" : g_simsText;
+    if (cmd == "sim") {
+        if (value.empty()) return "usage: front sim <simulator name>|-";
+        g_settings.pick = value == "-" ? "" : value;
+        g_settings.save();
+        return g_settings.pick.empty() ? "will ask when several simulators are heard"
+                                       : "prefers " + g_settings.pick + " (used on the next search)";
+    }
     if (cmd == "host") {
         if (value == "-" || value.empty()) {
             g_settings.host.clear();
@@ -168,7 +185,7 @@ std::string onCommand(const std::string& line) {
         if (v <= 0 || v > 100) return "usage: front volmax <1-100>";
         g_settings.maxVolume = static_cast<uint8_t>(v);
     } else {
-        return "commands: info, host, token, name, volmax, wifi, wipe";
+        return "commands: info, sims, sim, host, token, name, volmax, wifi, wipe";
     }
     g_settings.save();
     return "saved; restart to use it (" + cmd + ")";
@@ -199,23 +216,28 @@ void wipeIfBootHeld(FrontScreen& screen, std::vector<uint16_t>& fb) {
     }
 }
 
-std::vector<std::string> infoPage(const FrontSession& s) {
-    char b[4][64];
-    std::snprintf(b[0], sizeof b[0], "%s %s", kFirmware, kVersion);
-    std::snprintf(b[1], sizeof b[1], "Wi-Fi %s %d dBm", wifi::ssid().empty() ? "-" : wifi::ssid().c_str(), wifi::rssi());
-    std::snprintf(b[2], sizeof b[2], "Heap %u KB, PSRAM %u KB",
-                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-    std::snprintf(b[3], sizeof b[3], "%.1f C, mic frames %u", board::temperatureC(),
-                  static_cast<unsigned>(s.micFramesSent()));
+// The picker's bottom line: who this board is and how it is doing.
+std::string pickerFooter() {
     std::string name;
     {
         std::lock_guard<std::mutex> lock(g_settingsMu);
         name = g_settings.name;
     }
-    return {name + "  " + wifi::ip(), b[0], b[1],
-            s.welcomed() ? "Laptop: " + s.laptopName() : std::string("Laptop: ") + toString(s.localState()), b[2],
-            b[3]};
+    char b[96];
+    std::snprintf(b, sizeof b, "%s %s %d dBm v%s", name.c_str(), wifi::ip().c_str(), wifi::rssi(), kVersion);
+    return b;
+}
+
+std::string simsText(const SimList& sims, const std::string& linkedKey) {
+    std::string out;
+    for (const auto& e : sims.entries()) {
+        if (!out.empty()) out += "; ";
+        out += e.label() + " " + e.key() + " " + (e.beacon.os.empty() ? "?" : e.beacon.os);
+        if (e.key() == linkedKey) out += " linked";
+        else if (e.beacon.busy) out += " busy(" + e.beacon.device + ")";
+        else if (!e.beacon.state.empty()) out += " " + e.beacon.state;
+    }
+    return out;
 }
 
 }  // namespace
@@ -292,8 +314,14 @@ extern "C" void app_main() {
     Backoff backoff;
     Gestures gestures;
     std::vector<Input> inputs;
-    uint64_t connectAt = 0, retryAt = 0, searchSince = 0, lastFrame = 0, lastReadings = 0, bootDownAt = 0;
-    bool bootDown = false, bootInfoShown = false, triedStoredHost = false;
+    uint64_t connectAt = 0, retryAt = 0, searchSince = 0, listenSince = 0, lastFrame = 0, lastReadings = 0, bootDownAt = 0;
+    bool bootDown = false, bootPickerShown = false, triedStoredHost = false, touchWasDown = false;
+    // The simulators heard lately and the picker (front link v1 §3.3).
+    SimList sims;
+    bool pickerOpen = false;
+    uint64_t pickerSince = 0, forcedAt = 0;
+    size_t pickerFirst = 0;
+    std::string linkedKey, connectKey, forcedKey;  // ip:port of the linked / connecting / chosen simulator
     int lastBrightness = -1;
     Readings readings;
     std::string laptopLabel;
@@ -301,6 +329,7 @@ extern "C" void app_main() {
 
     auto dropLink = [&](uint64_t now) {
         wslink::close();
+        linkedKey.clear();
         session.disconnected(now);
         g_micWanted = false;
         wifi::setLowLatency(false);
@@ -323,34 +352,53 @@ extern "C" void app_main() {
             else session.setLocalState(LocalState::JoiningWifi);
         } else if (net == Net::Offline || (net == Net::Waiting && now >= retryAt)) {
             net = Net::Search;
-            searchSince = now;
+            searchSince = listenSince = now;
             session.setLocalState(LocalState::LookingForLaptop);
         }
 
-        discovery::Found found;
-        const bool heard = discovery::poll(now, net == Net::Search, found);
+        discovery::poll(now, net == Net::Search || pickerOpen, sims);
         if (net == Net::Search) {
-            std::string host;
+            std::string host, pick, self;
             uint16_t port = kDefaultLinkPort;
             {
                 std::lock_guard<std::mutex> lock(g_settingsMu);
                 host = g_settings.host;
                 port = g_settings.port;
+                pick = g_settings.pick;
+                self = g_settings.name;
             }
             std::string uri;
-            // A stored address goes first; if it fails, listen for a beacon for
+            // A stored address goes first; if it fails, listen for beacons for
             // 3 s before trying the stored address again.
             if (now - searchSince > 3000) {
                 searchSince = now;
                 triedStoredHost = false;
             }
-            if (!host.empty() && !triedStoredHost) {
+            const SimEntry* target = nullptr;
+            if (!forcedKey.empty()) {
+                // Chosen on the picker: wait for that one (a few seconds) only.
+                target = sims.find(forcedKey);
+                if (!target && now - forcedAt > 8000) forcedKey.clear();
+            } else if (!host.empty() && !triedStoredHost) {
                 uri = linkUri(host, port, kDefaultLinkPath);
                 laptopLabel = host;
+                connectKey = host + ":" + std::to_string(port);
                 triedStoredHost = true;
-            } else if (heard) {
-                uri = linkUri(found.ip, found.beacon.port, found.beacon.path);
-                laptopLabel = found.beacon.name.empty() ? found.ip : found.beacon.name;
+            } else if (!pickerOpen && (now - listenSince >= kListenMs || sims.findByName(pick))) {
+                // The preferred one, the only one, or the only free one; when
+                // several could be meant, the person chooses on the screen.
+                target = autoPick(sims, pick, self);
+                if (!target && sims.entries().size() >= 2) {
+                    pickerOpen = true;
+                    pickerSince = now;
+                    pickerFirst = 0;
+                    ESP_LOGI(TAG, "%u simulators heard: asking which one", static_cast<unsigned>(sims.entries().size()));
+                }
+            }
+            if (target) {
+                uri = linkUri(target->ip, target->beacon.port, target->beacon.path);
+                laptopLabel = target->label();
+                connectKey = target->key();
                 triedStoredHost = false;
             }
             if (!uri.empty() && wslink::open(uri)) {
@@ -368,6 +416,8 @@ extern "C" void app_main() {
         while (wslink::nextEvent(ev, 5)) {
             if (ev.kind == wslink::EventKind::Connected) {
                 outbox.clear();
+                linkedKey = connectKey;
+                forcedKey.clear();
                 session.connected(now);
                 net = Net::Linked;
                 wifi::setLowLatency(true);
@@ -389,19 +439,57 @@ extern "C" void app_main() {
 
         // ---- inputs
         inputs.clear();
-        gestures.touch(board::touchPressed(), now, inputs);
+        const bool touching = board::touchPressed();
+        if (pickerOpen) {
+            // The picker takes the touches; the face gets none while it is up.
+            if (touching && !touchWasDown) {
+                int x = 0, y = 0;
+                board::touchPoint(x, y);
+                pickerSince = now;
+                const int row = screen.pickerRowAt(sims, x, y, pickerFirst);
+                const size_t count = sims.entries().size();
+                if (row >= 0) {
+                    const SimEntry chosen = sims.entries()[static_cast<size_t>(row)];
+                    {
+                        std::lock_guard<std::mutex> lock(g_settingsMu);
+                        g_settings.pick = chosen.beacon.name;
+                        g_settings.host.clear();  // chosen from the beacons: no fixed address any more
+                        g_settings.save();
+                    }
+                    pickerOpen = false;
+                    if (!(net == Net::Linked && chosen.key() == linkedKey)) {
+                        ESP_LOGI(TAG, "chose %s (%s)", chosen.label().c_str(), chosen.key().c_str());
+                        forcedKey = chosen.key();
+                        forcedAt = now;
+                        if (net == Net::Linked || net == Net::Connecting) dropLink(now);
+                        if (net == Net::Waiting) retryAt = now;  // straight away, no back-off
+                    }
+                } else if (count > static_cast<size_t>(FrontScreen::kPickerRows)) {
+                    pickerFirst += FrontScreen::kPickerRows;  // next page, then back to the first
+                    if (pickerFirst >= count) pickerFirst = 0;
+                } else if (net == Net::Linked) {
+                    pickerOpen = false;  // a tap beside the list: back to the face
+                }
+            }
+            if (net == Net::Linked && now - pickerSince > kPickerIdleMs) pickerOpen = false;
+        } else {
+            gestures.touch(touching, now, inputs);
+        }
+        touchWasDown = touching;
         const bool boot = board::bootPressed();
         if (boot && !bootDown) {
             bootDown = true;
             bootDownAt = now;
-            bootInfoShown = false;
+            bootPickerShown = false;
             inputs.push_back(Input::SqueezeDown);
         } else if (!boot && bootDown) {
             bootDown = false;
             inputs.push_back(Input::SqueezeUp);
-        } else if (boot && !bootInfoShown && now - bootDownAt >= kInfoHoldMs) {
-            bootInfoShown = true;
-            session.showPage("Toy front", infoPage(session), now + 8000);
+        } else if (boot && !bootPickerShown && now - bootDownAt >= kPickerHoldMs) {
+            bootPickerShown = true;
+            pickerOpen = !pickerOpen;  // a second long press closes it again
+            pickerSince = now;
+            pickerFirst = 0;
         }
         for (Input in : inputs) session.input(in, now);
 
@@ -415,6 +503,9 @@ extern "C" void app_main() {
             readings.heapKb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
             readings.psramKb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
             readings.battery = -1;  // the AMOLED-1.75's battery gauge is not read yet
+            const std::string text = simsText(sims, linkedKey);
+            std::lock_guard<std::mutex> lock(g_settingsMu);
+            g_simsText = text;
         }
         session.tick(now, readings);
         g_micWanted = session.micWanted();
@@ -454,10 +545,15 @@ extern "C" void app_main() {
         // ---- the face
         if (now - lastFrame >= kFrameMs) {
             lastFrame = now;
-            screen.setHearLevel(g_hearLevel.load());
-            screen.draw(fb, session, playout, now);
+            int b = screen.brightness(session);
+            if (pickerOpen) {
+                screen.drawPicker(fb, sims, linkedKey, pickerFooter(), pickerFirst);
+                b = std::max(b, 70);
+            } else {
+                screen.setHearLevel(g_hearLevel.load());
+                screen.draw(fb, session, playout, now);
+            }
             board::present(fb.data(), screen.info().width, screen.info().height, kRenderScale);
-            const int b = screen.brightness(session);
             if (b != lastBrightness) {
                 board::setBrightness(b);
                 lastBrightness = b;

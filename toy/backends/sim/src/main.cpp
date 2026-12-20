@@ -318,7 +318,10 @@ int main(int argc, char** argv) {
     }
     appPtr = &app;
     std::unique_ptr<sim::DevicePump> device;
-    if (opt.device) {
+    // A window always offers itself to devices on the network (beacon with
+    // its status, spec §3) unless --no-device; headless only with --device.
+    const bool deviceOn = opt.device || (!opt.headless && !opt.noDevice);
+    if (deviceOn) {
         device = std::make_unique<sim::DevicePump>(board, toyCore, [](const std::string& line) {
             std::printf("toy-sim: device: %s\n", line.c_str());
             std::fflush(stdout);
@@ -338,11 +341,25 @@ int main(int argc, char** argv) {
         dc.link.seed = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
         dc.sysinfo.push_back(std::string("brain ") + (withBrain ? "intro" : "parrot") + ", hearing " + app.hearing);
         if (withBrain && llm) dc.sysinfo.push_back("LLM on");
+        if (withBrain)
+            dc.status = [&scenario](link::SimStatus& st) {
+                st.toy = scenario.profile().toyName;
+                st.lang = scenario.lang() == brain::Lang::En ? "en" : "ru";
+            };
         std::string err;
-        if (!device->start(dc, err)) {
-            std::fprintf(stderr, "toy-sim: device mode: %s\n", err.c_str());
-            return 2;
+        bool started = device->start(dc, err);
+        if (!started && !opt.device) {
+            // Not asked for: another toy-sim may hold the port; take any free one.
+            dc.server.port = 0;
+            started = device->start(dc, err);
         }
+        if (!started) {
+            std::fprintf(stderr, "toy-sim: device mode: %s\n", err.c_str());
+            if (opt.device) return 2;
+            device.reset();
+        }
+    }
+    if (device) {
         std::printf("toy-sim: device mode: waiting for the front device on %s%s%s\n", device->url().c_str(),
                     opt.deviceDiscovery ? " (discovery on UDP 47800)" : "",
                     opt.deviceToken.empty() ? "" : " (pairing token required)");
