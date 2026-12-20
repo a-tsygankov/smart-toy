@@ -12,6 +12,7 @@ else()
   set(PORT 18765)
   set(EXTRA "")
 endif()
+file(MAKE_DIRECTORY ${OUT})
 execute_process(
   COMMAND ${FAKE} --host 127.0.0.1 --port ${PORT} --connect-wait 8000 --hold 1200 --turns ${TURNS} --quiet
           --out ${OUT}/device-reply.wav
