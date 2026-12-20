@@ -144,8 +144,14 @@ Words trimName(Words w) {
     while (!w.empty() && in(w.front(), {"зовут", "звать", "будут", "будет", "будешь", "is", "are", "called", "name"}))
         w.erase(w.begin());
     w = dropFillers(w);
-    // "Андрюша, правильно?" / "Киса, да?"
-    while (!w.empty() && (in(w.back(), kYes) || in(w.back(), kNo))) w.pop_back();
+    // The name ends where agreeing or talking starts: "Андрюша, правильно?",
+    // "Киса, всё так", "Киса, да?".
+    for (size_t i = 1; i < w.size(); ++i) {
+        if (in(w[i], kYes) || in(w[i], kNo) || in(w[i], kNotNames) || in(w[i], kFillers) || in(w[i], {"все", "так"})) {
+            w.resize(i);
+            break;
+        }
+    }
     return dropFillers(w);
 }
 
@@ -236,10 +242,9 @@ std::string parseName(const std::string& u) {
         {"зовут"}, {"имя"}, {"я"}, {"это", "я"}, {"это"}, {"name's"}, {"im"},
         {"it's"}, {"it", "is"}, {"this", "is"}, {"me"}};
     const bool lead = afterPhrase(w, phrases, rest);
-    if (lead) w = trimName(clause(rest));
-    else w = trimName(w);
     // A bare answer is a name or two, not a sentence ("Ку-ку, ты меня слышишь?").
-    if (!lead && w.size() > 2) return "";
+    if (lead) w = trimName(clause(rest));
+    else if (w.size() > 2) return "";
     if (!plausibleName(w)) return "";
     // One given name; keep a double name joined by a hyphen ("Анна-Мария").
     return capitalizeWords(w.front());
@@ -259,8 +264,8 @@ std::string parseNickname(const std::string& u) {
         {"будешь"}, {"назову"}, {"пусть", "будет"}, {"давай"}, {"ты"}, {"зовут"},
         {"you're"}, {"you", "are"}, {"how", "about"}, {"it's"}, {"name", "you"}};
     const bool lead = afterPhrase(w, phrases, rest);
-    w = trimName(lead ? clause(rest) : w);
-    if (!lead && w.size() > 3) return "";
+    if (lead) w = trimName(clause(rest));
+    else if (w.size() > 3) return "";
     if (!plausibleName(w)) return "";
     if (w.size() > 3) w.resize(3);
     return capitalizeWords(join(w, 3));
@@ -447,8 +452,10 @@ std::optional<Lang> detectLanguage(const std::string& u) {
 
 bool isRestartRequest(const std::string& u) {
     const std::string k = " " + matchKey(u) + " ";
-    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "сначала", "забудь меня", "start over",
-                          "start again", "forget me", "begin again"})
+    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "начать заново", "сначала", "забудь меня",
+                          "познакомимся заново", "познакомиться заново", "знакомиться заново", "знакомимся заново",
+                          "давай снова познакомимся", "давай опять познакомимся", "забудь все", "start over",
+                          "start again", "forget me", "begin again", "forget everything", "meet again"})
         if (k.find(matchKey(p)) != std::string::npos) return true;
     return false;
 }
