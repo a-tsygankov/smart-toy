@@ -2,3 +2,5 @@ build/
 .toy-sim/
 toy-sim-*.png
 *.local.ps1
+
+.toy-sim-companion
