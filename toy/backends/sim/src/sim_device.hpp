@@ -29,6 +29,7 @@ struct DevicePumpConfig {
     std::string style = "eye";  // eye style asked of the device
     bool followDisplay = true;     // resize the simulated panel to the device's
     uint32_t leadMs = 300;         // speaker audio sent ahead of real time
+    bool laptopSpeaker = false;    // the voice stays on the PC; the device only listens and shows
     std::vector<std::string> sysinfo;  // lines shown on the device when it connects
 };
 
@@ -44,6 +45,8 @@ public:
     // True while a device is attached: the front end must not drain the
     // speaker or feed the PC microphone then.
     bool active() const { return server_.connected(); }
+    // True when the PC plays the toy's voice even while a device is attached.
+    bool laptopSpeaker() const { return cfg_.laptopSpeaker; }
     link::LinkStats stats() const { return server_.stats(); }
     std::string url() const { return server_.url(); }
     uint16_t port() const { return server_.port(); }

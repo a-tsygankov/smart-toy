@@ -64,6 +64,7 @@ struct Options {
     std::string deviceStyle = "eye";  // face style asked of the device (eye = the minion eye)
     bool deviceDiscovery = true; // UDP beacon on port 47800
     bool deviceFollowDisplay = true;  // the window takes the device's panel size
+    bool deviceLaptopSpeaker = false; // the toy's voice plays on this PC, not on the device
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt

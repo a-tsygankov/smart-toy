@@ -571,14 +571,16 @@ void Window::pumpAudio(uint64_t now) {
             SDL_PauseAudioDevice(cap_, 1);
             capturing_ = false;
         }
-        if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
-        lastStopCount_ = sim_.speaker.stopCount();
         micLevel_ = sim_.mic.started() ? 0.3f : 0.0f;
-        lastDrainMs_ = now;
-        return;
-    }
-    // Microphone: PC capture device, or the generated/WAV source.
-    if (cap_) {
+        if (app_.deviceSpeaker()) {
+            if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
+            lastStopCount_ = sim_.speaker.stopCount();
+            lastDrainMs_ = now;
+            return;
+        }
+        // --laptop-speaker: the device listens, this PC's output speaks (below).
+    } else if (cap_) {
+        // Microphone: PC capture device, or the generated/WAV source.
         if (sim_.mic.started() && !capturing_) {
             SDL_ClearQueuedAudio(cap_);
             SDL_PauseAudioDevice(cap_, 0);

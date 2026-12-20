@@ -213,6 +213,7 @@ void DevicePump::endStream(bool flush) {
 }
 
 void DevicePump::pumpSpeaker(uint64_t now) {
+    if (cfg_.laptopSpeaker) return;  // the PC's own output drains the speaker
     if (sim_.speaker.volume() != lastVolume_) {
         lastVolume_ = sim_.speaker.volume();
         server_.sendText(Json().str("type", "volume").integer("percent", lastVolume_).done());

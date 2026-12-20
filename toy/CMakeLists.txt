@@ -248,6 +248,9 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_device_fake
     COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DFAKE=$<TARGET_FILE:toy-fake-device>
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_fake_run.cmake)
+  add_test(NAME sim_device_laptop_speaker
+    COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DFAKE=$<TARGET_FILE:toy-fake-device> -DLAPTOP_SPEAKER=1
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/laptop-speaker -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_fake_run.cmake)
 
   add_executable(toy_voice_tests tests/voice_tests.cpp)
   target_link_libraries(toy_voice_tests PRIVATE toy_sim_backend)
