@@ -3,6 +3,7 @@
 #include <string>
 
 #include "sim_board.hpp"
+#include "sim_device.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
@@ -29,6 +30,10 @@ struct App {
     // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
     brain::FeedbackBook* feedback = nullptr;
     brain::ProfileStore* feedbackStore = nullptr;
+    // Device mode: an ESP32 front end is the mic, speaker, face and buttons.
+    DevicePump* device = nullptr;
+    // True while a device is attached (the PC mic and speaker stand aside).
+    bool deviceActive() const { return device && device->active(); }
 };
 
 // One-line description of the toy, for --status and the window title.

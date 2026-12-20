@@ -57,6 +57,16 @@ void printUsage(const char* prog) {
         "  --storage DIR            persistent storage folder (default .toy-sim; '' = memory)\n"
         "  --camera-jpeg FILE       image returned by camera captures\n"
         "  --status                 print status changes to stdout\n"
+        "Device mode (an ESP32 round display as the toy's face, ears and voice)\n"
+        "  --device                 wait for a front device on ws://<this PC>:8765/v1/device;\n"
+        "                           its mic feeds speech recognition and it plays the voice\n"
+        "  --device-port N          TCP port (default 8765; 0 = any free port)\n"
+        "  --device-token TEXT      pairing token the device must send (default: none)\n"
+        "  --device-name TEXT       name the device shows (default: this PC's name)\n"
+        "  --device-style NAME      face the device draws: eye|plush|classic (default eye,\n"
+        "                           the minion eye)\n"
+        "  --no-discovery           no UDP beacon on port 47800 (give the device the address)\n"
+        "  --keep-display           do not resize the simulated panel to the device's\n"
         "Brain\n"
         "  --brain intro|parrot     introduction scenario (default) or play turns back\n"
         "  --lang ru|en             language the toy starts in (default ru)\n"
@@ -146,6 +156,26 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.muteAudioOut = true;
         } else if (a == "--status") {
             o.printStatus = true;
+        } else if (a == "--device") {
+            o.device = true;
+        } else if (a == "--no-discovery") {
+            o.deviceDiscovery = false;
+        } else if (a == "--keep-display") {
+            o.deviceFollowDisplay = false;
+        } else if (a == "--device-port" || a == "--device-token" || a == "--device-name" || a == "--device-style") {
+            if (!next(v)) return fail(a + " needs a value");
+            o.device = true;
+            if (a == "--device-port") {
+                const long p = std::atol(v.c_str());
+                if (p < 0 || p > 65535) return fail("--device-port must be 0..65535");
+                o.devicePort = static_cast<uint16_t>(p);
+            } else if (a == "--device-token") {
+                o.deviceToken = v;
+            } else if (a == "--device-name") {
+                o.deviceName = v;
+            } else {
+                o.deviceStyle = v;
+            }
         } else if (a == "--forget") {
             o.forgetProfile = true;
         } else if (a == "--show-memory") {

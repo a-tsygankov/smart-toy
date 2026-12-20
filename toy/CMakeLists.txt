@@ -59,6 +59,26 @@ target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
 
+# --- Front link (docs/protocols/front-link-v1.md) ---------------------------
+# The wire codec, WebSocket and sockets for the laptop <-> ESP32 front device
+# link: toy-sim's device mode and the fake device use it. Not for the web build.
+if(NOT EMSCRIPTEN)
+  find_package(Threads REQUIRED)
+  add_library(toy_link STATIC
+    link/src/net.cpp
+    link/src/websocket.cpp
+    link/src/connection.cpp
+    link/src/device_protocol.cpp
+    link/src/device_server.cpp
+    link/src/fake_device.cpp)
+  target_include_directories(toy_link PUBLIC link/include)
+  target_link_libraries(toy_link PUBLIC toy_brain Threads::Threads)
+  if(WIN32)
+    target_link_libraries(toy_link PUBLIC ws2_32)
+  endif()
+  target_compile_options(toy_link PRIVATE ${TOY_WARNINGS})
+endif()
+
 # --- Web build (ADR 0004): core + brain to WebAssembly ------------------------
 # emcmake cmake -S toy -B build/web && cmake --build build/web
 # Produces toy-web.js + toy-web.wasm for web/public. The desktop simulator and
@@ -97,7 +117,8 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_speech.cpp
     backends/sim/src/sim_tts.cpp
     backends/sim/src/sim_stt.cpp
-    backends/sim/src/sim_llm.cpp)
+    backends/sim/src/sim_llm.cpp
+    backends/sim/src/sim_device.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
   # (optional: without it the toy uses the offline script).
@@ -115,7 +136,7 @@ if(TOY_BUILD_SIM)
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
   # sherpa-onnx is loaded at run time; only its C header is needed here.
   target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
-  target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge Threads::Threads ${CMAKE_DL_LIBS})
+  target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge toy_link Threads::Threads ${CMAKE_DL_LIBS})
   target_compile_options(toy_sim_backend PRIVATE ${TOY_WARNINGS})
 
   set(TOY_SDL_TARGET "")
@@ -157,6 +178,11 @@ if(TOY_BUILD_SIM)
   else()
     target_compile_definitions(toy-sim PRIVATE TOY_SIM_HAS_SDL=0)
   endif()
+
+  # A stand-in for the ESP32 front device: try device mode with no hardware.
+  add_executable(toy-fake-device link/tools/fake_device_main.cpp)
+  target_link_libraries(toy-fake-device PRIVATE toy_sim_backend)
+  target_compile_options(toy-fake-device PRIVATE ${TOY_WARNINGS})
 endif()
 
 # --- Tests -------------------------------------------------------------------
@@ -179,6 +205,16 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME llm COMMAND toy_llm_tests)
+
+  add_executable(toy_device_link_tests tests/device_link_tests.cpp)
+  target_link_libraries(toy_device_link_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_device_link_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME device_link COMMAND toy_device_link_tests)
+
+  # toy-sim in device mode and the fake device as two processes, over loopback.
+  add_test(NAME sim_device_fake
+    COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DFAKE=$<TARGET_FILE:toy-fake-device>
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_fake_run.cmake)
 
   add_executable(toy_voice_tests tests/voice_tests.cpp)
   target_link_libraries(toy_voice_tests PRIVATE toy_sim_backend)
