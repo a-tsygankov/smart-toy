@@ -96,6 +96,7 @@ const char* toString(FaceStyle s) {
     switch (s) {
         case FaceStyle::Plush: return "plush";
         case FaceStyle::Classic: return "classic";
+        case FaceStyle::Eye: return "eye";
     }
     return "?";
 }
@@ -103,6 +104,7 @@ const char* toString(FaceStyle s) {
 bool parseFaceStyle(const std::string& s, FaceStyle& out) {
     if (s == "plush") out = FaceStyle::Plush;
     else if (s == "classic") out = FaceStyle::Classic;
+    else if (s == "eye" || s == "minion") out = FaceStyle::Eye;  // "minion": the front-link name
     else return false;
     return true;
 }

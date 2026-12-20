@@ -74,7 +74,8 @@ The toy's screen is on the left, its state on the right.
 | + / − | Zoom |
 | 1–5 | Display presets |
 | F2 | Save the toy's screen as `toy-sim-N.png` |
-| G | Plush / classic face |
+| G | Face: plush, classic, goggle eye |
+| I | Goggle eye panel: status, text (what the toy said last), back to the eye |
 | F7 / Shift+F7 | Show the next / previous mood for a few seconds |
 | V / Shift+V | Next / previous voice for the toy's language (it says hello in the new voice; saved) |
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
@@ -170,9 +171,12 @@ idle+600 child Меня зовут Маша   # squeeze, "say" the words, let go
 +3000 screenshot name.png
 idle+300 mark not_funny|не поняла|Котик говорит мяу!   # a grown-up marks the toy's last line
 idle+300 band 7-8               # pin the age band (auto: follow the age)
++0    face eye          # plush | classic | eye
++500  panel info        # goggle eye panel: face | info | text
++1500 text Привет!      # the goggle eye shows these words
 ```
 
-`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`, `marks_ru.txt`) for examples.
+`--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`, `marks_ru.txt`, `eye.txt`) for examples.
 
 ## Rules for the core
 
