@@ -95,10 +95,18 @@ add_library(toy_front STATIC
   front/src/improv.cpp
   front/src/gestures.cpp
   front/src/front_session.cpp
-  front/src/front_screen.cpp)
+  front/src/front_screen.cpp
+  front/src/discovery.cpp)
 target_include_directories(toy_front PUBLIC front/include)
 target_link_libraries(toy_front PUBLIC toy_core toy_brain)
 target_compile_options(toy_front PRIVATE ${TOY_WARNINGS})
+# The front end's logic against a real toy-sim --device, without a board.
+# Needs the laptop side's WebSocket code (toy_link).
+if(TARGET toy_link)
+  add_executable(toy-front-host front/tools/front_host_main.cpp)
+  target_link_libraries(toy-front-host PRIVATE toy_front toy_link)
+  target_compile_options(toy-front-host PRIVATE ${TOY_WARNINGS})
+endif()
 
 # --- Simulator backend -------------------------------------------------------
 if(TOY_BUILD_SIM)
@@ -196,6 +204,13 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_front_tests PRIVATE toy_front)
   target_compile_options(toy_front_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME front COMMAND toy_front_tests)
+
+  # The front end's own logic (toy-front-host) against toy-sim in device mode.
+  if(TARGET toy-front-host)
+    add_test(NAME sim_device_front
+      COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DFRONT=$<TARGET_FILE:toy-front-host>
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_front_run.cmake)
+  endif()
 
   add_executable(toy_voice_tests tests/voice_tests.cpp)
   target_link_libraries(toy_voice_tests PRIVATE toy_sim_backend)

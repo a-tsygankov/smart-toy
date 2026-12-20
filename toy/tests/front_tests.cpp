@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "toy/brain/json.hpp"
+#include "toy/front/discovery.hpp"
 #include "toy/front/front_screen.hpp"
 #include "toy/front/front_session.hpp"
 #include "toy/front/gestures.hpp"
@@ -430,6 +431,29 @@ void testBackoff() {
     CHECK(b.next(1000) == 1200);
 }
 
+// ------------------------------------------------------------------ Discovery
+void testDiscovery() {
+    json::Value probe;
+    CHECK(json::parse(probeJson("front-3a9f"), probe));
+    CHECK(probe.getString("type") == "smarttoy.probe" && probe["proto"].num() == 1);
+    CHECK(probe.getString("device") == "front-3a9f");
+    Beacon b;
+    CHECK(parseBeacon(R"({"type":"smarttoy.sim","proto":1,"name":"Andrey-PC","port":9000,"path":"/v1/device"})", b));
+    CHECK(b.name == "Andrey-PC" && b.port == 9000 && b.path == "/v1/device");
+    CHECK(parseBeacon(R"({"type":"smarttoy.sim","proto":1})", b) && b.port == 8765 && b.path == "/v1/device");
+    CHECK(!parseBeacon(R"({"type":"smarttoy.sim","proto":2})", b));
+    CHECK(!parseBeacon(R"({"type":"smarttoy.probe","proto":1})", b));
+    CHECK(!parseBeacon("garbage", b));
+    CHECK(linkUri("192.168.1.20", 8765, "/v1/device") == "ws://192.168.1.20:8765/v1/device");
+    std::string host;
+    uint16_t port = 0;
+    CHECK(parseHostPort("192.168.1.20:9000", host, port) && host == "192.168.1.20" && port == 9000);
+    CHECK(parseHostPort("laptop.local", host, port) && host == "laptop.local" && port == 8765);
+    CHECK(!parseHostPort("host:0", host, port));
+    CHECK(!parseHostPort("host:abc", host, port));
+    CHECK(!parseHostPort("", host, port));
+}
+
 // ------------------------------------------------------------------ Screen
 int countColour(const std::vector<uint16_t>& fb, uint16_t c) {
     int n = 0;
@@ -509,6 +533,7 @@ int main() {
     testFaceMessages();
     testDisconnectResets();
     testBackoff();
+    testDiscovery();
     testScreenDraws();
     testAnimatorBlinksAndGlances();
     if (failures) {

@@ -4,3 +4,8 @@ toy-sim-*.png
 *.local.ps1
 
 .toy-sim-companion
+toy/backends/esp32/build/
+toy/backends/esp32/managed_components/
+toy/backends/esp32/sdkconfig
+toy/backends/esp32/sdkconfig.old
+toy/backends/esp32/dependencies.lock

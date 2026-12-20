@@ -60,7 +60,7 @@ public:
 private:
     core::FaceRenderer& renderer(const std::string& style);
     void drawPage(std::vector<uint16_t>& fb, const std::string& title, const std::vector<std::string>& lines);
-    void drawCaption(std::vector<uint16_t>& fb, const std::string& text);
+    void drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top);
     void drawMicDot(std::vector<uint16_t>& fb);
 
     hal::DisplayInfo info_;

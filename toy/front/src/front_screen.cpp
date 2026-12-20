@@ -129,7 +129,7 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
                 case LocalState::Linked: line = "Hello?"; break;
             }
         }
-        drawCaption(fb, line);
+        drawCaption(fb, line, false);
         if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
         return;
     }
@@ -162,7 +162,9 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
     }
     renderer(f.style).draw(fb, info_, pose);
     scene_.draw(fb, info_, scene, false, f.hasAccent ? core::rgb565From(f.accentRgb) : rgb565(90, 200, 210), now);
-    if (!f.caption.empty()) drawCaption(fb, f.caption);
+    const bool sceneUsesBottom = scene.kind != core::SceneKind::Eyes &&
+                                 (scene.kind != core::SceneKind::Celebrate || !scene.text.empty());
+    if (!f.caption.empty() && !f.pageShown) drawCaption(fb, f.caption, sceneUsesBottom);
     if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
     // The device's own marker whenever it is sending microphone audio (spec §9).
     if (s.micWanted()) drawMicDot(fb);
@@ -187,18 +189,26 @@ void darken(std::vector<uint16_t>& fb, int w, int x0, int y0, int x1, int y1) {
 }
 }  // namespace
 
-void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text) {
+void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top) {
     if (text.empty()) return;
     const int w = info_.width, h = info_.height;
-    const int y = static_cast<int>(h * 0.80f);
-    const int maxW = std::max(40, rowWidth(info_, y + core::lineHeight(core::FontSize::Small)) - 40);
-    auto lines = core::wrapText(core::FontSize::Small, text, maxW);
-    if (lines.size() > 2) lines.resize(2);
     const int lh = core::lineHeight(core::FontSize::Small);
-    darken(fb, w, 0, y - 4, w, y + lh * static_cast<int>(lines.size()) + 4);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        const int tw = core::textWidth(core::FontSize::Small, lines[i]);
-        core::drawText(fb, w, h, (w - tw) / 2, y + static_cast<int>(i) * lh, core::FontSize::Small, lines[i],
+    // Under the face, or above it when the scene already uses the bottom
+    // (a name, a number, a colour). Up to three lines, each kept inside the
+    // round panel: the block is wrapped to its narrowest row.
+    const int lines = 3;
+    const int y = top ? static_cast<int>(h * 0.08f) : static_cast<int>(h * 0.68f);
+    const int narrowest = top ? y : y + lh * lines;
+    const int maxW = std::max(40, rowWidth(info_, narrowest) - 24);
+    auto wrapped = core::wrapText(core::FontSize::Small, text, maxW);
+    if (wrapped.size() > static_cast<size_t>(lines)) {
+        wrapped.resize(lines);
+        wrapped.back() += "...";
+    }
+    darken(fb, w, 0, y - 3, w, y + lh * static_cast<int>(wrapped.size()) + 3);
+    for (size_t i = 0; i < wrapped.size(); ++i) {
+        const int tw = core::textWidth(core::FontSize::Small, wrapped[i]);
+        core::drawText(fb, w, h, (w - tw) / 2, y + static_cast<int>(i) * lh, core::FontSize::Small, wrapped[i],
                        rgb565(245, 245, 245));
     }
 }

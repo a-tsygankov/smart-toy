@@ -1,0 +1,9 @@
+## Drivers for the Waveshare ESP32-S3-Touch-AMOLED-1.75, used directly (not
+## through the board's BSP, which would also pull in LVGL and its adapter):
+## pins, panel init and codec setup are copied from BSP 3.0.1 into board.cpp.
+dependencies:
+  idf: ">=5.5"
+  espressif/esp_lcd_co5300: "^2.0.0"
+  waveshare/esp_lcd_touch_cst9217: "^2.0.0"
+  espressif/esp_codec_dev: ">=1.5.0,<2.0.0"
+  espressif/esp_websocket_client: "^1.4.0"
