@@ -88,6 +88,7 @@ private:
     bool open_ = false;         // a stream is running on the device
     bool lastSeen_ = false;     // its last frame has arrived
     bool playing_ = false;      // past the prebuffer
+    bool dry_ = false;          // ran out mid-reply; an underrun if more audio follows
     bool everPlayed_ = false;
     uint64_t startSentMs_ = 0;  // laptop clock: when start was sent
     uint64_t streamPlayed_ = 0;

@@ -327,10 +327,11 @@ void testLinkSimUnderrun() {
     size_t got = 0;
     for (; t <= 200; t += 20) got += l.read(t, out, 320);
     CHECK(got == 1280);
-    CHECK(l.stats().underruns == 1);
-    // More audio: the device waits for the prebuffer again, then plays on.
+    CHECK(l.stats().underruns == 0);  // dry, but it may just be the end
+    // More audio: that was a gap. The device waits for the prebuffer again, then plays on.
     for (int i = 0; i < 2; ++i) l.send(t, f.data(), f.size());
     CHECK(l.read(t + 10, out, 320) == 0);  // 40 ms < 60 ms prebuffer
+    CHECK(l.stats().underruns == 1);
     for (int i = 0; i < 2; ++i) l.send(t, f.data(), f.size());
     l.finish(t);
     size_t rest = 0;
@@ -356,6 +357,16 @@ void testLinkSimStopArrivesLate() {
     CHECK(l.read(130, out, 320) == 0);
     CHECK(l.pending(130) == 0);
     CHECK(l.takeReport().find("(stopped)") != std::string::npos);
+
+    // Dry just before the stop arrives is the toy being interrupted, not a gap.
+    sim::LinkSim d(c);
+    d.start(0);
+    for (int i = 0; i < 4; ++i) d.send(0, f.data(), f.size());
+    for (uint64_t u = 30; u <= 130; u += 20) d.read(u, out, 320);
+    d.stop(110);
+    d.read(150, out, 320);
+    CHECK(d.stats().underruns == 0);
+    CHECK(d.takeReport().find("underruns 0") != std::string::npos);
 }
 
 void testLinkSimStallsKeepOrder() {
