@@ -32,7 +32,7 @@ int main(){
  size_t different=0; for(size_t i=0;i<first.size();++i) if(std::abs(int(first[i])-int(raster.pixels[i]))>4) ++different;
  check(different<first.size()/100,"depth buffer must be independent of triangle order");
  // Two overlapping triangles: nearer teal must occlude dark interior even when drawn first.
- Mesh overlap; overlap.faces={{-.5f,-.5f,.5f,-.5f,0,.5f,1,0,.7f,.6f,1,1,1,0,.7f,.6f,0,.7f,.6f},{-.5f,-.5f,.5f,-.5f,0,.5f,0,0,0,0,0,0,0,0,0,0,0,0,0}};
+ Mesh overlap; overlap.faces={{-.5f,-.5f,.5f,-.5f,0,.5f,1,0,.7f,.6f,1,1,1,0,.7f,.6f,0,.7f,.6f,0},{-.5f,-.5f,.5f,-.5f,0,.5f,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
  raster.draw(overlap,360);size_t center=(191*360+180)*4;check(raster.pixels[center+1]>150,"near outer wall occludes black cavity");
  std::printf("216 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }
