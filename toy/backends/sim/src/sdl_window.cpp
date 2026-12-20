@@ -102,6 +102,7 @@ private:
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
     int companionAction_=0;
+    uint64_t companionActionStart_=0;
     int moodPreview_ = 0;  // F7
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
@@ -412,7 +413,7 @@ void Window::handle(const SDL_Event& e) {
                 case SDLK_F9: materialId_=companion3d::nextMaterial(materialId_); break;
                 case SDLK_F10: qualityId_=1-qualityId_; break;
                 case SDLK_F11: autoRotate_=!autoRotate_; break;
-                case SDLK_F12: companionAction_=(companionAction_+1)%5; break;
+                case SDLK_F12: companionAction_=(companionAction_+1)%5; companionActionStart_=sim_.clock.nowMs(); break;
                 case SDLK_COMMA: companionAngle_=std::remainder(companionAngle_-.18f,6.2831853f); break;
                 case SDLK_PERIOD: companionAngle_=std::remainder(companionAngle_+.18f,6.2831853f); break;
                 case SDLK_g: {
@@ -1024,7 +1025,7 @@ void Window::render() {
         const auto& st=app_.core.status();
         companion3d::State state;
         state.character=companionId_; state.action=companionAction_; state.material=materialId_; state.quality=qualityId_;
-        state.time=static_cast<float>(sim_.clock.nowMs())*.001f;
+        state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
         state.mouth=st.mouthOpen; state.mood=st.moodLevel; state.emotion=static_cast<int>(st.mood);
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
