@@ -167,7 +167,8 @@ $("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rot
 $("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
 labelCharacter();
 $("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
-let lastDraw=-100;
+let lastDraw=-100,previewEpoch=performance.now();
+for(const id of ["movement","preview"])$(id).addEventListener("change",()=>{previewEpoch=performance.now()});
 function drawFrame(now=performance.now()) {
   requestAnimationFrame(drawFrame);
   if(document.hidden||now-lastDraw<32)return;
@@ -176,7 +177,7 @@ function drawFrame(now=performance.now()) {
     const w=$("quality").selectedIndex?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
-    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,now/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
+    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,($('movement').selectedIndex||$('preview').selectedIndex?Math.max(0,now-previewEpoch):now)/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
     const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4);
     ctx.putImageData(new ImageData(data,w,h),0,0);
     return;
