@@ -95,6 +95,9 @@ private:
     std::string notice_;
     uint64_t noticeUntil_ = 0;
     companion3d::Mesh companion_;
+    companion3d::Raster companionRaster_;
+    SDL_Texture* companionTex_=nullptr;
+    int companionSize_=0;
     int companionId_ = 0, materialId_ = 0, qualityId_ = 0;
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
@@ -175,6 +178,7 @@ void Window::shutdown() {
     if (win_) if (FILE* f=std::fopen(".toy-sim-companion","w")) { std::fprintf(f,"%d %d %d %f %d\n",companionId_,materialId_,qualityId_,companionAngle_,autoRotate_?1:0); std::fclose(f); }
     if (cap_) SDL_CloseAudioDevice(cap_);
     if (play_) SDL_CloseAudioDevice(play_);
+    if (companionTex_) SDL_DestroyTexture(companionTex_);
     if (maskTex_) SDL_DestroyTexture(maskTex_);
     if (frameTex_) SDL_DestroyTexture(frameTex_);
     if (ren_) SDL_DestroyRenderer(ren_);
@@ -1024,18 +1028,19 @@ void Window::render() {
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
         state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
         companion_.build(state);
-        SDL_SetRenderDrawColor(ren_,237,229,216,255); SDL_RenderFillRect(ren_,&disp_);
-        const float scale=.34f*std::min(disp_.w,disp_.h),cx=disp_.x+disp_.w*.5f,cy=disp_.y+disp_.h*.53f;
-        std::vector<SDL_Vertex> vertices;vertices.reserve(companion_.faces.size()*3);
-        for(const auto& t:companion_.faces){
-            SDL_Color c{static_cast<Uint8>(t.r*255),static_cast<Uint8>(t.g*255),static_cast<Uint8>(t.b*255),255};
-            vertices.push_back({{cx+t.x1*scale,cy-t.y1*scale},c,{0,0}});
-            vertices.push_back({{cx+t.x2*scale,cy-t.y2*scale},c,{0,0}});
-            vertices.push_back({{cx+t.x3*scale,cy-t.y3*scale},c,{0,0}});
+        int size=qualityId_?480:360;
+        companionRaster_.draw(companion_,size);
+        if(!companionTex_||companionSize_!=size){
+            if(companionTex_)SDL_DestroyTexture(companionTex_);
+            companionTex_=SDL_CreateTexture(ren_,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,size,size);
+            companionSize_=size;
         }
-        SDL_RenderSetClipRect(ren_,&disp_);
-        SDL_RenderGeometry(ren_,nullptr,vertices.data(),static_cast<int>(vertices.size()),nullptr,0);
-        SDL_RenderSetClipRect(ren_,nullptr);
+        if(companionTex_){
+            SDL_UpdateTexture(companionTex_,nullptr,companionRaster_.pixels.data(),size*4);
+            SDL_Rect dst=disp_;dst.w=dst.h=std::min(disp_.w,disp_.h);
+            dst.x+=(disp_.w-dst.w)/2;dst.y+=(disp_.h-dst.h)/2;
+            SDL_RenderCopy(ren_,companionTex_,nullptr,&dst);
+        }
         text(disp_.x,disp_.y-42,std::string(companion3d::characterName(companionId_))+" / "+companion3d::materialName(materialId_),kAccent);
     } else {
     const int fw = sim_.eyes.frameWidth(), fh = sim_.eyes.frameHeight();
