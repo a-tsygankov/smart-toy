@@ -526,11 +526,11 @@ EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,
     s.character=character; s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
     if(gToy) {
         const auto& c=gToy->core.status();
-        s.mouth=c.mouthOpen; s.mood=c.moodLevel;
+        s.mouth=c.mouthOpen; s.mood=c.moodLevel; s.emotion=static_cast<int>(c.mood);
         s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
         s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
     }
-    if(preview>0) { s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview==5?1.f:0.f; }
+    if(preview>0) { s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview>=5?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
     companionMesh.build(s);
     companionRaster.draw(companionMesh,quality?480:360);
     return reinterpret_cast<const float*>(companionRaster.pixels.data());
