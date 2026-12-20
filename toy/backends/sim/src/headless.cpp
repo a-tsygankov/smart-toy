@@ -2,8 +2,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <ctime>
+#include <cstring>
 #include <sstream>
 
 #include "sim_app.hpp"
@@ -80,7 +82,7 @@ void saveFeedback(App& app) {
     if (app.feedback && app.feedbackStore) app.feedbackStore->save(app.feedback->serialize());
 }
 
-bool markLast(App& app, const std::string& spec, std::string& message) {
+bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message) {
     if (!app.feedback || !app.link || !app.scenario) {
         message = "no brain to mark";
         return false;
@@ -101,17 +103,27 @@ bool markLast(App& app, const std::string& spec, std::string& message) {
                   "\" (too_hard, too_easy, scary, rude, not_funny, wrong_for_age, wrong_fact, other)";
         return false;
     }
-    const auto note = app.feedback->mark(app.link->lastSaid(), reason, app.scenario->profile().childName, parts[1],
-                                         parts[2], brain::toString(app.scenario->band()), todayString());
+    // The line's own child and band, as when it was said (the web page does the same).
+    const bridge::SaidRecord* rec = id ? app.link->said(id) : nullptr;
+    if (!rec) {
+        message = id ? "that line is too old to mark" : "the toy has not said anything yet";
+        return false;
+    }
+    const auto note = app.feedback->mark(rec->said, reason, rec->child, parts[1], parts[2], rec->band, todayString());
     if (!note) {
         message = "the toy has not said anything yet";
         return false;
     }
     saveFeedback(app);
+    if (app.conversation) app.conversation->setMark(id, reason);
     message = std::string("marked ") + brain::describe(reason) +
               (note->child.empty() ? " for the family" : " for " + note->child) + ": \"" + note->line + "\" [" +
               note->source + "]";
     return true;
+}
+
+bool markLast(App& app, const std::string& spec, std::string& message) {
+    return markSaid(app, app.link ? app.link->lastSaidId() : 0, spec, message);
 }
 
 std::string todayString() {
@@ -128,6 +140,14 @@ std::string todayString() {
 }
 
 void logSpeech(App& app, const char* who, const std::string& text) {
+    if (app.conversation) {
+        const bool toy = std::strcmp(who, "toy") == 0;
+        const bridge::SaidRecord* rec = toy && app.link && !app.link->saidHistory().empty()
+                                            ? &app.link->saidHistory().back()
+                                            : nullptr;
+        app.conversation->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
+        if (rec) app.conversation->trim(app.link->saidHistory().front().id);
+    }
     std::printf("%6llu ms  %-5s %s\n", static_cast<unsigned long long>(app.sim.clock.nowMs()), who, text.c_str());
     std::fflush(stdout);
 }
@@ -164,6 +184,17 @@ int runHeadless(App& app) {
             if (ev.command == "mark") {
                 std::string msg;
                 if (markLast(app, ev.arg, msg))
+                    std::printf("%6llu ms  mark  %s\n", static_cast<unsigned long long>(now), msg.c_str());
+                else err = msg;
+            } else if (ev.command == "mark_line") {
+                // "<n> <reason>[|…]": the toy's line n before the last.
+                std::string msg;
+                const size_t sp = ev.arg.find(' ');
+                const uint32_t back = static_cast<uint32_t>(std::strtoul(ev.arg.c_str(), nullptr, 10));
+                const uint32_t last = app.link ? app.link->lastSaidId() : 0;
+                const uint32_t id = last > back ? last - back : 0;
+                if (!id && last) err = "that line is too old to mark";  // before the run's first line
+                else if (markSaid(app, id, sp == std::string::npos ? "" : ev.arg.substr(sp + 1), msg))
                     std::printf("%6llu ms  mark  %s\n", static_cast<unsigned long long>(now), msg.c_str());
                 else err = msg;
             } else if (ev.command == "band") {

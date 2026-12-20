@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Starts the toy simulator with everything on (macOS and Linux; run-sim.ps1 is
+# the Windows one): the saved child profile and memories (.toy-sim), microphone
+# recognition, the LLM (keys from the environment or setup-secrets.local.ps1,
+# read as text, never printed) and the saved voice. Run from anywhere:
+#   toy/tools/run-sim.sh [--voice macos-milena] [--pitch 5] [--lang en] [--forget] [more toy-sim options]
+# Uses the newest toy-sim under build/ (build/toy, build/toy-voices, ...).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"   # toy-sim finds .toy-sim/ (memory, voices, recognition) and the secrets file here
+
+EXE=""
+NEWEST=0
+while IFS= read -r -d '' f; do
+  [ -x "$f" ] || continue
+  t=$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")
+  if [ "$t" -gt "$NEWEST" ]; then NEWEST=$t; EXE=$f; fi
+done < <(find "$ROOT/build" -type f -name toy-sim -print0 2>/dev/null)
+if [ -z "$EXE" ]; then
+  echo "toy-sim not found under build/. Build it first (see toy/README.md)." >&2
+  exit 1
+fi
+
+ARGS=(--preset gc9a01 --scale 2 --llm auto "$@")
+echo "Starting $EXE ${ARGS[*]}"
+exec "$EXE" "${ARGS[@]}"

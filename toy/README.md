@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1
 
 It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Pitch 5`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
 
-**Models and voices are not in git.** The recognition model, the neural voices and their runtime (about 1 GB on disk) live in `.toy-sim\stt` and `.toy-sim\tts`, which are ignored, so a fresh clone or another PC needs the one-time download above. `get-models` runs `get-stt` and `get-tts` (each skips what is already there) and then lists what is present; `-Check` (`--check` on Linux) only lists it and exits with 1 if something is missing. Every file comes from pinned releases on GitHub: sherpa-onnx v2.0.4 (runtime, Parakeet v3, Supertonic 3, Piper voices) and Piper 2023.11.14-2 (eSpeak NG for Windows). The Windows voices come with Windows: the script names the Russian ones it finds, and if there are none, add Russian with "Text-to-speech" in Settings → Time & language → Language & region (or, as admin, `Add-WindowsCapability -Online -Name Language.TextToSpeech~~~ru-RU~0.0.1.0`). The rest of `.toy-sim` is this PC's own state, not downloads: the child's profile and memories, the reviewer marks, the chosen voice and pitch, and the saved voice favourites (`brain.*.bin`); copy those files by hand to keep them on another PC.
+**Models and voices are not in git.** The recognition model, the neural voices and their runtime (about 1 GB on disk) live in `.toy-sim\stt` and `.toy-sim\tts`, which are ignored, so a fresh clone or another PC needs the one-time download above. `get-models` runs `get-stt` and `get-tts` (each skips what is already there) and then lists what is present; `-Check` (`--check` on Linux and macOS) only lists it and exits with 1 if something is missing. Every file comes from pinned releases on GitHub: sherpa-onnx v2.0.4 (runtime, Parakeet v3, Supertonic 3, Piper voices) and Piper 2023.11.14-2 (eSpeak NG for Windows). The Windows voices come with Windows: the script names the Russian ones it finds, and if there are none, add Russian with "Text-to-speech" in Settings → Time & language → Language & region (or, as admin, `Add-WindowsCapability -Online -Name Language.TextToSpeech~~~ru-RU~0.0.1.0`). The rest of `.toy-sim` is this PC's own state, not downloads: the child's profile and memories, the reviewer marks, the chosen voice and pitch, and the saved voice favourites (`brain.*.bin`); copy those files by hand to keep them on another PC.
 
 **If the build fails on Windows:**
 
@@ -59,6 +59,21 @@ toy/tools/get-models.sh                               # once: recognition + neur
 ```
 
 On WSL2 the window and sound go through WSLg (Windows 11). A headless-only build without SDL: `-DTOY_SIM_WINDOW=OFF`.
+
+## Build on macOS
+
+Apple silicon or Intel, with the Xcode command line tools (`xcode-select --install`) and CMake (`brew install cmake ninja`). CMake downloads SDL2 unless `brew install sdl2` has put it there; libcurl for the LLM comes with macOS.
+
+```bash
+cmake -S toy -B build/toy -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/toy
+ctest --test-dir build/toy --output-on-failure
+toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB (universal sherpa-onnx)
+toy/tools/get-tts.sh                                  # once: neural voices (optional; Piper needs brew install espeak-ng)
+toy/tools/run-sim.sh                                  # or ./build/toy/toy-sim --preset gc9a01
+```
+
+The first time the toy listens, macOS asks whether the terminal app may use the microphone; allow it in System Settings → Privacy & Security → Microphone if you said no. The system voices come from macOS (`say`): `macos-milena` speaks Russian, and `toy-sim --list-voices` shows the English ones. Add voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
 
 ## Using the simulator
 
@@ -86,9 +101,11 @@ The toy's screen is on the left, its state on the right.
 | F4 | List of voices with their licences: Up/Down, Enter to choose |
 | [ / ] | Voice pitch down / up one semitone, for every voice (it says a line at the new pitch; saved) |
 | X | Mark the toy's last line as wrong for the child: 1–8 picks the reason, then type an optional note, `|`, and an optional better line; Enter saves |
+| L | The conversation log: what the child and the toy said this run, newest at the bottom. Up/Down or a click picks one of the toy's lines (its last 64), Enter or a second click marks it like X; marked lines show the reason |
 | F6 | The grown-up's marks: Up/Down, Space switches one off or on, Delete removes it |
 | B | Age band: follow the age → 2 → 3–4 → 5–6 → 7–8 → 9–10 → follow the age (saved with the profile) |
 | ? or F1 | Every key and what it does |
+| Menu button | Top right of the panel: every key's action as a list, grouped like the F1 help, with each key beside it. Settings (mute, band, face, zoom...) keep the menu open so several can be changed; pages close it. It also switches two start options live: **laptop speaker** (`--laptop-speaker`; with no board linked it changes after the current line) and **LLM understanding** (off: the offline script; dimmed without keys) |
 | Esc | Close the open page or list, else quit |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
@@ -113,7 +130,7 @@ Everything is saved in the child's profile (`.toy-sim/brain.profile.bin`). Next 
 powershell -ExecutionPolicy Bypass -File toy\tools\get-stt.ps1
 ```
 ```bash
-toy/tools/get-stt.sh        # Linux x64
+toy/tools/get-stt.sh        # Linux x64 or macOS
 ```
 
 It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--stt-dir DIR` points elsewhere. The library is loaded at run time, so building needs no download, and without it the simulator still runs with typed answers. You can always type instead: press **Enter**, type what the child says (Cyrillic works) and press Enter again; typed words win over the microphone for that turn. `--stt typed` turns recognition off. Headless runs use typed and scripted words only.
@@ -127,9 +144,13 @@ It goes to `.toy-sim/stt` (`lib/` and `model/`), where `toy-sim` finds it; `--st
 | Supertonic 3, ten speakers `supertonic-F1`…`F5`, `M1`…`M5`, Russian and English | `toy\tools\get-tts.ps1` (sherpa-onnx int8 export) | weights OpenRAIL-M (use restrictions, commercial use allowed), code MIT |
 | Piper `piper-irina`, `piper-denis`, `piper-dmitri`, `piper-ruslan`, Russian | `get-tts`; phonemes from eSpeak NG (Piper's Windows build, GPL-3, simulator only) | Denis, Dmitri: data CC0; Irina: RHVoice data, licence unknown; Ruslan: CC BY-NC-SA 4.0, **non-commercial**; all fine-tuned from lessac (Blizzard 2013 terms) |
 | Windows voices: Irina Desktop, and the OneCore Irina and Pavel (add more in Settings → Time & language → Speech) | Windows | licensed with Windows, this PC only |
+| tiny-voca `tinyvoca-F2` (the AMOLED ESP32 front device's voice, [bench/voice-eval](../bench/voice-eval/README.md)) and `tinyvoca-M2`, English | `get-tts.sh` (model, about 10 MB); the engine is built into `toy-sim` from the commit the bench pins (macOS and Linux; `-DTOY_SIM_TINYVOCA=OFF` leaves it out) | engine, model and dizione phonemizer Apache-2.0; lexicon CMUdict (BSD-style) |
+| tiny-voca-ru `tinyvoca-ru-F`, `tinyvoca-ru-M` ([egnch/tiny-voca-ru](https://huggingface.co/egnch/tiny-voca-ru)), Russian | `get-tts.sh` (model about 32 MB, plus its Python package in a virtual environment; needs Python 3.11–3.14) | model and code Apache-2.0, ruaccent stress data MIT; training data CC BY 4.0 (voices made with Qwen3-TTS) |
+| tiny-voca-ru Supertonic `tinyvoca-ru-supertonic-F1`…`F5` (fp32, 21 MB) and `tinyvoca-ru-supertonic-int8-F1`…`F5` (the same weights in int8, 8 MB), Russian: tiny-voca-ru (4.5M) fine-tuned on Supertonic 3's five female voices, one model for all five (distillation; 2,000 Tatoeba sentences × 5 voices, ~5.5 h of Supertonic audio after alignment checks; 5,000 steps, 68 min on an M4 Max GPU). Parakeet v3 word error rate on 80 unseen lines: 0.6–1.6% (int8 0.8–1.4%, slightly different sound), against 2.2–5.1% for Supertonic F1–F5 and 1.0% / 1.4% for tiny-voca-ru F / M | trained locally, not downloadable: `.toy-sim/tts/tiny-voca-ru-supertonic/` (`model.onnx` fp32, `int8/model.onnx`; runs with tiny-voca-ru's Python package) | weights **OpenRAIL-M** (a Derivative of Supertonic 3 under its section I(e): pass on the licence and its Attachment A use restrictions, commercial use allowed), tiny-voca-ru code Apache-2.0; text CC BY 2.0 FR (Tatoeba) |
+| macOS voices: Milena (Russian) and the English ones, `macos-…` (novelty voices left out) | macOS (`say`) | licensed with macOS, this Mac only |
 | `babble` | built in (tests, CI) | ours |
 
-The neural voices run offline on the CPU through sherpa-onnx (the same runtime as recognition), about 1–2 s for a sentence on the first line and faster once loaded; Windows voices take about 0.35 s. Silence around speech is trimmed, and the mouth follows whichever voice speaks. Without the downloads the toy uses the Windows voices (espeak-ng on Linux), as before. `--voice system` uses the OS voice, `--voice babble` the synthetic voice and `--voice none` captions only; headless runs use babble unless `--voice` says otherwise, and never save the choice.
+The neural voices run offline on the CPU through sherpa-onnx (the same runtime as recognition), about 1–2 s for a sentence on the first line and faster once loaded; Windows voices take about 0.35 s. Silence around speech is trimmed, and the mouth follows whichever voice speaks. Without the downloads the toy uses the Windows voices (macOS voices on a Mac, espeak-ng on Linux), as before. `--voice system` uses the OS voice, `--voice babble` the synthetic voice and `--voice none` captions only; headless runs use babble unless `--voice` says otherwise, and never save the choice.
 
 **Understanding the child with an LLM.** Before the scenario answers, the brain can ask a language model what the child meant: which intent (an answer, yes or no, a correction, "start over", a language switch, off-topic chat), which facts (name, toy's name, age, colour, animal), and a short warm reaction in the child's language. So "это я, Маша, а ты кто?", "скоро шесть будет" or "такой как небо" work, an off-topic "у меня есть динозавр" gets a kind reply before the question is asked again, and after the introduction the toy chats freely. The scenario stays in charge of the flow; facts from the model win and the rule-based parsers fill the gaps.
 
@@ -137,7 +158,7 @@ The neural voices run offline on the CPU through sherpa-onnx (the same runtime a
 
 **Talking to the child's age** ([ADR 0003](../docs/adr/0003-age-adaptation-and-feedback.md)). The child's age picks a band: 2, 3–4, 5–6, 7–8 or 9–10+ (3–4 until the age is known; a year after the age was said, the toy counts the child a year older). The band sets how the model is told to talk (sentence length, words, topics, the kind of joke, an example reply), and every model reply is cut to it: at most 2–3 sentences of 5 (age 2), 8, 12, 15 or 20 words, few long words for the youngest, and no skeletons, monsters, death or war up to age 6. It also picks the built-in jokes and riddles ("Кто говорит «му-у»?" for a two-year-old, "Что можно увидеть с закрытыми глазами?" from seven), the number game's range (1–3, 1–5, 1–10, 1–20, 1–100) and how many animal clues are given. A grown-up can pin a band whatever the age: **B** in the window, `--band 3-4` (`auto` follows the age again).
 
-**Marking what the toy said.** When a line was wrong for the child, press **X**, pick a reason (too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other) and optionally type a note and a better line (`не поняла | Котик говорит мяу!`). Rude, scary, not funny, wrong fact and other apply to every child in the family; too hard, too easy and wrong for the age only to this child. Marks are saved in `.toy-sim/brain.feedback.bin` ("start over" keeps them) and change what the toy says next: a marked built-in joke or riddle is never picked again, the notes and better lines go into the model's instructions, and a model reply that repeats a marked line is dropped. Marks can only make the toy stricter. **F6** lists them (switch off or delete), and `--show-memory` prints them.
+**Marking what the toy said.** When a line was wrong for the child, press **X**, pick a reason (too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other) and optionally type a note and a better line (`не поняла | Котик говорит мяу!`). Rude, scary, not funny, wrong fact and other apply to every child in the family; too hard, too easy and wrong for the age only to this child. Marks are saved in `.toy-sim/brain.feedback.bin` ("start over" keeps them) and change what the toy says next: a marked built-in joke or riddle is never picked again, the notes and better lines go into the model's instructions, and a model reply that repeats a marked line is dropped. Marks can only make the toy stricter. **L** opens the conversation log, where any of the toy's recent lines can be marked the same way, not only the last one. **F6** lists the marks (switch off or delete), and `--show-memory` prints them.
 
 **Jokes, games and talk.** After the introduction the toy is a friend to talk to. It greets a known child with something it remembers ("А ещё я помню: есть собака Шарик.") and offers a joke or a game. Say "расскажи шутку" / "tell me a joke", "загадай загадку" / "give me a riddle", "давай угадаем число" / "guess the number", "угадай животное" / "guess the animal", or just "давай играть" / "let's play" to choose. In a riddle the toy gives a hint after a wrong answer and the answer after the second; in the number game it says "больше" or "меньше"; in the animal game it gives one clue at a time. "Ещё" / "again" plays again, "не знаю" / "I give up" shows the answer, "хватит" / "stop" ends the game, and if nobody answers the toy asks once more. Everything works offline with built-in jokes, riddles and clues; with an LLM the toy also understands looser answers ("ёлочка", "is it a towel?"), may make up a new joke, and keeps chatting between games using what it remembers.
 

@@ -3,6 +3,7 @@
 #include <string>
 
 #include "sim_board.hpp"
+#include "sim_conversation.hpp"
 #include "sim_device.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/feedback.hpp"
@@ -30,6 +31,10 @@ struct App {
     // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
     brain::FeedbackBook* feedback = nullptr;
     brain::ProfileStore* feedbackStore = nullptr;
+    // The run's conversation, for the window's log (L). Fed by logSpeech.
+    Conversation* conversation = nullptr;
+    // The LLM chain built at start (null without keys), for the menu's LLM toggle.
+    brain::Understander* llm = nullptr;
     // Device mode: an ESP32 front end is the mic, speaker, face and buttons.
     DevicePump* device = nullptr;
     // True while a device is attached (the PC mic and speaker stand aside).
@@ -49,6 +54,10 @@ std::string feedbackReport(const brain::FeedbackBook& book);
 // feedback.hpp ("too_hard", "scary", ... or "too hard"). Saves the notes.
 // Returns false with a message if there is nothing to mark or the reason is unknown.
 bool markLast(App& app, const std::string& spec, std::string& message);
+// Marks one of the toy's recent lines by its id (LocalBrainLink::said), with
+// the child and band it was said to. Fails with "that line is too old to mark"
+// once it has left the link's history.
+bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message);
 void saveFeedback(App& app);
 
 // Today's local date, "2026-12-14", for dating memories.

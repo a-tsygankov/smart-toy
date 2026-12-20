@@ -19,7 +19,7 @@ This starts the newest built `toy-sim.exe` with everything on: the saved child p
 | `-Forget` | Forget the child and start the introduction again |
 | any `toy-sim` option | Passed through, for example `--scale 3` |
 
-In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **G** plush or classic face, **F7** next mood, **B** age band. Models and voices are not in git: download them once with `toy\tools\get-models.ps1` (`toy/tools/get-models.sh` on Linux), which fetches speech recognition and the neural voices and lists what is missing.
+In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **G** plush or classic face, **F7** next mood, **B** age band. Models and voices are not in git: download them once with `toy\tools\get-models.ps1` (`toy/tools/get-models.sh` on Linux and macOS), which fetches speech recognition and the neural voices and lists what is missing.
 
 ## Prototype research
 

@@ -272,6 +272,106 @@ void testTurnOverTheLink() {
     CHECK(board.eyes.info().width == 240);
 }
 
+// --laptop-speaker with a device linked: the PC plays each part after the
+// device has, so when the device is done the PC still has the end of the line
+// queued. The toy must stay Speaking until the PC has played it too; else its
+// end-of-line stop flushes the PC's queue (the last words cut off) and the mic
+// reopens while the PC is still talking (the toy hears itself).
+// --laptop-speaker turns, three ways: the PC queue holds the line; the menu
+// turns it off mid-line (the line ends without the PC); the menu turns it on
+// in a run started without it (the PC gets the voice).
+enum class LaptopCase { HoldsLine, OffMidLine, OnLive };
+
+void laptopTurn(LaptopCase c) {
+    sim::SimConfig sc;
+    sc.virtualTime = false;
+    sim::SimBoard board(sc);
+    core::ToyCore core(board.board());
+    core.begin();
+    sim::DevicePump pump(board, core, [](const std::string&) {});
+    sim::DevicePumpConfig pc;
+    pc.server = testServer();
+    pc.laptopSpeaker = c != LaptopCase::OnLive;
+    std::string err;
+    CHECK(pump.start(pc, err));
+    if (c == LaptopCase::OnLive) pump.setLaptopSpeaker(true);
+
+    link::FakeDevice dev;
+    link::DeviceHello hello;
+    std::thread connector([&] { CHECK(dev.connect("127.0.0.1", pump.port(), hello, err)); });
+    for (int i = 0; i < 300 && !pump.active(); ++i) {
+        core.tick();
+        pump.tick();
+        sleepMs(5);
+    }
+    connector.join();
+    CHECK(pump.active());
+
+    uint64_t heard = 0, taken = 0;
+    size_t macQueue = 0;  // what the PC "still has queued"
+    auto step = [&] {
+        core.tick();
+        pump.setLaptopQueued(macQueue);
+        pump.tick();
+        int16_t buf[512];
+        size_t n;
+        while ((n = pump.takeLaptopAudio(buf, 512)) > 0) taken += n;
+        link::FakeDevice::Received r;
+        while (dev.poll(r))
+            if (r.kind == link::FakeDevice::Received::Kind::Audio) heard += r.audio.pcm.size();
+        sleepMs(5);
+    };
+    for (int i = 0; i < 20; ++i) step();
+    dev.sendInput("squeeze_down");
+    const auto t0 = std::chrono::steady_clock::now();
+    uint64_t sent = 0;
+    double phase = 0;
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(600)) {
+        step();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        while (dev.micOn() && sent + link::kFrameSamples <= static_cast<uint64_t>(ms) * 16) {
+            int16_t f[link::kFrameSamples];
+            for (auto& v : f) {
+                v = static_cast<int16_t>(8000 * std::sin(phase));
+                phase += 0.12;
+            }
+            dev.sendMic(f, link::kFrameSamples);
+            sent += link::kFrameSamples;
+        }
+    }
+    dev.sendInput("squeeze_up");
+    // Wait until the parrot reply has started, then pretend the PC lags behind.
+    for (int i = 0; i < 400 && core.status().mode != core::Mode::Speaking; ++i) step();
+    CHECK(core.status().mode == core::Mode::Speaking);
+    macQueue = 8000;  // half a second still to play on the PC
+    if (c == LaptopCase::OffMidLine) {
+        // Off: the PC's queue no longer counts (the window flushes it), so the
+        // line ends when the device has played it, although 8000 stay "queued".
+        pump.setLaptopSpeaker(false);
+        CHECK(!pump.laptopSpeaker());
+        for (int i = 0; i < 1500 && core.status().mode == core::Mode::Speaking; ++i) step();
+        CHECK(core.status().mode == core::Mode::Idle);
+        dev.close();
+        return;
+    }
+    // Until the device has played everything (all of it released to the PC)...
+    for (int i = 0; i < 800 && !(heard > 0 && taken >= heard); ++i) step();
+    CHECK(heard > 0 && taken >= heard);
+    // ...and well after: the PC still holds audio, so the line is not over.
+    for (int i = 0; i < 60; ++i) step();
+    CHECK(core.status().mode == core::Mode::Speaking);
+    // The PC finishes: now the line ends.
+    macQueue = 0;
+    for (int i = 0; i < 100 && core.status().mode == core::Mode::Speaking; ++i) step();
+    CHECK(core.status().mode == core::Mode::Idle);
+    if (c == LaptopCase::OnLive) CHECK(taken > 0);
+    dev.close();
+}
+
+void testLaptopQueueHoldsTheLine() { laptopTurn(LaptopCase::HoldsLine); }
+void testLaptopSpeakerOffMidLine() { laptopTurn(LaptopCase::OffMidLine); }
+void testLaptopSpeakerOnLive() { laptopTurn(LaptopCase::OnLive); }
+
 }  // namespace
 
 // The simulated link for --laptop-speaker (sim_link_sim.hpp).
@@ -424,6 +524,9 @@ int main() {
         {"hello checks (token, version)", testHelloChecks},
         {"discovery", testDiscovery},
         {"turn over the link", testTurnOverTheLink},
+        {"laptop speaker: the PC queue holds the line", testLaptopQueueHoldsTheLine},
+        {"laptop speaker: off mid-line ends the line", testLaptopSpeakerOffMidLine},
+        {"laptop speaker: on while running", testLaptopSpeakerOnLive},
         {"simulated link: delay", testLinkSimDelay},
         {"simulated link: underrun and prebuffer", testLinkSimUnderrun},
         {"simulated link: stop arrives late", testLinkSimStopArrivesLate},

@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
     } else if (opt.voice == "system") {
         for (brain::Lang l : {brain::Lang::Ru, brain::Lang::En}) {
             for (const brain::VoiceInfo* v : voices.voicesFor(l)) {
-                if (v->engine == "Windows" || v->engine == "espeak-ng") {
+                if (v->engine == "Windows" || v->engine == "macOS" || v->engine == "espeak-ng") {
                     voices.select(l, v->id, false);
                     break;
                 }
@@ -302,6 +302,8 @@ int main(int argc, char** argv) {
     toyCore.setInfoLines({std::string("brain ") + (withBrain ? "local (in the sim)" : "parrot"),
                           "link: sim, no Wi-Fi"});
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
+    sim::Conversation conversation;
+    app.conversation = &conversation;
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
@@ -311,6 +313,7 @@ int main(int argc, char** argv) {
         app.hearing = recognizer.name();
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;
+        app.llm = llm.get();
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
                     opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", voices.pitch(),

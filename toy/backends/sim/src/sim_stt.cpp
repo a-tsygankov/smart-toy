@@ -77,6 +77,10 @@ std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirS
     const fs::path libPath = libDir / "sherpa-onnx-c-api.dll";
     // Altered search path: onnxruntime.dll is found next to the library.
     a.lib = LoadLibraryExW(libPath.wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+#elif defined(__APPLE__)
+    // The macOS build finds libonnxruntime.dylib next to itself (@loader_path).
+    const fs::path libPath = libDir / "libsherpa-onnx-c-api.dylib";
+    a.lib = dlopen(libPath.string().c_str(), RTLD_NOW | RTLD_LOCAL);
 #else
     const fs::path libPath = libDir / "libsherpa-onnx-c-api.so";
     a.lib = dlopen(libPath.string().c_str(), RTLD_NOW | RTLD_LOCAL);

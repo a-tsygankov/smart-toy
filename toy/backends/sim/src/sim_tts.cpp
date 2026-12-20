@@ -80,6 +80,8 @@ std::string piperModel(const fs::path& dir) {
 
 #ifdef _WIN32
 constexpr const char* kSherpaLib = "sherpa-onnx-c-api.dll";
+#elif defined(__APPLE__)
+constexpr const char* kSherpaLib = "libsherpa-onnx-c-api.dylib";
 #else
 constexpr const char* kSherpaLib = "libsherpa-onnx-c-api.so";
 #endif
@@ -283,6 +285,12 @@ EspeakPhonemizer* EspeakPhonemizer::shared(const std::string& dir, std::string& 
 #ifdef _WIN32
     const fs::path lib = d / "espeak-ng.dll";
     const bool opened = a.lib.open(lib);
+#elif defined(__APPLE__)
+    // A copy in the voices folder, else Homebrew's (brew install espeak-ng).
+    fs::path lib = d / "libespeak-ng.dylib";
+    bool opened = !dir.empty() && a.lib.open(lib);
+    for (const char* p : {"/opt/homebrew/lib/libespeak-ng.dylib", "/usr/local/lib/libespeak-ng.dylib", "libespeak-ng.dylib"})
+        if (!opened) opened = a.lib.open(lib = p);
 #else
     fs::path lib = d / "libespeak-ng.so";
     bool opened = !dir.empty() && a.lib.open(lib);

@@ -345,8 +345,9 @@ bool Script::load(const std::string& path, std::string& error) {
             error = path + ":" + std::to_string(lineNo) + ": missing command";
             return false;
         }
-        if (ev.command == "mark") {
+        if (ev.command == "mark" || ev.command == "mark_line") {
             // mark <reason>[|note[|better line]]: a grown-up marks the toy's last line.
+            // mark_line <n> <reason>[|…]: the line n before the last (1 = the one before).
             std::getline(in >> std::ws, ev.arg);
             while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
                 ev.arg.pop_back();
@@ -521,15 +522,28 @@ bool readWav(const std::string& path, uint32_t wantRate, std::vector<int16_t>& o
         }
         pos += 8 + len + (len & 1);
     }
-    if (fmt != 1 || bits != 16 || channels == 0 || !pcm) {
-        error = path + ": only 16-bit PCM WAV is supported";
+    // 16-bit PCM, or 32-bit float (what Python's soundfile writes).
+    const bool isFloat = fmt == 3 && bits == 32;
+    if (!((fmt == 1 && bits == 16) || isFloat) || channels == 0 || !pcm) {
+        error = path + ": only 16-bit PCM or 32-bit float WAV is supported";
         return false;
     }
-    const size_t frames = pcmLen / (2u * channels);
+    const size_t bytes = isFloat ? 4u : 2u;
+    const size_t frames = pcmLen / (bytes * channels);
     std::vector<int16_t> mono(frames);
     for (size_t i = 0; i < frames; ++i) {
         int32_t sum = 0;
-        for (uint16_t c = 0; c < channels; ++c) sum += static_cast<int16_t>(le16(pcm + 2 * (i * channels + c)));
+        for (uint16_t c = 0; c < channels; ++c) {
+            const uint8_t* at = pcm + bytes * (i * channels + c);
+            if (isFloat) {
+                const uint32_t bitsLe = le32(at);
+                float f;
+                std::memcpy(&f, &bitsLe, sizeof f);
+                sum += static_cast<int32_t>(std::lround(std::clamp(f, -1.0f, 1.0f) * 32767.0f));
+            } else {
+                sum += static_cast<int16_t>(le16(at));
+            }
+        }
         mono[i] = static_cast<int16_t>(sum / channels);
     }
     if (rate == wantRate || rate == 0) {

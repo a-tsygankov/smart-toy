@@ -113,7 +113,8 @@ void LocalBrainLink::heard(std::string text) {
 }
 
 void LocalBrainLink::answer(const std::string& text, const std::optional<brain::Understanding>& u) {
-    if (log_ && understander_ && !brain::words(text).empty()) {
+    // u without understander_: the LLM was switched off while it thought; its answer still counts.
+    if (log_ && (understander_ || u) && !brain::words(text).empty()) {
         if (!u) {
             log_("llm", "(offline: the script's own rules)");
         } else {

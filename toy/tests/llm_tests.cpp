@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <deque>
+#include <chrono>
+#include <thread>
+#include <future>
+#include <atomic>
 #include <functional>
 #include <set>
 #include <string>
@@ -724,6 +728,73 @@ void testLinkUsesUnderstander() {
     CHECK_EQ(fake.seen.size(), asked);
 }
 
+// The window's menu turns the LLM off while it is thinking: the answer in
+// progress still arrives (the worker holds its own pointer), and the next turn
+// uses the rules only.
+class GatedUnderstander : public brain::Understander {
+public:
+    std::shared_future<void> gate;
+    std::atomic<int> asked{0};
+    const char* name() const override { return "gated"; }
+    std::optional<brain::Understanding> understand(const brain::DialogueContext&, const std::string&) override {
+        ++asked;
+        gate.wait();
+        brain::Understanding u;
+        u.intent = Intent::Answer;
+        u.childName = "Sam";
+        u.source = "gated";
+        return u;
+    }
+};
+
+void testLinkUnderstanderOffWhileThinking() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::En);
+    TextRecognizer rec;
+    brain::SilentVoice voice;
+    std::vector<std::string> log;
+    bridge::LocalBrainLink link(s, rec, voice, 16000,
+                                [&log](const char* who, const std::string& t) { log.push_back(std::string(who) + ": " + t); });
+    GatedUnderstander gated;
+    std::promise<void> open;
+    gated.gate = open.get_future().share();
+    link.setUnderstander(&gated);
+    link.begin();
+    core::BrainReply out;
+    CHECK(link.poll(out));
+
+    auto waitReply = [&] {
+        for (int i = 0; i < 400; ++i) {
+            if (link.poll(out)) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    };
+    rec.next = "they call me sam";
+    link.turn({0, 0}, 16000);
+    for (int i = 0; i < 400 && gated.asked == 0; ++i) {
+        link.poll(out);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK_EQ(gated.asked.load(), 1);
+    link.setUnderstander(nullptr);  // the menu: LLM off, mid-thought
+    open.set_value();
+    CHECK(waitReply());
+    CHECK(s.step() == Step::ConfirmName);
+    bool sawFacts = false;
+    for (const auto& l : log) sawFacts = sawFacts || contains(l, "name=Sam [gated]");
+    CHECK(sawFacts);
+    // The next turn: rules only, the model is not asked.
+    const size_t before = log.size();
+    rec.next = "yes";
+    link.turn({0, 0}, 16000);
+    CHECK(waitReply());
+    CHECK_EQ(gated.asked.load(), 1);
+    bool llmLine = false;
+    for (size_t i = before; i < log.size(); ++i) llmLine = llmLine || contains(log[i], "llm:");
+    CHECK(!llmLine);
+}
+
 void testSecretsFile() {
     const auto v = sim::Secrets::parse(
         "$GitHubSecrets = [ordered]@{\n"
@@ -1143,6 +1214,7 @@ int main() {
         {"age tens", testAgeTens},
         {"memories", testMemories},
         {"link uses understander", testLinkUsesUnderstander},
+        {"link: LLM off while thinking", testLinkUnderstanderOffWhileThinking},
         {"secrets file", testSecretsFile},
         {"companion", testCompanion},
         {"age bands", testAgeBands},

@@ -62,6 +62,16 @@ public:
     // has not yet taken (the device's playout clock, from its speaker_status).
     size_t takeLaptopAudio(int16_t* out, size_t max);
     uint64_t laptopSamples() const { return laptopTaken_; }
+    // --laptop-speaker: samples the PC has queued but not yet played; the toy
+    // keeps talking (speaker pending) until they are played too.
+    void setLaptopQueued(size_t samples) { laptopQueued_ = samples; }
+    // The menu's live switch for --laptop-speaker. With a device linked it
+    // takes effect at once (off: the PC's queue stops counting; the window
+    // flushes it). With none linked it switches the link model, between
+    // lines only, so a line never changes path halfway.
+    void setLaptopSpeaker(bool on);
+    // What the menu shows: the setting asked for (may wait for the line to end).
+    bool laptopSpeakerWanted() const { return wantLaptop_; }
     // True when the PC plays the voice through the link model: --laptop-speaker,
     // the model on, and no device linked. The front end then takes its
     // samples from playLaptop(), not from the SimSpeaker.
@@ -131,6 +141,9 @@ private:
     std::deque<int16_t> echo_;
     uint64_t echoGiven_ = 0;       // speakerSent_ index of echo_.front()
     uint64_t laptopTaken_ = 0;
+    size_t laptopQueued_ = 0;     // the PC's own queue (setLaptopQueued)
+    bool wantLaptop_ = false;     // setLaptopSpeaker, applied between lines when no device is linked
+    void applyLaptopSpeaker();
     uint8_t lastVolume_ = 255;
     LinkSim linkSim_;
 
