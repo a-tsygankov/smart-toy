@@ -333,6 +333,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `talk games` test in `llm_tests` (requests, every step welcomed, the model's reaction used, the ending and "ещё сказку?", "why?" only from seven, what if not offered under seven, the builder with and without the model, prompt guidance). All 25 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the stories and questions; phase 3 (word chain, name three, picnic list, cities, hidden rule, twenty questions).
 
+## December 20, 2026 · word chains, cities, name three and the picnic list
+
+- **Asked.** Andrey: continue implementing the games plan without supervision.
+- **Built.** Phase 3: the animal word chain, «Города» / cities, «назови три» / name three and «я беру в поход» / I'm going on a picnic, on three new engines with Russian and English content. Twenty questions and the hidden-rule game are deferred: offline the toy cannot answer the child's free questions. Architecture handoff revision 36.
+- **Tested.** New `list games` test in `llm_tests` (requests, the chain's letter and repeats, "не знаю" in the chain, cities in English, name three with partial answers and word forms, the picnic list with a forgotten thing and its end at 5–6, offers by band, prompt rule). All 25 ctest tests pass on Linux.
+- **Pending.** Andrey reviews the word lists; phase 4 (quiz from checked facts, maths, first sound, spelling, odd one out).
+
 ## December 20, 2026 · a local model for the introduction and the games
 
 - **Asked.** Andrey: continue without supervision with character behaviour and games on local models; the plan was a small local LLM behind the existing LLM interface, with a download script, falling back from local to the online providers.

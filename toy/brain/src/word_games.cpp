@@ -11,6 +11,8 @@
 
 namespace toy::brain {
 
+void addChainGames(std::vector<WordGame>& g);  // chain_games.cpp
+
 namespace {
 
 std::vector<WordGame> makeGames() {
@@ -498,6 +500,7 @@ std::vector<WordGame> makeGames() {
                       {"One morning he heard children laughing.", "So the robot asked a cat for advice.",
                        "The cat thought hard and showed him a funny trick.", "Something inside the robot tickled."}},
                  }});
+    addChainGames(g);
     return g;
 }
 
