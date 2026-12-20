@@ -90,7 +90,8 @@ public:
 private:
     void speak(const brain::Reply& r, const brain::Understanding* u = nullptr);
     void heard(std::string text);
-    void answer(const std::string& text, const std::optional<brain::Understanding>& u);
+    // asked: whether the understander was asked (false when the rules were sure).
+    void answer(const std::string& text, const std::optional<brain::Understanding>& u, bool asked = true);
     void abandonThinking();
 
     brain::IntroductionScenario& scenario_;

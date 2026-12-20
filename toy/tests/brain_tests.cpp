@@ -787,6 +787,132 @@ void testThroughCore() {
     }
 }
 
+// ADR 0006: loose wording in the introduction. Each case runs a fresh
+// introduction offline; `want` is checked against what the toy kept, and
+// `sure` against the rules' certainty for the last answer.
+struct LooseCase {
+    Lang lang;
+    std::vector<std::string> turns;
+    Step step;
+    std::string pending, child, toy, colour, animal;
+    int age;
+    brain::Certainty certainty;
+};
+
+void testLooseWording() {
+    using C = brain::Certainty;
+    const std::vector<std::string> toAge = {"Меня зовут Маша", "да", "Кексик", "да"};
+    const std::vector<std::string> toAgeEn = {"I'm Sam", "yes", "Max", "yes"};
+    auto ru = [&](std::vector<std::string> more) {
+        std::vector<std::string> t = toAge;
+        t.insert(t.end(), more.begin(), more.end());
+        return t;
+    };
+    auto en = [&](std::vector<std::string> more) {
+        std::vector<std::string> t = toAgeEn;
+        t.insert(t.end(), more.begin(), more.end());
+        return t;
+    };
+    const LooseCase cases[] = {
+        // Names: noise words are never names; case forms go back to the base form.
+        {Lang::Ru, {"Я Маша"}, Step::ConfirmName, "Маша", "", "", "", "", 0, C::Sure},
+        {Lang::Ru, {"Меня Машей зовут"}, Step::ConfirmName, "Маша", "", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"не скажу"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::Ru, {"я девочка Маша"}, Step::ConfirmName, "Маша", "", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Ну зовут меня короче Маша"}, Step::ConfirmName, "Маша", "", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"мама"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::Ru, {"а тебя как зовут?"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::En, {"I'm five"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::En, {"I'm not telling"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::En, {"Sam's my name"}, Step::ConfirmName, "Sam", "", "", "", "", 0, C::Guess},
+        {Lang::En, {"I am called Sam"}, Step::ConfirmName, "Sam", "", "", "", "", 0, C::Sure},
+        // Confirming: noise before the new name, yes said twice, praise.
+        {Lang::Ru, {"Меня зовут Маша", "нет, я сказала Даша"}, Step::ConfirmName, "Даша", "", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Меня зовут Маша", "почти, Маруся"}, Step::ConfirmName, "Маруся", "", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Меня зовут Маша", "правильно-правильно"}, Step::AskToyName, "", "Маша", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Меня зовут Маша", "ты угадал"}, Step::AskToyName, "", "Маша", "", "", "", 0, C::Sure},
+        {Lang::Ru, {"Меня зовут Маша", "молодец"}, Step::AskToyName, "", "Маша", "", "", "", 0, C::Sure},
+        {Lang::Ru, {"Меня зовут Маша", "да"}, Step::AskToyName, "", "Маша", "", "", "", 0, C::Sure},
+        {Lang::En, {"I'm Sam", "nuh uh, Pam"}, Step::ConfirmName, "Pam", "", "", "", "", 0, C::Sure},
+        {Lang::En, {"I'm Sam", "kind of, Sammy"}, Step::ConfirmName, "Sammy", "", "", "", "", 0, C::Guess},
+        // The toy's name.
+        {Lang::Ru, {"Меня зовут Маша", "да", "будешь Пушистиком"}, Step::ConfirmToyName, "Пушистик", "Маша", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Меня зовут Маша", "да", "хм, может быть Барсик"}, Step::ConfirmToyName, "Барсик", "Маша", "", "", "", 0, C::Guess},
+        {Lang::Ru, {"Меня зовут Маша", "да", "не знаю, придумай сам"}, Step::ConfirmToyName, "Бублик", "Маша", "", "", "", 0, C::Sure},
+        {Lang::Ru, {"Меня зовут Маша", "да", "Кексик", "ага, пусть так"}, Step::AskAge, "", "Маша", "Кексик", "", "", 0, C::Sure},
+        {Lang::En, {"I'm Sam", "yes", "you can be Bunny"}, Step::ConfirmToyName, "Bunny", "Sam", "", "", "", 0, C::Sure},
+        {Lang::En, {"I'm Sam", "yes", "hmm maybe Fluffy"}, Step::ConfirmToyName, "Fluffy", "Sam", "", "", "", 0, C::Guess},
+        {Lang::En, {"I'm Sam", "yes", "your name should be Max"}, Step::ConfirmToyName, "Max", "Sam", "", "", "", 0, C::Sure},
+        // Age: the number next to "мне" / "лет" wins; "will be" is one less.
+        {Lang::Ru, ru({"пять"}), Step::AskColour, "", "Маша", "Кексик", "", "", 5, C::Sure},
+        {Lang::Ru, ru({"у меня два брата и мне пять"}), Step::AskColour, "", "Маша", "Кексик", "", "", 5, C::Guess},
+        {Lang::Ru, ru({"а тебе сколько?"}), Step::AskAge, "", "Маша", "Кексик", "", "", 0, C::None},
+        {Lang::Ru, ru({"я во втором классе"}), Step::AskAge, "", "Маша", "Кексик", "", "", 0, C::None},
+        {Lang::En, en({"I'll be six in May"}), Step::AskColour, "", "Sam", "Max", "", "", 5, C::Guess},
+        {Lang::En, en({"I just turned seven"}), Step::AskColour, "", "Sam", "Max", "", "", 7, C::Sure},
+        // Colour: negation, things instead of colours, a rainbow.
+        {Lang::Ru, ru({"пять", "не красный, а синий"}), Step::AskAnimal, "", "Маша", "Кексик", "blue", "", 5, C::Guess},
+        {Lang::Ru, ru({"пять", "как небо"}), Step::AskAnimal, "", "Маша", "Кексик", "lightblue", "", 5, C::Guess},
+        {Lang::Ru, ru({"пять", "малиновый"}), Step::AskAnimal, "", "Маша", "Кексик", "pink", "", 5, C::Sure},
+        {Lang::Ru, ru({"пять", "радужный"}), Step::AskColour, "", "Маша", "Кексик", "", "", 5, C::None},
+        {Lang::En, en({"six", "the colour of grass"}), Step::AskAnimal, "", "Sam", "Max", "green", "", 6, C::Guess},
+        {Lang::En, en({"six", "blue"}), Step::AskAnimal, "", "Sam", "Max", "blue", "", 6, C::Sure},
+        // Animal: non-answers, questions back and needs are not animals.
+        {Lang::Ru, ru({"пять", "синий", "не знаю"}), Step::AskAnimal, "", "Маша", "Кексик", "blue", "", 5, C::None},
+        {Lang::Ru, ru({"пять", "синий", "я люблю всех"}), Step::AskAnimal, "", "Маша", "Кексик", "blue", "", 5, C::None},
+        {Lang::Ru, ru({"пять", "синий", "а у тебя какое?"}), Step::AskAnimal, "", "Маша", "Кексик", "blue", "", 5, C::None},
+        {Lang::Ru, ru({"пять", "синий", "я хочу в туалет"}), Step::AskAnimal, "", "Маша", "Кексик", "blue", "", 5, C::None},
+        {Lang::Ru, ru({"пять", "синий", "у меня дома есть собака Шарик"}), Step::Done, "", "Маша", "Кексик", "blue", "собака", 5, C::Guess},
+        {Lang::Ru, ru({"пять", "синий", "ну наверное лиса, а может волк"}), Step::Done, "", "Маша", "Кексик", "blue", "лиса", 5, C::Guess},
+        {Lang::Ru, ru({"пять", "синий", "котики"}), Step::Done, "", "Маша", "Кексик", "blue", "котики", 5, C::Sure},
+        {Lang::En, en({"six", "blue", "I have a cat named Tom"}), Step::Done, "", "Sam", "Max", "blue", "cat", 6, C::Guess},
+        {Lang::En, en({"six", "blue", "what's yours?"}), Step::AskAnimal, "", "Sam", "Max", "blue", "", 6, C::None},
+    };
+    for (const auto& c : cases) {
+        brain::MemoryProfileStore store;
+        brain::IntroductionScenario s(store, c.lang);
+        s.setToday("2026-12-20");
+        s.start();
+        brain::Certainty last = brain::Certainty::Sure;
+        for (const auto& t : c.turns) {
+            last = s.certainty(t);
+            s.answer(t);
+        }
+        const auto& p = s.profile();
+        const bool ok = s.step() == c.step && s.pending() == c.pending && p.childName == c.child &&
+                        p.toyName == c.toy && p.colourId == c.colour && p.animal == c.animal && p.age == c.age &&
+                        last == c.certainty;
+        if (!ok) {
+            std::fprintf(stderr, "  FAIL loose wording \"%s\": step=%s pending=%s child=%s toy=%s age=%d colour=%s animal=%s certainty=%s\n",
+                         c.turns.back().c_str(), brain::toString(s.step()), s.pending().c_str(), p.childName.c_str(),
+                         p.toyName.c_str(), p.age, p.colourId.c_str(), p.animal.c_str(), brain::toString(last));
+            ++failures;
+        }
+    }
+    // Rule pieces on their own.
+    CHECK_EQ(brain::nominative("Сергеем"), std::string("Сергей"));
+    CHECK_EQ(brain::nominative("Таней"), std::string("Таня"));
+    CHECK_EQ(brain::nominative("Зайкой"), std::string("Зайка"));
+    CHECK_EQ(brain::nominative("Сергей"), std::string("Сергей"));
+    CHECK_EQ(brain::nominative("Том"), std::string("Том"));
+    CHECK_EQ(brain::nominative("Sam"), std::string("Sam"));
+    CHECK(brain::parseAge("мне скоро будет шесть") == 5);
+    CHECK(brain::parseAge("сорок семь") == 47);
+    CHECK(brain::parseColour("не красный") == nullptr);
+    CHECK(brain::isQuestionBack("what about you"));
+    CHECK(!brain::isQuestionBack("меня зовут Маша"));
+    CHECK(brain::isNonAnswer("I don't know"));
+    // After the introduction the model is always asked; offline replies still work.
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    CHECK(!s.wantsUnderstanding("Меня зовут Маша"));
+    CHECK(s.wantsUnderstanding("я девочка Маша"));
+    for (const char* t : {"Меня зовут Маша", "да", "Кексик", "да", "пять", "синий", "котики"}) s.answer(t);
+    CHECK(s.step() == Step::Done);
+    CHECK(s.wantsUnderstanding("да"));
+}
+
 void testTextRendering() {
     CHECK(core::textWidth(core::FontSize::Large, "Маша") > 40);
     CHECK(core::textWidth(core::FontSize::Small, "Маша") < core::textWidth(core::FontSize::Large, "Маша"));
@@ -820,6 +946,7 @@ int main() {
         {"scenario: starting over", testScenarioReset},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
         {"scenario through the core", testThroughCore},
+        {"loose wording (ADR 0006)", testLooseWording},
         {"text rendering", testTextRendering},
     };
     for (const auto& t : tests) {

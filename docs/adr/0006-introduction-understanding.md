@@ -1,6 +1,6 @@
 # ADR 0006 · Making the introduction understand loose wording
 
-- **Status:** Proposed (December 20, 2026). Analysis only; nothing is built until the owner picks an option.
+- **Status:** Accepted (December 20, 2026): the owner chose option A, rules first with the LLM only when they are unsure. Built the same day (see Outcome).
 - **Deciders:** project owner
 - **Related:** [ADR 0003 age bands](0003-age-adaptation-and-feedback.md), [architecture handoff §10 revisions 6 and 27](../handoffs/architecture.md), `toy/brain/src/nlu.cpp`, `toy/brain/src/introduction.cpp`, `toy/brain/include/toy/brain/llm.hpp`, `toy/brain/include/toy/brain/understanding.hpp`
 
@@ -123,3 +123,16 @@ Then measure with the probe table: wrong-and-stored should drop to zero offline,
 - Is losing the LLM's reaction on clear intro turns acceptable (option A's main cost)?
 - Should a child's refusal ("не скажу") be respected (skip the name, call them "друг") or gently asked again later?
 - When the toy offers its own name ("придумай сам"), should it pick from a list or let the LLM invent one?
+
+## Outcome
+
+The owner chose option A on December 20, 2026. Built:
+
+- **Certainty.** `toy::brain::Certainty` (None, Guess, Sure) and `IntroductionScenario::certainty(text)`. Sure needs a value found by the rules *and* every word explained by it, its lead-in phrase, fillers or yes/no (`explainedBy`), at most seven words, no question back, non-answer or need, and a name kept as said. `ageCertainty`, `colourCertainty` and `animalCertainty` do the same for the other steps.
+- **The gate.** `IntroductionScenario::wantsUnderstanding(text)` is true after the introduction, and during it only when the certainty is not Sure. `LocalBrainLink::heard` asks the `Understander` only then, and logs `llm: (not asked: the rules are sure)` otherwise. The desktop simulator, the web build and the device mode all go through it.
+- **Rule fixes.** The words around a name are never names ("скажу", "короче", "сказала", "почти", "девочка", "мама", "молодец", "угадал", "пусть", "telling", "kind of", number words, "правильно-правильно"), and leading ones are dropped ("я девочка Маша" → Маша, "your name should be Max" → Max). "'s" is stripped. `nominative()` returns instrumental names to the base form ("Машей", "Пушистиком", "Сергеем", "Таней", "Зайкой"). There are more toy-name phrases ("you can be", "может быть", "maybe"), "угадал" and "молодец" count as yes, and "nuh uh" as no. For age, a number next to "мне / лет / years / I'm" wins, and "буду / will be" counts one less. For colour, a colour after "не / not" is skipped, things stand in for colours ("небо", "трава", "grass", "sun"), and there are more colour words ("малиновый", "серебряный", "magenta"). `parseAnimal` refuses non-answers, questions back and needs, takes the animal of a pet ("собака Шарик" → собака, "a cat named Tom" → cat) and the first of a choice ("лиса, а может волк" → лиса).
+- **Offline answers for asides.** A question back gets a short answer and the question again. "Не скажу" gets "Это секрет? Ничего!…" and is asked again, so the three-miss rule still applies (open question 2: asked again, not skipped). A need ("хочу в туалет") gets "Конечно, беги!". "Придумай сам" makes the toy offer a name from a built-in list (Бублик, Пушок, Тоша, Кнопка, Плюша / Buddy, Fluffy, Button, Pip, Bubble) for the child to confirm (open question 3: a list, so it works offline). A rainbow is asked to pick one colour.
+- **Prompt.** Names in their base form, no surnames or "девочка", and a refusal, "не знаю", a question back or a need is not a fact.
+- **Open question 1** (the model's reaction on clear turns) is settled by the choice: clear intro turns use the script's lines.
+
+Tested: the new `loose wording (ADR 0006)` group in `brain_tests` (48 cases from the probe, each checking what the toy kept and the certainty, plus the rule pieces and the gate), and the link tests in `llm_tests` (the model asked for a guess, not for a plain "yes", and the rules carry on when it is down). All 25 ctest suites pass on Linux. Not yet measured: the share of real intro turns that call the model, on the hosted simulator or the PC.
