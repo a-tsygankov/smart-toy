@@ -520,6 +520,7 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
 
 // Shared simulator-only character mesh, consumed synchronously by Canvas.
 static companion3d::Mesh companionMesh;
+static companion3d::Raster companionRaster;
 EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview) {
     companion3d::State s;
     s.character=character; s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
@@ -531,8 +532,8 @@ EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,
     }
     if(preview>0) { s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview==5?1.f:0.f; }
     companionMesh.build(s);
-    static_assert(sizeof(companion3d::Triangle)==10*sizeof(float),"triangle layout");
-    return reinterpret_cast<const float*>(companionMesh.faces.data());
+    companionRaster.draw(companionMesh,quality?480:360);
+    return reinterpret_cast<const float*>(companionRaster.pixels.data());
 }
 EMSCRIPTEN_KEEPALIVE int toy_companion_count() { return static_cast<int>(companionMesh.faces.size()); }
 
