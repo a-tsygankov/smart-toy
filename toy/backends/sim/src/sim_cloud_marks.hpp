@@ -30,6 +30,7 @@
 #include <thread>
 #include <vector>
 
+#include "toy/brain/feedback.hpp"
 #include "toy/brain/llm.hpp"
 
 namespace toy::sim {
@@ -73,6 +74,13 @@ struct CloudMark {
     std::string state = "{}";
     std::string log = "[]";
 };
+
+// One-time export of marks made before live sending (toy-sim --export-marks).
+// The uid is "note-" + a hash of the note's fields, so exporting twice stores
+// each note once; the insert also skips a note whose line already has a mark
+// row from this user with the same reason (sent live earlier, another uid).
+std::string noteUid(const brain::FeedbackNote& n, const std::string& user);
+CloudMark exportedMark(const brain::FeedbackNote& n, const std::string& build);
 
 std::string encodeOutboxLine(const CloudMark& m);
 bool decodeOutboxLine(const std::string& line, CloudMark& out);

@@ -287,10 +287,17 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testSimPicker` (beacon status, list, expiry, automatic choice, picker drawing and hit tests) and `testBeaconStatus`; all 22 ctest tests pass on Linux; the firmware builds with ESP-IDF 5.5.
 - **Pending.** Try the picker on the board with two simulators (Windows and Mac).
 
+## December 20, 2026 · desktop marks to the online database
+
+- **Asked.** Andrey: check whether local simulators keep comments and send them to the database; then do both options (a one-time export of saved marks, and live upload).
+- **Found.** Live upload already exists since PR 45: each new mark in the native simulator goes to D1 `comments` (user `toy-sim-local`) through the D1 REST API, with credentials in `cloud-secrets.local.env`. Marks saved before that, or made with it off, stayed only in `.toy-sim/brain.feedback.bin`. Desktop sims have marks only, no free-text comments.
+- **Built.** `toy-sim --export-marks`: sends the saved marks once (`state.exported: true`, no conversation), with a uid hashed from each note and an insert that also skips a line already marked for the same reason by the same user, so it is safe to repeat and does not duplicate live-sent marks.
+- **Tested.** New `testExportedMark` in `cloud_marks_tests`; all 25 ctest tests pass on Linux. The export ran headless against a marked storage folder and reported the missing HTTPS/credentials correctly; it has not been run against Cloudflare from here (the cloud session cannot reach the API).
+- **Pending.** Andrey runs `toy-sim --export-marks` on the Windows PC (and the Mac) once `cloud-secrets.local.env` is in place.
 
 ## December 20, 2026 · games and conversation topics for each age band
 
 - **Asked.** Andrey asked to suggest and plan other games and conversation topics for each age band (singing and the introduction are separate threads).
 - **Found.** The toy has three games (riddles, guess the number, guess the animal) and jokes; the band already sets the number range, clue count and which items fit. Research on preschoolers and voice agents: children repair failed turns by repeating and getting louder and should never be blamed for a recognition failure (Cheng et al. 2018); a voice agent asking questions during a story matched a human reader for 3–6-year-olds (Xu et al. 2022); Russian kindergarten word games give familiar one-word-answer games.
-- **Planned.** [Games and topics research](research/games-and-topics.md): about 25 games on eight reusable engines, a starter set and round length per band, topics and question starters per band in Russian and English, a code shape (`GameDef` in `Companion`) and five phases. Architecture handoff revision 30.
+- **Planned.** [Games and topics research](research/games-and-topics.md): about 25 games on eight reusable engines, a starter set and round length per band, topics and question starters per band in Russian and English, a code shape (`GameDef` in `Companion`) and five phases. Architecture handoff revision 31.
 - **Pending.** Andrey's answers to the five questions at the end of that document; building waits for his go-ahead.

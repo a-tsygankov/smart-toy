@@ -334,10 +334,52 @@ void testStartupCheck() {
 
 }  // namespace
 
+void testExportedMark() {
+    brain::FeedbackNote n;
+    n.day = "2026-12-18";
+    n.reason = brain::MarkReason::TooHard;
+    n.child = "Kid";
+    n.line = "What is seven times eight?";
+    n.source = "riddle.en.7";
+    n.note = "too hard for her";
+    n.lang = brain::Lang::En;
+    n.band = "3-4";
+    const CloudMark m = exportedMark(n, "abc123");
+    CHECK(m.category == "too_hard");
+    CHECK(m.line == n.line && m.source == n.source && m.text == n.note && m.build == "abc123");
+    CHECK(m.uid.rfind("note-", 0) == 0);
+    CHECK(m.uid == exportedMark(n, "other build").uid);  // the same note, the same uid: exporting twice is safe
+    brain::FeedbackNote other = n;
+    other.note = "another note";
+    CHECK(m.uid != exportedMark(other, "abc123").uid);
+    brain::json::Value st;
+    CHECK(brain::json::parse(m.state, st));
+    CHECK(st["exported"].isBool() && st["exported"].boolean());
+    CHECK(st.getString("child") == "Kid" && st.getString("scope") == "child");
+    CHECK(st.getString("band") == "3-4" && st.getString("lang") == "en");
+    // The export's insert also skips a line this user already marked for this reason.
+    CloudMark sent = m;
+    sent.createdAt = "2026-12-20T10:00:00.000Z";
+    brain::json::Value v;
+    CHECK(brain::json::parse(d1InsertBody(sent), v));
+    CHECK(contains(v["sql"].str(), "AND user = ? AND category = ? AND line = ?"));
+    const auto& p = v["params"].items();
+    CHECK(p.size() == 14);
+    if (p.size() == 14) {
+        CHECK(p[10].str() == m.uid);
+        CHECK(p[11].str() == "toy-sim-local" && p[12].str() == "too_hard" && p[13].str() == n.line);
+    }
+    // A live mark keeps the plain insert.
+    sent.uid = "sim-1";
+    CHECK(brain::json::parse(d1InsertBody(sent), v));
+    CHECK(!contains(v["sql"].str(), "AND line = ?"));
+}
+
 int main() {
     testEnvFile();
     testCredentials();
     testInsertBody();
+    testExportedMark();
     testOutboxLine();
     testClassify();
     testOfflineThenLater();

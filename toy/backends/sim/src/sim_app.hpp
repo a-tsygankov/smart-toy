@@ -64,6 +64,8 @@ bool markLast(App& app, const std::string& spec, std::string& message);
 // once it has left the link's history.
 bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message);
 void saveFeedback(App& app);
+// The commit this toy-sim was built from ("" when unknown).
+const char* simBuildSha();
 
 // Today's local date, "2026-12-14", for dating memories.
 std::string todayString();

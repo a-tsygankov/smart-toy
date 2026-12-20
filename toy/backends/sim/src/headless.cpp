@@ -80,6 +80,14 @@ std::string feedbackReport(const brain::FeedbackBook& book) {
     return o.str();
 }
 
+const char* simBuildSha() {
+#ifdef TOY_SIM_GIT_SHA
+    return TOY_SIM_GIT_SHA;
+#else
+    return "";
+#endif
+}
+
 void saveFeedback(App& app) {
     if (app.feedback && app.feedbackStore) app.feedbackStore->save(app.feedback->serialize());
 }
