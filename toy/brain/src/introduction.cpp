@@ -419,7 +419,12 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         return rules();
     };
 
-    if (isRestartRequest(text) || (u && u->intent == Intent::Restart)) {
+    // Starting over forgets the child, so the model's word alone is not
+    // enough while a game runs or when the child is giving up a guess
+    // ("сдаюсь" in a riddle once read as "start over").
+    const bool modelRestart =
+        u && u->intent == Intent::Restart && !companion_.playing() && !companion_.choosing() && !givesUp(text);
+    if (isRestartRequest(text) || modelRestart) {
         reset();
         return start();
     }

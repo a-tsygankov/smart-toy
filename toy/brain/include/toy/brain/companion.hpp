@@ -76,11 +76,14 @@ const std::vector<Joke>& jokes(Lang lang);
 //              before (animals, cities); items are the toy's vocabulary.
 //   Three:     "name three fruits"; steps are words of the category.
 //   Picnic:    «я беру в поход…»: a list that grows, said again each turn.
+//   Letter:    a word that starts with a sound (answer = the letter).
+//   Maths:     sums made up for the band as it goes (no items).
+// Transform answers written in digits ("8") are compared as numbers.
 // Story, Open and Builder use the model's reaction to the child's words when
 // there is one, and fixed lines offline.
 // Item ids are "<game id>.<lang>.<index>" ("eat.ru.3"), so a grown-up's mark
 // blocks one item; add new items at the end of a list.
-enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic };
+enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic, Letter, Maths };
 
 struct WordItem {
     const char* prompt;              // what the toy says
@@ -162,6 +165,8 @@ public:
     bool playing() const {
         return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Word;
     }
+    // Waiting for "ещё?" or for the child to pick a game.
+    bool choosing() const { return game_ == Game::AskMore || game_ == Game::Choosing; }
     GameState state() const;
     // After free talk in the middle of a game: back to the game question.
     std::string reminder(Lang lang) const;
@@ -206,6 +211,12 @@ private:
     // The toy's word for the chain starting with letter, not said yet ("" if none).
     std::string chainWord(const std::string& letter);
     std::string picnicList(Lang lang) const;
+    std::optional<CompanionReply> playLetter(const std::string& utterance, const Understanding* u, Lang lang,
+                                             const std::string& well);
+    std::optional<CompanionReply> playMaths(const std::string& utterance, const Understanding* u, Lang lang,
+                                            const std::string& well);
+    // Makes up the next sum for the band: question_, caption_ and target_.
+    void makeSum(Lang lang);
     std::string wordQuestion(Lang lang) const;
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
@@ -236,6 +247,7 @@ private:
     std::string letter_;                 // Chain: the letter the next word starts with
     std::set<std::string> said_;         // Chain: words said (match keys); Three: category words named
     std::vector<std::string> list_;      // Picnic: the things packed, in order
+    std::string question_, sumCaption_;  // Maths: the question and "3 + 4 = ?"
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
 };
