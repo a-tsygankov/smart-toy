@@ -366,6 +366,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Why.** Andrey's PC test above: Gemma 3 4B misread the child often (language switch for a toy name, 4 of 16 answers unusable, "сдаюсь" taken as restart), while Gemini Flash-Lite got every turn right in under a second.
 - **Changed.** Default order is now Groq, Cloudflare, OpenRouter, Gemini, llama-server, Ollama, then the offline script; the local model answers when the network or the free quotas are gone. `--llm-order local,...` still puts it first. Andrey chose this order (online first, local as backup).
 - **Tested.** `local_llm` gains a test that the default order asks Gemini first and the local model only when Gemini fails; local-first tests now set the order explicitly. All 26 ctest suites pass on Linux.
+
 ## December 20, 2026 · a lively character
 
 - **Asked.** Andrey: continue the plan without supervision, including character behaviour. The coordinator's brief: idle moods, reactions to speech, silence and squeeze, tiredness, curiosity, emotions tied to the brain's replies, and meanings for tap and long press with defaults (giggle on tap, status page on long press).
