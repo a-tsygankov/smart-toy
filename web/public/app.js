@@ -172,18 +172,12 @@ function drawFrame(now=performance.now()) {
   if(document.hidden||now-lastDraw<32)return;
   lastDraw=now;
   if(threeIds.includes(character)&&M._toy_companion_mesh){
-    const w=360,h=360;
+    const w=$("quality").selectedIndex?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
     const ptr=M._toy_companion_mesh(threeIds.indexOf(character),$("material").selectedIndex,$("quality").selectedIndex,now/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex);
-    const data=new Float32Array(M.HEAPU8.buffer,ptr,M._toy_companion_count()*10);
-    ctx.fillStyle="#ede5d8";ctx.fillRect(0,0,w,h);
-    ctx.fillStyle="#00000020";ctx.beginPath();ctx.ellipse(w/2,h*.86,w*.25,h*.035,0,0,Math.PI*2);ctx.fill();
-    const scale=w*.34,cy=h*.53;
-    for(let i=0;i<data.length;i+=10){
-      ctx.fillStyle="rgb("+Math.round(data[i+7]*255)+","+Math.round(data[i+8]*255)+","+Math.round(data[i+9]*255)+")";
-      ctx.beginPath();ctx.moveTo(w/2+data[i]*scale,cy-data[i+1]*scale);ctx.lineTo(w/2+data[i+2]*scale,cy-data[i+3]*scale);ctx.lineTo(w/2+data[i+4]*scale,cy-data[i+5]*scale);ctx.closePath();ctx.fill();
-    }
+    const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4).slice();
+    ctx.putImageData(new ImageData(data,w,h),0,0);
     return;
   }
   const ptr = M._toy_frame();
