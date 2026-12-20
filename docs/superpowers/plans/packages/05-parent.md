@@ -1,5 +1,7 @@
 # P05 · Parent phone app
 
+> **First version built on the hosted simulator** (December 20, 2026): [ADR 0007](../../../adr/0007-parent-app.md) lists what exists (child profile with birthday, topics to avoid, memories, marks, history) and what from this plan is still to do.
+
 **Own** apps/parent/{src,public,tests}, tests/e2e/parent/. TypeScript/Vite/Lit, responsive PWA on same HTTPS origin as the local API. Build against P01 mocks. The house serves the compiled app. Use authenticated, HTTP-only secure session cookies with origin/CSRF checks for writes. Cache static assets; exclude private API responses, care data, images and transcripts from the service worker.
 
 ### 1. Supervise active play

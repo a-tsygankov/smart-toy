@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b5bd6">
+<title>Smart toy · for grown-ups</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/parent/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/parent/parent.css">
+</head>
+<body class="parent">
+<header>
+  <h1>For grown-ups <small class="dim">Parent app 0.1.0</small></h1>
+  <a href="/" class="dim">Open the toy</a>
+  <a href="/logout" class="dim">Sign out</a>
+</header>
+<div id="update" class="banner" role="status" hidden>
+  A new version of this page is ready. <button id="updateNow">Reload</button>
+</div>
+<div id="offline" class="banner warn" role="status" hidden>You are offline. Changes are kept on this page until you save.</div>
+<div id="conflict" class="banner warn" role="alert" hidden></div>
+<p class="note dim">This is the hosted simulator's toy, signed in as <b id="who">…</b>. Please use made-up names and dates here, not a real child's.</p>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="child" aria-selected="true">Child</button>
+  <button role="tab" data-tab="topics" aria-selected="false">Topics to avoid</button>
+  <button role="tab" data-tab="memories" aria-selected="false">What the toy remembers</button>
+  <button role="tab" data-tab="marks" aria-selected="false">Marks</button>
+  <button role="tab" data-tab="history" aria-selected="false">History</button>
+</nav>
+
+<main class="pages">
+  <section data-page="child">
+    <h2>Child</h2>
+    <p id="noToy" class="dim" hidden>The toy has not met anyone yet. Whatever you set here is waiting for it when the child starts talking.</p>
+    <form id="childForm" class="fields" autocomplete="off">
+      <label>Child's name <input name="child_name" maxlength="40"></label>
+      <label>The toy's nickname <input name="toy_name" maxlength="40"></label>
+      <label>Birthday <input name="birthday" type="date">
+        <span class="dim">The toy never asks a child for a date. With a birthday, the age follows it.</span></label>
+      <label>Age the child said <input name="age" type="number" min="0" max="14" inputmode="numeric">
+        <span class="dim">Used when no birthday is set. 0 means not known.</span></label>
+      <label>How the toy talks
+        <select name="band">
+          <option value="" id="bandAuto">By age</option>
+          <option value="2">Like to a 2-year-old</option>
+          <option value="3-4">Like to a 3–4-year-old</option>
+          <option value="5-6">Like to a 5–6-year-old</option>
+          <option value="7-8">Like to a 7–8-year-old</option>
+          <option value="9-10">Like to a 9–10-year-old or older</option>
+        </select>
+        <span class="dim" id="bandNow"></span></label>
+      <label>Language
+        <select name="lang"><option value="ru">Russian</option><option value="en">English</option></select></label>
+      <dl class="facts">
+        <dt>Favourite colour</dt><dd id="colour">–</dd>
+        <dt>Favourite animal</dt><dd id="animal">–</dd>
+        <dt>Introduction</dt><dd id="introduced">–</dd>
+      </dl>
+    </form>
+  </section>
+
+  <section data-page="topics" hidden>
+    <h2>Topics to avoid</h2>
+    <p class="dim">The toy will not bring these up. If the child does, it says kindly that it is a question for a grown-up and talks about something else. These apply to every child and stay when the child starts over.</p>
+    <form id="avoidForm" class="row">
+      <input id="avoidInput" maxlength="80" placeholder="e.g. death, monsters, смерть" aria-label="A topic to avoid">
+      <button type="submit">Add</button>
+    </form>
+    <ul id="avoidList" class="chips"></ul>
+  </section>
+
+  <section data-page="memories" hidden>
+    <h2>What the toy remembers</h2>
+    <div id="concerns"></div>
+    <div id="memoryList"></div>
+  </section>
+
+  <section data-page="marks" hidden>
+    <h2>Marks on the toy's lines</h2>
+    <p class="dim">Lines a grown-up marked as wrong for the child. The toy never says a marked line again and follows the notes. Switch one off to let the toy say it again.</p>
+    <ul id="markList" class="cards"></ul>
+  </section>
+
+  <section data-page="history" hidden>
+    <h2>History</h2>
+    <p class="dim">Your marks and comments, newest first. The toy keeps no recordings or full conversations.</p>
+    <ul id="historyList" class="cards"></ul>
+  </section>
+</main>
+
+<footer class="savebar" id="savebar" hidden>
+  <span id="dirtyText">Unsaved changes</span>
+  <button id="discard">Discard</button>
+  <button id="save" class="primary">Save</button>
+</footer>
+<p id="status" class="status dim" role="status"></p>
+<script type="module" src="/parent/parent.js"></script>
+</body>
+</html>

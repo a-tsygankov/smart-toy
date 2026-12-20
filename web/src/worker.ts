@@ -139,7 +139,12 @@ async function whoIs(env: Env, req: Request): Promise<string | null> {
 	return (await accessUser(env, req)) ?? (await readSession(env, req.headers.get("cookie")));
 }
 
-function loginPage(message = "", status = 200): Response {
+// Where to go after signing in: the toy, or the parent app.
+export function safeNext(v: unknown): string {
+	return v === "/parent/" ? "/parent/" : "/";
+}
+
+function loginPage(message = "", status = 200, next: unknown = "/"): Response {
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Smart toy simulator · sign in</title><link rel="stylesheet" href="/style.css"></head>
@@ -149,6 +154,7 @@ function loginPage(message = "", status = 200): Response {
 <form method="post" action="/login">
 <label>Your name or email <input name="user" autocomplete="username" required maxlength="64"></label>
 <label>Passcode <input name="passcode" type="password" autocomplete="current-password" required></label>
+<input type="hidden" name="next" value="${safeNext(next)}">
 <button type="submit">Sign in</button>
 ${message ? `<p class="error">${message}</p>` : ""}
 </form>
@@ -172,6 +178,54 @@ async function listBlobs(env: Env, user: string): Promise<Record<string, string>
 	const out: Record<string, string> = {};
 	for (const r of rows.results) out[r.key] = b64url(bytes(r.value));
 	return out;
+}
+
+// ------------------------------------------------------------------ parent app (ADR 0007)
+
+interface BlobRow {
+	key: string;
+	value: ArrayBuffer | number[];
+	updated_at: string;
+}
+
+// The signed-in grown-up's toy blobs as text, each with the version (updated_at)
+// the parent app sends back as x-base-updated when it saves.
+export async function parentState(
+	env: Env,
+	user: string,
+): Promise<{ user: string; build: string; blobs: Record<string, { text: string; updated: string }> }> {
+	const rows = await env.DB.prepare("SELECT key, value, updated_at FROM blobs WHERE user = ?").bind(user).all<BlobRow>();
+	const blobs: Record<string, { text: string; updated: string }> = {};
+	const dec = new TextDecoder();
+	for (const r of rows.results) blobs[r.key] = { text: dec.decode(bytes(r.value)), updated: r.updated_at };
+	return { user, build: env.BUILD_SHA ?? "", blobs };
+}
+
+// 409 with the current text when the blob changed since the parent app read it
+// ("" = it did not exist then). Null when the save may go ahead.
+async function staleBase(env: Env, user: string, key: string, base: string): Promise<Response | null> {
+	const row = await env.DB.prepare("SELECT value, updated_at FROM blobs WHERE user = ? AND key = ?")
+		.bind(user, key)
+		.first<{ value: ArrayBuffer | number[]; updated_at: string }>();
+	const current = row?.updated_at ?? "";
+	if (current === base) return null;
+	return json(
+		{ error: "changed", updated: current, text: row ? new TextDecoder().decode(bytes(row.value)) : "" },
+		409,
+	);
+}
+
+// This grown-up's own marks and comments, newest first, without the heavy
+// context (screenshots, logs, LLM traces).
+export async function parentHistory(env: Env, user: string, url: URL): Promise<unknown[]> {
+	const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 100, 1), 200);
+	const rows = await env.DB.prepare(
+		`SELECT id, created_at, kind, category, text, better, line, source FROM comments
+		 WHERE user = ? ORDER BY id DESC LIMIT ?`,
+	)
+		.bind(user, limit)
+		.all();
+	return rows.results;
 }
 
 // ------------------------------------------------------------------ LLM proxy
@@ -381,17 +435,18 @@ export default {
 
 		if (path === "/login") {
 			if (!env.SIM_PASSCODE) return loginPage("Sign-in is not set up yet (no passcode on the server).", 503);
-			if (req.method !== "POST") return loginPage();
+			if (req.method !== "POST") return loginPage("", 200, url.searchParams.get("next"));
 			const form = await req.formData();
+			const next = safeNext(form.get("next"));
 			const user = normalizeUser(String(form.get("user") ?? ""));
 			const pass = String(form.get("passcode") ?? "");
 			if (!user || !timingSafeEqual(await hmac("cmp", pass), await hmac("cmp", env.SIM_PASSCODE))) {
-				return loginPage("Wrong name or passcode.", 401);
+				return loginPage("Wrong name or passcode.", 401, next);
 			}
 			return new Response(null, {
 				status: 303,
 				headers: {
-					location: "/",
+					location: next,
 					"set-cookie": `${COOKIE}=${await makeSession(env, user)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`,
 				},
 			});
@@ -409,7 +464,8 @@ export default {
 		const user = await whoIs(env, req);
 		if (!user) {
 			if (path.startsWith("/api/")) return json({ error: "sign in first" }, 401);
-			return new Response(null, { status: 303, headers: { location: "/login" } });
+			const login = path.startsWith("/parent") ? "/login?next=/parent/" : "/login";
+			return new Response(null, { status: 303, headers: { location: login } });
 		}
 
 		if (path === "/api/me") {
@@ -419,16 +475,23 @@ export default {
 		if (path.startsWith("/api/storage/")) {
 			const key = decodeURIComponent(path.slice("/api/storage/".length));
 			if (!STORAGE_KEY.test(key)) return json({ error: "unknown key" }, 400);
+			// The parent app sends the version it edited; the toy page does not.
+			const base = req.headers.get("x-base-updated");
+			if (base !== null && (req.method === "PUT" || req.method === "DELETE")) {
+				const conflict = await staleBase(env, user, key, base);
+				if (conflict) return conflict;
+			}
 			if (req.method === "PUT") {
 				const value = await req.arrayBuffer();
 				if (value.byteLength > MAX_BLOB) return json({ error: "too big" }, 413);
+				const updated = new Date().toISOString();
 				await env.DB.prepare(
 					`INSERT INTO blobs (user, key, value, updated_at) VALUES (?, ?, ?, ?)
 					 ON CONFLICT (user, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
 				)
-					.bind(user, key, value, new Date().toISOString())
+					.bind(user, key, value, updated)
 					.run();
-				return json({ ok: true });
+				return json({ ok: true, updated });
 			}
 			if (req.method === "DELETE") {
 				await env.DB.prepare("DELETE FROM blobs WHERE user = ? AND key = ?").bind(user, key).run();
@@ -450,6 +513,8 @@ export default {
 			);
 		}
 		if (path === "/api/comments" && req.method === "POST") return saveComment(env, user, req);
+		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
+		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
 

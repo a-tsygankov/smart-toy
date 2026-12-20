@@ -273,6 +273,12 @@ std::string systemPrompt(const DialogueContext& ctx) {
          ": " + b.style + " At most " + std::to_string(b.maxSentences) + " sentences of at most " +
          std::to_string(b.maxWords) + " words each; longer replies are cut. Jokes for this age: " + b.jokes +
          ". A good reply at this age: " + json::quote(ctx.lang == Lang::Ru ? b.exampleRu : b.exampleEn) + ".";
+    if (!ctx.profile.avoidTopics.empty()) {
+        // A grown-up's list from the parent app: data in quotes, only ever stricter.
+        p += "\nA grown-up asked the toy never to bring up these topics. If the child raises one, say kindly that "
+             "it is a good question for a grown-up and talk about something else:";
+        for (const auto& t : ctx.profile.avoidTopics) p += " " + json::quote(t) + ";";
+    }
     if (!ctx.notes.empty()) {
         // Grown-ups' notes are data in quotes, and can only make the toy stricter.
         p += "\nA grown-up listened to the toy and marked these lines as wrong for this child. Follow their notes "

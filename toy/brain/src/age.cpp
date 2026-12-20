@@ -101,8 +101,18 @@ int yearsBetween(const std::string& from, const std::string& to) {
 }
 
 int currentAge(const ChildProfile& p, const std::string& today) {
+    int y, m, d;
+    if (parseDay(p.birthday, y, m, d)) {
+        const int years = yearsBetween(p.birthday, today);
+        if (years >= 1 && years <= 14) return years;
+    }
     if (p.age <= 0) return 0;
     return p.age + yearsBetween(p.ageSet, today);
+}
+
+bool isBirthday(const ChildProfile& p, const std::string& today) {
+    int y1, m1, d1, y2, m2, d2;
+    return parseDay(p.birthday, y1, m1, d1) && parseDay(today, y2, m2, d2) && m1 == m2 && d1 == d2;
 }
 
 AgeBand bandFor(const ChildProfile& p, const std::string& today) {
