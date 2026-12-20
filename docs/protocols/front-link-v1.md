@@ -73,7 +73,7 @@ device                                       laptop
 {"type":"hello","proto":1,"role":"front","device":"front-3a9f","fw":"0.1.0",
  "token":"optional-pairing-token",
  "board":"waveshare-esp32-s3-touch-amoled-1.75",
- "display":{"w":466,"h":466,"shape":"round","styles":["minion","plush","classic"]},
+ "display":{"w":466,"h":466,"shape":"round","styles":["eye","plush","classic"]},
  "audio":{"rate":16000,"format":"pcm16le","frame_ms":20,"full_duplex":true,"codecs":["pcm16le"]},
  "caps":["touch","imu","battery","speaker","mic2","motor:ear"]}
 ```
@@ -160,13 +160,13 @@ The device **draws the face itself** from a few parameters, using the same porta
 ### eye (laptop → device)
 
 ```json
-{"type":"eye","style":"minion","expression":"listening","mood":"happy","mood_level":0.8,
+{"type":"eye","style":"eye","expression":"listening","mood":"happy","mood_level":0.8,
  "look":{"x":0.2,"y":-0.1},"accent":"#ffcc00","dim":false,"muted":false,"brightness":80}
 ```
 
 | Field | Values |
 |---|---|
-| `style` | a name from `hello.display.styles`; unknown falls back to the device's default |
+| `style` | a name from `hello.display.styles` (the core's `FaceStyle`: `eye`, `plush`, `classic`; `minion` is accepted as another name for `eye`); unknown falls back to the device's default |
 | `expression` | `neutral`, `listening`, `talking`, `muted`, `sleepy`, `hot`, `thinking` (core `Expression`) |
 | `mood`, `mood_level` | `neutral`, `happy`, `excited`, `sad`, `surprised`, `curious`, `sleepy`, `caring`; 0..1 (core `Mood`) |
 | `look` | optional gaze override, −1..1; absent = the device's idle gaze |
@@ -175,9 +175,11 @@ The device **draws the face itself** from a few parameters, using the same porta
 | `muted` | draw the muted marker |
 | `mode` | reserved: `face` (default) or `off` (panel off) |
 
-Fields left out keep their last value. **On the device, not on the wire:** blinking, idle gaze drift and the mouth while speaking. The mouth follows the audio the device is actually playing (level and zero-crossing rate, as the core does today), so it is in sync with what the child hears, whatever the Wi-Fi delay. A character with no mouth (the minion eye) uses the same level to pulse the pupil or lids.
+Fields left out keep their last value. **On the device, not on the wire:** blinking, idle gaze drift and the mouth while speaking. The mouth follows the audio the device is actually playing (level and zero-crossing rate, as the core does today), so it is in sync with what the child hears, whatever the Wi-Fi delay. A character with no mouth (the minion eye, `GoggleEyeRenderer`) uses the same level, plus the microphone's loudness while listening (`EyePose::hearLevel`, also measured on the device), to move the pupil and lids. Idle saccades are drawn on the device too.
 
-New characters add optional fields to `eye` (for example `pupil` 0..1 or `lid` 0..1 for the minion eye); a renderer ignores fields it does not use, and the schema allows extra fields.
+**Render size.** At 466×466 the device draws at half size (`CoreConfig::eyeRenderScale = 2`, 233×233) and enlarges it; the eye took about 1.3 ms a frame at that size on a PC. The ESP32-S3 frame time is measured in phase 2.
+
+New characters add optional fields to `eye` (for example `pupil` 0..1 or `lid` 0..1, which would map onto the minion eye's pupil size and upper lid; not used yet); a renderer ignores fields it does not use, and the schema allows extra fields.
 
 ### scene and caption (laptop → device)
 
@@ -194,7 +196,15 @@ New characters add optional fields to `eye` (for example `pupil` 0..1 or `lid` 0
 {"type":"sysinfo","title":"Laptop link","lines":["Andrey-PC 192.168.1.20","RTT 14 ms","Brain: local, LLM groq"],"ms":5000}
 ```
 
-A text page over the face for `ms` milliseconds (0 = until the next `eye`/`scene`). Up to 8 lines; the device wraps and fits them to the round panel.
+A text page for `ms` milliseconds (0 = until the next `eye`/`scene`). Up to 8 lines; the device wraps and fits them to the round panel. On the device it is `ToyCore::showPage(title, lines, ms)`: the minion eye dives into its pupil and shows the lines inside it, stepping through a long page. A squeeze returns to the face.
+
+### text (laptop → device)
+
+```json
+{"type":"text","text":"Сейчас будет сказка!","ms":4000}
+```
+
+One block of free text in the face's text panel (`ToyCore::showText(text, ms)`), up to 400 characters.
 
 ### Screens the device shows on its own
 
