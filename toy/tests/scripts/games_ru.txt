@@ -8,9 +8,12 @@ idle+500   child ага
 idle+800   child мне пять лет
 idle+600   child синий
 idle+900   child котики
-# After the introduction: a riddle (given up), then a joke, then stop.
+# After the introduction: a riddle (given up), a joke, a word game, then stop.
 idle+900   child загадай загадку
 idle+900   child сдаюсь
 idle+900   child нет
 idle+900   child расскажи шутку
+idle+900   child давай играть в съедобное несъедобное
+idle+900   child да
+idle+900   child не знаю
 idle+900   child хватит
