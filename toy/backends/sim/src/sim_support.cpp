@@ -121,7 +121,10 @@ void printUsage(const char* prog) {
         "  --cloud-secrets FILE     Cloudflare credentials (default cloud-secrets.local.env\n"
         "                           in the working folder: CLOUDFLARE_ACCOUNT_ID,\n"
         "                           CLOUDFLARE_API_TOKEN with D1 Edit, optional D1_DATABASE_ID)\n"
-        "  --cloud-db ID            D1 database id (default: smart-toy-sim)\n\n"
+        "  --cloud-db ID            D1 database id (default: smart-toy-sim)\n"
+        "  --export-marks           send every mark saved in --storage (also those made before\n"
+        "                           --cloud-marks existed) to the D1 database once and exit;\n"
+        "                           safe to repeat: a mark already there is not stored again\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -213,6 +216,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.forgetProfile = true;
         } else if (a == "--show-memory") {
             o.showMemory = true;
+        } else if (a == "--export-marks") {
+            o.exportMarks = true;
         } else if (a == "--list-voices") {
             o.listVoices = true;
         } else if (!next(v)) {

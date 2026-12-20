@@ -287,3 +287,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testSimPicker` (beacon status, list, expiry, automatic choice, picker drawing and hit tests) and `testBeaconStatus`; all 22 ctest tests pass on Linux; the firmware builds with ESP-IDF 5.5.
 - **Pending.** Try the picker on the board with two simulators (Windows and Mac).
 
+## December 20, 2026 · desktop marks to the online database
+
+- **Asked.** Andrey: check whether local simulators keep comments and send them to the database; then do both options (a one-time export of saved marks, and live upload).
+- **Found.** Live upload already exists since PR 45: each new mark in the native simulator goes to D1 `comments` (user `toy-sim-local`) through the D1 REST API, with credentials in `cloud-secrets.local.env`. Marks saved before that, or made with it off, stayed only in `.toy-sim/brain.feedback.bin`. Desktop sims have marks only, no free-text comments.
+- **Built.** `toy-sim --export-marks`: sends the saved marks once (`state.exported: true`, no conversation), with a uid hashed from each note and an insert that also skips a line already marked for the same reason by the same user, so it is safe to repeat and does not duplicate live-sent marks.
+- **Tested.** New `testExportedMark` in `cloud_marks_tests`; all 25 ctest tests pass on Linux. The export ran headless against a marked storage folder and reported the missing HTTPS/credentials correctly; it has not been run against Cloudflare from here (the cloud session cannot reach the API).
+- **Pending.** Andrey runs `toy-sim --export-marks` on the Windows PC (and the Mac) once `cloud-secrets.local.env` is in place.

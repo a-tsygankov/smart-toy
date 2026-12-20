@@ -56,6 +56,7 @@ struct Options {
     std::string cloudMarks = "auto";
     std::string cloudSecrets = "cloud-secrets.local.env";  // relative to the working folder
     std::string cloudDb;       // D1 database id; "" = the file's D1_DATABASE_ID, else smart-toy-sim
+    bool exportMarks = false;  // send the saved marks (from --storage) to the D1 database once and exit
     bool showMemory = false;   // print what the toy remembers about the child and exit
     std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
     std::string face = "plush";  // plush | classic (G in the window)
