@@ -317,3 +317,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** `Certainty` and `IntroductionScenario::certainty` / `wantsUnderstanding`. `LocalBrainLink` skips the model for Sure intro turns and logs `llm: (not asked: the rules are sure)`. Fixed the rules for the probe's cases (noise words, instrumental names, anchored age, "will be", negated colours, colour-like things, `parseAnimal`). Offline answers for questions back, refusals, needs, "придумай сам" and a rainbow. The prompt asks for base-form names and treats refusals and needs as non-facts.
 - **Tested.** New `loose wording (ADR 0006)` group (48 probe cases with expected facts and certainty, the rule pieces, the gate) and the updated link tests. All 25 ctest suites pass on Linux (sim scripted intros included).
 - **Pending.** Measuring how many real intro turns still go to the model, on the hosted simulator and the PC.
+
+## December 20, 2026 · first word games and topics per band
+
+- **Asked.** Andrey: merge the games plan and carry on implementing it without supervision.
+- **Decided (defaults for the plan's open questions, see §9 there).** Phase 1 word games first; movement games stay planned for phase 5 with the song player; no scores or "wrong" up to 6; quiz facts only from a checked list; content drafted here for Andrey to review.
+- **Built.** Eight word games on one generic flow in `Companion` (yes/no, finish the rhyme, transform a word, name the colour on the screen), Russian and English content written separately, band-aware offers, new LLM activities, and a topics line per band in the prompt. Architecture handoff revision 34.
+- **Tested.** New `word games` test in `llm_tests` (offline requests, every game's content, rounds per band, kind lines for the young, hints from 5, the model's judgement, free talk mid-game, the colour on the screen, Russian-only game in English, marked items, offers by band, prompt topics); `sim_games_ru` now also plays «съедобное — несъедобное». All 25 ctest tests pass on Linux (headless build, warnings as errors). Not yet heard on the board.
+- **Pending.** Andrey reviews the content lists; phase 2 (stories, would you rather, what if, pretend play).
