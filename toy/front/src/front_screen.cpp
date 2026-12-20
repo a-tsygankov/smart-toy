@@ -141,7 +141,7 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
                 case LocalState::Linked: line = "Hello?"; break;
             }
         }
-        if (!f.pageShown) drawCaption(fb, line, false);
+        if (!f.pageShown) drawCaption(fb, line, false, now);
         if (f.pageShown && !panels) drawPage(fb, f.pageTitle, f.pageLines);
         return;
     }
@@ -186,7 +186,7 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
         scene_.draw(fb, info_, scene, false, f.hasAccent ? core::rgb565From(f.accentRgb) : rgb565(90, 200, 210), now);
     const bool sceneUsesBottom = scene.kind != core::SceneKind::Eyes &&
                                  (scene.kind != core::SceneKind::Celebrate || !scene.text.empty());
-    if (!f.caption.empty() && !f.pageShown) drawCaption(fb, f.caption, sceneUsesBottom);
+    if (!f.caption.empty() && !f.pageShown) drawCaption(fb, f.caption, sceneUsesBottom, now);
     if (f.pageShown && !panels) drawPage(fb, f.pageTitle, f.pageLines);
     // The device's own marker whenever it is sending microphone audio (spec §9).
     if (s.micWanted()) drawMicDot(fb);
@@ -211,8 +211,24 @@ void darken(std::vector<uint16_t>& fb, int w, int x0, int y0, int x1, int y1) {
 }
 }  // namespace
 
-void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top) {
+std::vector<std::string> FrontScreen::captionPage(const std::vector<std::string>& wrapped, uint64_t elapsedMs) {
+    constexpr size_t lines = 3;
+    if (wrapped.size() <= lines) return wrapped;
+    const size_t pages = (wrapped.size() + lines - 1) / lines;
+    const size_t page = std::min<size_t>(pages - 1, static_cast<size_t>(elapsedMs / kCaptionPageMs));
+    const size_t first = page * lines;
+    std::vector<std::string> out(wrapped.begin() + static_cast<std::ptrdiff_t>(first),
+                                 wrapped.begin() + static_cast<std::ptrdiff_t>(std::min(wrapped.size(), first + lines)));
+    if (page + 1 < pages) out.back() += "...";
+    return out;
+}
+
+void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top, uint64_t nowMs) {
     if (text.empty()) return;
+    if (text != captionText_) {
+        captionText_ = text;
+        captionSince_ = nowMs;
+    }
     const int w = info_.width, h = info_.height;
     const int lh = core::lineHeight(core::FontSize::Small);
     // Under the face, or above it when the scene already uses the bottom
@@ -223,10 +239,7 @@ void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text
     const int narrowest = top ? y : y + lh * lines;
     const int maxW = std::max(40, rowWidth(info_, narrowest) - 24);
     auto wrapped = core::wrapText(core::FontSize::Small, text, maxW);
-    if (wrapped.size() > static_cast<size_t>(lines)) {
-        wrapped.resize(lines);
-        wrapped.back() += "...";
-    }
+    wrapped = captionPage(wrapped, nowMs - captionSince_);
     darken(fb, w, 0, y - 3, w, y + lh * static_cast<int>(wrapped.size()) + 3);
     for (size_t i = 0; i < wrapped.size(); ++i) {
         const int tw = core::textWidth(core::FontSize::Small, wrapped[i]);

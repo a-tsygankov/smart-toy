@@ -464,6 +464,16 @@ int countColour(const std::vector<uint16_t>& fb, uint16_t c) {
     return n;
 }
 
+void testCaptionPages() {
+    const std::vector<std::string> w{"a", "b", "c", "d", "e"};
+    auto p0 = FrontScreen::captionPage(w, 0);
+    CHECK(p0.size() == 3 && p0[0] == "a" && p0[2] == "c...");
+    auto p1 = FrontScreen::captionPage(w, FrontScreen::kCaptionPageMs + 10);
+    CHECK(p1.size() == 2 && p1[0] == "d" && p1[1] == "e");
+    CHECK(FrontScreen::captionPage(w, 60000) == p1);  // the last page stays
+    CHECK(FrontScreen::captionPage({"x", "y"}, 99999).size() == 2);
+}
+
 void testScreenDraws() {
     Playout p;
     FrontSession s(config(), p);
@@ -546,6 +556,7 @@ int main() {
     testDisconnectResets();
     testBackoff();
     testDiscovery();
+    testCaptionPages();
     testScreenDraws();
     testAnimatorBlinksAndGlances();
     if (failures) {

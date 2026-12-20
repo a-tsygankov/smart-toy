@@ -43,6 +43,11 @@ private:
 
 class FrontScreen {
 public:
+    static constexpr uint64_t kCaptionPageMs = 2500;
+    // The lines of a wrapped caption shown elapsedMs after it appeared: three
+    // at a time, "..." while more follow, then the last page stays.
+    static std::vector<std::string> captionPage(const std::vector<std::string>& wrapped, uint64_t elapsedMs);
+
     // scale: draw at panel/scale and let the board enlarge each pixel
     // (2 on the 466x466 AMOLED: a quarter of the pixels to shade).
     explicit FrontScreen(hal::DisplayInfo panel, int scale = 1);
@@ -65,7 +70,11 @@ public:
 private:
     core::FaceRenderer& renderer(const std::string& style);
     void drawPage(std::vector<uint16_t>& fb, const std::string& title, const std::vector<std::string>& lines);
-    void drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top);
+    // Up to three lines at a time; a longer caption pages through itself
+    // (kCaptionPageMs a page, then holds the last page).
+    void drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top, uint64_t nowMs);
+    std::string captionText_;
+    uint64_t captionSince_ = 0;
     void drawMicDot(std::vector<uint16_t>& fb);
 
     hal::DisplayInfo info_;
