@@ -1163,6 +1163,7 @@ void testWordGames() {
                 CHECK(it.prompt && *it.prompt && it.answer && *it.answer);
                 const bool answers = g.engine == brain::WordEngine::Gap || g.engine == brain::WordEngine::Transform ||
                                      g.engine == brain::WordEngine::Colour;
+                if (g.engine == brain::WordEngine::Three) CHECK(it.steps.size() >= 6);
                 if (answers) CHECK(!it.stems.empty());
                 if (g.engine == brain::WordEngine::Story || g.engine == brain::WordEngine::Builder)
                     CHECK(it.steps.size() >= 3);
@@ -1400,6 +1401,103 @@ void testTalkGames() {
     CHECK(contains(brain::systemPrompt(), "story = wants a story told"));
 }
 
+void testListGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    CHECK(activityRequest("давай слова по цепочке") == Activity::Chain);
+    CHECK(activityRequest("let's play the word chain") == Activity::Chain);
+    CHECK(activityRequest("давай в города") == Activity::Cities);
+    CHECK(activityRequest("play cities") == Activity::Cities);
+    CHECK(activityRequest("я живу в большом городе") == Activity::None);
+    CHECK(activityRequest("назови три фрукта") == Activity::Three);
+    CHECK(activityRequest("name three") == Activity::Three);
+    CHECK(activityRequest("я беру в поход мяч") == Activity::Picnic);
+    CHECK(activityRequest("let's play picnic") == Activity::Picnic);
+    CHECK(activityRequest("летом мы пойдём в поход") == Activity::None);
+
+    // The animal chain at 7-8: the toy's last letter, skipping ь in Russian.
+    brain::Companion c(21);
+    c.setBand(brain::AgeBand::SevenEight);
+    auto r = c.turn("давай слова по цепочке", nullptr, Lang::Ru, "Маша");
+    CHECK(r && c.state().kind == "chain" && contains(r->say, "Тебе на «"));
+    CHECK(contains(c.state().answer, "животное на букву"));
+    // Answer with a list animal that starts with the letter asked for.
+    auto answerFor = [&](const brain::Companion& comp) {
+        const std::string q = comp.state().question;  // "Тебе на «к»."
+        const size_t a = q.find("«"), b = q.find("»");
+        const std::string letter = q.substr(a + 2, b - a - 2);
+        for (const auto& it : brain::findWordGame("chain")->ru)
+            if (std::string(it.prompt).rfind(letter, 0) == 0 && !contains(r->say, it.prompt)) return std::string(it.prompt);
+        return std::string();
+    };
+    std::string w = answerFor(c);
+    CHECK(!w.empty());
+    r = c.turn("это " + w, nullptr, Lang::Ru, "Маша");
+    CHECK(r && (contains(r->say, "Отлично!") || contains(r->say, "Сдаюсь")));
+    if (c.playing()) {
+        // A word on the wrong letter, then the same word again.
+        r = c.turn("зебра", nullptr, Lang::Ru, "Маша");
+        CHECK(r && (contains(r->say, "Нужно на букву") || contains(r->say, "Отлично!")));
+        r = c.turn(w, nullptr, Lang::Ru, "Маша");
+        CHECK(r && (contains(r->say, "Такое уже было") || contains(r->say, "Нужно на букву") || !c.playing()));
+    }
+    c.stop();
+    // "Не знаю" ends with a word the child could have said.
+    r = c.turn("давай слова по цепочке", nullptr, Lang::Ru, "Маша");
+    r = c.turn("не знаю", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Можно было сказать «") && contains(r->say, "Сыграем ещё?"));
+    // The letter rule: soft sign and й are skipped.
+    brain::Companion d(1);
+    d.setBand(brain::AgeBand::NinePlus);
+    r = d.turn("play cities", nullptr, Lang::En, "");
+    CHECK(r && d.state().kind == "cities" && contains(r->say, "Your letter is"));
+
+    // Name three: three fruits are counted in any form; the toy names three others.
+    brain::Companion t3(5);
+    t3.setBand(brain::AgeBand::FiveSix);
+    r = t3.turn("назови три", nullptr, Lang::Ru, "");
+    CHECK(r && t3.state().kind == "three");
+    const brain::WordItem* cat = nullptr;
+    for (const auto& it : brain::findWordGame("three")->ru)
+        if (contains(r->say, it.prompt)) cat = &it;
+    CHECK(cat != nullptr);
+    if (cat) {
+        r = t3.turn(std::string(cat->steps[0]) + " и " + cat->steps[1], nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Назови ещё!"));
+        r = t3.turn(cat->steps[2], nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Здорово! А я назову:") && !contains(r->say, std::string(cat->steps[0]) + ","));
+    }
+    brain::Companion e3(5);
+    r = e3.turn("let's play name three", nullptr, Lang::En, "");
+    for (const auto& it : brain::findWordGame("three")->en)
+        if (contains(r->say, it.prompt) && std::string(it.prompt) == "Name three fruits!") {
+            r = e3.turn("apples, pears and bananas", nullptr, Lang::En, "");
+            CHECK(r && contains(r->say, "Great!"));
+        }
+
+    // The picnic list grows; a forgotten thing is mentioned kindly.
+    brain::Companion p(8);
+    p.setBand(brain::AgeBand::FiveSix);
+    r = p.turn("я беру в поход", nullptr, Lang::Ru, "Маша");
+    CHECK(r && p.state().kind == "picnic" && contains(r->say, "Я беру в поход "));
+    std::string first;
+    for (const auto& it : brain::findWordGame("picnic")->ru)
+        if (contains(r->say, std::string("в поход ") + it.prompt + ".")) first = it.prompt;
+    CHECK(!first.empty());
+    r = p.turn("я беру в поход " + first + " и самокат", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Всё правильно!") && contains(r->say, "самокат") && contains(r->say, "Твоя очередь!"));
+    // At 5-6 four things make a picnic: the child forgot everything, and it ends.
+    r = p.turn("я беру куклу", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Почти! Ещё было:") && contains(r->say, first));
+    CHECK(r && contains(r->say, "Какой большой поход") && contains(r->say, "Молодец, Маша!") && !p.playing());
+
+    // Offered by band: chain from 6, cities from 8.
+    brain::Companion f(3);
+    f.setBand(brain::AgeBand::FiveSix);
+    for (int i = 0; i < 8; ++i) CHECK(!contains(f.offer(Lang::Ru), "«города»"));
+    CHECK(contains(brain::systemPrompt(), "When game.kind is chain or cities"));
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1535,6 +1633,7 @@ int main() {
         {"companion bands", testCompanionBands},
         {"word games", testWordGames},
         {"talk games", testTalkGames},
+        {"list games", testListGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
