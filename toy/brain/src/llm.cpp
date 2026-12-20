@@ -203,7 +203,7 @@ std::string basePrompt() {
                "\"mood\":\"happy\"}\n"
                "Fields:\n"
                "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
-               "confirm something; restart = wants to start getting to know each other again; switch_lang = asks the "
+               "confirm something; restart = wants to start getting to know each other again (only when the child clearly asks to start over or to be forgotten; giving up a guess, \"сдаюсь\", \"не знаю\", \"I give up\" or stopping a game is never restart); switch_lang = asks the "
                "toy to speak the other language; chat = says something else (a story, a question, off topic); "
                "unclear = makes no sense.\n"
                "- Fill a fact only if the child gave it in THIS turn; otherwise leave it \"\" (age: null). child_name: "

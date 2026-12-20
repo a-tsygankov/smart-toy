@@ -165,6 +165,8 @@ public:
     bool playing() const {
         return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Word;
     }
+    // Waiting for "ещё?" or for the child to pick a game.
+    bool choosing() const { return game_ == Game::AskMore || game_ == Game::Choosing; }
     GameState state() const;
     // After free talk in the middle of a game: back to the game question.
     std::string reminder(Lang lang) const;

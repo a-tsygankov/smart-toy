@@ -151,7 +151,7 @@ Every new item list is reviewed by a grown-up before it ships (model-written dra
 1. **Order:** phase 1 first as proposed, or start with stories (phase 2), which may be the most engaging for 3–6?
    *Phase 2 built December 20, 2026* (revision 35): stories with questions, pretend play, would you rather, what if and the story builder. Odd one out moved to phase 4 as planned.
    *Phase 3 built December 20, 2026* (revision 36): animal word chain, «Города», «назови три» and «я беру в поход». Twenty questions and the hidden-rule game are deferred until the toy can answer free questions reliably (they need the model every turn).
-   *Phase 4 built December 20, 2026* (revision 37): odd one out, quiz from checked facts, words on a sound and maths. Spelling is deferred (spoken single letters are not recognised reliably; it needs answer choices on the screen). Phase 5 waits for the song player and camera rules.
+   *Phase 4 built December 20, 2026* (revision 38): odd one out, quiz from checked facts, words on a sound and maths. Spelling is deferred (spoken single letters are not recognised reliably; it needs answer choices on the screen). Phase 5 waits for the song player and camera rules.
 2. **Movement games:** the toy cannot see the child, so "Copy me" runs on trust. Keep them, or leave them out until a camera game exists?
 3. **Winning and scores:** the toy never wins or scores up to 6 and may from 7. Is that the line you want?
 4. **Fact quizzes:** only from a checked list (safer, more work), or let the model ask questions with a fact-check step?

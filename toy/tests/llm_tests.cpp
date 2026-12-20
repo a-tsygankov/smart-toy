@@ -965,6 +965,16 @@ void testCompanion() {
     ctx.step = "ask_age";
     parsed = brain::parseUnderstanding(R"({"intent":"chat","activity":"joke","reaction":"Ха!"})", ctx, "пошути");
     CHECK(parsed && parsed->activity == Activity::None);
+
+    // Giving up a guess is never a restart, even when the model says so.
+    s.answer("хватит");
+    s.answer("загадай про животное");
+    CHECK(s.companion().playing());
+    u = said(Intent::Restart);
+    sr = s.answer("сдаюсь", &u);
+    CHECK_EQ(s.profile().childName, std::string("Маша"));
+    CHECK(s.profile().introduced);
+    CHECK(!contains(sr.say, "Как тебя зовут"));
 }
 
 }  // namespace
