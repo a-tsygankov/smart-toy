@@ -25,6 +25,7 @@ add_library(toy_core STATIC
   core/src/toy_core.cpp
   core/src/eyes_renderer.cpp
   core/src/plush_face.cpp
+  core/src/goggle_eye.cpp
   core/src/scene_renderer.cpp
   core/src/text.cpp)
 target_include_directories(toy_core PUBLIC core/include)
@@ -228,6 +229,15 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --brain parrot --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mechanics.txt)
   set_tests_properties(sim_headless_rect PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=resting eyes=hot .* display=320x240")
+
+  # The goggle eye face with its info and text panels.
+  add_test(NAME sim_headless_eye
+    COMMAND toy-sim --headless --storage "" --brain parrot --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/eye.txt
+            --screenshot ${CMAKE_CURRENT_BINARY_DIR}/eye-end.png)
+  set_tests_properties(sim_headless_eye PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    PASS_REGULAR_EXPRESSION "summary mode=idle .* turns=1 face=eye panel=face"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
 
   # Asking for real speech recognition without the downloaded files fails cleanly.
   add_test(NAME sim_stt_missing

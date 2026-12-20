@@ -82,12 +82,13 @@ int main(int argc, char** argv) {
     const sim::Options& opt = *parsed;
     if (!opt.faceGallery.empty()) {
         double ms = 0;
-        if (!sim::writeFaceGallery(opt.faceGallery, opt.display, &ms)) {
+        if (!sim::writeFaceGallery(opt.faceGallery, opt.display, &ms, opt.face == "eye")) {
             std::fprintf(stderr, "toy-sim: cannot write %s\n", opt.faceGallery.c_str());
             return 2;
         }
-        std::printf("toy-sim: face gallery %dx%d tiles -> %s (plush face: %.2f ms a frame on this PC)\n",
-                    opt.display.width, opt.display.height, opt.faceGallery.c_str(), ms);
+        std::printf("toy-sim: face gallery %dx%d tiles -> %s (%s face: %.2f ms a frame on this PC)\n",
+                    opt.display.width, opt.display.height, opt.faceGallery.c_str(),
+                    opt.face == "eye" ? "eye" : "plush", ms);
         return 0;
     }
 
@@ -294,6 +295,9 @@ int main(int argc, char** argv) {
     core::parseFaceStyle(opt.face, coreCfg.face);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
+    // What the goggle eye's info panel adds to the core's own status.
+    toyCore.setInfoLines({std::string("brain ") + (withBrain ? "local (in the sim)" : "parrot"),
+                          "link: sim, no Wi-Fi"});
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
     if (withBrain) {
         app.scenario = &scenario;
