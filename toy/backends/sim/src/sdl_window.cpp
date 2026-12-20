@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sim_app.hpp"
+#include "../../shared/companion3d.hpp"
 #include "sim_speech.hpp"
 #include "toy/core/text.hpp"
 
@@ -93,6 +94,10 @@ private:
     float micLevel_ = 0.0f;
     std::string notice_;
     uint64_t noticeUntil_ = 0;
+    companion3d::Mesh companion_;
+    int companionId_ = 0, materialId_ = 0, qualityId_ = 0;
+    float companionAngle_ = .3f;
+    bool autoRotate_ = false;
     int moodPreview_ = 0;  // F7
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
@@ -154,11 +159,20 @@ bool Window::init() {
         }
     }
     SDL_StopTextInput();  // on only while the child's words are typed
+    if (FILE* f = std::fopen(".toy-sim-companion", "r")) {
+        int c=0,m=0,q=0,a=0; float angle=.3f;
+        if (std::fscanf(f,"%d %d %d %f %d",&c,&m,&q,&angle,&a)==5) {
+            companionId_=std::clamp(c,-1,2); materialId_=std::clamp(m,0,5); qualityId_=std::clamp(q,0,1);
+            companionAngle_=std::isfinite(angle)?std::clamp(angle,-6.3f,6.3f):.3f; autoRotate_=a!=0;
+        }
+        std::fclose(f);
+    }
     layout();
     return true;
 }
 
 void Window::shutdown() {
+    if (win_) if (FILE* f=std::fopen(".toy-sim-companion","w")) { std::fprintf(f,"%d %d %d %f %d\n",companionId_,materialId_,qualityId_,companionAngle_,autoRotate_?1:0); std::fclose(f); }
     if (cap_) SDL_CloseAudioDevice(cap_);
     if (play_) SDL_CloseAudioDevice(play_);
     if (maskTex_) SDL_DestroyTexture(maskTex_);
@@ -389,7 +403,14 @@ void Window::handle(const SDL_Event& e) {
                         SDL_StartTextInput();
                     }
                     break;
+                case SDLK_F8: companionId_=(companionId_+2)%4-1; break;
+                case SDLK_F9: materialId_=(materialId_+1)%6; break;
+                case SDLK_F10: qualityId_=1-qualityId_; break;
+                case SDLK_F11: autoRotate_=!autoRotate_; break;
+                case SDLK_COMMA: companionAngle_=std::remainder(companionAngle_-.18f,6.2831853f); break;
+                case SDLK_PERIOD: companionAngle_=std::remainder(companionAngle_+.18f,6.2831853f); break;
                 case SDLK_g: {
+                    companionId_=-1;
                     const bool plush = app_.core.status().face == core::FaceStyle::Plush;
                     app_.core.setFaceStyle(plush ? core::FaceStyle::Classic : core::FaceStyle::Plush);
                     notice_ = std::string("face: ") + core::toString(app_.core.status().face);
@@ -993,6 +1014,30 @@ void Window::render() {
     SDL_SetRenderDrawColor(ren_, 24, 26, 30, 255);
     SDL_RenderClear(ren_);
 
+    if(companionId_>=0){
+        const auto& st=app_.core.status();
+        companion3d::State state;
+        state.character=companionId_; state.material=materialId_; state.quality=qualityId_;
+        state.time=static_cast<float>(sim_.clock.nowMs())*.001f;
+        state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
+        state.mouth=st.mouthOpen; state.mood=st.moodLevel;
+        state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
+        state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
+        companion_.build(state);
+        SDL_SetRenderDrawColor(ren_,237,229,216,255); SDL_RenderFillRect(ren_,&disp_);
+        const float scale=.34f*std::min(disp_.w,disp_.h),cx=disp_.x+disp_.w*.5f,cy=disp_.y+disp_.h*.53f;
+        std::vector<SDL_Vertex> vertices;vertices.reserve(companion_.faces.size()*3);
+        for(const auto& t:companion_.faces){
+            SDL_Color c{static_cast<Uint8>(t.r*255),static_cast<Uint8>(t.g*255),static_cast<Uint8>(t.b*255),255};
+            vertices.push_back({{cx+t.x1*scale,cy-t.y1*scale},c,{0,0}});
+            vertices.push_back({{cx+t.x2*scale,cy-t.y2*scale},c,{0,0}});
+            vertices.push_back({{cx+t.x3*scale,cy-t.y3*scale},c,{0,0}});
+        }
+        SDL_RenderSetClipRect(ren_,&disp_);
+        SDL_RenderGeometry(ren_,nullptr,vertices.data(),static_cast<int>(vertices.size()),nullptr,0);
+        SDL_RenderSetClipRect(ren_,nullptr);
+        text(disp_.x,disp_.y-42,std::string(companion3d::characterName(companionId_))+" / "+companion3d::materialName(materialId_),kAccent);
+    } else {
     const int fw = sim_.eyes.frameWidth(), fh = sim_.eyes.frameHeight();
     if (fw && fh) {
         if (!frameTex_ || texW_ != fw || texH_ != fh) {
@@ -1016,6 +1061,9 @@ void Window::render() {
         SDL_Rect o{disp_.x - 1, disp_.y - 1, disp_.w + 2, disp_.h + 2};
         SDL_RenderDrawRect(ren_, &o);
     }
+    }
+    text(disp_.x,disp_.y+disp_.h+8,"F8 character  F9 material  F10 quality",kText);
+    text(disp_.x,disp_.y+disp_.h+26,"F11 auto rotate  , . turn  G original",kDim);
     drawPanel(disp_.x + disp_.w + 2 * kPad, kPad);
     SDL_RenderPresent(ren_);
 }
@@ -1059,7 +1107,7 @@ int Window::run() {
             }
         }
         if (opt_.durationMs && now >= opt_.durationMs) running_ = false;
-        if (now - lastRender >= 16) {
+        if (now - lastRender >= (companionId_>=0?33u:16u)) {
             render();
             lastRender = now;
         }
