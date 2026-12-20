@@ -45,8 +45,8 @@ struct FrontConfig {
     std::string token;                   // pairing token, empty = none
     std::string board = "waveshare-esp32-s3-touch-amoled-1.75";
     hal::DisplayInfo display{466, 466, hal::DisplayShape::Round};
-    std::vector<std::string> styles{"plush", "classic"};  // compiled-in face renderers
-    std::string defaultStyle = "plush";
+    std::vector<std::string> styles{"eye", "plush", "classic"};  // compiled-in face renderers
+    std::string defaultStyle = "eye";
     uint32_t sampleRate = 16000;
     bool fullDuplex = true;
     std::vector<std::string> caps{"touch", "speaker", "mic2"};

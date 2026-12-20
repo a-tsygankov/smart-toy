@@ -25,8 +25,10 @@ class EyeAnimator {
 public:
     explicit EyeAnimator(uint32_t seed = 1) : rng_(seed ? seed : 1) {}
     // Fills blink, lookX/lookY and the mouth into pose.
+    // ownGaze off: only the laptop's look is passed on (a renderer that
+    // darts its own gaze, like the goggle eye, does the rest).
     void animate(core::EyePose& pose, const FaceState& face, float level, float brightness, bool speaking,
-                 uint64_t nowMs);
+                 uint64_t nowMs, bool ownGaze = true);
 
 private:
     uint32_t rand();
@@ -45,12 +47,15 @@ public:
     // (2 on the 466x466 AMOLED: a quarter of the pixels to shade).
     explicit FrontScreen(hal::DisplayInfo panel, int scale = 1);
 
-    // Registers a face renderer by style name ("plush" and "classic" are built in).
+    // Registers a face renderer by style name. Built in, default first:
+    // "eye" (the goggle eye for the minion toy), "plush", "classic".
     void addStyle(const std::string& name, std::unique_ptr<core::FaceRenderer> r);
     std::vector<std::string> styles() const;
 
     // Draws a full frame into fb, sized info().width * info().height.
     void draw(std::vector<uint16_t>& fb, const FrontSession& s, const Playout& p, uint64_t nowMs);
+    // Loudness 0..1 of what the microphone hears now (the eye reacts while listening).
+    void setHearLevel(float level) { hearLevel_ = level; }
     // The brightness the panel should have now (0..100), from the face state.
     int brightness(const FrontSession& s) const;
     // The size drawn (the panel divided by the scale).
@@ -68,6 +73,7 @@ private:
     std::vector<std::pair<std::string, std::unique_ptr<core::FaceRenderer>>> styles_;
     core::SceneRenderer scene_;
     EyeAnimator anim_;
+    float hearLevel_ = 0.0f;
 };
 
 }  // namespace toy::front

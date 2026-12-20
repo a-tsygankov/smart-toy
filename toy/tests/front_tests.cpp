@@ -196,7 +196,7 @@ FrontConfig config() {
     FrontConfig c;
     c.device = "front-3a9f";
     c.token = "00112233445566778899aabbccddeeff";
-    c.styles = {"plush", "classic"};
+    c.styles = {"eye", "plush", "classic"};
     return c;
 }
 
@@ -214,7 +214,7 @@ void testHelloAndWelcome() {
     CHECK(h.getString("device") == "front-3a9f");
     CHECK(h.getString("token") == "00112233445566778899aabbccddeeff");
     CHECK(h["display"]["w"].num() == 466 && h["display"].getString("shape") == "round");
-    CHECK(h["display"]["styles"].items().size() == 2);
+    CHECK(h["display"]["styles"].items().size() == 3 && h["display"]["styles"].at(0).str() == "eye");
     CHECK(h["audio"]["rate"].num() == 16000 && h["audio"].getString("format") == "pcm16le");
     CHECK(h["audio"]["frame_ms"].num() == 20 && h["audio"]["full_duplex"].boolean());
     CHECK(!s.welcomed());
@@ -370,7 +370,10 @@ void testFaceMessages() {
     CHECK(f.expression == core::Expression::Thinking && f.style == "classic" && f.mood == core::Mood::Happy);
     CHECK(!f.hasLook && !f.hasAccent);
     s.receiveText(R"({"type":"eye","style":"no-such-style","mood_level":7})", 30);
-    CHECK(f.style == "plush" && f.moodLevel == 1.0f);
+    CHECK(f.style == "eye" && f.moodLevel == 1.0f);  // unknown: the default
+    s.receiveText(R"({"type":"eye","style":"minion"})", 31);
+    CHECK(f.style == "eye");  // the first draft's name
+    s.receiveText(R"({"type":"eye","style":"classic"})", 32);
 
     s.receiveText(R"({"type":"scene","kind":"number","text":"Маша","number":4,"rgb":"#3366ff"})", 40);
     CHECK(f.scene.kind == core::SceneKind::Number && f.scene.number == 4 && f.scene.text == "Маша");
@@ -484,6 +487,15 @@ void testScreenDraws() {
     s.receiveText(R"({"type":"mic","on":false})", 0);
     screen.draw(fb, s, p, 2100);
     CHECK(countColour(fb, core::rgb565(235, 40, 40)) == 0);
+
+    // The goggle eye (the default) shows pages inside its pupil, not as a dark overlay.
+    s.receiveText(R"({"type":"eye","style":"eye"})", 0);
+    CHECK(screen.styles().front() == "eye");
+    screen.setHearLevel(0.8f);
+    screen.draw(fb, s, p, 2300);
+    s.receiveText(R"({"type":"sysinfo","title":"Laptop link","lines":["RTT 14 ms"]})", 0);
+    for (uint64_t t = 2400; t < 4000; t += 50) screen.draw(fb, s, p, t);  // the eye zooms into its pupil
+    CHECK(fb.size() == 233u * 233u);
 
     s.receiveText(R"({"type":"eye","mode":"off"})", 0);
     screen.draw(fb, s, p, 2200);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/text.hpp"
 
@@ -20,7 +21,7 @@ uint32_t EyeAnimator::rand() {
 }
 
 void EyeAnimator::animate(core::EyePose& pose, const FaceState& face, float level, float brightness, bool speaking,
-                          uint64_t now) {
+                          uint64_t now, bool ownGaze) {
     constexpr uint64_t kBlinkMs = 160;
     const float dt = lastMs_ ? std::min(0.2f, static_cast<float>(now - lastMs_) / 1000.0f) : 0.0f;
     lastMs_ = now;
@@ -44,6 +45,8 @@ void EyeAnimator::animate(core::EyePose& pose, const FaceState& face, float leve
     if (face.hasLook) {
         targetX_ = face.lookX;
         targetY_ = face.lookY;
+    } else if (!ownGaze) {
+        targetX_ = targetY_ = 0.0f;
     } else if (now >= nextGlanceMs_) {
         const bool centre = rand() % 3 == 0;
         targetX_ = centre ? 0.0f : (static_cast<float>(rand() % 1000) / 1000.0f - 0.5f) * 1.0f;
@@ -70,8 +73,10 @@ FrontScreen::FrontScreen(hal::DisplayInfo panel, int scale) : scale_(std::max(1,
     info_ = panel;
     info_.width = static_cast<uint16_t>(panel.width / scale_);
     info_.height = static_cast<uint16_t>(panel.height / scale_);
-    auto plush = std::make_unique<core::PlushFaceRenderer>();
-    styles_.emplace_back("plush", std::move(plush));
+    // FrontScreen already draws at panel/scale, so the eye draws at its full
+    // detail into the smaller buffer (its own setScale stays 1).
+    styles_.emplace_back("eye", std::make_unique<core::GoggleEyeRenderer>());
+    styles_.emplace_back("plush", std::make_unique<core::PlushFaceRenderer>());
     styles_.emplace_back("classic", std::make_unique<core::EyesRenderer>());
 }
 
@@ -115,10 +120,17 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
 
     if (!s.welcomed()) {
         // No laptop yet: a sleepy face and a status line.
+        core::FaceRenderer& r = renderer(f.style);
+        const bool panels = std::string(r.name()) == "eye";
         pose.expression = Expression::Sleepy;
-        anim_.animate(pose, FaceState{}, 0, 0.5f, false, now);
+        anim_.animate(pose, FaceState{}, 0, 0.5f, false, now, !panels);
         pose.shiftY = -0.08f;
-        renderer(f.style).draw(fb, info_, pose);
+        if (panels && f.pageShown) {
+            pose.panel = f.pageTitle.empty() ? core::FacePanel::Text : core::FacePanel::Info;
+            pose.panelTitle = f.pageTitle;
+            pose.panelLines = f.pageLines;
+        }
+        r.draw(fb, info_, pose);
         std::string line = s.localLine();
         if (line.empty()) {
             switch (s.localState()) {
@@ -129,8 +141,8 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
                 case LocalState::Linked: line = "Hello?"; break;
             }
         }
-        drawCaption(fb, line, false);
-        if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
+        if (!f.pageShown) drawCaption(fb, line, false);
+        if (f.pageShown && !panels) drawPage(fb, f.pageTitle, f.pageLines);
         return;
     }
 
@@ -139,7 +151,16 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
     if (f.dim && pose.expression == Expression::Neutral) pose.expression = Expression::Sleepy;
     pose.mood = f.mood;
     pose.moodLevel = f.moodLevel;
-    anim_.animate(pose, f, p.level(), p.brightness(), speaking, now);
+    core::FaceRenderer& r = renderer(f.style);
+    // The goggle eye has its own saccades and shows pages inside its pupil.
+    const bool panels = std::string(r.name()) == "eye";
+    anim_.animate(pose, f, p.level(), p.brightness(), speaking, now, !panels);
+    pose.hearLevel = s.micWanted() ? hearLevel_ : 0.0f;
+    if (panels && f.pageShown) {
+        pose.panel = f.pageTitle.empty() ? core::FacePanel::Text : core::FacePanel::Info;
+        pose.panelTitle = f.pageTitle;
+        pose.panelLines = f.pageLines;
+    }
     if (pose.expression == Expression::Thinking && !f.hasLook)
         pose.lookX = 0.5f * std::sin(static_cast<float>(now % 100000) / 300.0f);
 
@@ -160,12 +181,13 @@ void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const P
         pose.customIris = true;
         pose.iris = core::rgb565From(f.accentRgb);
     }
-    renderer(f.style).draw(fb, info_, pose);
-    scene_.draw(fb, info_, scene, false, f.hasAccent ? core::rgb565From(f.accentRgb) : rgb565(90, 200, 210), now);
+    r.draw(fb, info_, pose);
+    if (!(panels && f.pageShown))  // the eye's page fills the panel: no scene over it
+        scene_.draw(fb, info_, scene, false, f.hasAccent ? core::rgb565From(f.accentRgb) : rgb565(90, 200, 210), now);
     const bool sceneUsesBottom = scene.kind != core::SceneKind::Eyes &&
                                  (scene.kind != core::SceneKind::Celebrate || !scene.text.empty());
     if (!f.caption.empty() && !f.pageShown) drawCaption(fb, f.caption, sceneUsesBottom);
-    if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
+    if (f.pageShown && !panels) drawPage(fb, f.pageTitle, f.pageLines);
     // The device's own marker whenever it is sending microphone audio (spec §9).
     if (s.micWanted()) drawMicDot(fb);
 }

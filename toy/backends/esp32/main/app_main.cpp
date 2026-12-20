@@ -12,7 +12,9 @@
 //                    it into the playout buffer
 //
 // The link logic itself (toy/front) is portable and tested on the laptop.
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -62,6 +64,7 @@ struct MicBlock {
 std::mutex g_settingsMu;
 Settings g_settings;
 std::atomic<bool> g_micWanted{false};
+std::atomic<float> g_hearLevel{0.0f};  // mic loudness 0..1, for the eye while listening
 QueueHandle_t g_micQueue = nullptr;
 Playout* g_playout = nullptr;
 FrontSession* g_session = nullptr;
@@ -93,6 +96,10 @@ void micTask(void*) {
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
+        double e = 0;
+        for (uint16_t i = 0; i < block.n; ++i) e += static_cast<double>(block.pcm[i]) * block.pcm[i];
+        const float rms = static_cast<float>(std::sqrt(e / block.n)) / 32768.0f;
+        g_hearLevel = std::min(1.0f, rms * 6.0f);
         // Capture runs all the time (the I2S port is shared and must keep
         // flowing); blocks are only queued while the laptop wants them.
         if (g_micWanted.load()) xQueueSend(g_micQueue, &block, 0);
@@ -428,6 +435,7 @@ extern "C" void app_main() {
         // ---- the face
         if (now - lastFrame >= kFrameMs) {
             lastFrame = now;
+            screen.setHearLevel(g_hearLevel.load());
             screen.draw(fb, session, playout, now);
             board::present(fb.data(), screen.info().width, screen.info().height, kRenderScale);
             const int b = screen.brightness(session);

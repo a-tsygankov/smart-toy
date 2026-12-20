@@ -20,6 +20,7 @@ idf_component_register(
         "${TOY}/front/src/discovery.cpp"
         "${TOY}/core/src/eyes_renderer.cpp"
         "${TOY}/core/src/plush_face.cpp"
+        "${TOY}/core/src/goggle_eye.cpp"
         "${TOY}/core/src/scene_renderer.cpp"
         "${TOY}/core/src/text.cpp"
         "${TOY}/brain/src/json.cpp"
