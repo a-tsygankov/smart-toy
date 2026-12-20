@@ -19,6 +19,13 @@ std::string hexRgb(uint32_t rgb) {
     return buf;
 }
 
+// Gaze for the eye message, rounded so small changes do not resend it every frame.
+std::string num2(float v) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%.1f", static_cast<double>(v));
+    return std::string(buf) == "-0.0" ? "0.0" : buf;
+}
+
 constexpr uint64_t samplesPerMs = kSampleRate / 1000;
 constexpr uint32_t kPrebufferMs = 60;  // the device starts playing after this much
 
@@ -179,6 +186,14 @@ void DevicePump::onMessage(const link::DeviceEvent& ev) {
             sim_.press(hal::InputKind::MuteOn);
         } else if (kind == "mute_off") {
             sim_.press(hal::InputKind::MuteOff);
+        } else if (kind == "tap") {
+            sim_.press(hal::InputKind::Tap);
+        } else if (kind == "long_press") {
+            sim_.press(hal::InputKind::LongPress);
+        } else if (kind == "shake") {
+            sim_.press(hal::InputKind::Shake);
+        } else if (kind == "pickup") {
+            sim_.press(hal::InputKind::PickedUp);
         } else {
             log_("input " + kind + " (not used by the core yet)");
         }
@@ -383,8 +398,9 @@ void DevicePump::pumpFace(uint64_t now) {
     eye.str("type", "eye")
         .str("style", cfg_.style)
         .str("expression", core::toString(st.expression))
-        .str("mood", core::toString(st.mood))
-        .num("mood_level", std::round(st.moodLevel * 10.0f) / 10.0)
+        .str("mood", core::toString(st.faceMood))
+        .num("mood_level", std::round(st.faceMoodLevel * 10.0f) / 10.0)
+        .raw("look", st.hasLook ? "{\"x\":" + num2(st.lookX) + ",\"y\":" + num2(st.lookY) + "}" : "null")
         .raw("accent", st.hasAccent ? link::quote(hexRgb(st.accentRgb)) : "null")
         .boolean("dim", st.dimmed)
         .boolean("muted", st.muted)

@@ -96,6 +96,8 @@ The toy's screen is on the left, its state on the right.
 | G | Face: plush, classic, goggle eye |
 | I | Goggle eye panel: status, text (what the toy said last), back to the eye |
 | F7 / Shift+F7 | Show the next / previous mood for a few seconds |
+| T / H / K | Tap the toy (it giggles), long press (status page), shake it (dizzy) |
+| J / Shift+J | Play the next character bit (giggle, yawn, look around...) / lively character on or off (`--calm` starts it off) |
 | V | Next voice for the toy's language (it says hello in the new voice; saved) |
 | Shift+V | Drop-down list of the voices over the panel: Up/Down or the mouse, Enter or a click chooses, Esc closes |
 | Ctrl+V | Voice studio page: details of the model (engine, gender, languages, model files, licence), a model drop-down, a pitch slider (mouse or Left/Right), a name field and Save to keep the voice and pitch as a favourite, and the saved favourites (click or Enter makes one current, Delete removes it). Tab moves between fields; Esc closes |
@@ -114,6 +116,8 @@ By default the toy runs the **introduction scenario** (next section). `--brain p
 ### Introduction scenario
 
 The display shows a plush character's face: a soft furry ball with big eyes, brows, cheeks, a nose and a mouth. While the toy talks, the mouth follows its voice: it opens with the loudness of what is being heard, is wider for bright sounds ("и") and rounder for dark ones ("о", "у"), and shows its teeth on hissing sounds ("с", "ш"). Each reply also carries a **mood** (happy, excited, sad, surprised, curious, sleepy, caring or neutral), picked by the LLM with its reaction or guessed from the reply. The face shows it while the toy talks and for a few seconds after. Listening widens the eyes and raises the brows, thinking looks up with one brow raised, and the favourite colour tints the fur. **G** switches to the first flat face (`--face classic`), **F7** steps through the moods, and `toy-sim --face-gallery faces.png` (with any `--preset`) writes a sheet of every mood and mouth shape. Background: [face rendering](../docs/research/face-rendering.md).
+
+Between turns the character has a life of its own ([ADR 0007](../docs/adr/0007-character-behaviour.md), `toy/core/character.hpp`): it gets tired (slower blinks, yawns, dozes off sooner), bored (looks around, wiggles for attention), cheered up by happy replies and taps (a little smile that lasts), looks expectantly at the child while it waits for an answer and tilts its gaze if the child holds it without speaking. A tap giggles, five quick taps or a shake make it dizzy, and a long press held without talking shows the status page.
 
 When the simulator starts, the toy introduces itself and gets to know the child, in Russian or English:
 

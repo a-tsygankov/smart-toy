@@ -25,7 +25,8 @@ std::string statusLine(App& app, bool withEar) {
     if (withEar) o << static_cast<int>(app.sim.motor.degrees() + 0.5f);
     o << (app.sim.motor.enabled() ? "" : "(off)")
       << " battery=" << static_cast<int>(p.batteryPercent) << " temp=" << p.temperatureC
-      << " turns=" << s.turns << " face=" << core::toString(s.face) << " panel=" << core::toString(s.panel);
+      << " turns=" << s.turns << " face=" << core::toString(s.face) << " panel=" << core::toString(s.panel)
+      << " bit=" << core::toString(s.bit) << " energy=" << static_cast<int>(s.drives.energy * 100.0f + 0.5f);
     return o.str();
 }
 
