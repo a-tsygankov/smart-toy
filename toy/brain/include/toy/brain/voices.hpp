@@ -26,6 +26,7 @@ struct VoiceInfo {
     bool ru = false;
     bool en = false;
     std::string licence;  // short note on the voice's licence (engine, weights, data)
+    std::string model;    // what runs it, for people: model folder, Windows voice token or program
 
     bool speaks(Lang l) const { return l == Lang::Ru ? ru : en; }
     bool multilingual() const { return ru && en; }
@@ -49,6 +50,20 @@ struct VoiceSettings {
     std::string serialize() const;
     static VoiceSettings parse(const std::string& text);
 };
+
+// A named voice setup a grown-up saved to come back to: the voice for each
+// language and the pitch (the simulator's Ctrl+V voice studio keeps a list).
+struct VoiceFavourite {
+    std::string name;  // tabs and line breaks become spaces
+    std::string ru;
+    std::string en;
+    int pitch = VoiceSettings::kDefaultPitch;
+};
+
+// One favourite per line: "name<TAB>ru id<TAB>en id<TAB>pitch". Lines that do
+// not parse are skipped; the pitch is clamped to the VoiceSettings range.
+std::string serializeFavourites(const std::vector<VoiceFavourite>& list);
+std::vector<VoiceFavourite> parseFavourites(const std::string& text);
 
 // A Voice that speaks with the voice chosen for the reply's language. Voices
 // are registered with a factory and created the first time they speak, so a
@@ -86,6 +101,14 @@ public:
     // returns the value set. Applies from the next thing the toy says.
     int setPitch(int semitones, bool save = true);
     int pitch() const { return settings_.pitch; }
+
+    // The current choice (the voice each language speaks with now, and the
+    // pitch) under a name.
+    VoiceFavourite favourite(const std::string& name) const;
+    // Makes a favourite the current choice. A language whose saved voice is
+    // not registered here (or cannot speak it) keeps its current voice; the
+    // pitch always applies. Returns false if neither voice could be used.
+    bool apply(const VoiceFavourite& fav, bool save = true);
 
     // Voice: speaks with current(lang).
     const char* name() const override { return name_.c_str(); }
