@@ -376,8 +376,10 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         case Step::AskName: {
             // Children often name the toy first ("Давай звать тебя Киса"): keep
             // it for later instead of losing it.
-            const bool namedToy = u && !u->toyName.empty();
-            if (namedToy) offeredToyName_ = u->toyName;
+            // Offline the rules find it ("меня зовут Андрюша, а тебя зовут Киса").
+            const std::string toyAside = fact(u ? u->toyName : "", [&] { return parseToyNameAside(text); });
+            const bool namedToy = !toyAside.empty();
+            if (namedToy) offeredToyName_ = toyAside;
             const std::string name = fact(u ? u->childName : "", [&] { return parseName(text); });
             if (name.empty()) {
                 if (namedToy)
@@ -406,6 +408,9 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             }
             const YesNo yn = yesNo();
             const std::string other = fact(u ? u->childName : "", [&] { return parseName(text); });
+            // "Да, а тебя зовут Киса": keep the toy's name for the next step.
+            if (!u && yn != YesNo::No)
+                if (const std::string aside = parseToyNameAside(text); !aside.empty()) offeredToyName_ = aside;
             if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
                 profile_.childName = pending_;
                 pending_.clear();

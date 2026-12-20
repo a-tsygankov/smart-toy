@@ -100,6 +100,57 @@ void testNames() {
     CHECK_EQ(brain::parseNickname("Bobo"), std::string("Bobo"));
 }
 
+// Seen on the board: "меня зовут Андрюша, а тебя зовут Киса" saved the child
+// as Киса, and "Ку-ку" was taken as a name.
+void testWhoseName() {
+    const std::string both = "меня зовут Андрюша, а тебя зовут Киса";
+    CHECK_EQ(brain::parseName(both), std::string("Андрюша"));
+    CHECK_EQ(brain::parseNickname(both), std::string("Киса"));
+    CHECK_EQ(brain::parseToyNameAside(both), std::string("Киса"));
+    // The other order, and without the second "зовут".
+    CHECK_EQ(brain::parseName("тебя зовут Киса, а меня зовут Андрюша"), std::string("Андрюша"));
+    CHECK_EQ(brain::parseNickname("тебя зовут Киса, а меня зовут Андрюша"), std::string("Киса"));
+    CHECK_EQ(brain::parseName("меня зовут Андрюша, а тебя Киса"), std::string("Андрюша"));
+    CHECK_EQ(brain::parseNickname("меня зовут Андрюша, а тебя Киса"), std::string("Киса"));
+    CHECK_EQ(brain::parseName("я Андрюша, а ты Киса"), std::string("Андрюша"));
+    CHECK_EQ(brain::parseNickname("я Андрюша, а ты Киса"), std::string("Киса"));
+    // Only the child's own name: no name for the toy, and the other way round.
+    CHECK(brain::parseNickname("меня зовут Андрюша").empty());
+    CHECK(brain::parseToyNameAside("Маша").empty());
+    CHECK(brain::parseName("тебя зовут Киса").empty());
+    // A question back is not a name.
+    CHECK_EQ(brain::parseName("Маша. А тебя как зовут?"), std::string("Маша"));
+    CHECK(brain::parseToyNameAside("Маша. А тебя как зовут?").empty());
+    CHECK(brain::parseNickname("а тебя как зовут?").empty());
+    // English.
+    const std::string en = "my name is Sam and your name is Bobo";
+    CHECK_EQ(brain::parseName(en), std::string("Sam"));
+    CHECK_EQ(brain::parseNickname(en), std::string("Bobo"));
+    CHECK_EQ(brain::parseName("I'm Sam, you're Bobo"), std::string("Sam"));
+    CHECK_EQ(brain::parseNickname("I'm Sam, you're Bobo"), std::string("Bobo"));
+    CHECK_EQ(brain::parseName("call me Lily and I'll call you Fluffy"), std::string("Lily"));
+    CHECK_EQ(brain::parseNickname("call me Lily and I'll call you Fluffy"), std::string("Fluffy"));
+    CHECK_EQ(brain::parseName("your name is Bobo and mine is... I'm Sam"), std::string("Sam"));
+    CHECK(brain::parseNickname("my name is Sam").empty());
+    CHECK_EQ(brain::parseName("Sam. What's your name?"), std::string("Sam"));
+    CHECK(brain::parseToyNameAside("Sam. What's your name?").empty());
+    // Interjections and greetings are not names.
+    CHECK(brain::parseName("Ку-ку").empty());
+    CHECK(brain::parseName("ку-ку!").empty());
+    CHECK(brain::parseName("Ха-ха").empty());
+    CHECK(brain::parseName("привет").empty());
+    CHECK(brain::parseName("ой").empty());
+    CHECK(brain::parseName("peekaboo").empty());
+    CHECK(brain::parseName("hello").empty());
+    CHECK(brain::parseNickname("Ку-ку").empty());
+    CHECK_EQ(brain::parseName("Ку-ку! Меня зовут Маша"), std::string("Маша"));
+    CHECK_EQ(brain::parseName("Анна-Мария"), std::string("Анна-Мария"));  // a double name stays
+    // Naming verbs are not names either.
+    CHECK_EQ(brain::parseNickname("давай будем называть тебя Красавчик"), std::string("Красавчик"));
+    CHECK(brain::parseName("давай будем называть тебя Красавчик").empty());
+    CHECK_EQ(brain::parseNickname("я хочу назвать тебя Пушок"), std::string("Пушок"));
+}
+
 void testYesNoAgeColour() {
     CHECK(brain::parseYesNo("да") == brain::YesNo::Yes);
     CHECK(brain::parseYesNo("ага, правильно") == brain::YesNo::Yes);
@@ -117,6 +168,30 @@ void testYesNoAgeColour() {
     CHECK(brain::parseAge("I'm three") == 3);
     CHECK(brain::parseAge("six and a half") == 6);
     CHECK(!brain::parseAge("не знаю"));
+    // More ways to say it.
+    CHECK(brain::parseAge("мне скоро шесть") == 5);
+    CHECK(brain::parseAge("почти пять") == 4);
+    CHECK(brain::parseAge("скоро будет 7") == 6);
+    CHECK(brain::parseAge("мне пять, а скоро шесть") == 5);
+    CHECK(brain::parseAge("мне пятый год") == 4);
+    CHECK(brain::parseAge("пошёл шестой") == 5);
+    CHECK(brain::parseAge("I'm almost six") == 5);
+    CHECK(brain::parseAge("I'm five years old") == 5);
+    // More ways to confirm.
+    for (const char* yes : {"да-да", "ага-ага", "угу", "именно", "конечно", "всё так", "так и есть", "это я",
+                            "да, меня так зовут", "хорошо", "ладно, давай", "okay", "ok", "that's me", "uh-huh",
+                            "mhm", "of course", "exactly", "sounds good", "ну да", "that's my name"})
+        if (brain::parseYesNo(yes) != brain::YesNo::Yes) {
+            std::printf("  not a yes: %s\n", yes);
+            CHECK(false);
+        }
+    for (const char* no : {"не так", "неправильно", "это не я", "nope", "that's not my name", "not right",
+                           "нет, не нравится", "не нравится"})
+        if (brain::parseYesNo(no) != brain::YesNo::No) {
+            std::printf("  not a no: %s\n", no);
+            CHECK(false);
+        }
+    CHECK(brain::parseYesNo("not sure") == brain::YesNo::Unclear);
     CHECK_EQ(std::string(brain::ruYears(1)), std::string("год"));
     CHECK_EQ(std::string(brain::ruYears(3)), std::string("года"));
     CHECK_EQ(std::string(brain::ruYears(5)), std::string("лет"));
@@ -168,6 +243,59 @@ void testProfileRoundTrip() {
 }
 
 bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+// Both names in one breath: the child's name is confirmed first, then the
+// toy's, with nothing asked twice; "Ку-ку" is asked again.
+void testScenarioBothNames() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    brain::Reply r = s.answer("Ку-ку");
+    CHECK(s.step() == Step::AskName);
+    r = s.answer("меня зовут Андрюша, а тебя зовут Киса");
+    CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(r.scene.text, std::string("Андрюша"));
+    CHECK(contains(r.say, "Тебя зовут Андрюша?"));
+    r = s.answer("да");
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    CHECK(s.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "Меня зовут Киса, правильно?"));
+    r = s.answer("да");
+    CHECK_EQ(s.profile().toyName, std::string("Киса"));
+    CHECK(s.step() == Step::AskAge);
+
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario e(store2, Lang::En);
+    e.start();
+    r = e.answer("my name is Sam and your name is Bobo");
+    CHECK(e.step() == Step::ConfirmName);
+    CHECK_EQ(r.scene.text, std::string("Sam"));
+    r = e.answer("yes");
+    CHECK(e.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "So my name is Bobo, right?"));
+
+    // The toy's name said with the yes.
+    brain::MemoryProfileStore store3;
+    brain::IntroductionScenario y(store3, Lang::Ru);
+    y.start();
+    y.answer("Маша");
+    r = y.answer("да, а тебя зовут Киса");
+    CHECK_EQ(y.profile().childName, std::string("Маша"));
+    CHECK(y.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "Киса"));
+
+    // Asked for the toy's name, the child repeats their own: asked again.
+    brain::MemoryProfileStore store4;
+    brain::IntroductionScenario a(store4, Lang::Ru);
+    a.start();
+    a.answer("Андрюша");
+    a.answer("да");
+    CHECK(a.step() == Step::AskToyName);
+    a.answer("меня зовут Андрюша");
+    CHECK(a.step() == Step::AskToyName);
+    a.answer("Ку-ку");
+    CHECK(a.step() == Step::AskToyName);
+}
 
 void testScenarioRussian() {
     brain::MemoryProfileStore store;
@@ -436,9 +564,11 @@ int main() {
         {"text", testText},
         {"guess mood", testGuessMood},
         {"names", testNames},
+        {"whose name", testWhoseName},
         {"yes/no, age, colour", testYesNoAgeColour},
         {"profile round trip", testProfileRoundTrip},
         {"scenario ru", testScenarioRussian},
+        {"scenario both names", testScenarioBothNames},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
         {"scenario through the core", testThroughCore},
         {"text rendering", testTextRendering},

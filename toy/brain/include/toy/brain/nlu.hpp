@@ -19,10 +19,21 @@ enum class YesNo : uint8_t { Unclear, Yes, No };
 
 YesNo parseYesNo(const std::string& utterance);
 
-// "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam". Empty if none.
+// Names tell whose they are: "меня зовут X" / "my name is X" is the child,
+// "тебя зовут Y" / "your name is Y" is the toy, and a bare name or "зовут X"
+// belongs to whoever was asked about. Interjections and greetings ("Ку-ку",
+// "привет", "peekaboo") are never names.
+//
+// The child's name: "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam";
+// "меня зовут Андрюша, а тебя зовут Киса" -> "Андрюша". Empty if none.
 std::string parseName(const std::string& utterance);
-// "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister Fluffy" -> "Mister Fluffy".
+// The toy's name: "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister
+// Fluffy" -> "Mister Fluffy"; "меня зовут Андрюша" -> "" (that is the child).
 std::string parseNickname(const std::string& utterance);
+// A name given to the toy in passing while the child names themself: only an
+// explicit "тебя зовут Y" / "you're Y". "меня зовут Андрюша, а тебя зовут
+// Киса" -> "Киса"; "Маша" -> "".
+std::string parseToyNameAside(const std::string& utterance);
 // "мне пять лет", "five and a half", "5" -> 5.
 std::optional<int> parseAge(const std::string& utterance);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
