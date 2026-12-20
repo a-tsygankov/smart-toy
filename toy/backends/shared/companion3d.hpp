@@ -29,7 +29,7 @@ public:
   if(state.material==5)body={.69f,.43f,.23f};
   Color belly{.91f,.83f,.68f}, dark{.13f,.085f,.065f}, white{.98f,.94f,.84f};
   if(state.character==0){trumbo(body,t,bob);std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});return;}
-  origin={0,bob,0};headAngle=0;
+  origin={0,bob,0};headAngle=headTilt=headPitch=0;
   ball({0,-.33f,0},{bird?.36f:.52f,bird?.55f:.42f,.40f},body);
   ball({0,-.35f,.29f},{.29f,.34f,.16f},belly);
   for(int side:{-1,1}){
@@ -64,9 +64,10 @@ public:
   std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});
  }
 private:
- State state;V origin{};float headAngle=0;
- V transform(V p){p=yaw(p,headAngle)+origin;p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
- V normal(V n){n=yaw(yaw(n,headAngle),state.rotation);return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
+ State state;V origin{};float headAngle=0,headTilt=0,headPitch=0;
+ V orient(V p){p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
+ V transform(V p){p=orient(p)+origin;p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
+ V normal(V n){n=yaw(orient(n),state.rotation);return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
  Color shade(Color col,V n,V p,bool textured){
   const V light=unit({-.48f,.72f,1.f});
   float diffuse=.42f+.58f*std::max(0.f,dot(n,light));
@@ -162,6 +163,8 @@ private:
   ball({0,-.16f,.405f},{.16f,.15f,.065f},bronze,false,16);ball({0,-.16f,.468f},{.085f,.085f,.035f},trim,false,16);ball({0,-.16f,.501f},{.038f,.038f,.015f},cream,false,12);
   for(int side:{-1,1})for(int k=0;k<4;++k){float a=side*(.28f+k*.24f);V p{.43f*std::sin(a),-.025f-.12f*std::cos(a),.40f*std::cos(a)+.035f};std::vector<V> spiral;for(int z=0;z<=16;++z){float q=z*.43f,rad=.008f+.0025f*z;spiral.push_back(p+V{rad*std::cos(q),rad*std::sin(q),.012f});}cord(spiral,.009f,trim,6);}
   origin={0,.40f+bob-(sleepy?.09f:sad?.045f:0.f),attentive?.10f:surprise?-.065f:.02f};
+  headTilt=thinking?.16f:curious?-.18f:sad?.08f:still?0.f:happy?.055f*std::sin(t*6):0.f;
+  headPitch=sleepy?.20f:sad?.12f:attentive?.06f:thinking?-.10f:state.speaking&&!still?.055f*std::sin(t*5):0.f;
   headAngle=attentive?0.f:(still?0:.08f*std::sin(t*1.4f))+(thinking?-.19f:curious?.12f:0);
   // Camera-facing gaze uses the actual view yaw instead of idle eye drift.
   float lookYaw=std::remainder(state.rotation+headAngle,2*pi);
@@ -205,11 +208,11 @@ private:
  void trunk(Color body,float t,bool bird,bool momo){
   constexpr int rings=13,N=24;std::array<std::array<V,N>,rings> outer{},inner{},radials{};
   const bool tr=state.character==0;
-  float length=(tr?.89f:bird?.72f:momo?.64f:.85f)*(1.f+.10f*std::sin(t*2.8f));
+  float length=(tr?.89f:bird?.72f:momo?.64f:.85f)*(1.f+(state.listening?.015f:.10f)*std::sin(t*2.8f)+(state.emotion==4&&state.mood>.15f?.13f:0.f));
   float bend=state.resting||(state.emotion==6&&state.mood>.15f)?-.44f:state.listening?.06f:state.thinking?.35f:state.emotion==3&&state.mood>.15f?-.32f:(state.emotion==1||state.emotion==2)&&state.mood>.15f?.42f:.10f;
   bend+=state.reduced?0:(state.listening?.015f:state.speaking?.12f:.10f)*std::sin(t*2.1f);
   float side=state.reduced?0:(state.listening?.018f:state.thinking?.24f:.15f)*std::sin(t*1.7f);
-  float flare=1.f+.12f*std::sin(t*3)+(state.speaking?.22f:0);
+  float flare=1.f+(state.listening?.01f:.12f)*std::sin(t*3)+(state.speaking?.22f:0);
   for(int i=0;i<rings;++i){
    float u=float(i)/(rings-1);
    V center{side*u*u,-.02f+bend*u*u,(tr?.37f:.30f)+length*u};
