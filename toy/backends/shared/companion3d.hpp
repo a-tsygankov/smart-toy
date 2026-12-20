@@ -190,9 +190,8 @@ private:
    case 4:body={.39f,.44f,.63f};break;
    case 6:body={.39f,.73f,.68f};break;
   }
-  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.89f,.80f,.64f},gold{.73f,.43f,.18f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
-  const bool ornate=false;
-  Color trim=ornate?gold:Color{.76f,.56f,.32f};
+  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.89f,.80f,.64f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
+  Color trim{.76f,.56f,.32f};
   origin={0,hop,0};headAngle=headTilt=headPitch=0;
   // Rear feet stay on the ground during a rise, crouch and landing.
   // Upper body rises above these anchors; joint endpoints are explicitly
@@ -262,7 +261,6 @@ private:
    }else{std::vector<V> line;for(int k=0;k<=12;++k){float u=(k-6)/6.f;line.push_back({x+u*.14f,.16f-.025f*(1-u*u),.556f});}cord(line,.015f,deep);}
    std::vector<V> brow;for(int k=0;k<=16;++k){float u=(k-8)/8.f;float raise=thinking?.10f+(side==1?.055f:0.f):surprise?.13f:attentive?.055f:happy?.025f:sleepy?-.065f:0.f;float slant=sad?-.075f*u*side:thinking?.022f*u*side:0; brow.push_back({x+u*.21f,.29f+raise+slant+.095f*(1-u*u),.36f+.035f*(1-u*u)});}cord(brow,.046f,body,10);
   }
-  if(ornate){ball({0,.43f,.27f},{.13f,.075f,.075f},bronze,false);ball({0,.43f,.33f},{.077f,.052f,.025f},gold,false);}
   float open=state.speaking?std::clamp(state.mouth,0.f,1.f):surprise?.95f:happy?.54f:attentive?.07f:0.f;if(state.speaking&&open<.03f)open=state.reduced?.3f:.25f+.23f*std::sin(t*18);
   // Recessed expression with curved smile corners and a lower lip.
   float smileWidth=surprise?.095f:happy?.29f:sad?.15f:thinking?.13f:.22f;
