@@ -56,6 +56,7 @@ struct BrainReply {
     bool hasAccent = false;     // tint the eyes (the child's favourite colour)
     uint32_t accentRgb = 0;
     Mood mood = Mood::Neutral;  // the face while this reply is said
+    uint32_t answerTimeoutMs = 0;  // with expectAnswer: how long to wait (0: CoreConfig::answerTimeoutMs)
 };
 
 class BrainLink {

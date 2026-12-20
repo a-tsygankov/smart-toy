@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
     voices.load();
     // Named voice setups saved from the window's voice studio (Ctrl+V).
     bridge::HalProfileStore favouritesStore(board.storage, "brain.voice.favourites");
-    const bool quickVoice = opt.headless && !opt.listVoices && opt.say.empty() &&
+    const bool quickVoice = opt.headless && !opt.listVoices && opt.say.empty() && opt.sing.empty() &&
                             (opt.voice == "babble" || opt.voice == "none");
     sim::VoiceSources sources;
     sources.osVoices = !quickVoice;  // quick: only babble, no PowerShell or model scan
@@ -252,6 +252,40 @@ int main(int argc, char** argv) {
                     voices.pitch());
         speakerWav.write(pcm.data(), pcm.size());  // --speaker-wav, if given
         return w.empty() ? 0 : 3;
+    }
+
+    if (!opt.sing.empty()) {
+        // Audition a song: the toy's voice put onto the tune (music.hpp).
+        const auto& list = brain::songs(lang);
+        if (opt.sing == "list") {
+            for (size_t i = 0; i < list.size(); ++i)
+                std::printf("%zu  %s  (%s)\n", i, list[i].title, list[i].licence);
+            return 0;
+        }
+        char* end = nullptr;
+        const unsigned long n = std::strtoul(opt.sing.c_str(), &end, 10);
+        if (end == opt.sing.c_str() || *end || n >= list.size()) {
+            std::fprintf(stderr, "toy-sim: --sing takes a song number; --sing list shows them\n");
+            return 2;
+        }
+        const brain::Song& song = list[n];
+        std::vector<brain::Note> notes;
+        for (size_t i = 0; i < song.lines.size(); ++i) {
+            auto l = brain::songLine(song, i);
+            for (auto& note : l) note.gap = false;
+            notes.insert(notes.end(), l.begin(), l.end());
+        }
+        notes = brain::fillSlot(notes, lang == brain::Lang::Ru ? "Маша" : "Sasha");
+        brain::Performer performer(*voiceOrSilence);
+        const auto t0 = std::chrono::steady_clock::now();
+        performer.start({brain::singPart(notes, song.bpm, song.transpose)}, lang, opt.sampleRate);
+        std::vector<int16_t> pcm;
+        while (!performer.poll(pcm)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("toy-sim: sing \"%s\" voice=%s lang=%s audio=%.2f s synthesis=%.0f ms\n", song.title,
+                    voiceOrSilence->name(), brain::toString(lang), pcm.size() / static_cast<double>(opt.sampleRate), ms);
+        speakerWav.write(pcm.data(), pcm.size());
+        return 0;
     }
 
     brain::IntroductionScenario scenario(profileStore, lang);

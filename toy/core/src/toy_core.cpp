@@ -259,7 +259,8 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     if (status_.mode == Mode::Listening || status_.mode == Mode::Resting) return;
     if (status_.mode == Mode::Speaking) silenceAll();
     status_.awaitingAnswer = reply.expectAnswer;
-    answerDeadlineMs_ = now + cfg_.answerTimeoutMs;
+    answerWaitMs_ = reply.answerTimeoutMs ? reply.answerTimeoutMs : cfg_.answerTimeoutMs;
+    answerDeadlineMs_ = now + answerWaitMs_;
     playback_ = std::move(reply.pcm);
     startSpeaking(now);
 }
@@ -307,7 +308,7 @@ void ToyCore::pumpSpeaker(uint64_t now) {
         speechHiss_ = 0.0f;
         lastActivityMs_ = now;
         moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
-        answerDeadlineMs_ = now + cfg_.answerTimeoutMs;  // the question is over; start waiting
+        answerDeadlineMs_ = now + answerWaitMs_;  // the question is over; start waiting
     }
 }
 

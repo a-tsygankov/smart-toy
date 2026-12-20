@@ -15,6 +15,7 @@
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/mood.hpp"
+#include "toy/brain/music.hpp"
 #include "toy/brain/speech.hpp"
 #include "toy/brain/understanding.hpp"
 #include "toy/core/brain_link.hpp"
@@ -98,6 +99,8 @@ private:
     brain::Voice& voice_;
     uint32_t rate_;
     Log log_;
+    brain::Performer performer_;  // sung replies (music.hpp), through voice_
+    bool performing_ = false;     // reply_ is rendered by performer_
     bool pending_ = false;
     bool async_ = true;
     std::future<std::string> hearing_;  // a slow recognizer at work

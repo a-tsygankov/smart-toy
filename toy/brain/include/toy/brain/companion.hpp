@@ -5,7 +5,9 @@
 // LLM names the activity the child asked for, judges answers loosely and may
 // write a fresh joke; see Understanding::activity and ::correct).
 //
-// Games: riddles (загадки), guess my number, guess the animal from clues.
+// Games: riddles (загадки), guess my number, guess the animal from clues,
+// and songs (songs.hpp, docs/research/singing-games.md): finish the line,
+// echo songs, a lullaby, a birthday or name song, and guess the toy's tune.
 // The child's age band (age.hpp) picks which jokes and riddles fit, the
 // number range (1-3 for a two-year-old up to 1-100 from nine) and how many
 // clues are given. Items a grown-up marked (feedback.hpp) are never picked.
@@ -22,6 +24,8 @@
 #include <vector>
 
 #include "toy/brain/age.hpp"
+#include "toy/brain/music.hpp"
+#include "toy/brain/songs.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
 
@@ -68,13 +72,18 @@ struct CompanionReply {
     std::string caption;
     int number = 0;
     // Where the words came from: "riddle.ru.3", "joke.en.1", "animal.ru.0",
-    // "game.number", "llm:<provider/model>" (a model's joke) or "script".
+    // "song.ru.2", "game.number", "llm:<provider/model>" (a model's joke) or "script".
     std::string source;
+    // Sung or hummed: how to say it (say then holds the words, for captions
+    // and marks). Empty: just say `say`.
+    Performance perform;
+    // How long to wait for the child after this reply (0: the toy's default).
+    uint32_t answerWaitMs = 0;
 };
 
 // The game in progress, for the LLM ("toy asked a riddle, answer: ёлка").
 struct GameState {
-    std::string kind;      // "riddle", "number", "animal", or "" (none)
+    std::string kind;      // "riddle", "number", "animal", "song", "tune", or "" (none)
     std::string question;  // what the toy asked last
     std::string answer;    // the expected answer (never said to the child early)
 };
@@ -99,14 +108,17 @@ public:
     void setBlocked(std::set<std::string> ids) { blocked_ = std::move(ids); }
 
     // A guessing game is running (a riddle, a number or an animal).
-    bool playing() const { return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal; }
+    bool playing() const {
+        return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Song ||
+               game_ == Game::Tune;
+    }
     GameState state() const;
     // After free talk in the middle of a game: back to the game question.
     std::string reminder(Lang lang) const;
     void stop() { game_ = Game::None; }
 
 private:
-    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke };
+    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke, Song, Tune };
 
     std::optional<CompanionReply> play(const std::string& utterance, const Understanding* u, Lang lang,
                                        const std::string& childName);
@@ -121,6 +133,18 @@ private:
     CompanionReply joke(Lang lang, const Understanding* u);
     CompanionReply askMore(Lang lang, const std::string& lead, Game again);
     CompanionReply start(Game g, Lang lang, const std::string& lead);
+    // Songs (companion_songs.cpp).
+    CompanionReply startSong(const SongRequest& req, Lang lang, const std::string& lead);
+    CompanionReply startTune(Lang lang, const std::string& lead);
+    std::optional<CompanionReply> songTurn(const std::string& utterance, const Understanding* u, Lang lang);
+    std::optional<CompanionReply> tuneTurn(const std::string& utterance, const Understanding* u, Lang lang,
+                                           const std::string& well);
+    CompanionReply songNoAnswer(Lang lang);
+    int pickSong(Lang lang, uint8_t uses);
+    CompanionReply continueSong(Lang lang, size_t from, Performance perf);
+    CompanionReply songDone(Lang lang, Performance perf, const std::string& lead);
+    SongPart sing(const Song& s, std::vector<Note> notes, float gain = 1.0f) const;
+    uint32_t gapWaitMs() const;
     uint32_t next(uint32_t n);
     size_t pick(size_t count, std::vector<size_t>& used);
 
@@ -135,6 +159,14 @@ private:
     int firstClue_ = 0;           // younger children get only the easiest clues
     int silences_ = 0;
     AgeBand band_ = AgeBand::FiveSix;
+    // Songs.
+    std::string childName_;
+    SongRequest lastSong_;
+    bool echo_ = false;       // the song in progress is an echo song (else gaps)
+    size_t song_ = 0;         // index in songs(lang_)
+    size_t line_ = 0;         // the line waiting for the child
+    int songSilences_ = 0;    // gaps nobody sang, in a row
+    std::vector<size_t> usedSongs_;
     std::set<std::string> blocked_;
     std::string source_ = "script";  // the item being played or told
     std::vector<size_t> usedRiddles_, usedAnimals_, usedJokes_;

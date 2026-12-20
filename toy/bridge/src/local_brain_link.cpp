@@ -38,7 +38,12 @@ core::DisplayScene toCoreScene(const brain::Scene& s) {
 
 LocalBrainLink::LocalBrainLink(brain::IntroductionScenario& scenario, brain::Recognizer& recognizer,
                                brain::Voice& voice, uint32_t sampleRate, Log log)
-    : scenario_(scenario), recognizer_(recognizer), voice_(voice), rate_(sampleRate), log_(std::move(log)) {}
+    : scenario_(scenario),
+      recognizer_(recognizer),
+      voice_(voice),
+      rate_(sampleRate),
+      log_(std::move(log)),
+      performer_(voice) {}
 
 core::Mood toCoreMood(brain::Mood m) {
     // The same names in the same order (brain/mood.hpp, core/brain_link.hpp).
@@ -62,7 +67,9 @@ void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u)
         if (onSaid_) onSaid_(rec);
     }
     if (log_ && !r.say.empty()) log_("toy", r.say);
-    voice_.start(r.say, r.lang, rate_);
+    performing_ = !r.perform.empty();
+    if (performing_) performer_.start(r.perform, r.lang, rate_);
+    else voice_.start(r.say, r.lang, rate_);
 }
 
 const SaidRecord* LocalBrainLink::said(uint32_t id) const {
@@ -75,6 +82,7 @@ void LocalBrainLink::begin() { speak(scenario_.start()); }
 
 void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) {
     voice_.cancel();
+    performer_.cancel();
     pending_ = false;
     abandonThinking();
     if (async_ && recognizer_.slow()) {
@@ -147,6 +155,7 @@ bool LocalBrainLink::preview(const std::string& text, brain::Lang lang) {
     r.say = text;
     r.lang = lang;
     r.concern = false;
+    r.perform.clear();
     speak(r);
     return true;
 }
@@ -157,6 +166,7 @@ void LocalBrainLink::noAnswer() {
 
 void LocalBrainLink::stopped() {
     voice_.cancel();
+    performer_.cancel();
     pending_ = false;
     if (hearing_.valid()) hearing_.get();  // drop what was being recognised
     abandonThinking();
@@ -174,7 +184,7 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
                      abandoned_.end());
     if (!pending_) return false;
     std::vector<int16_t> pcm;
-    if (!voice_.poll(pcm)) return false;
+    if (performing_ ? !performer_.poll(pcm) : !voice_.poll(pcm)) return false;
     pending_ = false;
     out.pcm = std::move(pcm);
     out.caption = reply_.say;
@@ -183,6 +193,7 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.hasAccent = reply_.hasAccent;
     out.accentRgb = reply_.accentRgb;
     out.mood = toCoreMood(mood_);
+    out.answerTimeoutMs = reply_.answerWaitMs;
     return true;
 }
 

@@ -36,7 +36,7 @@ const char* toString(Intent i);
 bool parseIntent(const std::string& s, Intent& out);
 
 // What the child asks the toy to do after the introduction (companion.hpp).
-enum class Activity : uint8_t { None, Joke, Play, Riddle, Number, Animal, Stop };
+enum class Activity : uint8_t { None, Joke, Play, Riddle, Number, Animal, Stop, Sing, GuessTune };
 const char* toString(Activity a);
 bool parseActivity(const std::string& s, Activity& out);
 

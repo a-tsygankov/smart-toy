@@ -187,6 +187,8 @@ Reply IntroductionScenario::fromCompanion(const CompanionReply& c) const {
     }
     Reply r = reply(c.say, c.expectAnswer, std::move(s));
     r.source = c.source.empty() ? "script" : c.source;
+    r.perform = c.perform;
+    r.answerWaitMs = c.answerWaitMs;
     return r;
 }
 

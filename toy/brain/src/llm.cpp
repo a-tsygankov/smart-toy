@@ -230,12 +230,14 @@ std::string basePrompt() {
            "kindergarten names, health details. Usually the list is empty.\n"
            "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
            "- activity (step done only, else \"none\"): joke = asks for a joke or something funny; riddle = asks "
-           "for a riddle; number = wants to guess a number; animal = wants to guess an animal; play = wants to play "
-           "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
+           "for a riddle; number = wants to guess a number; animal = wants to guess an animal; sing = asks the toy to sing "
+           "or to sing together (a song, a lullaby, a birthday song); guess_tune = wants to guess a tune the toy hums; "
+           "play = wants to play but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
            "(game is given), answers and guesses are none: name an activity only if the child asks for a different "
            "game, a joke, or to stop. With activity joke, the reaction IS the joke and nothing else: one short, gentle joke "
            "right for the child's age band, as a question and its funny answer (or a silly mix-up for the youngest), made up by you (not a famous one), no teasing or toilet humour, no question or offer after it.\n"
-           "- correct: only when game.kind is riddle or animal and the child tries an answer: true if it means the "
+           "- correct: only when game.kind is riddle, animal or tune and the child tries an answer (for tune: names "
+           "the song, its words or its tune's other name): true if it means the "
            "same as game.answer (synonyms, diminutives, recognition slips, the other language all count), else "
            "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
            "empty and remember nothing about it. If the child talks about something else during a game, answer "
@@ -366,7 +368,8 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
             u.correct = lower(correct.str()) == "true";
     }
     // A guess in a game is not a new favourite animal.
-    if (ctx.gameKind == "riddle" || ctx.gameKind == "animal" || ctx.gameKind == "number") {
+    if (ctx.gameKind == "riddle" || ctx.gameKind == "animal" || ctx.gameKind == "number" || ctx.gameKind == "song" ||
+        ctx.gameKind == "tune") {
         u.animal.clear();
         u.colourId.clear();
         u.age.reset();
