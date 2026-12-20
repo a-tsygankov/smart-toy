@@ -1,9 +1,7 @@
 build/
 .toy-sim/
 toy-sim-*.png
-*.local.ps1
-*.local.txt
-*.local.json
+*.local.*
 
 .toy-sim-companion
 toy/backends/esp32/build/

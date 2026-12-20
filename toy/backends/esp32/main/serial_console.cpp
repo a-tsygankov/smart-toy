@@ -72,13 +72,18 @@ void task(void*) {
         for (int i = 0; i < n; ++i) {
             improv::Request req;
             switch (parser.feed(buf[i], req)) {
-                case improv::Parser::Result::Request: handleImprov(req); break;
-                case improv::Parser::Result::BadFrame: write(improv::errorFrame(improv::Error::InvalidRpc)); break;
+                // An Improv frame's printable bytes ("IMPROV...") must not prefix the next text command.
+                case improv::Parser::Result::Request: handleImprov(req); line.clear(); continue;
+                case improv::Parser::Result::BadFrame:
+                    write(improv::errorFrame(improv::Error::InvalidRpc));
+                    line.clear();
+                    continue;
                 case improv::Parser::Result::Pending: break;
             }
             const char c = static_cast<char>(buf[i]);
             if (c == '\n' || c == '\r') {
-                if (line.rfind("front", 0) == 0 && s_hooks.command) writeText(s_hooks.command(line));
+                const auto at = line.find("front");
+                if (at != std::string::npos && s_hooks.command) writeText(s_hooks.command(line.substr(at)));
                 line.clear();
             } else if (line.size() < 200 && c >= 0x20 && c < 0x7F) {
                 line += c;
