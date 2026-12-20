@@ -366,3 +366,17 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Why.** Andrey's PC test above: Gemma 3 4B misread the child often (language switch for a toy name, 4 of 16 answers unusable, "сдаюсь" taken as restart), while Gemini Flash-Lite got every turn right in under a second.
 - **Changed.** Default order is now Groq, Cloudflare, OpenRouter, Gemini, llama-server, Ollama, then the offline script; the local model answers when the network or the free quotas are gone. `--llm-order local,...` still puts it first. Andrey chose this order (online first, local as backup).
 - **Tested.** `local_llm` gains a test that the default order asks Gemini first and the local model only when Gemini fails; local-first tests now set the order explicitly. All 26 ctest suites pass on Linux.
+
+## December 20, 2026 · odd one out, quiz, words on a sound and maths
+
+- **Asked.** Andrey: continue implementing the games plan without supervision.
+- **Built.** Phase 4: «что лишнее» / odd one out, «викторина» / quiz from 20 checked facts per language, «слово на звук» / words on a sound and «посчитаем» / maths (sums made up for each band, shown on the screen). Spelling is deferred: spoken single letters are not recognised reliably. Architecture handoff revision 39.
+- **Tested.** New `fact games` test in `llm_tests` (requests, odd one out, number answers in the quiz, the letter alone refused on sounds, maths hints and "будет", sums by band in both languages, "which number is missing" at 5–6). All 25 ctest tests pass on Linux.
+- **Pending.** Andrey reviews the facts and word lists; phase 5 (movement games with the song player, camera games) waits for the sing-along work.
+
+## December 20, 2026 · «сдаюсь» no longer restarts the introduction
+
+- **Asked.** Andrey's PC test: saying «сдаюсь» in the animal game restarted the introduction and lost the child's name.
+- **Cause.** The LLM returned `restart` for «сдаюсь», and the scenario reset the profile whenever the model said `restart`.
+- **Fixed.** The model's `restart` is ignored during a game, at "ещё?" and choice questions, and for give-up phrases; the prompt now says giving up or stopping a game is never restart. "Давай заново" still restarts. Architecture handoff revision 40.
+- **Tested.** `llm_tests` gains the case (model says restart for «сдаюсь» in the animal game: name and introduction kept). All 25 ctest tests pass on Linux.
