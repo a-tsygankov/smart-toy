@@ -36,6 +36,8 @@ const char* toString(Activity a) {
         case Activity::Quiz: return "quiz";
         case Activity::Sounds: return "sounds";
         case Activity::Maths: return "maths";
+        case Activity::Sing: return "sing";
+        case Activity::GuessTune: return "guess_tune";
     }
     return "?";
 }
@@ -52,7 +54,8 @@ bool parseActivity(const std::string& s, Activity& out) {
         {"what_if", Activity::WhatIf}, {"build", Activity::Build},  {"chain", Activity::Chain},
         {"cities", Activity::Cities}, {"three", Activity::Three},   {"picnic", Activity::Picnic},
         {"odd", Activity::Odd},       {"quiz", Activity::Quiz},     {"sounds", Activity::Sounds},
-        {"maths", Activity::Maths},   {"math", Activity::Maths}};
+        {"maths", Activity::Maths},   {"math", Activity::Maths},
+        {"sing", Activity::Sing},     {"guess_tune", Activity::GuessTune}};
     const std::string l = lower(s);
     for (const auto& [name, v] : k)
         if (l == name) {
@@ -227,6 +230,11 @@ Activity activityRequest(const std::string& utterance, bool choosing) {
                       "stop playing", "no more games"}))
         return Activity::Stop;
     if (hasStem(ws, {"шутк", "шуточ", "анекдот", "пошути", "рассмеши", "joke", "funny"})) return Activity::Joke;
+    switch (songRequest(utterance, Lang::Ru).ask) {
+        case SongAsk::None: break;
+        case SongAsk::GuessTune: return Activity::GuessTune;
+        default: return Activity::Sing;
+    }
     const bool gameWord = choosing || hasStem(ws, {"игра", "играть", "играем", "поигра", "угад", "загад", "отгад",
                                                    "play", "game", "guess", "think"});
     // Baby animals before "guess the animal": "поиграем в детёнышей животных".
@@ -467,6 +475,7 @@ std::vector<Companion::Choice> Companion::choices(Lang lang) const {
             v.push_back({Game::Word, &g});
     v.push_back({Game::Number});
     v.push_back({Game::Animal});
+    if (band_ != AgeBand::Two) v.push_back({Game::Tune});  // songs.hpp
     return v;
 }
 
@@ -475,6 +484,7 @@ std::string Companion::choiceName(const Choice& c, Lang lang) const {
         case Game::Word: return t(lang, c.word->nameRu, c.word->nameEn);
         case Game::Number: return t(lang, "«угадай число»", "guess the number");
         case Game::Animal: return t(lang, "«угадай животное»", "guess the animal");
+        case Game::Tune: return t(lang, "«угадай мелодию»", "guess the tune");
         default: return t(lang, "загадки", "riddles");
     }
 }
@@ -507,10 +517,11 @@ std::string Companion::offer(Lang lang) {
         const size_t cut = names.find(t(lang, " и ", " and "));
         if (cut != std::string::npos)
             names = names.substr(0, cut) + t(lang, " или в ", " or ") + names.substr(cut + (lang == Lang::Ru ? 4 : 5));
-        return t(lang, "Хочешь шутку? Или поиграем в ", "Want a joke? Or shall we play ") + names + "?";
+        return t(lang, "Хочешь шутку? Или поиграем в ", "Want a joke? Or shall we play ") + names +
+               t(lang, "? Или споём песенку?", "? Or shall we sing a song?");
     }
     return t(lang, "Хочешь, расскажу шутку? Или поиграем: я знаю ", "Want to hear a joke? Or let's play: I know ") +
-           listChoices(lang, 3) + ".";
+           listChoices(lang, 3) + t(lang, ". А ещё я умею петь!", ". And I can sing!");
 }
 
 GameState Companion::state() const {
@@ -555,6 +566,20 @@ GameState Companion::state() const {
             s = {word_->id, wordQuestion(lang_), answer};
             break;
         }
+        case Game::Song: {
+            const Song& sg = songs(lang_)[song_];
+            const std::vector<Note> line = songLine(sg, line_);
+            std::vector<Note> gap;
+            for (const Note& n : line)
+                if (n.gap) gap.push_back(n);
+            s = {"song", sg.title + std::string(": ") + lyrics(line, true), echo_ ? lyrics(line) : lyrics(gap)};
+            break;
+        }
+        case Game::Tune: {
+            const Song& sg = songs(lang_)[song_];
+            s = {"tune", t(lang_, "Угадай, что за песенка.", "Guess which song this is."), sg.title};
+            break;
+        }
         case Game::AskMore: s = {"more", "", ""}; break;
         case Game::Choosing: s = {"choosing", "", ""}; break;
         default: break;
@@ -568,6 +593,8 @@ std::string Companion::reminder(Lang lang) const {
         case Game::Number: return t(lang, "А какое у меня число?", "So, what's my number?");
         case Game::Animal: return t(lang, "А кто же это, как думаешь?", "So, who do you think it is?");
         case Game::Word: return t(lang, "А теперь вернёмся к игре. ", "Back to our game. ") + wordQuestion(lang_);
+        case Game::Song: return t(lang, "Поём дальше!", "Let's keep singing!");
+        case Game::Tune: return t(lang, "А что за песенка, как думаешь?", "So, which song do you think it is?");
         default: return "";
     }
 }
@@ -631,6 +658,8 @@ CompanionReply Companion::start(Game g, Lang lang, const std::string& lead) {
         case Game::Number: return startNumber(lang, lead);
         case Game::Animal: return startAnimal(lang, lead);
         case Game::Joke: return joke(lang, nullptr);
+        case Game::Song: return startSong(lastSong_, lang, lead);
+        case Game::Tune: return startTune(lang, lead);
         default: return startRiddle(lang, lead);
     }
 }
@@ -1245,10 +1274,11 @@ CompanionReply Companion::askMore(Lang lang, const std::string& lead, Game again
     lastGame_ = again;
     CompanionReply r;
     const std::string id = again == Game::Word && lastWord_ ? lastWord_->id : "";
-    r.say = lead + (again == Game::Joke   ? t(lang, "Рассказать ещё?", "Want another one?")
-                    : id == "story"       ? t(lang, "Рассказать ещё сказку?", "Want another story?")
-                    : id == "build"       ? t(lang, "Сочиним ещё одну?", "Shall we make up another one?")
-                                          : t(lang, "Сыграем ещё?", "Shall we play again?"));
+    r.say = lead + (again == Game::Joke                          ? t(lang, "Рассказать ещё?", "Want another one?")
+                    : again == Game::Song || again == Game::Tune ? t(lang, "Споём ещё?", "Shall we sing again?")
+                    : id == "story"                              ? t(lang, "Рассказать ещё сказку?", "Want another story?")
+                    : id == "build"                              ? t(lang, "Сочиним ещё одну?", "Shall we make up another one?")
+                                                                 : t(lang, "Сыграем ещё?", "Shall we play again?"));
     r.expectAnswer = true;
     return r;
 }
@@ -1288,10 +1318,24 @@ std::optional<CompanionReply> Companion::turn(const std::string& utterance, cons
 std::optional<CompanionReply> Companion::play(const std::string& utterance, const Understanding* u, Lang lang,
                                               const std::string& childName) {
     silences_ = 0;
+    childName_ = childName;
     const bool choosing = game_ == Game::Choosing || game_ == Game::AskMore;
     // With an LLM, it names the activity; without one, keywords do.
     Activity a = u ? u->activity : activityRequest(utterance, choosing);
     if (u && a == Activity::None && choosing) a = activityRequest(utterance, true);
+    // Asking for a song is plain enough for the rules even when a model missed it.
+    if (u && a == Activity::None && game_ != Game::Song && game_ != Game::Tune) {
+        const Activity r = activityRequest(utterance, choosing);
+        if (r == Activity::Sing || r == Activity::GuessTune) a = r;
+    }
+    // Words sung in a song are not a request for another song, unless the
+    // child names one or asks for a different kind.
+    if (a == Activity::Sing && game_ == Game::Song) {
+        const SongAsk ask = songRequest(utterance, lang).ask;
+        if (ask == SongAsk::Any || ask == SongAsk::None) a = Activity::None;
+    }
+    if (a == Activity::GuessTune && game_ == Game::Tune) a = Activity::None;
+    if (a == Activity::Sing && game_ == Game::Tune) a = Activity::None;  // "это песенка про звёздочку" is a guess
     // A guess is not a request for the same game again ("пять" in the number
     // game, "это волк" when guessing animals): models sometimes repeat it.
     if ((a == Activity::Riddle && game_ == Game::Riddle) || (a == Activity::Number && game_ == Game::Number) ||
@@ -1310,6 +1354,12 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
         case Activity::Riddle: return startRiddle(lang, "");
         case Activity::Number: return startNumber(lang, "");
         case Activity::Animal: return startAnimal(lang, "");
+        case Activity::Sing: {
+            SongRequest req = songRequest(utterance, lang);
+            if (req.ask == SongAsk::None) req.ask = SongAsk::Any;
+            return startSong(req, lang, "");
+        }
+        case Activity::GuessTune: return startTune(lang, "");
         case Activity::Play:
             if (playing()) break;  // already playing
             {
@@ -1333,6 +1383,8 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     switch (game_) {
         case Game::None:
         case Game::Joke: return std::nullopt;
+        case Game::Song: return songTurn(utterance, u, lang);
+        case Game::Tune: return tuneTurn(utterance, u, lang, well);
 
         case Game::Choosing:
             if (wantsMore(utterance, u)) {
@@ -1445,6 +1497,7 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
 
 std::optional<CompanionReply> Companion::noAnswer(Lang lang) {
     if (game_ == Game::None || game_ == Game::Joke) return std::nullopt;
+    if (game_ == Game::Song) return songNoAnswer(lang);
     if (++silences_ >= 2) {
         game_ = Game::None;
         silences_ = 0;

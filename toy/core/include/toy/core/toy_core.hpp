@@ -163,6 +163,7 @@ private:
     Mood mood_ = Mood::Neutral;
     uint64_t moodUntilMs_ = 0;
     uint64_t answerDeadlineMs_ = 0;
+    uint32_t answerWaitMs_ = 0;  // for the reply being said (BrainReply::answerTimeoutMs)
     uint64_t thinkingSinceMs_ = 0;
     size_t playPos_ = 0;
     uint32_t sampleRate_ = 16000;

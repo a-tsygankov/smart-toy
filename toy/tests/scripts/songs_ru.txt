@@ -1,0 +1,20 @@
+# Songs after the introduction (docs/research/singing-games.md): finish the
+# line, a lullaby, guess the toy's tune and a birthday song, headless.
+idle+600   child Привет! Меня зовут Маша
+idle+500   child да
+idle+700   child я назову тебя Пушок
+idle+500   child ага
+idle+800   child мне четыре года
+idle+600   child синий
+idle+900   child котики
+idle+900   child спой песенку про зайку
+idle+900   child сидит
+idle+900   child шевелит
+idle+900   child шевелит
+idle+900   child нет
+idle+900   child спой колыбельную
+idle+900   child угадай мелодию
+idle+900   child не знаю
+idle+900   child нет
+idle+900   child спой маме с днём рождения
+idle+900   child хватит

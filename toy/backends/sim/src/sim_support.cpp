@@ -96,6 +96,9 @@ void printUsage(const char* prog) {
         "  --tts-dir DIR            where get-tts put the neural voices (default .toy-sim/tts)\n"
         "  --say TEXT               speak TEXT with the chosen voice (--lang), save it to\n"
         "                           --speaker-wav if given, print the timing and exit\n"
+        "  --sing N|list            sing song N of --lang's songs with the chosen voice (the\n"
+        "                           name in a birthday song is Маша / Sasha), save it to\n"
+        "                           --speaker-wav if given, print the timing and exit\n"
         "  --forget                 forget the child's profile before starting\n"
         "  --show-memory            print what the toy remembers about the child and the\n"
         "                           grown-up's marks (from --storage) and exit; F3 and F6\n"
@@ -322,6 +325,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.faceGallery = v;
         } else if (a == "--say") {
             o.say = v;
+        } else if (a == "--sing") {
+            o.sing = v;
         } else if (a == "--pitch") {
             char* end = nullptr;
             const long p = std::strtol(v.c_str(), &end, 10);
@@ -332,7 +337,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             return fail("unknown option " + a);
         }
     }
-    if (o.headless && o.voice == "auto" && o.say.empty()) o.voice = "babble";
+    if (o.headless && o.voice == "auto" && o.say.empty() && o.sing.empty()) o.voice = "babble";
     if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;

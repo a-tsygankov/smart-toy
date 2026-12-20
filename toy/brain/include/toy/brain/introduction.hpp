@@ -14,6 +14,7 @@
 #include "toy/brain/age.hpp"
 #include "toy/brain/companion.hpp"
 #include "toy/brain/feedback.hpp"
+#include "toy/brain/music.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
@@ -41,6 +42,10 @@ struct Reply {
     // Where the words came from (feedback.hpp SaidLine::source): a built-in
     // item id, "llm:<provider/model>" or "script".
     std::string source = "script";
+    // Sung or hummed (music.hpp); empty: say `say`.
+    Performance perform;
+    // How long the toy waits for an answer (0: its default).
+    uint32_t answerWaitMs = 0;
 };
 
 enum class Step : uint8_t {

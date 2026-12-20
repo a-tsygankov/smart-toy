@@ -1,0 +1,425 @@
+// Tests of the singing games (docs/research/singing-games.md): the song
+// notation, syllables and slots, the singing voice (pitch and timing), the
+// catalogue, song requests, and the games through the companion.
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "toy/brain/introduction.hpp"
+#include "toy/brain/music.hpp"
+#include "toy/brain/songs.hpp"
+#include "toy/brain/speech.hpp"
+
+using namespace toy;
+using brain::Lang;
+
+namespace {
+
+int failures = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                                    \
+    do {                                                                                  \
+        const auto& va = (a);                                                             \
+        const auto& vb = (b);                                                             \
+        if (!(va == vb)) {                                                                \
+            std::fprintf(stderr, "  FAIL %s:%d: %s == %s\n", __FILE__, __LINE__, #a, #b); \
+            ++failures;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+constexpr uint32_t kRate = 16000;
+constexpr double kPi = 3.14159265358979323846;
+
+// The pitch of a stretch of audio by autocorrelation, in Hz.
+double pitchOf(const std::vector<float>& x, size_t from, size_t len) {
+    // Normalised autocorrelation; the shortest lag close to the best one
+    // (a period's multiples correlate as well).
+    const int minLag = kRate / 800, maxLag = kRate / 80;
+    std::vector<double> r(maxLag + 1, 0.0);
+    double best = 0.0;
+    for (int lag = minLag; lag <= maxLag; ++lag) {
+        double c = 0.0, e0 = 0.0, e1 = 0.0;
+        for (size_t i = 0; i < len; ++i) {
+            c += x[from + i] * x[from + i + static_cast<size_t>(lag)];
+            e0 += x[from + i] * x[from + i];
+            e1 += x[from + i + static_cast<size_t>(lag)] * x[from + i + static_cast<size_t>(lag)];
+        }
+        r[lag] = c / std::sqrt(e0 * e1 + 1e-12);
+        best = std::max(best, r[lag]);
+    }
+    for (int lag = minLag + 1; lag < maxLag; ++lag)
+        if (r[lag] >= 0.9 * best && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) return static_cast<double>(kRate) / lag;
+    return 0.0;
+}
+
+// A fake spoken syllable: a hiss, then a voiced vowel at `hz` with a gently
+// falling pitch, like speech.
+std::vector<int16_t> fakeSyllable(double hz, double seconds) {
+    std::vector<int16_t> out;
+    uint32_t noise = 12345;
+    for (size_t i = 0; i < kRate / 20; ++i) {  // 50 ms of "s"
+        noise = noise * 1103515245u + 12345u;
+        out.push_back(static_cast<int16_t>(static_cast<int>((noise >> 16) & 0x7FF) - 1024));
+    }
+    double phase = 0.0;
+    const size_t n = static_cast<size_t>(seconds * kRate);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / n;
+        phase += 2 * kPi * hz * (1.0 - 0.08 * t) / kRate;
+        const double env = std::sin(kPi * std::min(1.0, t * 1.1));
+        const double v = 0.6 * std::sin(phase) + 0.3 * std::sin(2 * phase) + 0.15 * std::sin(3 * phase);
+        out.push_back(static_cast<int16_t>(9000.0 * env * v));
+    }
+    return out;
+}
+
+void testNotation() {
+    CHECK_EQ(brain::parsePitch("C4"), 60);
+    CHECK_EQ(brain::parsePitch("A4"), 69);
+    CHECK_EQ(brain::parsePitch("Bb3"), 58);
+    CHECK_EQ(brain::parsePitch("F#4"), 66);
+    CHECK_EQ(brain::parsePitch("H4"), -1);
+    CHECK(std::fabs(brain::midiHz(69) - 440.0) < 1e-9);
+
+    const auto n = brain::parseNotes("Twin-:C4:1 kle=kul:C4:1 _:R:0.5 *star:G4:2 С_днём:G4:0.75 {name}:B4:1 bad");
+    CHECK_EQ(n.size(), size_t(6));
+    if (n.size() == 6) {
+        CHECK(!n[0].wordEnd && n[1].wordEnd);
+        CHECK_EQ(n[1].syl, std::string("kle"));
+        CHECK_EQ(n[1].say, std::string("kul"));
+        CHECK_EQ(n[2].midi, -1);
+        CHECK(n[3].gap && n[3].midi == 67 && n[3].beats == 2.0f);
+        CHECK_EQ(n[4].syl, std::string("С днём"));
+        CHECK(n[5].slot && n[5].syl.empty());
+    }
+    const auto line = brain::parseNotes("Twin-:C4:1 kle:C4:1 lit-:A4:1 tle:A4:1 *star:G4:2");
+    CHECK_EQ(brain::lyrics(line), std::string("Twinkle little star"));
+    CHECK_EQ(brain::lyrics(line, true), std::string("Twinkle little ..."));
+    // "-" after the spoken form also joins the word.
+    const auto row = brain::parseNotes("Mer-:C5:0.5 ri-=ree:C5:0.5 ly=lee:C5:0.5");
+    CHECK_EQ(brain::lyrics(row), std::string("Merrily"));
+}
+
+void testSyllablesAndSlots() {
+    using V = std::vector<std::string>;
+    CHECK(brain::splitSyllables("Маша") == V({"Ма", "ша"}));
+    CHECK(brain::splitSyllables("Андрей") == V({"Ан", "дрей"}));
+    CHECK(brain::splitSyllables("Катя") == V({"Ка", "тя"}));
+    CHECK(brain::splitSyllables("Ольга") == V({"Оль", "га"}));
+    CHECK(brain::splitSyllables("Лев") == V({"Лев"}));
+    CHECK(brain::splitSyllables("Sasha") == V({"Sa", "sha"}));
+    CHECK(brain::splitSyllables("Mike") == V({"Mike"}));
+
+    const auto slot = brain::parseNotes("dear:C5:1 {name}:B4:1 {name}:A4:2");
+    // Two syllables on two notes.
+    auto two = brain::fillSlot(slot, "Маша");
+    CHECK_EQ(two.size(), size_t(3));
+    if (two.size() == 3) {
+        CHECK_EQ(two[1].syl, std::string("Ма"));
+        CHECK(!two[1].wordEnd && two[2].wordEnd && !two[2].slot);
+        CHECK_EQ(two[2].midi, 69);
+    }
+    // One syllable holds both notes.
+    auto one = brain::fillSlot(slot, "Лев");
+    CHECK_EQ(one.size(), size_t(2));
+    if (one.size() == 2) CHECK(one[1].beats == 3.0f);
+    // Three syllables share the last note.
+    auto three = brain::fillSlot(slot, "Наташа");
+    CHECK_EQ(three.size(), size_t(4));
+    if (three.size() == 4) {
+        CHECK(three[2].beats == 1.0f && three[3].beats == 1.0f);
+        CHECK_EQ(brain::lyrics(three), std::string("dear Наташа"));
+    }
+}
+
+void testSingingVoice() {
+    // A syllable spoken around 180 Hz, sung at E4 (330 Hz) for half a second.
+    const auto spoken = fakeSyllable(180.0, 0.25);
+    size_t onset = 0;
+    const auto sung = brain::singSyllable(spoken, kRate, 329.63, 0.5, onset, false);
+    CHECK(onset > kRate / 50);  // the hiss comes before the beat
+    CHECK(sung.size() >= kRate / 2);
+    if (sung.size() > onset + kRate / 2) {
+        const double f = pitchOf(sung, onset + kRate / 10, 800);
+        CHECK(std::fabs(f - 329.63) < 329.63 * 0.03);
+        const double g = pitchOf(sung, onset + kRate * 4 / 10, 800);
+        CHECK(std::fabs(g - 329.63) < 329.63 * 0.03);  // steady to the end: stretched, not looped short
+    }
+    // Lower than spoken works too.
+    const auto low = brain::singSyllable(spoken, kRate, 130.81, 0.4, onset, false);
+    if (low.size() > onset + kRate / 4) CHECK(std::fabs(pitchOf(low, onset + kRate / 10, 800) - 130.81) < 130.81 * 0.04);
+
+    // The tone alone (humming) plays each note at its pitch.
+    const auto tune = brain::parseNotes("a:C4:1 b:G4:1");
+    const auto hum = brain::toneMelody(tune, 60.0f, 0, kRate, 0.3f);
+    CHECK(hum.size() >= 2 * kRate);
+    if (hum.size() >= 2 * kRate) {
+        CHECK(std::fabs(pitchOf(hum, kRate / 4, 800) - 261.63) < 8.0);
+        CHECK(std::fabs(pitchOf(hum, kRate + kRate / 4, 800) - 392.0) < 12.0);
+    }
+}
+
+void testCutSyllables() {
+    // Four syllables with short dips between them, as a voice says a phrase.
+    std::vector<int16_t> pcm;
+    for (int k = 0; k < 4; ++k) {
+        const auto s = fakeSyllable(200.0 + 10 * k, 0.18);
+        pcm.insert(pcm.end(), s.begin(), s.end());
+        pcm.insert(pcm.end(), kRate / 40, 0);
+    }
+    CHECK_EQ(brain::cutSyllables(pcm, kRate, 4).size(), size_t(4));
+    CHECK(brain::cutSyllables(pcm, kRate, 9).empty());
+
+    const auto ph = brain::phrases(brain::songLine(brain::songs(Lang::En)[0], 0));
+    CHECK_EQ(ph.size(), size_t(1));
+    if (!ph.empty()) CHECK_EQ(ph[0].size(), size_t(7));
+}
+
+void testPerformer() {
+    brain::BabbleVoice voice;
+    brain::Performer p(voice);
+    const auto& s = brain::songs(Lang::Ru)[0];
+    const auto line = brain::songLine(s, 0);
+    double beats = 0;
+    for (const auto& n : line) beats += n.beats;
+    p.start({brain::speakPart("Споём!"), brain::singPart(line, s.bpm), brain::humPart(line, s.bpm)}, Lang::Ru, kRate);
+    std::vector<int16_t> pcm;
+    int polls = 0;
+    while (!p.poll(pcm) && ++polls < 1000) {
+    }
+    CHECK(polls < 1000);
+    const double secs = pcm.size() / static_cast<double>(kRate);
+    const double sungSecs = beats * 60.0 / s.bpm;
+    CHECK(secs > 2 * sungSecs && secs < 2 * sungSecs + 4.0);  // speech + sung line + hummed line
+    int peak = 0;
+    for (int16_t v : pcm) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    CHECK(peak > 3000);
+    // Again: syllables come from the store, the result is the same length.
+    std::vector<int16_t> again;
+    p.start({brain::speakPart("Споём!"), brain::singPart(line, s.bpm), brain::humPart(line, s.bpm)}, Lang::Ru, kRate);
+    while (!p.poll(again)) {
+    }
+    CHECK_EQ(again.size(), pcm.size());
+}
+
+void testCatalogue() {
+    for (Lang lang : {Lang::Ru, Lang::En}) {
+        const auto& list = brain::songs(lang);
+        CHECK(list.size() >= 7);
+        uint8_t uses = 0;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const auto& s = list[i];
+            uses |= s.uses;
+            CHECK(s.licence && *s.licence);
+            bool gap = false, slot = false;
+            for (size_t l = 0; l < s.lines.size(); ++l) {
+                const auto notes = brain::songLine(s, l);
+                // Every token parsed.
+                size_t tokens = 0;
+                for (const char* c = s.lines[l]; *c; ++c)
+                    if (*c == ':') ++tokens;
+                CHECK_EQ(notes.size() * 2, tokens);
+                for (const auto& n : notes) {
+                    gap = gap || n.gap;
+                    slot = slot || n.slot;
+                    // In a child's range, give or take, after transposing.
+                    if (n.midi >= 0) CHECK(n.midi + s.transpose >= 55 && n.midi + s.transpose <= 76);
+                }
+            }
+            if (s.uses & brain::kSongGaps) CHECK(gap);
+            if (s.uses & (brain::kSongBirthday | brain::kSongName)) CHECK(slot);
+            // Its own name finds it.
+            if (s.uses & brain::kSongGuess) {
+                CHECK_EQ(brain::songNamed(s.title, lang), static_cast<int>(i));
+                if (brain::songNamed(s.title, lang) != static_cast<int>(i)) std::fprintf(stderr, "    %s\n", s.title);
+            }
+        }
+        CHECK(uses & brain::kSongGaps);
+        CHECK(uses & brain::kSongEcho);
+        CHECK(uses & brain::kSongLullaby);
+        CHECK(uses & brain::kSongBirthday);
+        CHECK(uses & brain::kSongName);
+    }
+}
+
+void testRequests() {
+    using brain::SongAsk;
+    auto ask = [](const char* s, Lang l = Lang::Ru) { return brain::songRequest(s, l).ask; };
+    CHECK(ask("давай споём") == SongAsk::Any);
+    CHECK(ask("спой песенку") == SongAsk::Any);
+    CHECK(ask("спой колыбельную") == SongAsk::Lullaby);
+    CHECK(ask("спой мне перед сном") == SongAsk::Lullaby);
+    CHECK(ask("угадай мелодию") == SongAsk::GuessTune);
+    CHECK(ask("давай угадывать песни") == SongAsk::GuessTune);
+    CHECK(ask("спой про звёздочку") == SongAsk::Title);
+    CHECK(ask("спой песенку про меня") == SongAsk::NameSong);
+    CHECK(ask("давай в эхо") == SongAsk::Echo);
+    CHECK(ask("расскажи шутку") == SongAsk::None);
+    CHECK(ask("сколько тебе лет") == SongAsk::None);
+    CHECK(ask("let's sing", Lang::En) == SongAsk::Any);
+    CHECK(ask("sing me a lullaby", Lang::En) == SongAsk::Lullaby);
+    CHECK(ask("can you sing twinkle twinkle", Lang::En) == SongAsk::Title);
+    CHECK(ask("let's play guess the song", Lang::En) == SongAsk::GuessTune);
+    CHECK(ask("sing a song with my name", Lang::En) == SongAsk::NameSong);
+    const auto b = brain::songRequest("спой маме с днём рождения", Lang::Ru);
+    CHECK(b.ask == SongAsk::Birthday);
+    CHECK_EQ(b.forWhom, std::string("мама"));
+    CHECK_EQ(b.forWhomTo, std::string("маме"));
+    CHECK(brain::songRequest("sing happy birthday to dad", Lang::En).forWhom == "Dad");
+    // Activities from the rules.
+    CHECK(brain::activityRequest("давай споём") == brain::Activity::Sing);
+    CHECK(brain::activityRequest("угадай мелодию") == brain::Activity::GuessTune);
+    CHECK(brain::activityRequest("песенку", true) == brain::Activity::Sing);
+    brain::Activity a;
+    CHECK(brain::parseActivity("guess_tune", a) && a == brain::Activity::GuessTune);
+    CHECK(brain::parseActivity("sing", a) && a == brain::Activity::Sing);
+
+    const auto line = brain::songLine(brain::songs(Lang::Ru)[0], 0);  // ... звезда
+    CHECK(brain::sangGap("звезда", line));
+    CHECK(brain::sangGap("звездааа", line));
+    CHECK(!brain::sangGap("луна", line));
+    CHECK(!brain::sangGap("", line));
+}
+
+// The introduction, in Russian, for a four-year-old called Маша.
+void introduce(brain::IntroductionScenario& s) {
+    s.start();
+    for (const char* a : {"Меня зовут Маша", "да", "я назову тебя Пушок", "да", "мне четыре года", "синий", "котики"})
+        s.answer(a);
+}
+
+void testSongGames() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    introduce(s);
+    CHECK(s.step() == brain::Step::Done);
+
+    // Finish the line: the toy sings up to the gap and waits a little.
+    brain::Reply r = s.answer("спой песенку про зайку");
+    CHECK(!r.perform.empty());
+    CHECK(r.expectAnswer);
+    CHECK(r.answerWaitMs >= 5000 && r.answerWaitMs <= 7000);
+    CHECK(contains(r.say, "Зайка серенький"));
+    CHECK(contains(r.source, "song.ru."));
+    CHECK_EQ(s.companion().state().kind, std::string("song"));
+    CHECK(contains(s.companion().state().answer, "сидит"));
+    // The child sings the word: "Да!" and the next line.
+    r = s.answer("сидит");
+    CHECK(contains(r.say, "Да!"));
+    CHECK(contains(r.say, "И ушами"));
+    // Something else: the toy sings the word itself, nobody is corrected.
+    r = s.answer("ля-ля");
+    CHECK(contains(r.say, "шевелит"));
+    CHECK(!contains(r.say, "Нет") && !contains(r.say, "неправ"));
+    // Silence: the toy sings it too and ends the song.
+    r = s.noAnswer();
+    CHECK(contains(r.say, "шевелит"));
+    CHECK(contains(r.say, "Споём ещё?"));
+    CHECK(r.scene.kind == brain::SceneKind::Celebrate);
+    r = s.answer("нет");
+    CHECK(!r.expectAnswer || !s.companion().playing());
+
+    // A lullaby: whole song, softly, nothing asked after it.
+    r = s.answer("спой колыбельную");
+    CHECK(!r.expectAnswer);
+    CHECK(contains(r.say, "Сладких снов"));
+    CHECK(r.perform.size() == 3);
+    if (r.perform.size() == 3) CHECK(r.perform[1].gain < 1.0f);
+    CHECK(brain::guessMood(r, nullptr) == brain::Mood::Sleepy);
+
+    // Birthday song with the child's name, and for mum.
+    r = s.answer("спой с днём рождения");
+    CHECK(contains(r.say, "С днём рожденья Маша"));
+    r = s.answer("нет");
+    r = s.answer("спой маме с днём рождения");
+    CHECK(contains(r.say, "Споём песенку маме!"));
+    CHECK(contains(r.say, "рожденья мама"));
+    s.answer("нет");
+
+    // Guess the toy's tune: a hum, a hint after a wrong guess, then the answer.
+    r = s.answer("угадай мелодию");
+    CHECK(r.expectAnswer);
+    bool hum = false;
+    for (const auto& p : r.perform) hum = hum || p.kind == brain::SongPart::Kind::Hum;
+    CHECK(hum);
+    CHECK_EQ(s.companion().state().kind, std::string("tune"));
+    const std::string title = s.companion().state().answer;
+    r = s.answer("это про трактор");
+    CHECK(contains(r.say, "подсказка"));
+    CHECK(r.expectAnswer);
+    r = s.answer(title);
+    CHECK(contains(r.say, "Да! Это"));
+    CHECK(r.scene.kind == brain::SceneKind::Celebrate);
+    s.answer("нет");
+
+    // Echo song: three silences and the toy finishes alone, kindly.
+    r = s.answer("давай в эхо");
+    CHECK(r.expectAnswer);
+    CHECK(contains(r.say, "повторяй"));
+    s.noAnswer();
+    s.noAnswer();
+    r = s.noAnswer();
+    CHECK(!r.expectAnswer);
+    CHECK(contains(r.say, "лапку"));
+    CHECK(!s.companion().playing());
+
+    // "Хватит" stops a song at once.
+    s.answer("давай споём");
+    CHECK(s.companion().playing());
+    r = s.answer("хватит");
+    CHECK(!s.companion().playing());
+    CHECK(r.perform.empty());
+}
+
+void testSongGamesEnglish() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::En);
+    s.start();
+    for (const char* a : {"My name is Sasha", "yes", "I'll call you Bobo", "yes", "I'm six", "green", "dogs"}) s.answer(a);
+    CHECK(s.step() == brain::Step::Done);
+    brain::Reply r = s.answer("sing twinkle twinkle");
+    CHECK(contains(r.say, "Twinkle twinkle little"));
+    CHECK(r.expectAnswer);
+    r = s.answer("star");
+    CHECK(contains(r.say, "Yes!"));
+    CHECK(contains(r.say, "How I wonder what you"));
+    r = s.answer("sing a song with my name");
+    CHECK(contains(r.say, "Where is Sasha"));
+    CHECK(contains(r.source, "song.en."));
+}
+
+}  // namespace
+
+int main() {
+    struct {
+        const char* name;
+        void (*fn)();
+    } tests[] = {
+        {"song notation", testNotation},
+        {"syllables and name slots", testSyllablesAndSlots},
+        {"singing voice", testSingingVoice},
+        {"cutting a phrase into syllables", testCutSyllables},
+        {"performer", testPerformer},
+        {"catalogue", testCatalogue},
+        {"song requests", testRequests},
+        {"song games ru", testSongGames},
+        {"song games en", testSongGamesEnglish},
+    };
+    for (const auto& t : tests) {
+        const int before = failures;
+        t.fn();
+        std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", t.name);
+    }
+    return failures == 0 ? 0 : 1;
+}

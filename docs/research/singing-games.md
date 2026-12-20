@@ -93,6 +93,12 @@ Phases 0 and 0.5 need no new external model. All of phases 0 to 1 can be tried b
 
 Signals of enjoyment the brain may keep as counts, never as audio: songs asked for again, songs stopped early, which game the child picks when offered a choice, and how often a song is marked by a grown-up. The daily feedback analysis ([feedback analysis](../feedback-reports/)) can report these per band. No per-note accuracy, no recordings, no ranking between children.
 
+## 6a. What is built (December 20, 2026)
+
+Andrey asked to go ahead without supervision, so the recommended defaults below were taken. Built: lullaby, finish the line, echo song, birthday and name songs, and guess the toy's tune, in Russian and English, with sung slots (the child's name, or "маме", "Dad"). Two changes from the plan in §3: the note synth (`toneMelody`) is in the brain, not the core, because the brain already renders every reply (it is plain C++ and can move to the core when the ESP32 plays songs alone); and the toy's voice is cut into syllables from whole spoken lines rather than asked for syllable by syllable, which is about four times quicker with a neural voice. Not built yet: clap detection, freeze the music, silly swap, sing it like a mouse, copy my tune, and a birthday date. How it works is in the [architecture handoff](../handoffs/architecture.md), revision 35.
+
+**Defaults taken:** (1) the recommended first set; (2) clapping: yes in the plan, not built in this step, so squeezes and speech only for now; (3) copy my tune: kept for 6 and up in the plan, not built yet; (4) birthday date: none stored; the birthday song plays when asked.
+
 ## 7. Decisions for the owner
 
 The four open decisions of [sing-along §10](sing-along.md#10-decisions-for-the-owner) still stand (singing voice route, catalogue policy, together mode hardware, family songbook). New ones:

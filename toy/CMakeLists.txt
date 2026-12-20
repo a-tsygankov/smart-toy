@@ -59,6 +59,9 @@ add_library(toy_brain STATIC
   brain/src/word_games.cpp
   brain/src/chain_games.cpp
   brain/src/facts_games.cpp
+  brain/src/companion_songs.cpp
+  brain/src/music.cpp
+  brain/src/songs.cpp
   brain/src/mood.cpp
   brain/src/age.cpp
   brain/src/feedback.cpp)
@@ -277,6 +280,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_brain_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME brain COMMAND toy_brain_tests)
 
+  add_executable(toy_songs_tests tests/songs_tests.cpp)
+  target_link_libraries(toy_songs_tests PRIVATE toy_brain)
+  target_compile_options(toy_songs_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME songs COMMAND toy_songs_tests)
+
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
@@ -381,6 +389,12 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
   set_tests_properties(sim_games_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Слушай загадку.*toy +Это .*Сыграем ещё.*toy +[^\n]*Рассказать ещё.*toy +Я называю слово.*Это едят\\?"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Singing games (docs/research/singing-games.md).
+  add_test(NAME sim_songs_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_ru.txt)
+  set_tests_properties(sim_songs_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +Споём «Зайка серенький».*toy +Да! И ушами.*toy +Спою тебе колыбельную.*Сладких снов.*toy +Слушай мелодию!.*toy +Споём песенку маме!"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru
