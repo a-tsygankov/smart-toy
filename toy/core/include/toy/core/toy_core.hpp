@@ -13,6 +13,7 @@
 
 #include "toy/core/brain_link.hpp"
 #include "toy/core/eyes_renderer.hpp"
+#include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/scene_renderer.hpp"
 #include "toy/hal/hal.hpp"
@@ -37,6 +38,7 @@ struct CoreConfig {
     uint32_t thinkingTimeoutMs = 20000;  // give up waiting for a reply
     FaceStyle face = FaceStyle::Plush;   // which face art to draw
     uint32_t moodLingerMs = 3500;        // the reply's mood stays this long after it is said
+    int eyeRenderScale = 1;              // goggle eye: 2 draws a quarter of the pixels (466x466 on an ESP32-S3)
 };
 
 struct CoreStatus {
@@ -54,6 +56,7 @@ struct CoreStatus {
     Mood mood = Mood::Neutral;     // the last reply's mood
     float moodLevel = 0.0f;        // how strongly the face shows it now (0..1)
     FaceStyle face = FaceStyle::Plush;
+    FacePanel panel = FacePanel::Face;  // what the goggle eye shows instead of itself
     bool awaitingAnswer = false;   // the toy asked something and waits for a squeeze
     uint32_t replies = 0;          // replies received from the brain
     std::string caption;           // what the toy said last
@@ -76,6 +79,17 @@ public:
     void setFaceStyle(FaceStyle s) { cfg_.face = s; status_.face = s; }
     // Show a mood for a while without a reply (the simulator's F7 preview).
     void showMood(Mood m, uint32_t forMs);
+    // Panels (the goggle eye; other faces ignore them). Info shows the toy's
+    // status (battery, temperature, mode, turns, uptime, mic) plus the lines
+    // set with setInfoLines; Text shows the text from showText, or what the
+    // toy said last. forMs 0: until changed. A squeeze or a rest returns to the eye.
+    void showPanel(FacePanel p, uint32_t forMs = 0);
+    void showText(const std::string& utf8, uint32_t forMs = 0);
+    // An information page from elsewhere (the laptop's sysinfo message): shown
+    // in the Info panel instead of the toy's own status.
+    void showPage(const std::string& title, std::vector<std::string> lines, uint32_t forMs = 0);
+    // Extra status lines from the board or the backend (Wi-Fi, the link to the brain).
+    void setInfoLines(std::vector<std::string> lines) { infoLines_ = std::move(lines); }
     // Last frame drawn, width*height RGB565 (for tests and screenshots).
     const std::vector<uint16_t>& frame() const { return frame_; }
 
@@ -93,6 +107,7 @@ private:
     void pumpSpeaker(uint64_t now);
     void updateEar(uint64_t now);
     void drawEyes(uint64_t now);
+    void fillInfo(EyePose& pose, uint64_t now);
     void wake(uint64_t now);
     void setMotor(float degrees);
     uint32_t msToSamples(uint32_t ms) const;
@@ -104,6 +119,15 @@ private:
     FaceRenderer& face();
     EyesRenderer classic_;
     PlushFaceRenderer plush_;
+    GoggleEyeRenderer eye_;
+    FacePanel panel_ = FacePanel::Face;
+    uint64_t panelUntilMs_ = 0;  // 0: no end
+    std::string panelText_;
+    std::vector<std::string> infoLines_;
+    bool pageSet_ = false;  // Info shows pageTitle_/pageLines_, not the status
+    std::string pageTitle_;
+    std::vector<std::string> pageLines_;
+    float hearLevel_ = 0.0f;
     SceneRenderer sceneRenderer_;
     std::vector<uint16_t> frame_;
     std::vector<int16_t> capture_;

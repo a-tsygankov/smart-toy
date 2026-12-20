@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace toy::core {
@@ -27,11 +28,32 @@ constexpr uint32_t kMutedFlashMs = 1200;
 
 ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain) : b_(board), cfg_(config), brain_(brain) {
     status_.face = cfg_.face;
+    eye_.setScale(cfg_.eyeRenderScale);
 }
 
 FaceRenderer& ToyCore::face() {
     if (cfg_.face == FaceStyle::Classic) return classic_;
+    if (cfg_.face == FaceStyle::Eye) return eye_;
     return plush_;
+}
+
+void ToyCore::showPanel(FacePanel p, uint32_t forMs) {
+    if (p == FacePanel::Info) pageSet_ = false;
+    panel_ = p;
+    panelUntilMs_ = (p == FacePanel::Face || forMs == 0) ? 0 : b_.clock.nowMs() + forMs;
+    status_.panel = p;
+}
+
+void ToyCore::showPage(const std::string& title, std::vector<std::string> lines, uint32_t forMs) {
+    showPanel(FacePanel::Info, forMs);
+    pageSet_ = true;
+    pageTitle_ = title;
+    pageLines_ = std::move(lines);
+}
+
+void ToyCore::showText(const std::string& utf8, uint32_t forMs) {
+    panelText_ = utf8;
+    showPanel(FacePanel::Text, forMs);
 }
 
 void ToyCore::showMood(Mood m, uint32_t forMs) {
@@ -148,6 +170,8 @@ void ToyCore::startListening(uint64_t now) {
         return;
     }
     status_.mode = Mode::Listening;
+    hearLevel_ = 0.0f;
+    showPanel(FacePanel::Face);  // the child wants the eye, not a panel
     (void)now;
 }
 
@@ -162,6 +186,10 @@ bool ToyCore::collectMic() {
         const size_t want = std::min(sizeof(chunk) / sizeof(chunk[0]), limit - capture_.size());
         const size_t got = b_.mic.read(chunk, want);
         if (got == 0) break;
+        int peak = 0;
+        for (size_t i = 0; i < got; ++i) peak = std::max(peak, std::abs(static_cast<int>(chunk[i])));
+        const float lvl = std::min(1.0f, peak / 9000.0f);
+        hearLevel_ = lvl > hearLevel_ ? lvl : hearLevel_ * 0.8f + lvl * 0.2f;
         capture_.insert(capture_.end(), chunk, chunk + got);
     }
     status_.capturedSamples = static_cast<uint32_t>(capture_.size());
@@ -398,13 +426,43 @@ void ToyCore::drawEyes(uint64_t now) {
     const float hiss = status_.mode == Mode::Speaking ? speechHiss_ : 0.0f;
     mouthTeeth_ += (hiss - mouthTeeth_) * 0.5f;
     pose.mouthTeeth = mouthTeeth_;
+    pose.hearLevel = status_.mode == Mode::Listening ? hearLevel_ : 0.0f;
+    // Panels (goggle eye): status or text instead of the eye, until they time out.
+    if (panelUntilMs_ && now >= panelUntilMs_) showPanel(FacePanel::Face);
+    if (!resting && panel_ != FacePanel::Face) {
+        pose.panel = panel_;
+        if (panel_ == FacePanel::Info) fillInfo(pose, now);
+        else pose.panelLines = {panelText_.empty() ? status_.caption : panelText_};
+    }
     status_.expression = pose.expression;
     face().draw(frame_, info, pose);
-    if (!resting)
+    if (!resting && !(cfg_.face == FaceStyle::Eye && eye_.panelAmount() > 0.0f))
         sceneRenderer_.draw(frame_, info, scene, status_.awaitingAnswer && status_.mode == Mode::Idle,
                             hasAccent_ ? accent_ : rgb565(90, 200, 210), now);
     b_.eyes.present(frame_.data(), frame_.size());
     ++status_.framesDrawn;
+}
+
+void ToyCore::fillInfo(EyePose& pose, uint64_t now) {
+    if (pageSet_) {
+        pose.panelTitle = pageTitle_;
+        pose.panelLines = pageLines_;
+        return;
+    }
+    const hal::PowerStatus p = b_.power.status();
+    pose.panelTitle = "status";
+    auto& l = pose.panelLines;
+    l.clear();
+    l.push_back("battery " + std::to_string(p.batteryPercent) + "%" + (p.charging ? " +" : ""));
+    l.push_back(std::to_string(static_cast<int>(std::lround(p.temperatureC))) + "\u00B0C  " + toString(status_.mode));
+    const uint64_t s = now / 1000;
+    char up[32];
+    std::snprintf(up, sizeof up, "up %llu:%02llu  turns %u", static_cast<unsigned long long>(s / 60),
+                  static_cast<unsigned long long>(s % 60), static_cast<unsigned>(status_.turns));
+    l.push_back(up);
+    if (status_.muted) l.push_back("mic off");
+    for (const auto& extra : infoLines_) l.push_back(extra);
+    pose.panelGauge = p.batteryPercent / 100.0f;
 }
 
 }  // namespace toy::core

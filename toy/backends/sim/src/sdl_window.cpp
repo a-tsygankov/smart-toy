@@ -418,9 +418,25 @@ void Window::handle(const SDL_Event& e) {
                 case SDLK_PERIOD: companionAngle_=std::remainder(companionAngle_+.18f,6.2831853f); break;
                 case SDLK_g: {
                     companionId_=-1;
-                    const bool plush = app_.core.status().face == core::FaceStyle::Plush;
-                    app_.core.setFaceStyle(plush ? core::FaceStyle::Classic : core::FaceStyle::Plush);
+                    // plush -> classic -> eye -> plush
+                    const auto f = app_.core.status().face;
+                    app_.core.setFaceStyle(f == core::FaceStyle::Plush     ? core::FaceStyle::Classic
+                                           : f == core::FaceStyle::Classic ? core::FaceStyle::Eye
+                                                                           : core::FaceStyle::Plush);
                     notice_ = std::string("face: ") + core::toString(app_.core.status().face);
+                    noticeUntil_ = sim_.clock.nowMs() + 2500;
+                    break;
+                }
+                case SDLK_i: {
+                    // The goggle eye's panels: eye -> info -> text (what the toy said last) -> eye.
+                    const auto p = app_.core.status().panel;
+                    const auto next = p == core::FacePanel::Face ? core::FacePanel::Info
+                                      : p == core::FacePanel::Info ? core::FacePanel::Text
+                                                                   : core::FacePanel::Face;
+                    if (next == core::FacePanel::Text) app_.core.showText("");
+                    else app_.core.showPanel(next);
+                    notice_ = std::string("panel: ") + core::toString(next) +
+                              (app_.core.status().face == core::FaceStyle::Eye ? "" : " (G to the eye face)");
                     noticeUntil_ = sim_.clock.nowMs() + 2500;
                     break;
                 }
@@ -1033,7 +1049,8 @@ void Window::drawPanel(int x, int y) {
         "1-5 presets  F2 screenshot  F3 memory",
         "V voice  F4 voices  [ ] pitch",
         "X mark line  F6 marks  B age band",
-        "G face plush/classic  F7 next mood",
+        "G face plush/classic/eye  F7 next mood",
+        "I eye panel: info/text",
         "Esc quit",
     };
     for (const char* h : help) {
