@@ -139,7 +139,8 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_tts.cpp
     backends/sim/src/sim_stt.cpp
     backends/sim/src/sim_llm.cpp
-    backends/sim/src/sim_device.cpp)
+    backends/sim/src/sim_device.cpp
+    backends/sim/src/sim_link_sim.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
   # (optional: without it the toy uses the offline script).

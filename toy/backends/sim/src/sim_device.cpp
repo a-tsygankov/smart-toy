@@ -28,6 +28,9 @@ DevicePump::DevicePump(SimBoard& sim, core::ToyCore& core, Log log) : sim_(sim),
 
 bool DevicePump::start(const DevicePumpConfig& cfg, std::string& error) {
     cfg_ = cfg;
+    cfg_.link.sampleRate = kSampleRate;
+    cfg_.link.prebufferMs = kPrebufferMs;
+    linkSim_ = LinkSim(cfg_.link);
     laptopDisplay_ = sim_.eyes.info();
     lastStopCount_ = sim_.speaker.stopCount();
     return server_.start(cfg_.server, error);
@@ -44,7 +47,21 @@ std::string DevicePump::summary() const {
     std::snprintf(buf, sizeof buf, "device: %s %s rtt %s rssi %d up %llu down %llu frames", st.hello.device.c_str(),
                   st.peer.c_str(), st.rttMs < 0 ? "?" : (std::to_string(st.rttMs) + " ms").c_str(), rssi_,
                   static_cast<unsigned long long>(st.framesIn), static_cast<unsigned long long>(st.framesOut));
-    return buf;
+    std::string s = buf;
+    if (simulatedLink()) {
+        const auto& ls = linkSim_.stats();
+        std::snprintf(buf, sizeof buf, "; sim link %u+%u ms, %u replies, %u underruns, %u stalls",
+                      cfg_.link.latencyMs, cfg_.link.jitterMs, ls.streams, ls.underruns, ls.stalls);
+        s += buf;
+    }
+    return s;
+}
+
+size_t DevicePump::playLaptop(int16_t* out, size_t n) {
+    const size_t got = linkSim_.read(steadyMs(), out, n);
+    const std::string report = linkSim_.takeReport();
+    if (!report.empty()) log_("sim link: " + report);
+    return got;
 }
 
 void DevicePump::showSysinfo(const std::string& title, const std::vector<std::string>& lines, uint32_t ms) {
@@ -112,6 +129,8 @@ void DevicePump::onDisconnected(const std::string& why) {
     squeezed_ = false;
     micOn_ = false;
     streaming_ = false;
+    draining_ = false;
+    linkSim_ = LinkSim(cfg_.link);  // the PC speaks directly again
     sim_.speaker.setDevicePending(0);
     if (cfg_.followDisplay) sim_.eyes.setInfo(laptopDisplay_);
 }
@@ -180,7 +199,34 @@ void DevicePump::pumpMic() {
     server_.sendText(Json().str("type", "mic").boolean("on", on).done());
 }
 
-size_t DevicePump::devicePending(uint64_t now) const {
+void DevicePump::sinkStart(uint64_t now) {
+    if (simulatedLink()) linkSim_.start(now);
+    else server_.sendText(Json().str("type", "speaker").str("op", "start").done());
+}
+
+void DevicePump::sinkFrame(uint64_t now, link::AudioFrame& f) {
+    if (simulatedLink()) linkSim_.send(now, f.pcm.data(), f.pcm.size());
+    else server_.sendAudio(f);
+}
+
+void DevicePump::sinkLast(uint64_t now) {
+    if (simulatedLink()) {
+        linkSim_.finish(now);
+        return;
+    }
+    link::AudioFrame last;
+    last.flags = link::kFlagLast;
+    last.seq = seqOut_++;
+    server_.sendAudio(last);
+}
+
+void DevicePump::sinkStop(uint64_t now) {
+    if (simulatedLink()) linkSim_.stop(now);
+    else server_.sendText(Json().str("type", "speaker").str("op", "stop").done());
+}
+
+size_t DevicePump::devicePending(uint64_t now) {
+    if (simulatedLink()) return linkSim_.pending(now);  // the simulation knows exactly
     if (!streaming_ && !draining_) return 0;
     uint64_t played;
     if (reportValid_) {
@@ -198,23 +244,23 @@ size_t DevicePump::devicePending(uint64_t now) const {
 }
 
 void DevicePump::endStream(bool flush) {
+    const uint64_t now = steadyMs();
     if (flush) {
-        if (streaming_ || draining_) server_.sendText(Json().str("type", "speaker").str("op", "stop").done());
+        if (streaming_ || draining_) sinkStop(now);
         streaming_ = draining_ = false;
         return;
     }
     if (!streaming_) return;
-    link::AudioFrame last;
-    last.flags = link::kFlagLast;
-    last.seq = seqOut_++;
-    server_.sendAudio(last);
+    sinkLast(now);
     streaming_ = false;
     draining_ = true;
 }
 
 void DevicePump::pumpSpeaker(uint64_t now) {
-    if (cfg_.laptopSpeaker) return;  // the PC's own output drains the speaker
-    if (sim_.speaker.volume() != lastVolume_) {
+    // --laptop-speaker without the simulation: the PC's own output drains the speaker.
+    if (cfg_.laptopSpeaker && !simulatedLink()) return;
+    // Through the simulation the SimSpeaker has applied the volume already.
+    if (!simulatedLink() && sim_.speaker.volume() != lastVolume_) {
         lastVolume_ = sim_.speaker.volume();
         server_.sendText(Json().str("type", "volume").integer("percent", lastVolume_).done());
     }
@@ -225,7 +271,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
     const auto& st = core_.status();
     if (sim_.speaker.queued() > 0 && !streaming_) {
         // A new stream (also right after the previous one's last frame).
-        server_.sendText(Json().str("type", "speaker").str("op", "start").done());
+        sinkStart(now);
         streaming_ = true;
         draining_ = false;
         streamStartMs_ = now;
@@ -246,9 +292,9 @@ void DevicePump::pumpSpeaker(uint64_t now) {
             f.flags = streamSent_ == 0 ? link::kFlagFirst : 0;
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
-            server_.sendAudio(f);
+            sinkFrame(now, f);
             streamSent_ += n;
-            speakerSent_ += n;
+            if (!simulatedLink()) speakerSent_ += n;  // samples that went to the device
         }
         // The toy stopped writing: close the stream so the device can drain.
         if (sim_.speaker.queued() == 0) {

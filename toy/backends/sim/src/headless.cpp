@@ -190,7 +190,11 @@ int runHeadless(App& app) {
         if (app.device) app.device->tick();
         // The amplifier consumes samples in real time (the device's does, when one is attached).
         if (!app.deviceSpeaker()) {
-            const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
+            const size_t want = app.opt.sampleRate * kStepMs / 1000;
+            // --laptop-speaker: through the simulated link and device speaker buffer.
+            const size_t n = app.deviceActive() && app.device->simulatedLink()
+                                 ? app.device->playLaptop(out.data(), want)
+                                 : app.sim.speaker.drain(out.data(), want);
             app.speakerWav.write(out.data(), n);
         }
 

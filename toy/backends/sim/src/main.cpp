@@ -331,6 +331,11 @@ int main(int argc, char** argv) {
         dc.style = opt.deviceStyle;
         dc.followDisplay = opt.deviceFollowDisplay;
         dc.laptopSpeaker = opt.deviceLaptopSpeaker;
+        dc.simulateLink = opt.linkSim;
+        dc.link.latencyMs = opt.linkLatencyMs;
+        dc.link.jitterMs = opt.linkJitterMs;
+        dc.link.stallsPerMin = opt.linkStallsPerMin;
+        dc.link.seed = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
         dc.sysinfo.push_back(std::string("brain ") + (withBrain ? "intro" : "parrot") + ", hearing " + app.hearing);
         if (withBrain && llm) dc.sysinfo.push_back("LLM on");
         std::string err;

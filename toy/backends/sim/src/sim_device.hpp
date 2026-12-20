@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "sim_board.hpp"
+#include "sim_link_sim.hpp"
 #include "toy/core/toy_core.hpp"
 #include "toy/link/device_server.hpp"
 
@@ -30,6 +31,11 @@ struct DevicePumpConfig {
     bool followDisplay = true;     // resize the simulated panel to the device's
     uint32_t leadMs = 300;         // speaker audio sent ahead of real time
     bool laptopSpeaker = false;    // the voice stays on the PC; the device only listens and shows
+    // With laptopSpeaker: the voice still goes through the device's framing and
+    // pacing, then a simulated Wi-Fi link and speaker buffer, so the PC plays it
+    // with the delay and gaps the board would have (sim_link_sim.hpp).
+    bool simulateLink = true;
+    LinkSimConfig link;
     std::vector<std::string> sysinfo;  // lines shown on the device when it connects
 };
 
@@ -47,6 +53,12 @@ public:
     bool active() const { return server_.connected(); }
     // True when the PC plays the toy's voice even while a device is attached.
     bool laptopSpeaker() const { return cfg_.laptopSpeaker; }
+    // True when the PC plays the voice through the simulated link: the front
+    // end then takes its samples from playLaptop(), not from the SimSpeaker.
+    bool simulatedLink() const { return cfg_.laptopSpeaker && cfg_.simulateLink; }
+    // Up to n samples the simulated device speaker plays now (simulatedLink()).
+    size_t playLaptop(int16_t* out, size_t n);
+    const LinkSimStats& linkStats() const { return linkSim_.stats(); }
     link::LinkStats stats() const { return server_.stats(); }
     std::string url() const { return server_.url(); }
     uint16_t port() const { return server_.port(); }
@@ -68,7 +80,12 @@ private:
     void pumpSpeaker(uint64_t now);
     void pumpFace(uint64_t now);
     void endStream(bool flush);
-    size_t devicePending(uint64_t now) const;
+    size_t devicePending(uint64_t now);
+    // The speaker stream goes to the device, or into the simulated link.
+    void sinkStart(uint64_t now);
+    void sinkFrame(uint64_t now, link::AudioFrame& f);
+    void sinkLast(uint64_t now);
+    void sinkStop(uint64_t now);
 
     SimBoard& sim_;
     core::ToyCore& core_;
@@ -99,6 +116,7 @@ private:
     uint64_t reportQueued_ = 0;    // samples the device said it still holds
     uint64_t reportSentAt_ = 0;    // streamSent_ when the report arrived
     uint8_t lastVolume_ = 255;
+    LinkSim linkSim_;
 
     // Face
     std::string lastEye_, lastScene_, lastCaption_;

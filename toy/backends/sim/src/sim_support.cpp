@@ -68,7 +68,13 @@ void printUsage(const char* prog) {
         "  --no-discovery           no UDP beacon on port 47800 (give the device the address)\n"
         "  --keep-display           do not resize the simulated panel to the device's\n"
         "  --laptop-speaker         play the toy's voice on this PC's sound output (for example\n"
-        "                           a Bluetooth speaker paired with the PC), not on the device\n"
+        "                           a Bluetooth speaker paired with the PC), not on the device;\n"
+        "                           the voice still crosses a simulated Wi-Fi link and the\n"
+        "                           device's speaker buffer, so it is late and gappy as on the board\n"
+        "  --link-latency MS        simulated one-way link delay (default 40)\n"
+        "  --link-jitter MS         extra random delay per audio frame, 0..MS (default 20)\n"
+        "  --link-stalls N          TCP retransmit stalls (120-300 ms) per minute (default 2)\n"
+        "  --no-link-sim            --laptop-speaker plays straight from the toy, no simulated link\n"
         "Brain\n"
         "  --brain intro|parrot     introduction scenario (default) or play turns back\n"
         "  --lang ru|en             language the toy starts in (default ru)\n"
@@ -167,6 +173,15 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         } else if (a == "--laptop-speaker") {
             o.device = true;
             o.deviceLaptopSpeaker = true;
+        } else if (a == "--no-link-sim") {
+            o.linkSim = false;
+        } else if (a == "--link-latency" || a == "--link-jitter" || a == "--link-stalls") {
+            if (!next(v)) return fail(a + " needs a value");
+            const long n = std::atol(v.c_str());
+            if (n < 0 || n > 2000) return fail(a + " must be 0..2000");
+            if (a == "--link-latency") o.linkLatencyMs = static_cast<uint32_t>(n);
+            else if (a == "--link-jitter") o.linkJitterMs = static_cast<uint32_t>(n);
+            else o.linkStallsPerMin = static_cast<uint32_t>(n);
         } else if (a == "--device-port" || a == "--device-token" || a == "--device-name" || a == "--device-style") {
             if (!next(v)) return fail(a + " needs a value");
             o.device = true;
