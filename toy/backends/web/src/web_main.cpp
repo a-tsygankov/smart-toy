@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "sim_board.hpp"
+#include "../../shared/companion3d.hpp"
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
@@ -516,6 +517,24 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
     std::memcpy(p, s.c_str(), s.size() + 1);
     return p;
 }
+
+// Shared simulator-only character mesh, consumed synchronously by Canvas.
+static companion3d::Mesh companionMesh;
+EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview) {
+    companion3d::State s;
+    s.character=character; s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
+    if(gToy) {
+        const auto& c=gToy->core.status();
+        s.mouth=c.mouthOpen; s.mood=c.moodLevel;
+        s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
+        s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
+    }
+    if(preview>0) { s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview==5?1.f:0.f; }
+    companionMesh.build(s);
+    static_assert(sizeof(companion3d::Triangle)==10*sizeof(float),"triangle layout");
+    return reinterpret_cast<const float*>(companionMesh.faces.data());
+}
+EMSCRIPTEN_KEEPALIVE int toy_companion_count() { return static_cast<int>(companionMesh.faces.size()); }
 
 EMSCRIPTEN_KEEPALIVE char* toy_mark_line(unsigned id, const char* reason, const char* note, const char* better) {
     return dupString(markLine(id, reason, note, better));
