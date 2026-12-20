@@ -294,6 +294,16 @@ void testProfileRoundTrip() {
     CHECK_EQ(q.colourId, p.colourId);
     CHECK_EQ(q.animal, p.animal);
     CHECK(q.introduced);
+
+    // Parent app settings: a birthday and topics to avoid.
+    p.birthday = "2021-05-17";
+    p.avoidTopics = {"смерть", "dinosaurs\nat night"};
+    const brain::ChildProfile r = brain::ChildProfile::parse(p.serialize());
+    CHECK_EQ(r.birthday, std::string("2021-05-17"));
+    CHECK_EQ(r.avoidTopics.size(), size_t{2});
+    CHECK_EQ(r.avoidTopics[0], std::string("смерть"));
+    CHECK_EQ(r.avoidTopics[1], std::string("dinosaurs at night"));
+    CHECK_EQ(r.age, 5);
 }
 
 bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
@@ -605,6 +615,31 @@ void testScenarioReset() {
     r = tomorrow.start();
     CHECK(tomorrow.step() == Step::AskName);
     CHECK(contains(r.say, "новая игрушка"));
+}
+
+// Settings from the parent app: a birthday answers "how old are you", and the
+// topics to avoid survive "start over" (family rules, like the marks).
+void testParentSettings() {
+    brain::MemoryProfileStore store;
+    brain::ChildProfile set;
+    set.birthday = "2020-03-01";
+    set.avoidTopics = {"смерть"};
+    store.save(set.serialize());
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.setToday("2026-12-20");
+    s.start();
+    CHECK(s.profile().age == 6);
+    CHECK(s.band() == brain::AgeBand::FiveSix);
+    for (const char* a : {"Маша", "да", "Пушок", "да"}) s.answer(a);
+    CHECK(s.step() == Step::AskColour);  // the age was not asked
+    s.answer("давай заново");
+    CHECK(s.profile().childName.empty());
+    CHECK(s.profile().birthday.empty());
+    CHECK_EQ(s.profile().avoidTopics.size(), size_t{1});
+    brain::IntroductionScenario tomorrow(store, Lang::Ru);
+    tomorrow.start();
+    CHECK(tomorrow.step() == Step::AskName);
+    CHECK_EQ(tomorrow.profile().avoidTopics.size(), size_t{1});
 }
 
 void testScenarioEnglishAndSwitching() {
@@ -944,6 +979,7 @@ int main() {
         {"scenario restart", testScenarioRestart},
         {"scenario: names both ways, corrections", testScenarioNamesBothWays},
         {"scenario: starting over", testScenarioReset},
+        {"parent app settings", testParentSettings},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
         {"scenario through the core", testThroughCore},
         {"loose wording (ADR 0006)", testLooseWording},

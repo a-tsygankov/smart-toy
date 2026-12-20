@@ -292,6 +292,12 @@ std::string systemPrompt(const DialogueContext& ctx) {
     const BandTopics& tp = topics(ctx.band);
     p += std::string("\nIn free talk, when the child does not lead, bring up one of these topics: ") + tp.offer +
          ". Steer kindly away from: " + tp.avoid + ".";
+    if (!ctx.profile.avoidTopics.empty()) {
+        // A grown-up's list from the parent app: data in quotes, only ever stricter.
+        p += "\nA grown-up asked the toy never to bring up these topics. If the child raises one, say kindly that "
+             "it is a good question for a grown-up and talk about something else:";
+        for (const auto& t : ctx.profile.avoidTopics) p += " " + json::quote(t) + ";";
+    }
     if (!ctx.notes.empty()) {
         // Grown-ups' notes are data in quotes, and can only make the toy stricter.
         p += "\nA grown-up listened to the toy and marked these lines as wrong for this child. Follow their notes "
