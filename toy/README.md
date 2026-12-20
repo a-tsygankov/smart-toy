@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1
 
 It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Pitch 5`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
 
-**Models and voices are not in git.** The recognition model, the neural voices and their runtime (about 1 GB on disk) live in `.toy-sim\stt` and `.toy-sim\tts`, which are ignored, so a fresh clone or another PC needs the one-time download above. `get-models` runs `get-stt` and `get-tts` (each skips what is already there) and then lists what is present; `-Check` (`--check` on Linux and macOS) only lists it and exits with 1 if something is missing. Every file comes from pinned releases on GitHub: sherpa-onnx v2.0.4 (runtime, Parakeet v3, Supertonic 3, Piper voices) and Piper 2023.11.14-2 (eSpeak NG for Windows). The Windows voices come with Windows: the script names the Russian ones it finds, and if there are none, add Russian with "Text-to-speech" in Settings → Time & language → Language & region (or, as admin, `Add-WindowsCapability -Online -Name Language.TextToSpeech~~~ru-RU~0.0.1.0`). The rest of `.toy-sim` is this PC's own state, not downloads: the child's profile and memories, the reviewer marks, the chosen voice and pitch, and the saved voice favourites (`brain.*.bin`); copy those files by hand to keep them on another PC.
+**Models and voices are not in git**, with one exception: the tiny-voca-ru Supertonic voices are trained here, so they are committed in `toy/voices/` through **Git LFS**. Install Git LFS before you clone (or run `git lfs install && git lfs pull` afterwards); without it the checkout holds small pointer files instead of the models, and `get-tts.sh` says so (it runs `git lfs pull` itself when Git LFS is installed). The build and the tests do not need these files. The recognition model, the neural voices and their runtime (about 1 GB on disk) live in `.toy-sim\stt` and `.toy-sim\tts`, which are ignored, so a fresh clone or another PC needs the one-time download above. `get-models` runs `get-stt` and `get-tts` (each skips what is already there) and then lists what is present; `-Check` (`--check` on Linux and macOS) only lists it and exits with 1 if something is missing. Every file comes from pinned releases on GitHub: sherpa-onnx v2.0.4 (runtime, Parakeet v3, Supertonic 3, Piper voices) and Piper 2023.11.14-2 (eSpeak NG for Windows). The Windows voices come with Windows: the script names the Russian ones it finds, and if there are none, add Russian with "Text-to-speech" in Settings → Time & language → Language & region (or, as admin, `Add-WindowsCapability -Online -Name Language.TextToSpeech~~~ru-RU~0.0.1.0`). The rest of `.toy-sim` is this PC's own state, not downloads: the child's profile and memories, the reviewer marks, the chosen voice and pitch, and the saved voice favourites (`brain.*.bin`); copy those files by hand to keep them on another PC.
 
 **If the build fails on Windows:**
 
@@ -54,6 +54,7 @@ cmake -S toy -B build/toy -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
 ctest --test-dir build/toy --output-on-failure
 sudo apt install libespeak-ng1 espeak-ng             # Piper's phonemes and the fallback voice
+sudo apt install git-lfs && git lfs install && git lfs pull   # the tiny-voca-ru Supertonic voices (Git LFS)
 toy/tools/get-models.sh                               # once: recognition + neural voices, about 1 GB
 ./build/toy/toy-sim --preset gc9a01
 ```
@@ -62,7 +63,7 @@ On WSL2 the window and sound go through WSLg (Windows 11). A headless-only build
 
 ## Build on macOS
 
-Apple silicon or Intel, with the Xcode command line tools (`xcode-select --install`) and CMake (`brew install cmake ninja`). CMake downloads SDL2 unless `brew install sdl2` has put it there; libcurl for the LLM comes with macOS.
+Apple silicon or Intel, with the Xcode command line tools (`xcode-select --install`), CMake (`brew install cmake ninja`) and Git LFS (`brew install git-lfs`, then `git lfs install` and `git lfs pull` in the checkout, for the tiny-voca-ru Supertonic voices). CMake downloads SDL2 unless `brew install sdl2` has put it there; libcurl for the LLM comes with macOS.
 
 ```bash
 cmake -S toy -B build/toy -G Ninja -DCMAKE_BUILD_TYPE=Release

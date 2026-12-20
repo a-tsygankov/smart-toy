@@ -117,14 +117,21 @@ fi
 
 # tiny-voca-ru Supertonic (F1-F5): tiny-voca-ru fine-tuned on Supertonic 3's
 # female voices (OpenRAIL-M, see toy/README.md). Training takes about 2 hours,
-# so the result is in the repository (toy/voices/, Git LFS); this copies it in.
+# so the result is in the repository (toy/voices/, Git LFS); this copies it in,
+# first fetching it with git lfs pull if only LFS pointers are checked out.
 # Rebuild it with toy/tools/train-tinyvoca-supertonic/train.sh.
 ST_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/toy/voices/tiny-voca-ru-supertonic"
 ST_DST="$DIR/tiny-voca-ru-supertonic"
 if [ ! -f "$ST_SRC/model.onnx" ]; then
   echo "tiny-voca-ru Supertonic: not in this checkout (toy/voices/tiny-voca-ru-supertonic)"
-elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs"; then
-  echo "tiny-voca-ru Supertonic: only Git LFS pointers here; run: git lfs install && git lfs pull" >&2
+elif ! git lfs version >/dev/null 2>&1; then
+  echo "tiny-voca-ru Supertonic: needs Git LFS, which is not installed. Install it" >&2
+  echo "  (brew install git-lfs, or sudo apt install git-lfs), then run: git lfs install && git lfs pull" >&2
+elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs" && \
+     ! { echo "Fetching tiny-voca-ru Supertonic from Git LFS..." &&
+         git -C "$ST_SRC" lfs pull --include "toy/voices/tiny-voca-ru-supertonic/**" &&
+         ! head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs"; }; then
+  echo "tiny-voca-ru Supertonic: git lfs pull failed; only Git LFS pointers are checked out" >&2
 elif [ -f "$ST_DST/model.onnx" ] && [ -f "$ST_DST/int8/model.onnx" ] && \
      cmp -s "$ST_SRC/model.onnx" "$ST_DST/model.onnx" && cmp -s "$ST_SRC/int8/model.onnx" "$ST_DST/int8/model.onnx"; then
   have "tiny-voca-ru Supertonic (fp32 model.onnx, int8 int8/model.onnx)"
