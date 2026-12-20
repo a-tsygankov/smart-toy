@@ -43,7 +43,7 @@ jobs:
 
   # The simulator on a Mac (Apple silicon): SDL2 from Homebrew, same tests.
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: brew install sdl2 ninja
