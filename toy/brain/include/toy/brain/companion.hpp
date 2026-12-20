@@ -5,7 +5,8 @@
 // LLM names the activity the child asked for, judges answers loosely and may
 // write a fresh joke; see Understanding::activity and ::correct).
 //
-// Games: riddles (загадки), guess my number, guess the animal from clues.
+// Games: riddles (загадки), guess my number, guess the animal from clues,
+// and word games (wordGames() below, docs/research/games-and-topics.md).
 // The child's age band (age.hpp) picks which jokes and riddles fit, the
 // number range (1-3 for a two-year-old up to 1-100 from nine) and how many
 // clues are given. Items a grown-up marked (feedback.hpp) are never picked.
@@ -57,6 +58,49 @@ struct Joke {
 };
 const std::vector<Joke>& jokes(Lang lang);
 
+// Word games (docs/research/games-and-topics.md, phase 1): short games of a
+// few rounds, one item per round, each a content list per language.
+//   YesNo:     the toy says a word or a claim, the child says yes or no
+//              («Съедобное — несъедобное», «Бывает — не бывает»).
+//   Gap:       the toy says a line without its last word, the child fills it
+//              («Доскажи словечко», folk and traditional nursery rhymes).
+//   Transform: the toy gives a word, the child changes it (opposites, baby
+//              animals, «назови ласково», «один — много»).
+//   Colour:    the screen fills with a colour, the child names it.
+// Item ids are "<game id>.<lang>.<index>" ("eat.ru.3"), so a grown-up's mark
+// blocks one item; add new items at the end of a list.
+enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour };
+
+struct WordItem {
+    const char* prompt;              // what the toy says
+    const char* answer;              // YesNo: said after the answer ("Яблоко едят!"); else the word expected
+    std::vector<const char*> stems;  // accepted answers (Gap, Transform), matched as word prefixes
+    bool yes = false;                // YesNo: the right answer
+    int minAge = 2;
+    int maxAge = 99;
+};
+
+struct WordGame {
+    const char* id;  // "eat"
+    Activity activity;
+    WordEngine engine;
+    int minAge, maxAge;                 // ages it is offered to (a child can still ask for it)
+    const char* nameRu;                 // in offers: "«съедобное — несъедобное»"
+    const char* nameEn;
+    const char* introRu;                // the rule in one sentence
+    const char* introEn;
+    const char* askRu;                  // YesNo: asked after each word ("Едят?"); empty for others
+    const char* askEn;
+    std::vector<const char*> yesWords;  // YesNo: answers meaning yes, beyond "да"/"yes" (stems or phrases)
+    std::vector<const char*> noWords;   // checked first: "несъедоб", "не бывает"
+    std::vector<WordItem> ru, en;       // Colour: empty, the items are colours()
+};
+const std::vector<WordGame>& wordGames();
+const WordGame* findWordGame(Activity a);
+const WordGame* findWordGame(const std::string& id);
+// Items of a game in a language (Colour games build theirs from colours()).
+const std::vector<WordItem>& wordItems(const WordGame& g, Lang lang);
+
 // Whether an item made for ages minAge..maxAge suits a band.
 bool fits(AgeBand band, int minAge, int maxAge);
 
@@ -64,9 +108,10 @@ bool fits(AgeBand band, int minAge, int maxAge);
 struct CompanionReply {
     std::string say;
     bool expectAnswer = false;
-    enum class Show : uint8_t { Eyes, Caption, Number, Celebrate } show = Show::Eyes;
+    enum class Show : uint8_t { Eyes, Caption, Number, Celebrate, Colour } show = Show::Eyes;
     std::string caption;
     int number = 0;
+    uint32_t rgb = 0;  // Show::Colour
     // Where the words came from: "riddle.ru.3", "joke.en.1", "animal.ru.0",
     // "game.number", "llm:<provider/model>" (a model's joke) or "script".
     std::string source;
@@ -74,7 +119,7 @@ struct CompanionReply {
 
 // The game in progress, for the LLM ("toy asked a riddle, answer: ёлка").
 struct GameState {
-    std::string kind;      // "riddle", "number", "animal", or "" (none)
+    std::string kind;      // "riddle", "number", "animal", a word game id ("eat"), or "" (none)
     std::string question;  // what the toy asked last
     std::string answer;    // the expected answer (never said to the child early)
 };
@@ -99,14 +144,21 @@ public:
     void setBlocked(std::set<std::string> ids) { blocked_ = std::move(ids); }
 
     // A guessing game is running (a riddle, a number or an animal).
-    bool playing() const { return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal; }
+    bool playing() const {
+        return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Word;
+    }
     GameState state() const;
     // After free talk in the middle of a game: back to the game question.
     std::string reminder(Lang lang) const;
     void stop() { game_ = Game::None; }
 
 private:
-    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke };
+    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke, Word };
+    // What an offer or "давай поиграем" names: a classic game or a word game.
+    struct Choice {
+        Game game;
+        const WordGame* word = nullptr;
+    };
 
     std::optional<CompanionReply> play(const std::string& utterance, const Understanding* u, Lang lang,
                                        const std::string& childName);
@@ -121,6 +173,17 @@ private:
     CompanionReply joke(Lang lang, const Understanding* u);
     CompanionReply askMore(Lang lang, const std::string& lead, Game again);
     CompanionReply start(Game g, Lang lang, const std::string& lead);
+    CompanionReply start(const Choice& c, Lang lang, const std::string& lead);
+    CompanionReply startWord(const WordGame& g, Lang lang, const std::string& lead);
+    // The next item of the running word game, after lead ("Правильно!").
+    CompanionReply nextWordItem(Lang lang, const std::string& lead);
+    std::optional<CompanionReply> playWord(const std::string& utterance, const Understanding* u, Lang lang,
+                                           const std::string& well);
+    std::string wordQuestion(Lang lang) const;
+    // Games that suit the band, riddles first; the offer names a few of them.
+    std::vector<Choice> choices(Lang lang) const;
+    std::string choiceName(const Choice& c, Lang lang) const;
+    std::string listChoices(Lang lang, size_t n);
     uint32_t next(uint32_t n);
     size_t pick(size_t count, std::vector<size_t>& used);
 
@@ -138,6 +201,11 @@ private:
     std::set<std::string> blocked_;
     std::string source_ = "script";  // the item being played or told
     std::vector<size_t> usedRiddles_, usedAnimals_, usedJokes_;
+    const WordGame* word_ = nullptr;     // the word game running or last played
+    const WordGame* lastWord_ = nullptr;
+    int round_ = 0;                      // items played in this go of the word game
+    std::vector<std::vector<size_t>> usedWords_;  // per word game
+    std::vector<Choice> offered_;        // what the last offer named; "да" picks one
 };
 
 }  // namespace toy::brain

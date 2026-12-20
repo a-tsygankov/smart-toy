@@ -318,8 +318,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `loose wording (ADR 0006)` group (48 probe cases with expected facts and certainty, the rule pieces, the gate) and the updated link tests. All 25 ctest suites pass on Linux (sim scripted intros included).
 - **Pending.** Measuring how many real intro turns still go to the model, on the hosted simulator and the PC.
 
+## December 20, 2026 · first word games and topics per band
+
+- **Asked.** Andrey: merge the games plan and carry on implementing it without supervision.
+- **Decided (defaults for the plan's open questions, see §9 there).** Phase 1 word games first; movement games stay planned for phase 5 with the song player; no scores or "wrong" up to 6; quiz facts only from a checked list; content drafted here for Andrey to review.
+- **Built.** Eight word games on one generic flow in `Companion` (yes/no, finish the rhyme, transform a word, name the colour on the screen), Russian and English content written separately, band-aware offers, new LLM activities, and a topics line per band in the prompt. Architecture handoff revision 34.
+- **Tested.** New `word games` test in `llm_tests` (offline requests, every game's content, rounds per band, kind lines for the young, hints from 5, the model's judgement, free talk mid-game, the colour on the screen, Russian-only game in English, marked items, offers by band, prompt topics); `sim_games_ru` now also plays «съедобное — несъедобное». All 25 ctest tests pass on Linux (headless build, warnings as errors). Not yet heard on the board.
+- **Pending.** Andrey reviews the content lists; phase 2 (stories, would you rather, what if, pretend play).
+
 ## December 20, 2026 · parent app, first version
 
-- Built the first parent app on the hosted simulator ([ADR 0007](adr/0007-parent-app.md), architecture handoff revision 34): `/parent/` edits the signed-in toy's child profile (name, toy's nickname, birthday, age, band, language), topics to avoid, memories (concerns first, Forget), marks (switch off, delete) and shows the grown-up's own history. The brain gained a birthday (the age follows it; the introduction skips the age question) and a topics-to-avoid prompt section that survives "start over".
+- Built the first parent app on the hosted simulator ([ADR 0007](adr/0007-parent-app.md), architecture handoff revision 35): `/parent/` edits the signed-in toy's child profile (name, toy's nickname, birthday, age, band, language), topics to avoid, memories (concerns first, Forget), marks (switch off, delete) and shows the grown-up's own history. The brain gained a birthday (the age follows it; the introduction skips the age question) and a topics-to-avoid prompt section that survives "start over".
 - Defaults chosen without the owner, all listed in the ADR: one child per toy, same sign-in, English only, conflicts merged by re-applying the grown-up's edits to the toy's newest version, no transcripts, made-up data only on the hosted simulator.
 - Tested: `ctest` on the cloud build machine (25 of 25, `-DTOY_SIM_WINDOW=OFF -DTOY_SIM_TINYVOCA=OFF`), `npm test` in `web/` (11 of 11), `tsc --noEmit`, and a Playwright run against `wrangler dev` with local D1 at phone size: sign-in redirect, edits on every screen, a toy save in the middle (409, merged, the new memory kept), a stale save refused, service worker registered. Not tested: WebKit/iPhone, the toy page's banner with a live WebAssembly toy, the deployed Worker.

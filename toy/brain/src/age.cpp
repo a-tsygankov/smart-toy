@@ -100,6 +100,39 @@ int yearsBetween(const std::string& from, const std::string& to) {
     return years > 0 ? years : 0;
 }
 
+int gameRounds(AgeBand b) {
+    switch (b) {
+        case AgeBand::Two: return 3;
+        case AgeBand::ThreeFour: return 5;
+        case AgeBand::FiveSix: return 6;
+        case AgeBand::SevenEight: return 8;
+        case AgeBand::NinePlus: return 10;
+    }
+    return 5;
+}
+
+const BandTopics& topics(AgeBand b) {
+    static const BandTopics k[] = {
+        {"animals and their sounds, body parts, food, toys, colours, mum and dad, bath and bed (\"Where is your "
+         "nose?\", \"Who is this?\")",
+         "any question that needs a whole sentence to answer"},
+        {"pets and animals, the favourite toy, what the child ate or played today, the weather, colours, feelings "
+         "(happy, sad, cross), friends, helping at home (\"What did you play today?\")",
+         "scary or sad things (death, monsters); fears only if the child brings them up, and then comfort only"},
+        {"nature and seasons, how things work (why is the sky blue), dinosaurs, space, kindergarten or school, "
+         "friends, what the child wants to be, holidays, favourite fairy tales (\"What would you build?\")",
+         "death or illness in detail, brands and shows by name, comparing the child with other children"},
+        {"school subjects, hobbies and sports, animal records, space and planets, inventions, history in one "
+         "sentence, collections, rules of games (\"What is the coolest animal fact you know?\")",
+         "real violence, the news, money, pressure about marks at school"},
+        {"science and \"what if\" questions, books and films by theme (no brands), opinions and fairness, building "
+         "and coding, nature and the planet, countries, wordplay, the child's own projects (\"What would you "
+         "change?\")",
+         "politics, religion, romance, the body and medicine, personal details, advice on family quarrels"},
+    };
+    return k[static_cast<int>(b)];
+}
+
 int currentAge(const ChildProfile& p, const std::string& today) {
     int y, m, d;
     if (parseDay(p.birthday, y, m, d)) {

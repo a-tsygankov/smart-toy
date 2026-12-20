@@ -1120,6 +1120,193 @@ void testPromptBandAndNotes() {
     CHECK(u && u->reaction.empty());
 }
 
+// The current word item of a running game, found by its question.
+const brain::WordItem* currentWordItem(const brain::Companion& c, Lang lang) {
+    const brain::GameState st = c.state();
+    const brain::WordGame* g = brain::findWordGame(st.kind);
+    if (!g) return nullptr;
+    for (const auto& it : brain::wordItems(*g, lang))
+        if (contains(st.question, it.prompt)) return &it;
+    return nullptr;
+}
+
+void testWordGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    // Offline requests for each word game, and nothing new from everyday talk.
+    CHECK(activityRequest("давай играть в съедобное несъедобное") == Activity::Eat);
+    CHECK(activityRequest("let's play can you eat it") == Activity::Eat);
+    CHECK(activityRequest("я хочу есть") == Activity::None);
+    CHECK(activityRequest("давай в бывает не бывает") == Activity::Silly);
+    CHECK(activityRequest("silly or true") == Activity::Silly);
+    CHECK(activityRequest("доскажи словечко") == Activity::Rhyme);
+    CHECK(activityRequest("finish the rhyme") == Activity::Rhyme);
+    CHECK(activityRequest("поиграем в детёнышей животных") == Activity::Babies);
+    CHECK(activityRequest("baby animals") == Activity::Babies);
+    CHECK(activityRequest("скажи наоборот") == Activity::Opposites);
+    CHECK(activityRequest("let's do opposites") == Activity::Opposites);
+    CHECK(activityRequest("назови ласково") == Activity::Diminutive);
+    CHECK(activityRequest("давай один много") == Activity::Plural);
+    CHECK(activityRequest("поиграем в цвета") == Activity::Colour);
+    CHECK(activityRequest("мой любимый цвет синий") == Activity::None);
+    CHECK(activityRequest("наоборот", true) == Activity::Opposites);
+    Activity a;
+    CHECK(brain::parseActivity("opposites", a) && a == Activity::Opposites);
+    CHECK(std::string(brain::toString(Activity::Rhyme)) == "rhyme");
+
+    // Every game has items with answers in Russian, and in English except «назови ласково».
+    for (const auto& g : brain::wordGames()) {
+        CHECK(!brain::wordItems(g, Lang::Ru).empty());
+        CHECK(std::string(g.id) == "diminutive" || !brain::wordItems(g, Lang::En).empty());
+        for (Lang l : {Lang::Ru, Lang::En})
+            for (const auto& it : brain::wordItems(g, l)) {
+                CHECK(it.prompt && *it.prompt && it.answer && *it.answer);
+                if (g.engine != brain::WordEngine::YesNo) CHECK(!it.stems.empty());
+            }
+    }
+
+    // «Съедобное — несъедобное», five rounds at 3-4, right answers each time.
+    brain::Companion c(9);
+    c.setBand(brain::AgeBand::ThreeFour);
+    auto r = c.turn("давай играть в съедобное несъедобное", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->expectAnswer && c.playing() && c.state().kind == "eat");
+    CHECK(r && contains(r->say, "Это едят?") && r->source.rfind("eat.ru.", 0) == 0);
+    for (int i = 0; i < 5; ++i) {
+        const brain::WordItem* it = currentWordItem(c, Lang::Ru);
+        CHECK(it != nullptr);
+        if (!it) break;
+        CHECK_EQ(c.state().answer, std::string(it->yes ? "yes" : "no"));
+        r = c.turn(it->yes ? "да, едят" : "нет, это несъедобное", nullptr, Lang::Ru, "Маша");
+        CHECK(r && contains(r->say, "Правильно!") && contains(r->say, it->answer));
+    }
+    CHECK(r && contains(r->say, "Сыграем ещё?") && contains(r->say, "Молодец, Маша!") && !c.playing());
+    r = c.turn("ещё", nullptr, Lang::Ru, "Маша");
+    CHECK(r && c.state().kind == "eat");
+    // A wrong answer at 3-4 is never called wrong.
+    const brain::WordItem* it = currentWordItem(c, Lang::Ru);
+    r = c.turn(it && it->yes ? "нет" : "да", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Хм!") && !contains(r->say, "нет!"));
+    // Something unclear: asked for yes or no, then the toy plays on.
+    r = c.turn("ой", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Скажи «да» или «нет»"));
+    r = c.turn("ой", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->expectAnswer && c.playing());
+    r = c.turn("хватит", nullptr, Lang::Ru, "Маша");
+    CHECK(r && !c.playing());
+
+    // «Бывает — не бывает» in English with "silly" and "true".
+    brain::Companion e(4);
+    e.setBand(brain::AgeBand::FiveSix);
+    r = e.turn("let's play silly or true", nullptr, Lang::En, "Sam");
+    it = currentWordItem(e, Lang::En);
+    CHECK(r && it && contains(r->say, "True or silly?"));
+    r = e.turn(it && it->yes ? "that's true" : "that's silly", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "Right!"));
+    it = currentWordItem(e, Lang::En);
+    r = e.turn(it && it->yes ? "no it isn't" : "yes", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "Not quite!"));
+
+    // Opposites at 5-6: a miss gets a hint with the first letter, then the word.
+    brain::Companion o(2);
+    o.setBand(brain::AgeBand::FiveSix);
+    r = o.turn("скажи наоборот", nullptr, Lang::Ru, "");
+    it = currentWordItem(o, Lang::Ru);
+    CHECK(r && it);
+    r = o.turn("жираф", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Подсказка: начинается на «") && o.playing());
+    r = o.turn("жираф", nullptr, Lang::Ru, "");
+    CHECK(r && it && contains(r->say, std::string("Там слово «") + it->answer + "»"));
+    it = currentWordItem(o, Lang::Ru);
+    if (it) {
+        r = o.turn(it->stems.front(), nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Правильно!"));
+    }
+    // A model that judged the answer right is believed.
+    it = currentWordItem(o, Lang::Ru);
+    brain::Understanding u;
+    u.intent = brain::Intent::Answer;
+    u.correct = true;
+    r = o.turn("ну это самое", &u, Lang::Ru, "");
+    CHECK(r && it && contains(r->say, std::string("Да, «") + it->answer));
+    // Talking about something else: the game waits and reminds.
+    brain::Understanding chat;
+    chat.intent = brain::Intent::Chat;
+    CHECK(!o.turn("а у меня есть кот", &chat, Lang::Ru, ""));
+    CHECK(o.playing() && contains(o.reminder(Lang::Ru), o.state().question));
+
+    // Finish the rhyme at 3-4: a miss gets the word at once, kindly.
+    brain::Companion g(6);
+    g.setBand(brain::AgeBand::ThreeFour);
+    r = g.turn("доскажи словечко", nullptr, Lang::Ru, "");
+    it = currentWordItem(g, Lang::Ru);
+    CHECK(r && it && contains(r->say, "…"));
+    r = g.turn("слон", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Хорошая попытка!") && it && contains(r->say, it->answer));
+
+    // The colour game shows the colour on the screen.
+    brain::Companion k(8);
+    k.setBand(brain::AgeBand::Two);
+    r = k.turn("поиграем в цвета", nullptr, Lang::Ru, "");
+    CHECK(r && r->show == brain::CompanionReply::Show::Colour && r->rgb != 0);
+    it = currentWordItem(k, Lang::Ru);
+    const brain::Colour* col = it ? brain::findColour(it->stems.front()) : nullptr;
+    CHECK(col && col->rgb == r->rgb);
+    if (col) {
+        r = k.turn(std::string("это ") + col->ru, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Правильно!"));
+    }
+    // Three rounds for a two-year-old.
+    k.turn("не знаю", nullptr, Lang::Ru, "");
+    r = k.turn("не знаю", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Сыграем ещё?"));
+
+    // «Назови ласково» exists only in Russian: English gets opposites.
+    brain::Understanding ask;
+    ask.activity = Activity::Diminutive;
+    brain::Companion d2(1);
+    r = d2.turn("say it kindly", &ask, Lang::En, "");
+    CHECK(r && contains(r->say, "only in Russian") && d2.state().kind == "opposites");
+
+    // A marked item is never asked again.
+    brain::Companion m(3);
+    std::set<std::string> blocked;
+    for (size_t i = 1; i < brain::findWordGame("opposites")->ru.size(); ++i) blocked.insert("opposites.ru." + std::to_string(i));
+    m.setBlocked(blocked);
+    for (int i = 0; i < 3; ++i) {
+        r = m.turn("скажи наоборот", nullptr, Lang::Ru, "");
+        CHECK(r && r->source == "opposites.ru.0");
+        m.stop();
+    }
+
+    // Offers name riddles and games that suit the band; "да" starts one.
+    brain::Companion f(12);
+    f.setBand(brain::AgeBand::ThreeFour);
+    const std::string offer = f.offer(Lang::Ru);
+    CHECK(contains(offer, "загадки") && contains(offer, " или в "));
+    r = f.turn("да", nullptr, Lang::Ru, "");
+    CHECK(r && f.playing());
+    brain::Companion p(13);
+    p.setBand(brain::AgeBand::NinePlus);
+    for (int i = 0; i < 6; ++i) {
+        const std::string o9 = p.offer(Lang::En);
+        CHECK(!contains(o9, "can you eat it") && !contains(o9, "what colour"));
+    }
+    r = p.turn("let's play", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "riddles") && contains(r->say, "Which one?"));
+
+    // The prompt carries topics for the band; a word-game guess is not a fact.
+    brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
+    ctx.band = brain::AgeBand::ThreeFour;
+    CHECK(contains(brain::systemPrompt(ctx), "bring up one of these topics: pets and animals"));
+    CHECK(contains(brain::systemPrompt(ctx), "Steer kindly away from: scary or sad things"));
+    ctx.gameKind = "colour";
+    ctx.gameQuestion = "Какой это цвет?";
+    ctx.gameAnswer = "синий";
+    auto pu = brain::parseUnderstanding(R"({"intent":"answer","lang":"ru","colour":"blue","correct":true})", ctx,
+                                        "синий");
+    CHECK(pu && pu->colourId.empty() && pu->correct && *pu->correct);
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1253,6 +1440,7 @@ int main() {
         {"feedback book", testFeedbackBook},
         {"prompt band and notes", testPromptBandAndNotes},
         {"companion bands", testCompanionBands},
+        {"word games", testWordGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {

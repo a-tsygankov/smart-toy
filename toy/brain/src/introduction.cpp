@@ -199,6 +199,7 @@ Reply IntroductionScenario::fromCompanion(const CompanionReply& c) const {
         case CompanionReply::Show::Caption: s = {SceneKind::Caption, c.caption, 0, 0}; break;
         case CompanionReply::Show::Number: s = {SceneKind::Number, c.caption, c.number, 0}; break;
         case CompanionReply::Show::Celebrate: s = {SceneKind::Celebrate, c.caption, 0, 0}; break;
+        case CompanionReply::Show::Colour: s = {SceneKind::Colour, c.caption, 0, c.rgb}; break;
     }
     Reply r = reply(c.say, c.expectAnswer, std::move(s));
     r.source = c.source.empty() ? "script" : c.source;

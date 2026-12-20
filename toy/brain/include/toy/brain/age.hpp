@@ -46,6 +46,18 @@ struct BandRules {
 
 const BandRules& rules(AgeBand b);
 
+// Rounds in one go of a word game before the toy asks "ещё?" (games plan §2):
+// 3, 5, 6, 8, 10 from the youngest band up.
+int gameRounds(AgeBand b);
+
+// What the toy brings up when the child does not lead, for the prompt (games
+// plan §5). English, like the rest of the prompt.
+struct BandTopics {
+    const char* offer;  // topics to offer, with a sample question
+    const char* avoid;  // topics to steer away from
+};
+const BandTopics& topics(AgeBand b);
+
 // The child's age today: from the birthday a grown-up set when there is one,
 // else the stored age plus whole years since it was said (ChildProfile::ageSet).
 // today: "2026-12-14"; empty or unknown dates keep the stored age.
