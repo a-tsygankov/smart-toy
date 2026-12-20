@@ -314,6 +314,7 @@ int main(int argc, char** argv) {
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;
         app.llm = llm.get();
+        app.llmOn = app.llm != nullptr;  // the link was given the chain above
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
                     opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", voices.pitch(),

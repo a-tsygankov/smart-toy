@@ -38,6 +38,8 @@ struct App {
     Conversation* conversation = nullptr;
     // The LLM chain built at start (null without keys), for the menu's LLM toggle.
     brain::Understander* llm = nullptr;
+    // Whether the link uses it now (the menu's LLM toggle); false without keys.
+    bool llmOn = false;
     // Device mode: an ESP32 front end is the mic, speaker, face and buttons.
     DevicePump* device = nullptr;
     // True while a device is attached (the PC mic and speaker stand aside).

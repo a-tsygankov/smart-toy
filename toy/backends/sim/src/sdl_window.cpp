@@ -734,6 +734,7 @@ void Window::runAction(ActionId id, int arg) {
             if (app_.link && app_.llm) {
                 llmOn_ = !llmOn_;
                 app_.link->setUnderstander(llmOn_ ? app_.llm : nullptr);
+                app_.llmOn = llmOn_;
                 note(std::string("LLM: ") + (llmOn_ ? "on" : "off (the script's own rules)"));
             }
             break;

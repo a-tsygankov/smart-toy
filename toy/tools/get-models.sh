@@ -52,6 +52,8 @@ report "tiny-voca-ru Python package"   .toy-sim/tts/tiny-voca-ru/venv/bin/tiny-v
        "get-tts.sh; needs Python 3.11-3.14"
 # In the repository (toy/voices/, Git LFS); get-tts.sh copies it into .toy-sim/tts.
 if git lfs version >/dev/null 2>&1; then printf '  ok       Git LFS (for the tiny-voca-ru Supertonic voices in toy/voices)\n'
+elif [ -e .toy-sim/tts/tiny-voca-ru-supertonic/model.onnx ] && [ -e .toy-sim/tts/tiny-voca-ru-supertonic/int8/model.onnx ]; then
+  printf '  absent   Git LFS (not needed now: the tiny-voca-ru Supertonic voices are installed)\n'
 else printf '  MISSING  Git LFS  (brew install git-lfs, or sudo apt install git-lfs; then git lfs install && git lfs pull)\n'; missing=$((missing + 1)); fi
 report "tiny-voca-ru Supertonic fp32 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/model.onnx get-tts.sh
 report "tiny-voca-ru Supertonic int8 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/int8/model.onnx get-tts.sh

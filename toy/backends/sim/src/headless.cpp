@@ -105,7 +105,7 @@ CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidI
               ",\"scope\":" + json::quote(note.child.empty() ? "family" : "child") +
               ",\"lang\":" + json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band) +
               ",\"hearing\":" + json::quote(app.hearing ? app.hearing : "") +
-              ",\"llm\":" + std::string(app.llm ? "true" : "false") +
+              ",\"llm\":" + std::string(app.llm && app.llmOn ? "true" : "false") +
               ",\"device\":" + std::string(app.deviceActive() ? "true" : "false") +
               ",\"status\":" + json::quote(statusLine(app, false)) +
               ",\"about\":{\"line\":" + std::to_string(saidId) + ",\"band\":" + json::quote(note.band) +

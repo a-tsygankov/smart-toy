@@ -72,10 +72,16 @@ fi
 step "5/7 train ${STEPS} steps on ${DEVICE}"
 if [ ! -d run/inference ] || [ "$(cat run/steps 2>/dev/null)" != "$STEPS" ]; then
   RESUME=(); [ -f run/last.pt ] && RESUME=(--resume run/last.pt)
+  rm -rf run/inference run/steps  # a model left by an earlier run must not pass for this one
+  set +e
   PYTORCH_ENABLE_MPS_FALLBACK=1 venv/bin/python "$HERE/train_mps.py" --data-dir prep --output run \
     --init-from pretrained --init-voice F --device "$DEVICE" --steps "$STEPS" \
-    --log-every 50 --save-every 500 "${RESUME[@]}" 2>&1 | tee -a logs/train.log | grep --line-buffered '"step"' || true
-  [ -d run/inference ] || { echo "training did not finish (see $WORK/logs/train.log)" >&2; exit 1; }
+    --log-every 50 --save-every 500 "${RESUME[@]}" 2>&1 | tee -a logs/train.log | grep --line-buffered '"step"'
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" != 0 ] || [ ! -d run/inference ]; then
+    echo "training did not finish (exit $rc; see $WORK/logs/train.log)" >&2; exit 1
+  fi
   echo "$STEPS" > run/steps
 fi
 
@@ -91,5 +97,5 @@ cp export/model.onnx export/model.json "$OUT/"
 cp export/int8/model.onnx "$OUT/int8/"; cp export/model.json "$OUT/int8/"
 
 step "7/7 install for toy-sim"
-"$ROOT/toy/tools/get-tts.sh" >/dev/null
+(cd "$ROOT" && toy/tools/get-tts.sh >/dev/null)  # its default folders are relative to the root
 echo "Done: $OUT (commit it; *.onnx go through Git LFS). Try: ./build/toy/toy-sim --list-voices"

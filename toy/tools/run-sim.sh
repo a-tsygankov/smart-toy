@@ -14,7 +14,9 @@ EXE=""
 NEWEST=0
 while IFS= read -r -d '' f; do
   [ -x "$f" ] || continue
-  t=$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")
+  # GNU stat first: BSD stat has no -c and prints nothing; GNU stat -f would
+  # print file-system details for $f before failing.
+  t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")
   if [ "$t" -gt "$NEWEST" ]; then NEWEST=$t; EXE=$f; fi
 done < <(find "$ROOT/build" -type f -name toy-sim -print0 2>/dev/null)
 if [ -z "$EXE" ]; then

@@ -132,6 +132,7 @@ void DevicePump::onConnected() {
     echo_.clear();
     echoGiven_ = speakerSent_;
     linkSim_ = LinkSim(cfg_.link);  // the real device's clock takes over from the model
+    applyLaptopSpeaker();  // a menu switch still waiting for the end of a line
     lastEye_.clear();
     lastScene_.clear();
     lastCaption_.clear();

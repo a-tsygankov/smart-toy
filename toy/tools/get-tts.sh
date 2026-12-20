@@ -124,7 +124,7 @@ ST_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/toy/voices/tiny-voca
 ST_DST="$DIR/tiny-voca-ru-supertonic"
 if [ ! -f "$ST_SRC/model.onnx" ]; then
   echo "tiny-voca-ru Supertonic: not in this checkout (toy/voices/tiny-voca-ru-supertonic)"
-elif ! git lfs version >/dev/null 2>&1; then
+elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs" && ! git lfs version >/dev/null 2>&1; then
   echo "tiny-voca-ru Supertonic: needs Git LFS, which is not installed. Install it" >&2
   echo "  (brew install git-lfs, or sudo apt install git-lfs), then run: git lfs install && git lfs pull" >&2
 elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs" && \
