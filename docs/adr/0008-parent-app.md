@@ -1,4 +1,4 @@
-# ADR 0007 · Parent app, first version
+# ADR 0008 · Parent app, first version
 
 - **Status:** Accepted (December 20, 2026). The owner asked for the parent app to be built without supervision ("continue implementing tasks which can be completed without supervision. Parent app, …"), so this record states the defaults that were chosen and built. Each can be changed later.
 - **Deciders:** project owner (defaults picked by the building session)

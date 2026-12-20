@@ -1,4 +1,4 @@
-// The toy's storage blobs as the parent app reads and writes them (ADR 0007).
+// The toy's storage blobs as the parent app reads and writes them (ADR 0008).
 // The formats are the brain's own (toy/brain/src/profile.cpp, feedback.cpp):
 // line-based "key=value" text. Keys this file does not know are kept as they
 // were, so an older parent app never drops what a newer toy saved.

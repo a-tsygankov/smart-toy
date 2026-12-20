@@ -67,7 +67,7 @@ async function api(path, init) {
 // Writes go back to the server, newest value per key, a moment after the toy saves.
 const pendingWrites = new Map();
 let writeTimer = 0;
-// Keys a grown-up changed in the parent app (ADR 0007) since this page loaded:
+// Keys a grown-up changed in the parent app (ADR 0008) since this page loaded:
 // the toy here holds an older copy, so it stops writing them until reloaded.
 const staleKeys = new Set();
 function queueWrite(key, bytes) {

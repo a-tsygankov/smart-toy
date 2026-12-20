@@ -1,4 +1,4 @@
-// The parent app (ADR 0007): a grown-up's view of the toy's storage blobs.
+// The parent app (ADR 0008): a grown-up's view of the toy's storage blobs.
 // Edits are kept as a list of operations over what the server last sent, so
 // when the toy saved something meanwhile (409), the same edits are applied to
 // its newest version and nothing the toy learned is lost.

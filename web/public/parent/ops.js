@@ -1,4 +1,4 @@
-// Parent-app edits as operations over the toy's blobs (ADR 0007). Applying
+// Parent-app edits as operations over the toy's blobs (ADR 0008). Applying
 // them to whatever the server holds now lets a save survive the toy saving
 // meanwhile: the toy's new memories stay, the grown-up's edits win.
 import { addAvoid, clean, today } from "./model.js";

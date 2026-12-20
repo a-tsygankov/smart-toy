@@ -1,4 +1,4 @@
-// Parent app service worker (ADR 0007). Only the page's own static files are
+// Parent app service worker (ADR 0008). Only the page's own static files are
 // cached, as an offline fallback; private API answers (the child's profile,
 // memories, marks, history) never are. The network always comes first, so a
 // new version is picked up at once; the page offers the reload itself so

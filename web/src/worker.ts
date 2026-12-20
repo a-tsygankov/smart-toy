@@ -180,7 +180,7 @@ async function listBlobs(env: Env, user: string): Promise<Record<string, string>
 	return out;
 }
 
-// ------------------------------------------------------------------ parent app (ADR 0007)
+// ------------------------------------------------------------------ parent app (ADR 0008)
 
 interface BlobRow {
 	key: string;
