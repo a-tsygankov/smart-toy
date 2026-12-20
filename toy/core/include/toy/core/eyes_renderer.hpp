@@ -21,6 +21,12 @@ enum class Expression : uint8_t { Neutral, Listening, Talking, Muted, Sleepy, Ho
 
 const char* toString(Expression e);
 
+// What a face that has panels (the goggle eye) shows instead of itself:
+// nothing (the face), system information, or text.
+enum class FacePanel : uint8_t { Face, Info, Text };
+const char* toString(FacePanel p);
+bool parseFacePanel(const std::string& s, FacePanel& out);
+
 struct EyePose {
     Expression expression = Expression::Neutral;
     float blink = 0.0f;  // 0 open .. 1 closed
@@ -47,6 +53,14 @@ struct EyePose {
     bool customSkin = false;
     uint32_t skinRgb = 0;
     bool flatSkin = false;
+    // Loudness 0..1 of what the toy hears while listening (the eye reacts to it).
+    float hearLevel = 0.0f;
+    // A panel instead of the face (faces without panels ignore it): a title,
+    // lines of UTF-8 text (wrapped to fit) and a ring gauge 0..1 (<0: none).
+    FacePanel panel = FacePanel::Face;
+    std::string panelTitle;
+    std::vector<std::string> panelLines;
+    float panelGauge = -1.0f;
     uint64_t nowMs = 0;  // for animation (bounce, sparkle) and smoothing
 };
 
@@ -58,6 +72,7 @@ constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 enum class FaceStyle : uint8_t {
     Plush,    // shaded plush character with brows, cheeks and moods (default)
     Classic,  // the first flat eyes on black
+    Eye,      // one big goggle eye (the minion-style toy), with info and text panels
 };
 const char* toString(FaceStyle s);
 bool parseFaceStyle(const std::string& s, FaceStyle& out);

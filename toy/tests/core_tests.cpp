@@ -335,6 +335,91 @@ void testScriptParsing() {
 
 }  // namespace
 
+// The goggle eye: draws on any panel, moods change it, blinks close it, and
+// the info and text panels show inside the pupil and go away on a squeeze.
+void testGoggleEye() {
+    using core::EyePose;
+    const hal::DisplayInfo round{240, 240, hal::DisplayShape::Round};
+    auto px = [](const std::vector<uint16_t>& fb, int x, int y) { return fb[static_cast<size_t>(y) * 240 + x]; };
+    auto red = [](uint16_t c) { return (c >> 11) & 31; };
+    auto blue = [](uint16_t c) { return c & 31; };
+    core::GoggleEyeRenderer r;
+    r.setSmoothing(false);
+    std::vector<uint16_t> open, closed, happy, info;
+    EyePose p;
+    r.draw(open, round, p);
+    CHECK(open.size() == 240u * 240u);
+    // The pupil is dark in the middle; the white of the eye is light beside it.
+    CHECK(red(px(open, 120, 120)) < 4);
+    CHECK(red(px(open, 30, 110)) > 24 && blue(px(open, 30, 110)) > 22);
+    p.blink = 1.0f;
+    r.draw(closed, round, p);
+    // Closed: the middle is the yellow lid (red and green high, blue low).
+    CHECK(red(px(closed, 120, 120)) > 24 && blue(px(closed, 120, 120)) < 14);
+    p = EyePose{};
+    p.mood = core::Mood::Happy;
+    p.moodLevel = 1.0f;
+    r.draw(happy, round, p);
+    size_t diff = 0;
+    for (size_t i = 0; i < open.size(); ++i) diff += open[i] != happy[i];
+    CHECK(diff > open.size() / 20);
+    // Every mood draws something different from neutral.
+    for (int m = 1; m < core::kMoodCount; ++m) {
+        EyePose q;
+        q.mood = static_cast<core::Mood>(m);
+        q.moodLevel = 1.0f;
+        std::vector<uint16_t> fb;
+        r.draw(fb, round, q);
+        size_t d = 0;
+        for (size_t i = 0; i < fb.size(); ++i) d += fb[i] != open[i];
+        CHECK(d > fb.size() / 50);
+    }
+    // Info panel: dark inside the pupil with light text in the middle rows.
+    p = EyePose{};
+    p.panel = core::FacePanel::Info;
+    p.panelTitle = "status";
+    p.panelLines = {"battery 80%", "wifi ok"};
+    p.panelGauge = 0.8f;
+    r.draw(info, round, p);
+    CHECK(red(px(info, 60, 60)) < 6);
+    size_t lit = 0;
+    for (int y = 90; y < 150; ++y)
+        for (int x = 50; x < 190; ++x) lit += red(px(info, x, y)) > 20;
+    CHECK(lit > 200);
+    // Half resolution looks the same, only coarser.
+    core::GoggleEyeRenderer half;
+    half.setSmoothing(false);
+    half.setScale(2);
+    std::vector<uint16_t> coarse;
+    half.draw(coarse, {466, 466, hal::DisplayShape::Round}, EyePose{});
+    CHECK(coarse.size() == 466u * 466u);
+    CHECK(red(coarse[233u * 466u + 233u]) < 4);
+
+    // Through the core: the eye face, a text panel, and a squeeze brings the eye back.
+    core::CoreConfig cfg;
+    cfg.face = core::FaceStyle::Eye;
+    Rig rig(round, cfg);
+    rig.run(100);
+    CHECK(rig.core.status().face == core::FaceStyle::Eye);
+    rig.core.showText("Hello!", 0);
+    rig.run(1500);
+    CHECK(rig.core.status().panel == core::FacePanel::Text);
+    CHECK(red(rig.sim.eyes.frame()[60u * 240u + 60u]) < 6);  // inside the pupil
+    rig.core.showPage("from the laptop", {"one", "two"}, 500);
+    rig.run(1000);
+    CHECK(rig.core.status().panel == core::FacePanel::Face);  // timed out
+    rig.core.showPanel(core::FacePanel::Info);
+    rig.run(100);
+    rig.press(hal::InputKind::SqueezeDown);
+    rig.run(400);
+    CHECK(rig.core.status().mode == core::Mode::Listening);
+    CHECK(rig.core.status().panel == core::FacePanel::Face);
+    rig.press(hal::InputKind::SqueezeUp);
+    rig.run(100);
+    core::FaceStyle fs;
+    CHECK(core::parseFaceStyle("minion", fs) && fs == core::FaceStyle::Eye);
+}
+
 int main() {
     struct {
         const char* name;
@@ -353,6 +438,7 @@ int main() {
         {"script parsing", testScriptParsing},
         {"reply mood shows on the face", testReplyMoodShowsOnTheFace},
         {"plush face moods differ", testPlushFaceMoodsDiffer},
+        {"goggle eye", testGoggleEye},
     };
     for (const auto& t : tests) {
         const int before = failures;

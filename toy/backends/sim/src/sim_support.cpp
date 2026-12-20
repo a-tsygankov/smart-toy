@@ -1,6 +1,7 @@
 #include "sim_support.hpp"
 
 #include "toy/brain/age.hpp"
+#include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/text.hpp"
 
@@ -37,7 +38,8 @@ void printUsage(const char* prog) {
         "  --size WxH               same, in one argument\n"
         "  --shape round|rect       panel shape (default round)\n"
         "  --scale N                window zoom (default 2)\n"
-        "  --face plush|classic     face art (default plush; G in the window switches)\n"
+        "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
+        "                           eye = the goggle eye with info/text panels, I cycles them)\n"
         "  --face-gallery FILE      write a PNG of the face in every mood and mouth shape\n"
         "                           (at the --preset / --size panel) and exit\n"
         "Audio\n"
@@ -227,7 +229,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.ttsDir = v;
         } else if (a == "--face") {
             core::FaceStyle fs;
-            if (!core::parseFaceStyle(v, fs)) return fail("--face must be plush or classic");
+            if (!core::parseFaceStyle(v, fs)) return fail("--face must be plush, classic or eye");
             o.face = v;
         } else if (a == "--face-gallery") {
             o.faceGallery = v;
@@ -289,6 +291,14 @@ bool Script::load(const std::string& path, std::string& error) {
         }
         if (ev.command == "mark") {
             // mark <reason>[|note[|better line]]: a grown-up marks the toy's last line.
+            std::getline(in >> std::ws, ev.arg);
+            while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
+                ev.arg.pop_back();
+            events_.push_back(ev);
+            continue;
+        }
+        if (ev.command == "text") {
+            // text <words…>: the goggle eye shows these words (rest of the line).
             std::getline(in >> std::ws, ev.arg);
             while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
                 ev.arg.pop_back();
@@ -646,7 +656,109 @@ bool writePng(const std::string& path, const std::vector<uint16_t>& px, int w, i
 
 namespace toy::sim {
 
-bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame) {
+namespace {
+// The goggle eye in every mood, expression and panel.
+bool writeEyeGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame) {
+    struct Entry {
+        std::string label;
+        core::EyePose pose;
+    };
+    std::vector<Entry> entries;
+    for (int i = 0; i < core::kMoodCount; ++i) {
+        core::EyePose p;
+        p.mood = static_cast<core::Mood>(i);
+        p.moodLevel = 1.0f;
+        entries.push_back({core::toString(p.mood), p});
+    }
+    auto expr = [&](const char* label, core::Expression e, float level = 0.0f, float hear = 0.0f) {
+        core::EyePose p;
+        p.expression = e;
+        p.level = level;
+        p.hearLevel = hear;
+        entries.push_back({label, p});
+    };
+    expr("listening", core::Expression::Listening);
+    expr("hears a voice", core::Expression::Listening, 0.0f, 0.9f);
+    expr("talking (loud)", core::Expression::Talking, 0.9f);
+    expr("thinking", core::Expression::Thinking);
+    expr("mic muted", core::Expression::Muted);
+    expr("too hot", core::Expression::Hot);
+    {
+        core::EyePose p;
+        p.blink = 0.6f;
+        entries.push_back({"blinking", p});
+    }
+    {
+        core::EyePose p;
+        p.lookX = -0.8f;
+        p.lookY = 0.3f;
+        entries.push_back({"looks left", p});
+    }
+    {
+        core::EyePose p;
+        p.customIris = true;
+        p.iris = core::rgb565(60, 120, 200);  // a favourite blue
+        p.mood = core::Mood::Happy;
+        p.moodLevel = 1.0f;
+        entries.push_back({"favourite blue", p});
+    }
+    {
+        core::EyePose p;
+        p.shiftY = -0.12f;
+        entries.push_back({"room for a caption", p});
+    }
+    {
+        core::EyePose p;
+        p.panel = core::FacePanel::Info;
+        p.panelTitle = "status";
+        p.panelLines = {"battery 82%", "31\u00B0C  idle", "up 12:05  turns 3", "wifi home -54 dBm", "link laptop ok"};
+        p.panelGauge = 0.82f;
+        entries.push_back({"info panel", p});
+    }
+    {
+        core::EyePose p;
+        p.panel = core::FacePanel::Text;
+        p.panelLines = {"Привет! Hello!"};
+        entries.push_back({"text panel", p});
+    }
+
+    const int cols = 6;
+    const int labelH = 22, gap = 8;
+    const int cellW = tile.width + gap, cellH = tile.height + labelH + gap;
+    const int rows = static_cast<int>((entries.size() + cols - 1) / cols);
+    const int W = cols * cellW + gap, H = rows * cellH + gap;
+    std::vector<uint16_t> sheet(static_cast<size_t>(W) * H, core::rgb565(40, 40, 44));
+    std::vector<uint16_t> fb;
+    if (msPerFrame) {
+        core::GoggleEyeRenderer r;
+        core::EyePose p = entries[2].pose;  // excited: stars
+        const int n = 60;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int k = 0; k < n; ++k) {
+            p.nowMs = static_cast<uint64_t>(k) * 33;
+            r.draw(fb, tile, p);
+        }
+        *msPerFrame = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n;
+    }
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const int x0 = gap + static_cast<int>(i % cols) * cellW, y0 = gap + static_cast<int>(i / cols) * cellH;
+        core::GoggleEyeRenderer r;
+        r.setSmoothing(false);
+        r.draw(fb, tile, entries[i].pose);
+        for (int y = 0; y < tile.height; ++y)
+            for (int x = 0; x < tile.width; ++x)
+                if (insidePanel(x, y, tile.width, tile.height, tile.shape))
+                    sheet[static_cast<size_t>(y0 + y) * W + x0 + x] = fb[static_cast<size_t>(y) * tile.width + x];
+        const int tw = core::textWidth(core::FontSize::Small, entries[i].label);
+        core::drawText(sheet, W, H, x0 + (tile.width - tw) / 2, y0 + tile.height + 3, core::FontSize::Small,
+                       entries[i].label, core::rgb565(230, 230, 235));
+    }
+    return writePng(path, sheet, W, H, hal::DisplayShape::Rectangle, 100);
+}
+}  // namespace
+
+bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame, bool eye) {
+    if (eye) return writeEyeGallery(path, tile, msPerFrame);
     struct Entry {
         const char* label;
         core::EyePose pose;
