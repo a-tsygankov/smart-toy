@@ -36,7 +36,14 @@ const char* toString(Intent i);
 bool parseIntent(const std::string& s, Intent& out);
 
 // What the child asks the toy to do after the introduction (companion.hpp).
-enum class Activity : uint8_t { None, Joke, Play, Riddle, Number, Animal, Stop };
+// Word games (companion.hpp wordGames()): Eat «съедобное — несъедобное»,
+// Silly «бывает — не бывает», Rhyme «доскажи словечко», Babies «чей малыш»,
+// Opposites «скажи наоборот», Diminutive «назови ласково», Plural «один —
+// много», Colour «какого цвета».
+enum class Activity : uint8_t {
+    None, Joke, Play, Riddle, Number, Animal, Stop,
+    Eat, Silly, Rhyme, Babies, Opposites, Diminutive, Plural, Colour
+};
 const char* toString(Activity a);
 bool parseActivity(const std::string& s, Activity& out);
 
