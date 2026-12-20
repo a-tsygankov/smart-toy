@@ -1,0 +1,686 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/a-tsygankov/smart-toy/contracts/front-link-v1.schema.json",
+  "title": "Front link v1 text message",
+  "description": "JSON text frames between the round-screen front-end device and toy-sim on the laptop. Spec: docs/protocols/front-link-v1.md. Unknown fields are allowed and ignored; unknown types are ignored by receivers but rejected by this schema so tests catch typos.",
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/hello"
+    },
+    {
+      "$ref": "#/$defs/welcome"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/ping"
+    },
+    {
+      "$ref": "#/$defs/pong"
+    },
+    {
+      "$ref": "#/$defs/status"
+    },
+    {
+      "$ref": "#/$defs/mic"
+    },
+    {
+      "$ref": "#/$defs/speaker"
+    },
+    {
+      "$ref": "#/$defs/speaker_status"
+    },
+    {
+      "$ref": "#/$defs/volume"
+    },
+    {
+      "$ref": "#/$defs/eye"
+    },
+    {
+      "$ref": "#/$defs/scene"
+    },
+    {
+      "$ref": "#/$defs/caption"
+    },
+    {
+      "$ref": "#/$defs/sysinfo"
+    },
+    {
+      "$ref": "#/$defs/text"
+    },
+    {
+      "$ref": "#/$defs/input"
+    },
+    {
+      "$ref": "#/$defs/motor"
+    },
+    {
+      "$ref": "#/$defs/led"
+    }
+  ],
+  "$defs": {
+    "rgb": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "signedUnit": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
+    "ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "hello": {
+      "description": "Device to laptop, first frame.",
+      "type": "object",
+      "required": [
+        "type",
+        "proto",
+        "role",
+        "device",
+        "fw",
+        "display",
+        "audio",
+        "caps"
+      ],
+      "properties": {
+        "type": {
+          "const": "hello"
+        },
+        "proto": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "role": {
+          "enum": [
+            "front"
+          ]
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "fw": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "board": {
+          "type": "string"
+        },
+        "display": {
+          "type": "object",
+          "required": [
+            "w",
+            "h",
+            "shape"
+          ],
+          "properties": {
+            "w": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "h": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "shape": {
+              "enum": [
+                "round",
+                "rectangle"
+              ]
+            },
+            "styles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "audio": {
+          "type": "object",
+          "required": [
+            "rate",
+            "format",
+            "frame_ms",
+            "full_duplex"
+          ],
+          "properties": {
+            "rate": {
+              "const": 16000
+            },
+            "format": {
+              "const": "pcm16le"
+            },
+            "frame_ms": {
+              "const": 20
+            },
+            "full_duplex": {
+              "type": "boolean"
+            },
+            "codecs": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pcm16le",
+                  "opus"
+                ]
+              }
+            }
+          }
+        },
+        "caps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(touch|imu|battery|rtc|speaker|mic2|aec|motor:[a-z0-9_]+|led:[a-z0-9_]+)$"
+          }
+        }
+      }
+    },
+    "welcome": {
+      "description": "Laptop to device, accepts the hello.",
+      "type": "object",
+      "required": [
+        "type",
+        "proto",
+        "session",
+        "rate"
+      ],
+      "properties": {
+        "type": {
+          "const": "welcome"
+        },
+        "proto": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "session": {
+          "type": "string"
+        },
+        "rate": {
+          "const": 16000
+        },
+        "name": {
+          "type": "string"
+        },
+        "codec": {
+          "enum": [
+            "pcm16le",
+            "opus"
+          ]
+        }
+      }
+    },
+    "error": {
+      "description": "Laptop to device, then the laptop closes the socket.",
+      "type": "object",
+      "required": [
+        "type",
+        "code"
+      ],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "code": {
+          "enum": [
+            "upgrade_required",
+            "bad_token",
+            "busy",
+            "bad_message"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "ping": {
+      "type": "object",
+      "required": [
+        "type",
+        "t"
+      ],
+      "properties": {
+        "type": {
+          "const": "ping"
+        },
+        "t": {
+          "$ref": "#/$defs/ms"
+        }
+      }
+    },
+    "pong": {
+      "type": "object",
+      "required": [
+        "type",
+        "t",
+        "dt"
+      ],
+      "properties": {
+        "type": {
+          "const": "pong"
+        },
+        "t": {
+          "$ref": "#/$defs/ms"
+        },
+        "dt": {
+          "$ref": "#/$defs/ms"
+        }
+      }
+    },
+    "status": {
+      "description": "Device to laptop, every 5 s and on change; missing fields keep their last value.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "status"
+        },
+        "battery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "charging": {
+          "type": "boolean"
+        },
+        "temp_c": {
+          "type": "number"
+        },
+        "rssi": {
+          "type": "integer",
+          "maximum": 0
+        },
+        "heap_kb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "psram_kb": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "mic": {
+      "type": "object",
+      "required": [
+        "type",
+        "on"
+      ],
+      "properties": {
+        "type": {
+          "const": "mic"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      }
+    },
+    "speaker": {
+      "type": "object",
+      "required": [
+        "type",
+        "op"
+      ],
+      "properties": {
+        "type": {
+          "const": "speaker"
+        },
+        "op": {
+          "enum": [
+            "start",
+            "stop"
+          ]
+        }
+      }
+    },
+    "speaker_status": {
+      "description": "Device to laptop, every 100 ms while playing and once on drain.",
+      "type": "object",
+      "required": [
+        "type",
+        "queued_ms",
+        "played_frames"
+      ],
+      "properties": {
+        "type": {
+          "const": "speaker_status"
+        },
+        "queued_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "played_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "underruns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "volume": {
+      "type": "object",
+      "required": [
+        "type",
+        "percent"
+      ],
+      "properties": {
+        "type": {
+          "const": "volume"
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "eye": {
+      "description": "Laptop to device, on change. Omitted fields keep their last value; renderers ignore fields they do not use.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "eye"
+        },
+        "mode": {
+          "enum": [
+            "face",
+            "off"
+          ]
+        },
+        "style": {
+          "type": "string"
+        },
+        "expression": {
+          "enum": [
+            "neutral",
+            "listening",
+            "talking",
+            "muted",
+            "sleepy",
+            "hot",
+            "thinking"
+          ]
+        },
+        "mood": {
+          "enum": [
+            "neutral",
+            "happy",
+            "excited",
+            "sad",
+            "surprised",
+            "curious",
+            "sleepy",
+            "caring"
+          ]
+        },
+        "mood_level": {
+          "$ref": "#/$defs/unit"
+        },
+        "look": {
+          "type": "object",
+          "required": [
+            "x",
+            "y"
+          ],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/signedUnit"
+            },
+            "y": {
+              "$ref": "#/$defs/signedUnit"
+            }
+          }
+        },
+        "accent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/rgb"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dim": {
+          "type": "boolean"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "brightness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "pupil": {
+          "$ref": "#/$defs/unit"
+        },
+        "lid": {
+          "$ref": "#/$defs/unit"
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": [
+        "type",
+        "kind"
+      ],
+      "properties": {
+        "type": {
+          "const": "scene"
+        },
+        "kind": {
+          "enum": [
+            "eyes",
+            "caption",
+            "number",
+            "colour",
+            "celebrate"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "number": {
+          "type": "integer"
+        },
+        "rgb": {
+          "$ref": "#/$defs/rgb"
+        }
+      }
+    },
+    "caption": {
+      "type": "object",
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "caption"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 400
+        }
+      }
+    },
+    "sysinfo": {
+      "type": "object",
+      "required": [
+        "type",
+        "lines"
+      ],
+      "properties": {
+        "type": {
+          "const": "sysinfo"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "ms": {
+          "$ref": "#/$defs/ms"
+        }
+      }
+    },
+    "input": {
+      "description": "Device to laptop; already debounced.",
+      "type": "object",
+      "required": [
+        "type",
+        "kind"
+      ],
+      "properties": {
+        "type": {
+          "const": "input"
+        },
+        "kind": {
+          "enum": [
+            "squeeze_down",
+            "squeeze_up",
+            "stop",
+            "mute_on",
+            "mute_off",
+            "tap",
+            "long_press",
+            "shake",
+            "pickup",
+            "tilt"
+          ]
+        },
+        "t": {
+          "$ref": "#/$defs/ms"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "motor": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "motor"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "default": "ear"
+        },
+        "deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "off": {
+          "const": true
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "deg"
+          ]
+        },
+        {
+          "required": [
+            "off"
+          ]
+        }
+      ]
+    },
+    "led": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "rgb"
+      ],
+      "properties": {
+        "type": {
+          "const": "led"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "rgb": {
+          "$ref": "#/$defs/rgb"
+        },
+        "ms": {
+          "$ref": "#/$defs/ms"
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "ms": {
+          "$ref": "#/$defs/ms"
+        }
+      }
+    }
+  }
+}

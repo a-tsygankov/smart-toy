@@ -1,0 +1,27 @@
+{"dir":"d2l","msg":{"type":"hello","proto":1,"role":"front","device":"front-3a9f","fw":"0.1.0","token":"00112233445566778899aabbccddeeff","board":"waveshare-esp32-s3-touch-amoled-1.75","display":{"w":466,"h":466,"shape":"round","styles":["eye","plush","classic"]},"audio":{"rate":16000,"format":"pcm16le","frame_ms":20,"full_duplex":false,"codecs":["pcm16le"]},"caps":["touch","imu","battery","speaker","mic2","motor:ear"]}}
+{"dir":"l2d","msg":{"type":"welcome","proto":1,"session":"s-0001","rate":16000,"name":"test-laptop"}}
+{"dir":"l2d","msg":{"type":"eye","style":"eye","expression":"neutral","mood":"neutral","mood_level":0,"accent":null,"dim":false,"muted":false,"brightness":80}}
+{"dir":"l2d","msg":{"type":"ping","t":1000}}
+{"dir":"d2l","msg":{"type":"pong","t":1000,"dt":4021}}
+{"dir":"d2l","msg":{"type":"status","battery":82,"charging":false,"temp_c":38.5,"rssi":-58,"heap_kb":143,"psram_kb":5120}}
+{"dir":"d2l","msg":{"type":"input","kind":"squeeze_down","t":5000}}
+{"dir":"l2d","msg":{"type":"mic","on":true}}
+{"dir":"l2d","msg":{"type":"eye","expression":"listening"}}
+{"dir":"d2l","bin":{"kind":1,"flags":1,"seq":0,"bytes":640}}
+{"dir":"d2l","bin":{"kind":1,"flags":0,"seq":1,"bytes":640}}
+{"dir":"d2l","bin":{"kind":1,"flags":0,"seq":2,"bytes":640}}
+{"dir":"d2l","msg":{"type":"input","kind":"squeeze_up","t":6200}}
+{"dir":"l2d","msg":{"type":"mic","on":false}}
+{"dir":"l2d","msg":{"type":"eye","expression":"thinking"}}
+{"dir":"l2d","msg":{"type":"scene","kind":"caption","text":"Маша","rgb":"#3366ff"}}
+{"dir":"l2d","msg":{"type":"eye","expression":"talking","mood":"happy","mood_level":1}}
+{"dir":"l2d","msg":{"type":"caption","text":"Привет, Маша!"}}
+{"dir":"l2d","msg":{"type":"speaker","op":"start"}}
+{"dir":"l2d","bin":{"kind":1,"flags":1,"seq":0,"bytes":640}}
+{"dir":"l2d","bin":{"kind":1,"flags":0,"seq":1,"bytes":640}}
+{"dir":"l2d","bin":{"kind":1,"flags":2,"seq":2,"bytes":320}}
+{"dir":"d2l","msg":{"type":"speaker_status","queued_ms":40,"played_frames":1,"underruns":0,"dropped":0}}
+{"dir":"d2l","msg":{"type":"speaker_status","queued_ms":0,"played_frames":3,"underruns":0,"dropped":0}}
+{"dir":"l2d","msg":{"type":"motor","id":"ear","deg":120,"ms":250}}
+{"dir":"l2d","msg":{"type":"eye","expression":"neutral","mood_level":0.4}}
+{"dir":"l2d","msg":{"type":"caption","text":""}}
