@@ -40,6 +40,8 @@ struct DevicePumpConfig {
     bool simulateLink = true;      // the model when no device is linked (--no-link-sim: off)
     LinkSimConfig link;
     std::vector<std::string> sysinfo;  // lines shown on the device when it connects
+    // Fills the toy's name and language for the beacon (called about once a second).
+    std::function<void(link::SimStatus&)> status;
 };
 
 class DevicePump {
@@ -118,6 +120,7 @@ private:
     uint64_t speakerSent_ = 0;     // all samples sent
     uint64_t emptySinceMs_ = 0;
     uint64_t partialSinceMs_ = 0;  // a part frame has waited since
+    uint64_t statusAtMs_ = 0;      // last beacon status update
     uint16_t seqOut_ = 0;
     bool reportValid_ = false;     // speaker_status seen in this stream
     uint64_t reportPlayed_ = 0;    // samples the device said it played

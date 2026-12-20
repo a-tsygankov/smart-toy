@@ -35,6 +35,7 @@ bool Settings::load() {
     if (nvs_get_u16(h, "port", &p) == ESP_OK && p) port = p;
     token = getStr(h, "token");
     name = getStr(h, "name");
+    pick = getStr(h, "pick");
     uint8_t v = 0;
     if (nvs_get_u8(h, "maxvol", &v) == ESP_OK && v) maxVolume = v > 100 ? 100 : v;
     nvs_close(h);
@@ -62,6 +63,7 @@ bool Settings::save() const {
     nvs_set_u16(h, "port", port);
     nvs_set_str(h, "token", token.c_str());
     nvs_set_str(h, "name", name.c_str());
+    nvs_set_str(h, "pick", pick.c_str());
     nvs_set_u8(h, "maxvol", maxVolume);
     const esp_err_t err = nvs_commit(h);
     nvs_close(h);

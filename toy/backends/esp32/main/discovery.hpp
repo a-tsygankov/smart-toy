@@ -9,15 +9,11 @@
 
 namespace discovery {
 
-struct Found {
-    std::string ip;  // from the datagram's sender
-    toy::front::Beacon beacon;
-};
-
 bool open(const std::string& device);
 void close();
-// Sends a probe at most once a second while searching. Returns true when a
-// beacon has been heard since the last call (out = the latest one).
-bool poll(uint64_t nowMs, bool searching, Found& out);
+// Sends a probe at most once a second while searching and adds every beacon
+// heard to `sims` (then drops the ones not heard for 5 s). Returns true when
+// a simulator not in the list before was heard.
+bool poll(uint64_t nowMs, bool searching, toy::front::SimList& sims);
 
 }  // namespace discovery

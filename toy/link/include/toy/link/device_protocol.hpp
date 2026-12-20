@@ -84,8 +84,23 @@ bool parseHello(const std::string& text, DeviceHello& out, std::string& error);
 // The "type" of a JSON message, or "" if it is not JSON.
 std::string messageType(const std::string& text);
 
-// Discovery beacon and probe.
-std::string beaconJson(const std::string& name, const std::string& host, uint16_t port);
+// What a simulator tells devices about itself in its beacon, so a device can
+// list the simulators on the network and let a person pick one (spec §3).
+struct SimStatus {
+    std::string os;       // "windows", "macos", "linux"
+    std::string state;    // the toy's mode: "idle", "listening", "speaking", ...
+    std::string device;   // the device linked now ("" if none)
+    std::string toy;      // the toy's own name, if it has one yet
+    std::string lang;     // "ru", "en"
+    uint32_t uptimeS = 0;
+};
+// This build's operating system, for SimStatus::os.
+const char* hostOs();
+
+// Discovery beacon and probe. With a status, the beacon also carries os,
+// state, busy (a device is linked), device, toy, lang and uptime_s.
+std::string beaconJson(const std::string& name, const std::string& host, uint16_t port,
+                       const SimStatus* status = nullptr);
 std::string probeJson();
 
 }  // namespace toy::link

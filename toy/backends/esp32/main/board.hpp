@@ -34,6 +34,8 @@ void setVolume(int percent);
 
 // ---- inputs and sensors
 bool touchPressed();
+// Last touch position in panel pixels (0..465), valid after touchPressed() returned true.
+void touchPoint(int& x, int& y);
 bool bootPressed();
 float temperatureC();  // < -273 when unavailable
 

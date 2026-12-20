@@ -25,8 +25,14 @@ bool DeviceServer::start(const DeviceServerConfig& cfg, std::string& error) {
         std::string udpError;
         udp_ = udpOpen(cfg_.discoveryPort, udpError);
         if (udp_ == kNoSocket) {
-            // Not fatal: the device can still be given the address.
-            events_.push_back({DeviceEvent::Kind::Log, "", "discovery off: " + udpError, {}, {}});
+            // Another program holds the port: still send beacons (from any
+            // port), only probes go unanswered. Devices hear us within a second.
+            std::string err2;
+            udp_ = udpOpen(0, err2);
+            events_.push_back({DeviceEvent::Kind::Log, "",
+                               udp_ == kNoSocket ? "discovery off: " + udpError
+                                                 : "beacons only (" + udpError + ")",
+                               {}, {}});
         }
     }
     running_ = true;
@@ -56,9 +62,17 @@ std::string DeviceServer::url() const {
 void DeviceServer::acceptLoop() {
     std::vector<bool> ready;
     uint64_t lastBeacon = 0;
-    const std::string beacon = beaconJson(cfg_.name, host_, port_);
+    const uint64_t startedMs = steadyMs();
+    std::string beacon;
     while (running_) {
         const uint64_t now = steadyMs();
+        {
+            std::lock_guard<std::mutex> lock(statusMu_);
+            SimStatus st = status_;
+            st.device = linkedDevice_;
+            st.uptimeS = static_cast<uint32_t>((now - startedMs) / 1000);
+            beacon = beaconJson(cfg_.name, host_, port_, &st);
+        }
         if (udp_ != kNoSocket && now - lastBeacon >= 1000) {
             udpSendTo(udp_, "255.255.255.255", cfg_.discoveryPort, beacon);
             lastBeacon = now;
@@ -87,6 +101,11 @@ void DeviceServer::acceptLoop() {
     }
 }
 
+void DeviceServer::setStatus(const SimStatus& status) {
+    std::lock_guard<std::mutex> lock(statusMu_);
+    status_ = status;
+}
+
 void DeviceServer::refuse(Connection& c, const char* code, const std::string& message) {
     c.sendText(Json().str("type", "error").str("code", code).str("message", message).done());
     c.close();
@@ -97,6 +116,10 @@ void DeviceServer::dropCurrent(const std::string& why) {
     current_->close();
     current_.reset();
     stats_.connected = false;
+    {
+        std::lock_guard<std::mutex> lock(statusMu_);
+        linkedDevice_.clear();
+    }
     events_.push_back({DeviceEvent::Kind::Disconnected, "", why, {}, {}});
 }
 
@@ -139,6 +162,10 @@ void DeviceServer::housekeeping(uint64_t now) {
                 stats_.peer = current_->peer();
                 stats_.hello = hello;
                 stats_.connectedAtMs = now;
+                {
+                    std::lock_guard<std::mutex> lock(statusMu_);
+                    linkedDevice_ = hello.device;
+                }
                 lastHeardMs_ = now;
                 lastPingMs_ = now;
                 current_->sendText(Json()

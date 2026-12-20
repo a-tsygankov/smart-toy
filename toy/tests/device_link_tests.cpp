@@ -393,7 +393,26 @@ void testLinkSimStallsKeepOrder() {
     CHECK(l.stats().underruns > 0);
 }
 
+void testBeaconStatus() {
+    toy::link::SimStatus st;
+    st.os = "macos";
+    st.state = "speaking";
+    st.device = "front-4b00";
+    st.toy = "Киса";
+    st.lang = "ru";
+    st.uptimeS = 7;
+    brain::json::Value v;
+    CHECK(brain::json::parse(toy::link::beaconJson("Mac", "192.168.1.30", 8765, &st), v));
+    CHECK(v.getString("type") == "smarttoy.sim" && v.getString("os") == "macos" && v.getString("state") == "speaking");
+    CHECK(v["busy"].isBool() && v["busy"].boolean() && v.getString("device") == "front-4b00");
+    CHECK(v.getString("toy") == "Киса" && v["uptime_s"].num() == 7);
+    // Without a status: the plain v1 beacon (older devices see no change).
+    CHECK(brain::json::parse(toy::link::beaconJson("PC", "10.0.0.2", 8765), v) && v.getString("os").empty());
+    CHECK(std::string(toy::link::hostOs()).size() > 0);
+}
+
 int main() {
+    testBeaconStatus();
     struct {
         const char* name;
         void (*fn)();

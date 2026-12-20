@@ -124,15 +124,36 @@ bool parseHello(const std::string& text, DeviceHello& out, std::string& error) {
     return true;
 }
 
-std::string beaconJson(const std::string& name, const std::string& host, uint16_t port) {
-    return Json()
-        .str("type", "smarttoy.sim")
+const char* hostOs() {
+#if defined(_WIN32)
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#elif defined(__linux__)
+    return "linux";
+#else
+    return "other";
+#endif
+}
+
+std::string beaconJson(const std::string& name, const std::string& host, uint16_t port, const SimStatus* status) {
+    Json j;
+    j.str("type", "smarttoy.sim")
         .integer("proto", kProtocolVersion)
         .str("name", name)
         .str("host", host)
         .integer("port", port)
-        .str("path", kDevicePath)
-        .done();
+        .str("path", kDevicePath);
+    if (status) {
+        j.str("os", status->os.empty() ? hostOs() : status->os)
+            .str("state", status->state)
+            .boolean("busy", !status->device.empty())
+            .str("device", status->device)
+            .str("toy", status->toy)
+            .str("lang", status->lang)
+            .integer("uptime_s", status->uptimeS);
+    }
+    return j.done();
 }
 
 std::string probeJson() { return Json().str("type", "smarttoy.probe").integer("proto", kProtocolVersion).done(); }

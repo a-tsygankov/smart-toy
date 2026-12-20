@@ -58,6 +58,7 @@ struct Options {
     // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
+    bool noDevice = false;       // --no-device: a window does not offer itself to devices
     uint16_t devicePort = 8765;
     std::string deviceToken;     // pairing token the device must send in hello
     std::string deviceName;      // shown on the device (default: this PC's name)

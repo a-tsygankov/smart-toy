@@ -41,6 +41,20 @@ jobs:
           name: toy-sim-windows
           path: build/Release/toy-sim.exe
 
+  # The simulator on a Mac (Apple silicon): SDL2 from Homebrew, same tests.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl2 ninja
+      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toy-sim-macos
+          path: build/toy-sim
+
   # The ESP32 front-end firmware (toy/backends/esp32). Its drivers come from
   # the ESP Component Registry, which the GitHub runner can reach.
   esp32-front:

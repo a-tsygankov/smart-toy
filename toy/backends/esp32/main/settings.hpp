@@ -1,6 +1,6 @@
 // What the front end keeps in NVS (namespace "front", front link v1 §2):
 // up to three Wi-Fi networks, an optional fixed laptop address, the pairing
-// token, the device name and the volume cap.
+// token, the device name, the volume cap and the preferred simulator.
 #pragma once
 
 #include <cstdint>
@@ -19,6 +19,7 @@ struct Settings {
     std::string token;
     std::string name;                   // device name; "front-xxxx" from the MAC when empty
     uint8_t maxVolume = 90;
+    std::string pick;                   // preferred simulator name, empty = ask when several
 
     bool load();
     bool save() const;

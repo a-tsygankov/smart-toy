@@ -59,6 +59,8 @@ void printUsage(const char* prog) {
         "  --status                 print status changes to stdout\n"
         "Device mode (an ESP32 round display as the toy's face, ears and voice)\n"
         "  --device                 wait for a front device on ws://<this PC>:8765/v1/device;\n"
+        "                           (the window does this anyway, see --no-device; it then\n"
+        "                           broadcasts its name, address and status every second)\n"
         "                           its mic feeds speech recognition and it plays the voice\n"
         "  --device-port N          TCP port (default 8765; 0 = any free port)\n"
         "  --device-token TEXT      pairing token the device must send (default: none)\n"
@@ -66,6 +68,7 @@ void printUsage(const char* prog) {
         "  --device-style NAME      face the device draws: eye|plush|classic (default eye,\n"
         "                           the minion eye)\n"
         "  --no-discovery           no UDP beacon on port 47800 (give the device the address)\n"
+        "  --no-device              a window does not offer itself to devices at all\n"
         "  --keep-display           do not resize the simulated panel to the device's\n"
         "  --laptop-speaker         also play the voice on this PC (for a device without a\n"
         "                           speaker): with a device linked it still streams to it and\n"
@@ -167,6 +170,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.printStatus = true;
         } else if (a == "--device") {
             o.device = true;
+        } else if (a == "--no-device") {
+            o.noDevice = true;
         } else if (a == "--no-discovery") {
             o.deviceDiscovery = false;
         } else if (a == "--keep-display") {

@@ -32,15 +32,44 @@ The device keeps the association with modem sleep (`WIFI_PS_MIN_MODEM` while the
 
 ## 3. Finding the laptop
 
+Any number of simulators may run on one network (a Windows PC, a Mac, a Linux box). Each one says who it is and how it is doing; the device lists them and the person picks one.
+
 In order, the device tries:
 
-1. **Stored host** from provisioning, if any.
-2. **UDP beacon and probe on port 47800.** The laptop broadcasts once a second to `255.255.255.255:47800` and answers a probe sent there:
+1. **Stored host** from provisioning, if any (`front host`). Choosing a simulator on the picker clears it.
+2. **UDP beacon and probe on port 47800.** Every simulator window broadcasts once a second to `255.255.255.255:47800` and answers a probe sent there. The window always does this unless started with `--no-device` (headless runs only with `--device`):
    ```json
-   {"type":"smarttoy.sim","proto":1,"name":"Andrey-PC","port":8765,"path":"/v1/device"}
+   {"type":"smarttoy.sim","proto":1,"name":"Andrey-PC","host":"192.168.1.174","port":8765,"path":"/v1/device",
+    "os":"windows","state":"idle","busy":false,"device":"","toy":"Bobo","lang":"ru","uptime_s":312}
    ```
    The device's probe is `{"type":"smarttoy.probe","proto":1,"device":"front-3a9f"}`. It takes the sender's IP from the datagram, not from the payload.
 3. **mDNS (optional, later).** Service `_smarttoy._tcp`, TXT `proto=1`, `path=/v1/device`. On Windows the laptop registers it with `DnsServiceRegister`; the device browses with the ESP-IDF `mdns` component.
+
+### 3.1 Beacon status fields (all optional; a v1 device ignores what it does not know)
+
+| field | meaning |
+|---|---|
+| `os` | `windows`, `macos`, `linux` or `other` |
+| `state` | the toy core's mode: `idle`, `listening`, `thinking`, `speaking`, `sleeping`... |
+| `busy` | a device is linked now (a second device would take its place) |
+| `device` | the linked device's name, `""` when none |
+| `toy` | the toy's name from the simulator's profile, when the brain runs there |
+| `lang` | `ru` or `en`, the profile's language |
+| `uptime_s` | seconds since the simulator started |
+
+When port 47800 is taken (a second simulator on the same computer on Windows), that simulator still sends beacons from another port but cannot answer probes; on macOS and Linux the port is shared (`SO_REUSEPORT`). If TCP 8765 is taken, a window that was not started with `--device` picks a free port and says so in its beacon.
+
+### 3.2 Choosing one (device)
+
+The device keeps the simulators heard in the last 5 s. After listening for 1.5 s it connects by itself to, in order: the one named by its stored choice (`pick`), the only one heard, or the only free one (not `busy`, or busy with this device). Otherwise it shows the picker.
+
+### 3.3 The picker (device screen)
+
+Title "Choose a simulator", one row per simulator (name and toy; the OS and `linked`, `busy: <device>` or the state below it), four rows a page, and the device's own name, IP, signal and firmware at the bottom. A tap on a row stores that simulator's name as `pick` and connects there at once, dropping the current link if it was another. A tap beside the rows turns the page, or closes the picker when linked. Holding BOOT for 2 s opens it (and closes it again); it closes on its own after 30 s when linked. While it is up, touches do not reach the face. Over USB: `front sims` lists what the device hears, `front sim <name>` or `front sim -` sets or clears the choice.
+
+### 3.4 Where things are kept
+
+The device keeps only how to reach a simulator: Wi-Fi networks, optional host, token, its name, volume cap and `pick`. Conversation history, facts, the child's profile, feedback marks and every other memory stay on the simulator it is linked to. The device is that simulator's remote microphone, speaker, screen and buttons; linking it to another simulator gives the child that simulator's toy.
 
 The laptop's first run on Windows will ask to allow `toy-sim` through the firewall for private networks (inbound TCP 8765 and UDP 47800). The README for device mode says so.
 
