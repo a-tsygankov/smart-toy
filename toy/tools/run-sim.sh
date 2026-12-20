@@ -2,7 +2,8 @@
 # Starts the toy simulator with everything on (macOS and Linux; run-sim.ps1 is
 # the Windows one): the saved child profile and memories (.toy-sim), microphone
 # recognition, the LLM (keys from the environment or setup-secrets.local.ps1,
-# read as text, never printed) and the saved voice. Run from anywhere:
+# read as text, never printed), the saved voice, and the voice played on this
+# computer too (--laptop-speaker). Run from anywhere:
 #   toy/tools/run-sim.sh [--voice macos-milena] [--pitch 5] [--lang en] [--forget] [more toy-sim options]
 # Uses the newest toy-sim under build/ (build/toy, build/toy-voices, ...).
 set -euo pipefail
@@ -21,6 +22,10 @@ if [ -z "$EXE" ]; then
   exit 1
 fi
 
-ARGS=(--preset gc9a01 --scale 2 --llm auto "$@")
+# The voice always plays on this computer too (--laptop-speaker), board or not.
+# macOS: no --scale 2, its Retina screen already doubles the window.
+ARGS=(--preset gc9a01)
+[ "$(uname -s)" = Darwin ] || ARGS+=(--scale 2)
+ARGS+=(--llm auto --laptop-speaker "$@")
 echo "Starting $EXE ${ARGS[*]}"
 exec "$EXE" "${ARGS[@]}"
