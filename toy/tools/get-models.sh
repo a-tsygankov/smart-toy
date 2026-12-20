@@ -6,18 +6,20 @@
 #   neural voices:      Supertonic 3, Piper Irina/Denis/Dmitri/Ruslan, tiny-voca (English),
 #                       tiny-voca-ru (Russian, in a Python venv)          (get-tts.sh, ~600 MB)
 #   from the repo:      tiny-voca-ru Supertonic F1-F5 (fp32, int8; toy/voices, Git LFS), copied by get-tts.sh
+#   local LLM:          Gemma 3 4B for llama.cpp or Ollama            (get-llm.sh, ~2.5 GB)
 #   system voices:      espeak-ng and libespeak-ng are checked only
 #                       (Linux: apt install espeak-ng libespeak-ng1; macOS: brew install espeak-ng)
 # Both download scripts skip what is already there, so running this again is cheap.
-# Usage, from anywhere: toy/tools/get-models.sh [--check] [--no-stt] [--no-tts]
+# Usage, from anywhere: toy/tools/get-models.sh [--check] [--no-stt] [--no-tts] [--no-llm]
 #   --check  only report what is present and what is missing; download nothing
 set -euo pipefail
-CHECK=0; STT=1; TTS=1
+CHECK=0; STT=1; TTS=1; LLM=1
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;;
     --no-stt) STT=0 ;;
     --no-tts) TTS=0 ;;
+    --no-llm) LLM=0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -31,6 +33,7 @@ cd "$HERE/../.."   # the download scripts and toy-sim both use .toy-sim/ under t
 if [ "$CHECK" = 0 ]; then
   [ "$STT" = 1 ] && "$HERE/get-stt.sh"
   [ "$TTS" = 1 ] && "$HERE/get-tts.sh"
+  [ "$LLM" = 1 ] && { "$HERE/get-llm.sh" || echo "local LLM not installed (optional); toy-sim uses the online providers"; }
 fi
 
 missing=0
@@ -57,6 +60,9 @@ elif [ -e .toy-sim/tts/tiny-voca-ru-supertonic/model.onnx ] && [ -e .toy-sim/tts
 else printf '  MISSING  Git LFS  (brew install git-lfs, or sudo apt install git-lfs; then git lfs install && git lfs pull)\n'; missing=$((missing + 1)); fi
 report "tiny-voca-ru Supertonic fp32 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/model.onnx get-tts.sh
 report "tiny-voca-ru Supertonic int8 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/int8/model.onnx get-tts.sh
+# The local LLM is optional: the online providers work without it.
+if "$HERE/get-llm.sh" --check >/dev/null 2>&1; then echo "  ok       local LLM (get-llm.sh)"
+else echo "  missing  local LLM (optional; get-llm.sh)"; fi
 espeak_lib=0
 if [ "$EXT" = dylib ]; then
   for l in /opt/homebrew/lib/libespeak-ng.dylib /usr/local/lib/libespeak-ng.dylib; do [ -e "$l" ] && espeak_lib=1; done
