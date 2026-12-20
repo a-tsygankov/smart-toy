@@ -2,6 +2,8 @@
 
 December 17, 2026. Design and research only; nothing here is built. Facts about models and licences were checked on the linked pages on this date; anything marked *to verify* was not.
 
+See also [Singing games](singing-games.md) (December 20, 2026): the wider set of singing and music games by age band and a revised build order.
+
 ## Summary
 
 - **Two modes.** *Sing with me* (the toy leads a song and the child joins in, karaoke style) and *Guess my song* (the child sings or hums a bit of a song, the toy recognises it, says its name and joins in at the right place).
