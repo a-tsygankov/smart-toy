@@ -62,6 +62,7 @@ add_library(toy_brain STATIC
   brain/src/companion_songs.cpp
   brain/src/music.cpp
   brain/src/songs.cpp
+  brain/src/held_games.cpp
   brain/src/mood.cpp
   brain/src/age.cpp
   brain/src/feedback.cpp)

@@ -1604,6 +1604,181 @@ void testFactGames() {
     CHECK(missing);
 }
 
+const brain::WordItem* itemByAnswer(const brain::Companion& c, Lang lang) {
+    const brain::GameState st = c.state();
+    const brain::WordGame* g = brain::findWordGame(st.kind);
+    if (!g) return nullptr;
+    for (const auto& it : brain::wordItems(*g, lang))
+        if (st.answer == it.answer) return &it;
+    return nullptr;
+}
+
+// The child answers the toy's twenty questions truthfully about an animal.
+bool playTwenty(brain::Companion& c, Lang lang, const char* animal, uint32_t traits) {
+    const auto& tr = brain::animalTraits();
+    for (int turn = 0; turn < 30 && c.playing(); ++turn) {
+        const std::string q = c.state().question;
+        std::string answer;
+        for (size_t k = 0; k < tr.size(); ++k)
+            if (q == (lang == Lang::Ru ? tr[k].questionRu : tr[k].questionEn))
+                answer = (traits >> k) & 1u ? (lang == Lang::Ru ? "да" : "yes") : (lang == Lang::Ru ? "нет" : "no");
+        if (answer.empty()) answer = contains(q, animal) ? (lang == Lang::Ru ? "да" : "yes") : (lang == Lang::Ru ? "нет" : "no");
+        auto r = c.turn(answer, nullptr, lang, "");
+        if (!r) return false;
+        if (r->show == brain::CompanionReply::Show::Celebrate) return contains(r->say, animal);
+    }
+    return false;
+}
+
+void testHeldGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    CHECK(activityRequest("давай в двадцать вопросов") == Activity::Twenty);
+    CHECK(activityRequest("я загадаю животное а ты угадай") == Activity::Twenty);
+    CHECK(activityRequest("let's play twenty questions") == Activity::Twenty);
+    CHECK(activityRequest("загадай животное а я буду спрашивать") == Activity::AskMe);
+    CHECK(activityRequest("let me ask the questions") == Activity::AskMe);
+    CHECK(activityRequest("давай в тайное правило") == Activity::Rule);
+    CHECK(activityRequest("guess the rule") == Activity::Rule);
+    CHECK(activityRequest("как пишется слово") == Activity::Spell);
+    CHECK(activityRequest("let's do spelling") == Activity::Spell);
+    CHECK(activityRequest("загадай про животное") == Activity::Animal);  // still the clue game
+
+    // The toy guesses: answers that fit narrow it down; a fox is found.
+    const auto& tr = brain::animalTraits();
+    auto bit = [&](const char* q) {
+        for (size_t k = 0; k < tr.size(); ++k)
+            if (std::string(tr[k].questionRu) == q) return 1u << k;
+        return 0u;
+    };
+    const uint32_t fox = bit("Оно пушистое, с шерстью?") | bit("Оно ест мясо?") | bit("Оно живёт в лесу?") |
+                         bit("У него четыре лапы?");
+    brain::Companion g(5);
+    g.setBand(brain::AgeBand::SevenEight);
+    auto r = g.turn("давай в двадцать вопросов", nullptr, Lang::Ru, "");
+    CHECK(r && g.state().kind == "twenty" && contains(r->say, "Загадай животное") && contains(r->say, "?"));
+    CHECK(g.state().answer.empty());
+    CHECK(playTwenty(g, Lang::Ru, "лиса", fox));
+    // "не знаю" skips a question; nonsense asks for yes or no.
+    brain::Companion g2(6);
+    g2.setBand(brain::AgeBand::NinePlus);
+    g2.turn("let's play twenty questions", nullptr, Lang::En, "");
+    r = g2.turn("I don't know", nullptr, Lang::En, "");
+    CHECK(r && r->expectAnswer && contains(r->say, "Okay!"));
+    r = g2.turn("banana", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "yes or no"));
+    const uint32_t whale = bit("Оно живёт в воде?") | bit("Оно больше человека?");
+    CHECK(playTwenty(g2, Lang::En, "whale", whale));
+    // Answers that fit nothing: the toy gives up and asks who it was.
+    brain::Companion g3(7);
+    g3.setBand(brain::AgeBand::SevenEight);
+    g3.turn("двадцать вопросов", nullptr, Lang::Ru, "");
+    for (int i = 0; i < 40 && g3.state().question != "Кто это был?" && g3.playing(); ++i)
+        g3.turn(g3.state().question.rfind("Это ", 0) == 0 ? "нет" : "да", nullptr, Lang::Ru, "");
+    CHECK(g3.state().question == "Кто это был?");
+    r = g3.turn("единорог", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Хорошо загадано") && !g3.playing());
+
+    // The child asks: traits answered offline, another animal is "no", the name wins.
+    brain::Companion h(8);
+    h.setBand(brain::AgeBand::NinePlus);
+    r = h.turn("давай я буду спрашивать", nullptr, Lang::Ru, "");
+    CHECK(r && h.state().kind == "askme" && !h.state().answer.empty());
+    const brain::WordItem* it = itemByAnswer(h, Lang::Ru);
+    CHECK(it != nullptr);
+    if (it) {
+        const bool flies = (it->traits & bit("Оно умеет летать?")) != 0;
+        r = h.turn("оно умеет летать?", nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, flies ? "Да!" : "Нет.") && r->caption == "1 / 20");
+        r = h.turn("а ты загадал животное?", nullptr, Lang::Ru, "");  // not the animal game
+        CHECK(r && h.state().kind == "askme");
+        const std::string other = std::string(it->prompt) == "кит" ? "это слон?" : "это кит?";
+        r = h.turn(other, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Нет, это не"));
+        r = h.turn(std::string("это ") + it->prompt + "?", nullptr, Lang::Ru, "");
+        CHECK(r && r->show == brain::CompanionReply::Show::Celebrate && !h.playing());
+    }
+    // With a model: its short answer to a free question is used.
+    brain::Companion h2(9);
+    h2.setBand(brain::AgeBand::NinePlus);
+    h2.turn("let me ask", nullptr, Lang::En, "");
+    brain::Understanding u;
+    u.intent = brain::Intent::Answer;
+    u.reaction = "Sometimes.";
+    r = h2.turn("does it sleep in winter?", &u, Lang::En, "");
+    CHECK(r && r->say == "Sometimes." && h2.playing());
+    r = h2.turn("does it sing opera?", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "hard for me"));
+    r = h2.turn("I give up", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "It was") && !h2.playing());
+
+    // The secret rule: things are checked by letters, the rule is found.
+    brain::Companion s(10);
+    s.setBand(brain::AgeBand::NinePlus);
+    r = s.turn("давай в тайное правило", nullptr, Lang::Ru, "");
+    CHECK(r && s.state().kind == "rule" && contains(r->say, "Я беру в поход"));
+    it = itemByAnswer(s, Lang::Ru);
+    CHECK(it != nullptr);
+    if (it) {
+        const std::string spec = it->spec;
+        const std::string letter = spec.substr(spec.find(':') + 1);
+        const bool starts = spec.rfind("start", 0) == 0;
+        r = s.turn("я беру " + std::string(it->steps[0]), nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Беру!"));
+        r = s.turn("я беру в поход ежа", nullptr, Lang::Ru, "");  // not the picnic game
+        CHECK(r && s.state().kind == "rule" && contains(r->say, "не беру"));
+        r = s.turn(starts ? "все слова на букву " + letter : "там есть буква " + letter, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "правило найдено") && !s.playing());
+    }
+    brain::Companion s2(11);
+    s2.setBand(brain::AgeBand::NinePlus);
+    s2.turn("let's play the secret rule", nullptr, Lang::En, "");
+    for (int i = 0; i < 7 && s2.playing(); ++i) r = s2.turn("a chair", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "The rule is") && !s2.playing());
+
+    // Spelling: a letter, "второе" or a number picks an option; the caption shows the word.
+    brain::Companion p(12);
+    p.setBand(brain::AgeBand::SevenEight);
+    r = p.turn("давай как пишется", nullptr, Lang::Ru, "");
+    it = currentWordItem(p, Lang::Ru);
+    CHECK(r && it && contains(r->caption, "?"));
+    if (it) {
+        r = p.turn(std::string("через ") + it->answer, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Правильно!"));
+    }
+    it = currentWordItem(p, Lang::Ru);
+    if (it) {
+        const bool second = std::string(it->steps[1]) == it->answer;
+        r = p.turn(second ? "первое" : "второе", nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Не совсем") && contains(r->say, it->steps[2]));
+    }
+    brain::Companion e(13);
+    e.setBand(brain::AgeBand::SevenEight);
+    e.turn("let's do spelling", nullptr, Lang::En, "");
+    for (int i = 0; i < 10 && e.playing(); ++i) {
+        it = currentWordItem(e, Lang::En);
+        if (!it) break;
+        if (std::string(it->steps[0]) == "ie") {
+            r = e.turn("I E", nullptr, Lang::En, "");
+            CHECK(r && contains(r->say, "Right!"));
+            break;
+        }
+        if (std::string(it->answer) == "two") {
+            r = e.turn("two", nullptr, Lang::En, "");
+            CHECK(r && contains(r->say, "Right!"));
+            continue;
+        }
+        e.turn("I don't know", nullptr, Lang::En, "");
+    }
+
+    // Offers by band: twenty questions from 7, ask-and-guess and the rule from 9.
+    brain::Companion o(1);
+    o.setBand(brain::AgeBand::FiveSix);
+    for (int i = 0; i < 20; ++i) CHECK(!contains(o.offer(Lang::Ru), "двадцать вопросов"));
+    const std::string prompt = brain::systemPrompt();
+    CHECK(contains(prompt, "game.kind is askme") && contains(prompt, "twenty ="));
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1741,6 +1916,7 @@ int main() {
         {"talk games", testTalkGames},
         {"list games", testListGames},
         {"fact games", testFactGames},
+        {"held games", testHeldGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
