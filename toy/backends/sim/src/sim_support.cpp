@@ -67,6 +67,8 @@ void printUsage(const char* prog) {
         "                           the minion eye)\n"
         "  --no-discovery           no UDP beacon on port 47800 (give the device the address)\n"
         "  --keep-display           do not resize the simulated panel to the device's\n"
+        "  --laptop-speaker         play the toy's voice on this PC's sound output (for example\n"
+        "                           a Bluetooth speaker paired with the PC), not on the device\n"
         "Brain\n"
         "  --brain intro|parrot     introduction scenario (default) or play turns back\n"
         "  --lang ru|en             language the toy starts in (default ru)\n"
@@ -162,6 +164,9 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.deviceDiscovery = false;
         } else if (a == "--keep-display") {
             o.deviceFollowDisplay = false;
+        } else if (a == "--laptop-speaker") {
+            o.device = true;
+            o.deviceLaptopSpeaker = true;
         } else if (a == "--device-port" || a == "--device-token" || a == "--device-name" || a == "--device-style") {
             if (!next(v)) return fail(a + " needs a value");
             o.device = true;

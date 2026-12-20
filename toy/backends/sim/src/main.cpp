@@ -330,6 +330,7 @@ int main(int argc, char** argv) {
         dc.server.discovery = opt.deviceDiscovery;
         dc.style = opt.deviceStyle;
         dc.followDisplay = opt.deviceFollowDisplay;
+        dc.laptopSpeaker = opt.deviceLaptopSpeaker;
         dc.sysinfo.push_back(std::string("brain ") + (withBrain ? "intro" : "parrot") + ", hearing " + app.hearing);
         if (withBrain && llm) dc.sysinfo.push_back("LLM on");
         std::string err;

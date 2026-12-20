@@ -34,6 +34,8 @@ struct App {
     DevicePump* device = nullptr;
     // True while a device is attached (the PC mic and speaker stand aside).
     bool deviceActive() const { return device && device->active(); }
+    // The device plays the toy's voice (attached, and not --laptop-speaker).
+    bool deviceSpeaker() const { return deviceActive() && !device->laptopSpeaker(); }
 };
 
 // One-line description of the toy, for --status and the window title.

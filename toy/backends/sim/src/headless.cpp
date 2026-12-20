@@ -189,7 +189,7 @@ int runHeadless(App& app) {
         app.core.tick();
         if (app.device) app.device->tick();
         // The amplifier consumes samples in real time (the device's does, when one is attached).
-        if (!app.deviceActive()) {
+        if (!app.deviceSpeaker()) {
             const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
             app.speakerWav.write(out.data(), n);
         }
