@@ -458,6 +458,18 @@ void Window::handle(const SDL_Event& e) {
 }
 
 void Window::pumpAudio(uint64_t now) {
+    // Device mode with a device attached: its mic and speaker are the toy's.
+    if (app_.deviceActive()) {
+        if (capturing_) {
+            SDL_PauseAudioDevice(cap_, 1);
+            capturing_ = false;
+        }
+        if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
+        lastStopCount_ = sim_.speaker.stopCount();
+        micLevel_ = sim_.mic.started() ? 0.3f : 0.0f;
+        lastDrainMs_ = now;
+        return;
+    }
     // Microphone: PC capture device, or the generated/WAV source.
     if (cap_) {
         if (sim_.mic.started() && !capturing_) {
@@ -864,6 +876,30 @@ void Window::drawPanel(int x, int y) {
 
     text(x, y, "SMART TOY SIMULATOR", kAccent);
     y += lh + 6;
+    if (app_.device) {
+        // Device mode: where the front device connects, and how the link is.
+        const auto ds = app_.device->stats();
+        led(x, y, ds.connected, kGreen);
+        text(x + 16, y, "Device", kDim);
+        if (ds.connected) {
+            std::snprintf(tmp, sizeof tmp, "%s %s", ds.hello.device.c_str(), ds.peer.c_str());
+            text(x + 90, y, tmp, kGreen);
+            y += lh;
+            std::snprintf(tmp, sizeof tmp, "rtt %s  rssi %d  up %llu  down %llu",
+                          ds.rttMs < 0 ? "?" : (std::to_string(ds.rttMs) + " ms").c_str(), app_.device->rssi(),
+                          static_cast<unsigned long long>(ds.framesIn), static_cast<unsigned long long>(ds.framesOut));
+            text(x + 90, y, tmp, kText);
+        } else {
+            text(x + 90, y, "waiting", kYellow);
+            y += lh;
+            text(x + 16, y, app_.device->url(), kText);
+            if (!app_.device->token().empty()) {
+                y += lh;
+                text(x + 16, y, "token " + app_.device->token(), kDim);
+            }
+        }
+        y += lh + 6;
+    }
 
     std::snprintf(tmp, sizeof tmp, "%dx%d %s  zoom x%d", info.width, info.height,
                   info.shape == hal::DisplayShape::Round ? "round" : "rect", scale_);
@@ -1104,6 +1140,7 @@ int Window::run() {
         if (info.width * scale_ != disp_.w || info.height * scale_ != disp_.h) layout();
 
         app_.core.tick();
+        if (app_.device) app_.device->tick();
         pumpAudio(now);
 
         if (opt_.printStatus) {

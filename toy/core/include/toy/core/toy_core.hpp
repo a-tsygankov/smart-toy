@@ -58,6 +58,8 @@ struct CoreStatus {
     uint32_t replies = 0;          // replies received from the brain
     std::string caption;           // what the toy said last
     DisplayScene scene;            // what the display shows besides the eyes
+    bool hasAccent = false;        // the eyes are tinted (the child's favourite colour)
+    uint32_t accentRgb = 0;        // 0xRRGGBB
 };
 
 class ToyCore {

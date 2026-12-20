@@ -92,6 +92,8 @@ public:
     uint64_t stopCount() const { return stopCount_; }
     // Removes up to n samples, volume applied.
     size_t drain(int16_t* out, size_t n);
+    // Samples written by the core and not drained yet.
+    size_t queued() const { return buf_.size(); }
     void setDevicePending(size_t samples) { devicePending_ = samples; }
     uint64_t samplesPlayed() const { return played_; }
 

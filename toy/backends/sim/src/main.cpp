@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
     sim::SimConfig cfg;
     cfg.display = opt.display;
     cfg.sampleRate = opt.sampleRate;
-    cfg.virtualTime = opt.headless;
+    // Device mode talks to real hardware, so even headless runs keep real time.
+    cfg.virtualTime = opt.headless && !opt.device;
     cfg.storageDir = opt.storageDir;
     sim::SimBoard board(cfg);
 
@@ -309,6 +310,32 @@ int main(int argc, char** argv) {
                     recognizer.name());
     }
     appPtr = &app;
+    std::unique_ptr<sim::DevicePump> device;
+    if (opt.device) {
+        device = std::make_unique<sim::DevicePump>(board, toyCore, [](const std::string& line) {
+            std::printf("toy-sim: device: %s\n", line.c_str());
+            std::fflush(stdout);
+        });
+        sim::DevicePumpConfig dc;
+        dc.server.port = opt.devicePort;
+        dc.server.token = opt.deviceToken;
+        dc.server.name = opt.deviceName;
+        dc.server.discovery = opt.deviceDiscovery;
+        dc.style = opt.deviceStyle;
+        dc.followDisplay = opt.deviceFollowDisplay;
+        dc.sysinfo.push_back(std::string("brain ") + (withBrain ? "intro" : "parrot") + ", hearing " + app.hearing);
+        if (withBrain && llm) dc.sysinfo.push_back("LLM on");
+        std::string err;
+        if (!device->start(dc, err)) {
+            std::fprintf(stderr, "toy-sim: device mode: %s\n", err.c_str());
+            return 2;
+        }
+        std::printf("toy-sim: device mode: waiting for the front device on %s%s%s\n", device->url().c_str(),
+                    opt.deviceDiscovery ? " (discovery on UDP 47800)" : "",
+                    opt.deviceToken.empty() ? "" : " (pairing token required)");
+        std::fflush(stdout);
+        app.device = device.get();
+    }
     toyCore.begin();
     if (withBrain && !opt.band.empty()) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
