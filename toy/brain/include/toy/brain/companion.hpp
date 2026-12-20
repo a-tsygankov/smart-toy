@@ -92,7 +92,8 @@ const std::vector<Joke>& jokes(Lang lang);
 // one of two spellings, shown on the screen.
 enum class WordEngine : uint8_t {
     YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic, Letter, Maths,
-    Guesser, Hider, Rule, Spell
+    Guesser, Hider, Rule, Spell,
+    Move, Freeze  // movement on trust: the toy waits and praises; Freeze sings a line first
 };
 
 struct WordItem {
@@ -253,6 +254,9 @@ private:
                                             const std::string& well);
     std::optional<CompanionReply> playRule(const std::string& utterance, const Understanding* u, Lang lang,
                                            const std::string& well);
+    CompanionReply moveItem(Lang lang, const std::string& lead);
+    CompanionReply freezeItem(Lang lang, const std::string& lead);
+    std::optional<CompanionReply> playMove(Lang lang, const std::string& well);
     std::optional<CompanionReply> playSpell(const std::string& utterance, const Understanding* u, Lang lang,
                                             const std::string& well);
     // Games that suit the band, riddles first; the offer names a few of them.
@@ -310,6 +314,9 @@ private:
     std::vector<size_t> alive_;          // Guesser: animals that still fit the answers
     uint32_t asked_ = 0;                 // Guesser: traits asked about
     int trait_ = -1;                     // Guesser: the trait just asked (-1: a guess)
+    bool trick_ = false;                 // Move (copy): said without «пожалуйста»
+    size_t danceLine_ = 0;               // Freeze: the next line of song_ to sing
+    bool danceSong_ = false;             // Freeze: song_ holds the song being danced to
 };
 
 }  // namespace toy::brain

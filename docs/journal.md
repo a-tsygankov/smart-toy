@@ -403,3 +403,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** The games held back from phases 3 and 4: twenty questions with the toy guessing (from 7) and with the child asking (from 9), the secret rule (from 9) and spelling with two options on the screen (from 7), in Russian and English. All work offline: 39 animals with 13 yes/no traits, 8 letter rules, 25 spelling items. Architecture handoff revision 43.
 - **Tested.** New `held games` test in `llm_tests` (requests; the toy finds a fox and a whale from truthful answers and gives up when nothing fits; the child's questions answered from traits, another animal named, the model's answer used, give up; a rule checked and found, told after 7 tries; spelling by letter, by "второе", by "I E" and by "two"; not offered at 5–6). All 26 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the animal traits, rules and spelling items; phase 5 (movement games with the song player).
+
+## December 20, 2026 · movement games: show me your nose, copy me and freeze
+
+- **Asked.** Andrey: keep implementing without supervision; phase 5 of the games plan once the song player landed (singing, PR 56).
+- **Built.** «Покажи носик» / show me your nose (2–4), «повторяй за мной» / copy me (3–8, the «пожалуйста» trick from 5) and «замри» / freeze (3–6, a sung line of a song, then "Замри!"), in Russian and English. The toy cannot see, so moves are taken on trust and silence counts as doing it. Architecture handoff revision 44.
+- **Tested.** New `move games` test in `llm_tests` (requests, silence goes on and ends after the band's rounds, no «пожалуйста» at 3–4, the trick from 5, a sung line then "Замри!" and "Отомри!" next). All 28 ctest tests pass on Linux.
+- **Pending.** Andrey tries them with a child; camera games wait for P03's shutter rules.

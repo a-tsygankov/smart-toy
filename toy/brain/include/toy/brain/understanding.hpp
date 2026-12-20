@@ -53,7 +53,8 @@ enum class Activity : uint8_t {
     Chain, Cities, Three, Picnic,
     Odd, Quiz, Sounds, Maths,
     Sing, GuessTune,  // songs (songs.hpp): sing anything, guess the toy's tune
-    Twenty, AskMe, Rule, Spell
+    Twenty, AskMe, Rule, Spell,
+    ShowMe, Copy, Freeze  // movement (phase 5): «покажи носик», «повторяй за мной», «замри»
 };
 const char* toString(Activity a);
 bool parseActivity(const std::string& s, Activity& out);

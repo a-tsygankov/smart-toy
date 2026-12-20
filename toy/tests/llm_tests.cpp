@@ -1779,6 +1779,73 @@ void testHeldGames() {
     CHECK(contains(prompt, "game.kind is askme") && contains(prompt, "twenty ="));
 }
 
+void testMoveGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    CHECK(activityRequest("давай играть в покажи носик") == Activity::ShowMe);
+    CHECK(activityRequest("повторяй за мной") == Activity::Copy);
+    CHECK(activityRequest("let's play simon says") == Activity::Copy);
+    CHECK(activityRequest("давай в замри") == Activity::Freeze);
+    CHECK(activityRequest("musical statues") == Activity::Freeze);
+
+    // Show me your nose at 2: silence is fine, the toy praises and goes on.
+    brain::Companion s(3);
+    s.setBand(brain::AgeBand::Two);
+    auto r = s.turn("покажи носик", nullptr, Lang::Ru, "");
+    CHECK(r && s.state().kind == "showme" && r->answerWaitMs == 5000);
+    const brain::WordItem* it = currentWordItem(s, Lang::Ru);
+    CHECK(it != nullptr);
+    r = s.noAnswer(Lang::Ru);
+    CHECK(r && it && contains(r->say, it->answer) && s.playing());
+    int turns = 1;
+    while (s.playing() && turns < 10) {
+        r = s.noAnswer(Lang::Ru);
+        ++turns;
+    }
+    CHECK(turns == brain::gameRounds(brain::AgeBand::Two) && r && contains(r->say, "Сыграем ещё?"));
+
+    // Copy me: at 3-4 no «пожалуйста»; from 5 «пожалуйста» or the trick.
+    brain::Companion c(4);
+    c.setBand(brain::AgeBand::ThreeFour);
+    r = c.turn("давай повторяй за мной", nullptr, Lang::Ru, "");
+    CHECK(r && !contains(r->say, "пожалуйста"));
+    brain::Companion c5(5);
+    c5.setBand(brain::AgeBand::FiveSix);
+    r = c5.turn("let's play copy me", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "only if I say please") && contains(r->say, "Please "));
+    bool trick = false;
+    for (int i = 0; i < 5 && c5.playing(); ++i) {
+        const bool said = contains(r->say, "Please ");
+        r = c5.turn("done", nullptr, Lang::En, "");
+        if (!said && r && contains(r->say, "I didn't say please")) trick = true;
+    }
+    for (int seed = 6; seed < 30 && !trick; ++seed) {  // some seed plays the trick
+        brain::Companion k(static_cast<uint32_t>(seed));
+        k.setBand(brain::AgeBand::SevenEight);
+        r = k.turn("copy me", nullptr, Lang::En, "");
+        for (int i = 0; i < 6 && k.playing() && !trick; ++i) {
+            const bool said = contains(r->say, "Please ");
+            r = k.noAnswer(Lang::En);
+            trick = !said && r && contains(r->say, "I didn't say please");
+        }
+    }
+    CHECK(trick);
+
+    // Freeze: a sung line, then the call; "Отомри!" and the next line.
+    brain::Companion f(7);
+    f.setBand(brain::AgeBand::FiveSix);
+    r = f.turn("давай в замри", nullptr, Lang::Ru, "");
+    CHECK(r && f.state().kind == "freeze" && r->perform.size() >= 2 && r->answerWaitMs == 3000);
+    CHECK(r && r->perform.back().kind == brain::SongPart::Kind::Speak && contains(r->perform.back().text, "Замри"));
+    bool sung = false;
+    if (r)
+        for (const auto& part : r->perform) sung = sung || part.kind == brain::SongPart::Kind::Sing;
+    CHECK(sung);
+    r = f.noAnswer(Lang::Ru);
+    CHECK(r && r->perform.front().kind == brain::SongPart::Kind::Speak && contains(r->perform.front().text, "Отомри"));
+    CHECK(contains(brain::systemPrompt(), "freeze = dance"));
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1917,6 +1984,7 @@ int main() {
         {"list games", testListGames},
         {"fact games", testFactGames},
         {"held games", testHeldGames},
+        {"move games", testMoveGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
