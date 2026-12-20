@@ -1,9 +1,9 @@
 /* Browser-only companion art; no changes to toy brain or hardware. */
 (function(root){
-  const ids=['plush','fox','robot','owl','axolotl'];
+  const ids=['plush','fox','robot','owl','axolotl','trumbo','piko','momo'];
   const key='toy.character.v1';
   function valid(id){return ids.includes(id)?id:'plush'}
-  function load(storage){try{return valid(storage.getItem(key))}catch{return 'plush'}}
+  function load(storage){try{return valid(storage.getItem(key)||'trumbo')}catch{return 'trumbo'}}
   function save(storage,id){id=valid(id);try{storage.setItem(key,id)}catch{}return id}
   function draw(ctx,w,h,id,now,state={},reduced=false){
     const t=reduced?0:now/1000, mode=String(state.mode||'').toLowerCase();

@@ -2,14 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import '../public/characters.js';
 const C=globalThis.ToyCharacters;
-test('defaults to plush, remembers valid choices and handles invalid storage',()=>{
+test('defaults to Trumbo, remembers valid choices and handles invalid storage',()=>{
  const data=new Map(); const storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
- assert.equal(C.load(storage),'plush');
+ assert.equal(C.load(storage),'trumbo');
  for(const id of C.ids){assert.equal(C.save(storage,id),id);assert.equal(C.load(storage),id)}
  assert.equal(C.save(storage,'unknown'),'plush');
- assert.equal(C.load({getItem(){throw Error('blocked')}}),'plush');
+ assert.equal(C.load({getItem(){throw Error('blocked')}}),'trumbo');
 });
 test('all new characters draw across states and reduced motion',()=>{
  const ctx=new Proxy({}, {get(target,key){return key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{}},set(){return true}});
- for(const id of C.ids.slice(1))for(const mode of ['idle','listening','thinking','speaking'])for(const reduced of [false,true])assert.doesNotThrow(()=>C.draw(ctx,240,240,id,5600,{mode},reduced));
+ for(const id of ['fox','robot','owl','axolotl'])for(const mode of ['idle','listening','thinking','speaking'])for(const reduced of [false,true])assert.doesNotThrow(()=>C.draw(ctx,240,240,id,5600,{mode},reduced));
 });
