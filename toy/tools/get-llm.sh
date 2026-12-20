@@ -67,7 +67,10 @@ if [ -z "$SERVER" ]; then
     Linux-x86_64) PAT='bin-ubuntu-x64' ;;
     *) echo "No llama.cpp build for $(uname -sm); install llama.cpp yourself or use Ollama." >&2; exit 1 ;;
   esac
-  API=https://api.github.com/repos/ggml-org/llama.cpp/releases/latest
+  # Not releases/latest: llama.cpp marks its b#### builds as pre-releases, so
+  # "latest" has no builds (v1.2.0 in December 2026). The list is
+  # newest first, so the first matching download is the newest build.
+  API="https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20"
   [ -n "$TAG" ] && API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"
   URL="$(curl -fsSL "$API" | grep -o '"browser_download_url": *"[^"]*'"$PAT"'\.\(zip\|tar\.gz\)"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
   [ -n "$URL" ] || { echo "No $PAT build in that llama.cpp release; install llama.cpp yourself (brew install llama.cpp)." >&2; exit 1; }

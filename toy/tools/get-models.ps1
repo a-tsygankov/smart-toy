@@ -8,13 +8,15 @@
 #   Windows voices:     checked only; Russian ones are added in Windows Settings
 # Both download scripts skip what is already there, so running this again is cheap.
 # Usage, from anywhere:
-#   powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1 [-Check] [-NoStt] [-NoTts] [-NoLlm]
+#   powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1 [-Check] [-NoStt] [-NoTts] [-NoLlm] [-Gpu cpu|vulkan|cuda]
 #   -Check  only report what is present and what is missing; download nothing
+#   -Gpu    which llama.cpp build get-llm.ps1 fetches (default cpu; vulkan for most graphics cards)
 param(
     [switch]$Check,
     [switch]$NoStt,
     [switch]$NoTts,
-    [switch]$NoLlm
+    [switch]$NoLlm,
+    [ValidateSet("cpu", "vulkan", "cuda")][string]$Gpu = "cpu"
 )
 $ErrorActionPreference = "Stop"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -23,7 +25,7 @@ Set-Location $Root   # the download scripts and toy-sim both use .toy-sim\ under
 if (-not $Check) {
     if (-not $NoStt) { & (Join-Path $PSScriptRoot "get-stt.ps1") }
     if (-not $NoTts) { & (Join-Path $PSScriptRoot "get-tts.ps1") }
-    if (-not $NoLlm) { & (Join-Path $PSScriptRoot "get-llm.ps1") }
+    if (-not $NoLlm) { & (Join-Path $PSScriptRoot "get-llm.ps1") -Gpu $Gpu }
 }
 
 $missing = 0

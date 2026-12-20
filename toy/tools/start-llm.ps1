@@ -24,6 +24,19 @@ $logFile = Join-Path $Dir "llama-server.log"
 # the conversation; --jinja: the model's own chat template.
 $srvArgs = @("-m", $model.FullName, "--alias", "smart-toy", "-c", "8192", "--host", "127.0.0.1", "--port", "$Port",
           "-t", "$threads", "--jinja", "-ngl", "99")
+# With a GPU build and two graphics devices (a laptop's integrated Intel one and
+# an NVIDIA or AMD card), llama.cpp splits the model across both and runs at
+# the integrated one's speed: measured 9 s for the toy's first turn instead of
+# 3 s on an RTX 2000. Use the discrete card alone when there is one.
+$devices = @(& $server --list-devices 2>&1 | ForEach-Object { "$_" } |
+    Where-Object { $_ -match "^\s+(\S+):\s+(.+?)\s+\(\d+ MiB" } | ForEach-Object { [pscustomobject]@{ Id = $Matches[1]; Name = $Matches[2] } })
+if ($devices.Count -gt 1) {
+    $discrete = $devices | Where-Object { $_.Name -match "NVIDIA|GeForce|RTX|Quadro|Radeon RX|Radeon Pro|Arc\(TM\) [AB]" } | Select-Object -First 1
+    if ($discrete) {
+        $srvArgs += @("--device", $discrete.Id)
+        Write-Host "Using $($discrete.Name) ($($discrete.Id)) for the model."
+    }
+}
 $p = Start-Process -FilePath $server -ArgumentList $srvArgs -WindowStyle Hidden -PassThru `
     -RedirectStandardError $logFile -RedirectStandardOutput (Join-Path $Dir "llama-server.out.log")
 Write-Host "Started llama-server (pid $($p.Id)) with $($model.Name) on 127.0.0.1:$Port; log in $logFile"

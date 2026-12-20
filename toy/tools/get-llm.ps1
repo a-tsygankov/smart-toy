@@ -78,12 +78,27 @@ if ($Check) {
 New-Item -ItemType Directory -Force -Path (Join-Path $Dir "bin"), (Join-Path $Dir "models") | Out-Null
 
 if (-not (Test-Path $server)) {
-    $api = if ($Tag) { "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$Tag" }
-           else { "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest" }
-    $release = Invoke-RestMethod -Uri $api -Headers @{ "User-Agent" = "smart-toy-get-llm" }
+    $hdr = @{ "User-Agent" = "smart-toy-get-llm" }
     # Asset names look like llama-b7000-bin-win-cpu-x64.zip, -vulkan-x64, -cuda-12.4-x64.
-    $asset = $release.assets | Where-Object { $_.name -match "^llama-.*-bin-win-$Gpu-.*x64\.zip$" } | Select-Object -First 1
-    if (-not $asset) { throw "No Windows $Gpu x64 build in llama.cpp release $($release.tag_name). Try another -Gpu or -Tag." }
+    $pattern = "^llama-.*-bin-win-$Gpu(-[0-9.]+)?-x64\.zip$"
+    if ($Tag) {
+        $releases = @(Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$Tag" -Headers $hdr)
+    } else {
+        # Not releases/latest: llama.cpp marks its b#### builds as pre-releases,
+        # so "latest" is a release with no builds at all (v1.2.0 in December
+        # 2026). Take the newest release that has the build.
+        # Windows PowerShell 5.1 returns a JSON array as one object; ForEach-Object unrolls it.
+        $releases = @(Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20" -Headers $hdr |
+            ForEach-Object { $_ })
+    }
+    $release = $null; $asset = $null
+    foreach ($r in $releases) {
+        # The b#### builds are all marked pre-release, so only drafts are skipped.
+        if ($r.draft) { continue }
+        $asset = $r.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+        if ($asset) { $release = $r; break }
+    }
+    if (-not $asset) { throw "No Windows $Gpu x64 build in llama.cpp release(s) $(($releases.tag_name) -join ', '). Try another -Gpu or -Tag." }
     Write-Host "Downloading llama.cpp $($release.tag_name) ($($asset.name))..."
     $zip = Join-Path $Dir $asset.name
     Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
@@ -91,7 +106,8 @@ if (-not (Test-Path $server)) {
     Remove-Item $zip
     if ($Gpu -eq "cuda") {
         # The CUDA build needs the matching CUDA runtime DLLs, published next to it.
-        $rt = $release.assets | Where-Object { $_.name -match "^cudart-llama-bin-win-.*x64\.zip$" } | Select-Object -First 1
+        $cudaVer = if ($asset.name -match "-cuda-([0-9.]+)-x64\.zip$") { $Matches[1] } else { "" }
+        $rt = $release.assets | Where-Object { $_.name -eq "cudart-llama-bin-win-cuda-$cudaVer-x64.zip" } | Select-Object -First 1
         if ($rt) {
             $zip = Join-Path $Dir $rt.name
             Invoke-WebRequest -Uri $rt.browser_download_url -OutFile $zip
