@@ -10,6 +10,7 @@
 
 #include "sim_board.hpp"
 #include "sim_device.hpp"
+#include "sim_link_sim.hpp"
 #include "toy/core/toy_core.hpp"
 #include "toy/link/device_server.hpp"
 #include "toy/link/fake_device.hpp"
@@ -273,6 +274,114 @@ void testTurnOverTheLink() {
 
 }  // namespace
 
+// The simulated link for --laptop-speaker (sim_link_sim.hpp).
+std::vector<int16_t> ramp(int16_t from, size_t n) {
+    std::vector<int16_t> v(n);
+    for (size_t i = 0; i < n; ++i) v[i] = static_cast<int16_t>(from + static_cast<int16_t>(i % 1000));
+    return v;
+}
+
+void testLinkSimDelay() {
+    sim::LinkSimConfig c;
+    c.latencyMs = 50;
+    c.jitterMs = 0;
+    c.stallsPerMin = 0;
+    sim::LinkSim l(c);
+    l.start(1000);
+    for (int i = 0; i < 10; ++i) {
+        const auto f = ramp(static_cast<int16_t>(i), 320);
+        l.send(1000, f.data(), f.size());
+    }
+    l.finish(1000);
+    CHECK(l.pending(1000) == 3200);
+    int16_t out[4000];
+    CHECK(l.read(1049, out, 320) == 0);  // still on the way
+    CHECK(l.read(1050, out, 320) == 320);
+    CHECK(out[0] == 0 && out[319] == 319);
+    size_t total = 320;
+    for (uint64_t t = 1070; total < 3200; t += 20) total += l.read(t, out, 320);
+    CHECK(total == 3200);
+    CHECK(l.read(1500, out, 320) == 0);
+    CHECK(l.idle(1500));
+    CHECK(l.stats().streams == 1);
+    CHECK(l.stats().lastFirstSoundMs == 50);
+    CHECK(l.stats().lastUnderruns == 0);
+    const std::string r = l.takeReport();
+    CHECK(r.find("reply 0.2 s") != std::string::npos);
+    CHECK(r.find("first sound after 50 ms") != std::string::npos);
+    CHECK(l.takeReport().empty());
+}
+
+void testLinkSimUnderrun() {
+    sim::LinkSimConfig c;
+    c.latencyMs = 10;
+    c.jitterMs = 0;
+    c.stallsPerMin = 0;
+    c.prebufferMs = 60;
+    sim::LinkSim l(c);
+    const auto f = ramp(0, 320);
+    l.start(0);
+    for (int i = 0; i < 4; ++i) l.send(0, f.data(), f.size());  // 80 ms, then the sender is late
+    int16_t out[320];
+    uint64_t t = 10;
+    size_t got = 0;
+    for (; t <= 200; t += 20) got += l.read(t, out, 320);
+    CHECK(got == 1280);
+    CHECK(l.stats().underruns == 1);
+    // More audio: the device waits for the prebuffer again, then plays on.
+    for (int i = 0; i < 2; ++i) l.send(t, f.data(), f.size());
+    CHECK(l.read(t + 10, out, 320) == 0);  // 40 ms < 60 ms prebuffer
+    for (int i = 0; i < 2; ++i) l.send(t, f.data(), f.size());
+    l.finish(t);
+    size_t rest = 0;
+    for (uint64_t u = t + 10; u < t + 200; u += 20) rest += l.read(u, out, 320);
+    CHECK(rest == 1280);
+    CHECK(l.stats().lastUnderruns == 1);
+    CHECK(l.takeReport().find("underruns 1") != std::string::npos);
+}
+
+void testLinkSimStopArrivesLate() {
+    sim::LinkSimConfig c;
+    c.latencyMs = 30;
+    c.jitterMs = 0;
+    c.stallsPerMin = 0;
+    sim::LinkSim l(c);
+    const auto f = ramp(0, 320);
+    l.start(0);
+    for (int i = 0; i < 50; ++i) l.send(0, f.data(), f.size());  // 1 s
+    int16_t out[320];
+    CHECK(l.read(30, out, 320) == 320);
+    l.stop(100);
+    CHECK(l.read(120, out, 320) == 320);  // the stop is still on the way: the device talks on
+    CHECK(l.read(130, out, 320) == 0);
+    CHECK(l.pending(130) == 0);
+    CHECK(l.takeReport().find("(stopped)") != std::string::npos);
+}
+
+void testLinkSimStallsKeepOrder() {
+    sim::LinkSimConfig c;
+    c.latencyMs = 20;
+    c.jitterMs = 15;
+    c.stallsPerMin = 600;  // ten a second: plenty in a few seconds
+    c.seed = 7;
+    sim::LinkSim l(c);
+    l.start(0);
+    int16_t next = 0, expect = 0;
+    bool ordered = true;
+    int16_t out[320];
+    // Real-time pacing, no lead: a stall longer than the prebuffer runs the buffer dry.
+    for (uint64_t t = 0; t < 5000; t += 20) {
+        std::vector<int16_t> fr(320);
+        for (auto& s : fr) s = next++;
+        l.send(t, fr.data(), fr.size());
+        const size_t n = l.read(t, out, 320);
+        for (size_t i = 0; i < n; ++i) ordered = ordered && out[i] == expect++;
+    }
+    CHECK(ordered);
+    CHECK(l.stats().stalls > 0);
+    CHECK(l.stats().underruns > 0);
+}
+
 int main() {
     struct {
         const char* name;
@@ -285,6 +394,10 @@ int main() {
         {"hello checks (token, version)", testHelloChecks},
         {"discovery", testDiscovery},
         {"turn over the link", testTurnOverTheLink},
+        {"simulated link: delay", testLinkSimDelay},
+        {"simulated link: underrun and prebuffer", testLinkSimUnderrun},
+        {"simulated link: stop arrives late", testLinkSimStopArrivesLate},
+        {"simulated link: stalls keep order", testLinkSimStallsKeepOrder},
     };
     for (const auto& t : tests) {
         const int before = failures;

@@ -65,6 +65,12 @@ struct Options {
     bool deviceDiscovery = true; // UDP beacon on port 47800
     bool deviceFollowDisplay = true;  // the window takes the device's panel size
     bool deviceLaptopSpeaker = false; // the toy's voice plays on this PC, not on the device
+    // With --laptop-speaker the voice crosses a simulated Wi-Fi link and device
+    // speaker buffer first (sim_link_sim.hpp), unless --no-link-sim.
+    bool linkSim = true;
+    uint32_t linkLatencyMs = 40;
+    uint32_t linkJitterMs = 20;
+    uint32_t linkStallsPerMin = 2;
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt

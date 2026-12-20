@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -144,6 +145,7 @@ int runHeadless(App& app) {
 
     std::string last;
     std::vector<int16_t> out(app.opt.sampleRate * kStepMs / 1000 + 1);
+    uint64_t modelAtMs = 0;  // --laptop-speaker link model: played up to here
     int errors = 0;
     bool running = true;
     while (running && app.sim.clock.nowMs() <= end) {
@@ -195,8 +197,22 @@ int runHeadless(App& app) {
             size_t n;
             while ((n = app.device->takeLaptopAudio(out.data(), out.size())) > 0) app.speakerWav.write(out.data(), n);
         } else if (!app.deviceActive()) {
-            const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
-            app.speakerWav.write(out.data(), n);
+            if (app.device && app.device->simulatedLink()) {
+                // --laptop-speaker with no device linked: the link model's speaker
+                // plays in real time, however long this loop turn took.
+                if (!modelAtMs) modelAtMs = now;
+                size_t due = static_cast<size_t>((now - modelAtMs) * app.opt.sampleRate / 1000);
+                modelAtMs = now;
+                while (due > 0) {
+                    const size_t n = app.device->playLaptop(out.data(), std::min(due, out.size()));
+                    app.speakerWav.write(out.data(), n);
+                    if (n == 0) break;
+                    due -= n;
+                }
+            } else {
+                const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
+                app.speakerWav.write(out.data(), n);
+            }
         }
 
         if (o.printStatus) {

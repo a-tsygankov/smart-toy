@@ -28,6 +28,9 @@ DevicePump::DevicePump(SimBoard& sim, core::ToyCore& core, Log log) : sim_(sim),
 
 bool DevicePump::start(const DevicePumpConfig& cfg, std::string& error) {
     cfg_ = cfg;
+    cfg_.link.sampleRate = kSampleRate;
+    cfg_.link.prebufferMs = kPrebufferMs;
+    linkSim_ = LinkSim(cfg_.link);
     laptopDisplay_ = sim_.eyes.info();
     lastStopCount_ = sim_.speaker.stopCount();
     return server_.start(cfg_.server, error);
@@ -44,7 +47,21 @@ std::string DevicePump::summary() const {
     std::snprintf(buf, sizeof buf, "device: %s %s rtt %s rssi %d up %llu down %llu frames", st.hello.device.c_str(),
                   st.peer.c_str(), st.rttMs < 0 ? "?" : (std::to_string(st.rttMs) + " ms").c_str(), rssi_,
                   static_cast<unsigned long long>(st.framesIn), static_cast<unsigned long long>(st.framesOut));
-    return buf;
+    std::string s = buf;
+    if (simulatedLink()) {
+        const auto& ls = linkSim_.stats();
+        std::snprintf(buf, sizeof buf, "; sim link %u+%u ms, %u replies, %u underruns, %u stalls",
+                      cfg_.link.latencyMs, cfg_.link.jitterMs, ls.streams, ls.underruns, ls.stalls);
+        s += buf;
+    }
+    return s;
+}
+
+size_t DevicePump::playLaptop(int16_t* out, size_t n) {
+    const size_t got = linkSim_.read(steadyMs(), out, n);
+    const std::string report = linkSim_.takeReport();
+    if (!report.empty()) log_("sim link: " + report);
+    return got;
 }
 
 void DevicePump::showSysinfo(const std::string& title, const std::vector<std::string>& lines, uint32_t ms) {
@@ -71,7 +88,11 @@ void DevicePump::tick() {
             case link::DeviceEvent::Kind::Log: log_(ev.text); break;
         }
     }
-    if (!server_.connected()) return;
+    if (!server_.connected()) {
+        // --laptop-speaker with no device linked: the voice crosses the link model.
+        if (simulatedLink()) pumpSpeaker(steadyMs());
+        return;
+    }
     const uint64_t now = steadyMs();
     pumpMic();
     pumpSpeaker(now);
@@ -91,8 +112,10 @@ void DevicePump::onConnected() {
     micOn_ = false;
     squeezed_ = false;
     streaming_ = false;
+    draining_ = false;
     echo_.clear();
     echoGiven_ = speakerSent_;
+    linkSim_ = LinkSim(cfg_.link);  // the real device's clock takes over from the model
     lastEye_.clear();
     lastScene_.clear();
     lastCaption_.clear();
@@ -116,6 +139,8 @@ void DevicePump::onDisconnected(const std::string& why) {
     streaming_ = false;
     echo_.clear();
     echoGiven_ = speakerSent_;
+    draining_ = false;
+    linkSim_ = LinkSim(cfg_.link);  // with --laptop-speaker the link model takes over
     sim_.speaker.setDevicePending(0);
     if (cfg_.followDisplay) sim_.eyes.setInfo(laptopDisplay_);
 }
@@ -184,7 +209,34 @@ void DevicePump::pumpMic() {
     server_.sendText(Json().str("type", "mic").boolean("on", on).done());
 }
 
-size_t DevicePump::devicePending(uint64_t now) const {
+void DevicePump::sinkStart(uint64_t now) {
+    if (simulatedLink()) linkSim_.start(now);
+    else server_.sendText(Json().str("type", "speaker").str("op", "start").done());
+}
+
+void DevicePump::sinkFrame(uint64_t now, link::AudioFrame& f) {
+    if (simulatedLink()) linkSim_.send(now, f.pcm.data(), f.pcm.size());
+    else server_.sendAudio(f);
+}
+
+void DevicePump::sinkLast(uint64_t now) {
+    if (simulatedLink()) {
+        linkSim_.finish(now);
+        return;
+    }
+    link::AudioFrame last;
+    last.flags = link::kFlagLast;
+    last.seq = seqOut_++;
+    server_.sendAudio(last);
+}
+
+void DevicePump::sinkStop(uint64_t now) {
+    if (simulatedLink()) linkSim_.stop(now);
+    else server_.sendText(Json().str("type", "speaker").str("op", "stop").done());
+}
+
+size_t DevicePump::devicePending(uint64_t now) {
+    if (simulatedLink()) return linkSim_.pending(now);  // the simulation knows exactly
     if (!streaming_ && !draining_) return 0;
     uint64_t played;
     if (reportValid_) {
@@ -214,24 +266,23 @@ size_t DevicePump::takeLaptopAudio(int16_t* out, size_t max) {
 }
 
 void DevicePump::endStream(bool flush) {
+    const uint64_t now = steadyMs();
     if (flush) {
         echo_.clear();  // a stop silences the PC too
         echoGiven_ = speakerSent_;
-        if (streaming_ || draining_) server_.sendText(Json().str("type", "speaker").str("op", "stop").done());
+        if (streaming_ || draining_) sinkStop(now);
         streaming_ = draining_ = false;
         return;
     }
     if (!streaming_) return;
-    link::AudioFrame last;
-    last.flags = link::kFlagLast;
-    last.seq = seqOut_++;
-    server_.sendAudio(last);
+    sinkLast(now);
     streaming_ = false;
     draining_ = true;
 }
 
 void DevicePump::pumpSpeaker(uint64_t now) {
-    if (sim_.speaker.volume() != lastVolume_) {
+    // Through the simulated link the SimSpeaker has applied the volume already.
+    if (!simulatedLink() && sim_.speaker.volume() != lastVolume_) {
         lastVolume_ = sim_.speaker.volume();
         server_.sendText(Json().str("type", "volume").integer("percent", lastVolume_).done());
     }
@@ -242,7 +293,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
     const auto& st = core_.status();
     if (sim_.speaker.queued() > 0 && !streaming_) {
         // A new stream (also right after the previous one's last frame).
-        server_.sendText(Json().str("type", "speaker").str("op", "start").done());
+        sinkStart(now);
         streaming_ = true;
         draining_ = false;
         streamStartMs_ = now;
@@ -255,18 +306,25 @@ void DevicePump::pumpSpeaker(uint64_t now) {
         const uint64_t ahead = static_cast<uint64_t>(cfg_.leadMs + kPrebufferMs) * samplesPerMs;
         while (devicePending(now) < ahead) {
             const size_t avail = sim_.speaker.queued();
-            // Whole frames only, unless the toy has finished talking.
-            if (avail == 0 || (avail < kFrameSamples && st.mode == core::Mode::Speaking)) break;
+            // Whole frames only, unless the toy has finished talking or the
+            // tail has waited a while (the core stays Speaking until its
+            // speaker is empty, so a short tail must not wait for more).
+            if (avail == 0) break;
+            if (avail < kFrameSamples && st.mode == core::Mode::Speaking) {
+                if (!partialSinceMs_) partialSinceMs_ = now;
+                if (now - partialSinceMs_ < 60) break;
+            }
+            partialSinceMs_ = 0;
             const size_t n = sim_.speaker.drain(buf, std::min<size_t>(kFrameSamples, avail));
             if (n == 0) break;
             link::AudioFrame f;
             f.flags = streamSent_ == 0 ? link::kFlagFirst : 0;
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
-            server_.sendAudio(f);
-            if (cfg_.laptopSpeaker) echo_.insert(echo_.end(), buf, buf + n);
+            sinkFrame(now, f);
+            if (cfg_.laptopSpeaker && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
             streamSent_ += n;
-            speakerSent_ += n;
+            if (!simulatedLink()) speakerSent_ += n;  // samples that went to the device
         }
         // The toy stopped writing: close the stream so the device can drain.
         if (sim_.speaker.queued() == 0) {
