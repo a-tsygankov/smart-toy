@@ -261,6 +261,52 @@ void testPitchSetting() {
 
 }  // namespace
 
+void testFavourites() {
+    // Text form: tabs in a name become spaces, bad lines are skipped, pitch clamped.
+    std::vector<brain::VoiceFavourite> list = {{"Squeaky\tmouse", "piper-irina", "supertonic-F1", 7},
+                                               {"Deep", "supertonic-M2", "supertonic-M2", -2}};
+    const auto back = brain::parseFavourites(brain::serializeFavourites(list) + "broken line\n\tno\tname\t1\nHigh\ta\tb\t99\r\n");
+    CHECK_EQ(back.size(), size_t(3));
+    CHECK_EQ(back[0].name, std::string("Squeaky mouse"));
+    CHECK_EQ(back[0].ru, std::string("piper-irina"));
+    CHECK_EQ(back[0].en, std::string("supertonic-F1"));
+    CHECK_EQ(back[0].pitch, 7);
+    CHECK_EQ(back[1].pitch, -2);
+    CHECK_EQ(back[2].pitch, brain::VoiceSettings::kMaxPitch);
+    CHECK(brain::parseFavourites("").empty());
+
+    // Snapshot and apply.
+    brain::MemoryProfileStore store;
+    int created = 0;
+    brain::VoiceBox box(&store);
+    box.add(info("ru-a", true, false), [&] { return std::make_unique<TagVoice>(1, &created); });
+    box.add(info("both", true, true), [&] { return std::make_unique<TagVoice>(2, &created); });
+    box.add(info("en-a", false, true), [&] { return std::make_unique<TagVoice>(4, &created); });
+    CHECK(box.select(Lang::En, "en-a"));
+    box.setPitch(5);
+    const brain::VoiceFavourite fav = box.favourite("mine");
+    CHECK_EQ(fav.ru, std::string("ru-a"));
+    CHECK_EQ(fav.en, std::string("en-a"));
+    CHECK_EQ(fav.pitch, 5);
+
+    CHECK(box.select(Lang::Ru, "both"));  // a two-language voice takes both
+    box.setPitch(0);
+    CHECK(box.apply(fav));
+    CHECK_EQ(box.current(Lang::Ru)->id, std::string("ru-a"));
+    CHECK_EQ(box.current(Lang::En)->id, std::string("en-a"));
+    CHECK_EQ(box.pitch(), 5);
+    brain::VoiceBox again(&store);
+    again.load();
+    CHECK_EQ(again.settings().en, std::string("en-a"));  // saved
+
+    // A favourite whose voices are gone changes only the pitch.
+    // ru "gone" is unknown and "ru-a" cannot speak English.
+    CHECK(!box.apply({"old", "gone", "ru-a", 2}));
+    CHECK_EQ(box.current(Lang::Ru)->id, std::string("ru-a"));
+    CHECK_EQ(box.current(Lang::En)->id, std::string("en-a"));
+    CHECK_EQ(box.pitch(), 2);
+}
+
 int main() {
     testSettingsText();
     testDefaultsAndSelection();
@@ -270,6 +316,7 @@ int main() {
     testResample();
     testPitchShift();
     testPitchSetting();
+    testFavourites();
     if (failures) {
         std::fprintf(stderr, "voice tests: %d failure(s)\n", failures);
         return 1;
