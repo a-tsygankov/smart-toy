@@ -32,6 +32,10 @@ const char* toString(Activity a) {
         case Activity::Cities: return "cities";
         case Activity::Three: return "three";
         case Activity::Picnic: return "picnic";
+        case Activity::Odd: return "odd";
+        case Activity::Quiz: return "quiz";
+        case Activity::Sounds: return "sounds";
+        case Activity::Maths: return "maths";
         case Activity::Sing: return "sing";
         case Activity::GuessTune: return "guess_tune";
     }
@@ -49,6 +53,8 @@ bool parseActivity(const std::string& s, Activity& out) {
         {"pretend", Activity::Pretend}, {"choose", Activity::Choose}, {"whatif", Activity::WhatIf},
         {"what_if", Activity::WhatIf}, {"build", Activity::Build},  {"chain", Activity::Chain},
         {"cities", Activity::Cities}, {"three", Activity::Three},   {"picnic", Activity::Picnic},
+        {"odd", Activity::Odd},       {"quiz", Activity::Quiz},     {"sounds", Activity::Sounds},
+        {"maths", Activity::Maths},   {"math", Activity::Maths},
         {"sing", Activity::Sing},     {"guess_tune", Activity::GuessTune}};
     const std::string l = lower(s);
     for (const auto& [name, v] : k)
@@ -253,6 +259,13 @@ Activity activityRequest(const std::string& utterance, bool choosing) {
     if (hasStem(ws, {"фантазир", "пофантазир", "imagine"}) ||
         ((gameWord || choosing) && hasPhrase(j, {"что было бы", "what if"})))
         return Activity::WhatIf;
+    // Odd one out, quiz, sounds and maths (phase 4).
+    if (hasStem(ws, {"лишн"}) || hasPhrase(j, {"odd one out"})) return Activity::Odd;
+    if (hasStem(ws, {"викторин", "quiz"})) return Activity::Quiz;
+    if (hasPhrase(j, {"слово на звук", "слова на звук", "на какой звук", "words on a sound", "sound game"}))
+        return Activity::Sounds;
+    if (hasStem(ws, {"посчита", "считать", "считалк", "математ", "примеры", "maths", "math", "sums", "arithmetic"}))
+        return Activity::Maths;
     // Chains, lists and categories (phase 3).
     if (hasStem(ws, {"цепочк"}) || hasPhrase(j, {"word chain", "animal chain", "chain game"})) return Activity::Chain;
     if (hasPhrase(j, {"в города", "play cities", "cities game", "game of cities"}) ||
@@ -458,7 +471,8 @@ size_t Companion::pickItem(const char* kind, Lang lang, size_t count, const std:
 std::vector<Companion::Choice> Companion::choices(Lang lang) const {
     std::vector<Choice> v{{Game::Riddle}};
     for (const auto& g : wordGames())
-        if (fits(band_, g.minAge, g.maxAge) && !wordItems(g, lang).empty()) v.push_back({Game::Word, &g});
+        if (fits(band_, g.minAge, g.maxAge) && (!wordItems(g, lang).empty() || g.engine == WordEngine::Maths))
+            v.push_back({Game::Word, &g});
     v.push_back({Game::Number});
     v.push_back({Game::Animal});
     if (band_ != AgeBand::Two) v.push_back({Game::Tune});  // songs.hpp
@@ -533,6 +547,10 @@ GameState Companion::state() const {
             break;
         }
         case Game::Word: {
+            if (word_->engine == WordEngine::Maths) {
+                s = {word_->id, question_, std::to_string(target_)};
+                break;
+            }
             const WordItem& it = wordItems(*word_, lang_)[item_];
             const std::string answer =
                 word_->engine == WordEngine::Chain
@@ -660,6 +678,7 @@ bool Companion::talkGame() const {
 }
 
 std::string Companion::wordQuestion(Lang lang) const {
+    if (word_->engine == WordEngine::Maths) return question_;
     const WordItem& it = wordItems(*word_, lang)[item_];
     switch (word_->engine) {
         case WordEngine::Story:
@@ -669,6 +688,7 @@ std::string Companion::wordQuestion(Lang lang) const {
         case WordEngine::Chain:
             return t(lang, std::string("Тебе на «") + letter_ + "».", "Your letter is \"" + letter_ + "\".");
         case WordEngine::Picnic: return t(lang, "Твоя очередь!", "Your turn!");
+        case WordEngine::Maths: return question_;
         default: break;
     }
     std::string q = it.prompt;
@@ -678,7 +698,7 @@ std::string Companion::wordQuestion(Lang lang) const {
 
 CompanionReply Companion::startWord(const WordGame& g, Lang lang, const std::string& lead) {
     // A game with no items in this language («назови ласково» in English).
-    if (wordItems(g, lang).empty()) {
+    if (wordItems(g, lang).empty() && g.engine != WordEngine::Maths) {
         const WordGame* other = findWordGame(Activity::Opposites);
         return startWord(*other, lang,
                          lead + t(lang, "Эта игра есть только по-английски. Давай лучше скажем наоборот! ",
@@ -693,6 +713,17 @@ CompanionReply Companion::startWord(const WordGame& g, Lang lang, const std::str
 }
 
 CompanionReply Companion::nextWordItem(Lang lang, const std::string& lead) {
+    if (word_->engine == WordEngine::Maths) {
+        makeSum(lang_);
+        tries_ = 0;
+        source_ = "game.maths";
+        CompanionReply r;
+        r.expectAnswer = true;
+        r.say = lead + question_;
+        r.show = CompanionReply::Show::Caption;
+        r.caption = sumCaption_;
+        return r;
+    }
     const auto& items = wordItems(*word_, lang_);
     if (usedWords_.size() < wordGames().size()) usedWords_.resize(wordGames().size());
     const size_t gi = static_cast<size_t>(word_ - wordGames().data());
@@ -743,6 +774,8 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
     if (word_->engine == WordEngine::Chain) return playChain(utterance, u, lang, well);
     if (word_->engine == WordEngine::Three) return playThree(utterance, u, lang, well);
     if (word_->engine == WordEngine::Picnic) return playPicnic(utterance, lang, well);
+    if (word_->engine == WordEngine::Letter) return playLetter(utterance, u, lang, well);
+    if (word_->engine == WordEngine::Maths) return playMaths(utterance, u, lang, well);
     const WordGame& g = *word_;
     const WordItem& it = wordItems(g, lang_)[item_];
     const auto ws = words(utterance);
@@ -795,8 +828,11 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
     if (g.engine == WordEngine::Colour) {
         const Colour* c = parseColour(utterance);
         right = c && it.stems.front() == std::string(c->id);
-    } else {
+    } else if (!it.stems.empty()) {
         right = hasStem(ws, it.stems);
+    } else {  // a number ("8"): compare the child's number
+        const std::optional<int> n = parseAge(utterance);
+        right = n && std::to_string(*n) == it.answer;
     }
     if (!right && u && u->correct && *u->correct) right = true;
     if (right) return advance(t(lang, "Да, «", "Yes, \"") + it.answer + t(lang, "»! ", "\"! ") +
@@ -811,8 +847,11 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
     }
     ++tries_;
     CompanionReply r;
-    r.say = t(lang, "Почти! Подсказка: начинается на «", "Almost! It starts with \"") + firstLetter(it.answer) +
-            t(lang, "». ", "\". ") + wordQuestion(lang_);
+    if (it.stems.empty() && g.engine == WordEngine::Transform)
+        r.say = t(lang, "Не совсем. Подумай ещё! ", "Not quite. Have another think! ") + wordQuestion(lang_);
+    else
+        r.say = t(lang, "Почти! Подсказка: начинается на «", "Almost! It starts with \"") + firstLetter(it.answer) +
+                t(lang, "». ", "\". ") + wordQuestion(lang_);
     r.expectAnswer = true;
     r.show = word_->engine == WordEngine::Colour ? CompanionReply::Show::Colour : CompanionReply::Show::Caption;
     if (r.show == CompanionReply::Show::Colour) {
@@ -1097,6 +1136,137 @@ std::optional<CompanionReply> Companion::playPicnic(const std::string& utterance
     if (!fresh.empty()) list_.push_back(items[fresh[next(static_cast<uint32_t>(fresh.size()))]].prompt);
     r.say = lead + t(lang, "Я беру в поход ", "I'm taking ") + picnicList(lang) + ". " + wordQuestion(lang_);
     return r;
+}
+
+std::optional<CompanionReply> Companion::playLetter(const std::string& utterance, const Understanding* u, Lang lang,
+                                                    const std::string& well) {
+    const WordItem& it = wordItems(*word_, lang_)[item_];
+    const std::string letter = it.answer;
+    // An example for the toy's turn: an animal on that letter.
+    auto example = [&] {
+        if (const WordGame* chain = findWordGame(Activity::Chain))
+            for (const auto& w : wordItems(*chain, lang_))
+                if (firstKeyLetter(w.prompt) == letter && matchKey(utterance).find(matchKey(w.prompt)) == std::string::npos)
+                    return std::string(w.prompt);
+        return std::string();
+    };
+    auto advance = [&](const std::string& lead) {
+        ++round_;
+        if (round_ >= std::min(gameRounds(band_), 6)) {
+            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            e.show = CompanionReply::Show::Celebrate;
+            return e;
+        }
+        return nextWordItem(lang, lead + " ");
+    };
+    const std::string ex = example();
+    const std::string mine =
+        ex.empty() ? std::string() : t(lang, " А я знаю: «" + ex + "».", " I know one: \"" + ex + "\".");
+    if (givesUp(utterance)) return advance(t(lang, "Ничего!", "That's okay!") + mine);
+    // A real word on the sound: not just the letter said aloud ("эм").
+    bool right = false;
+    for (const auto& w : words(utterance))
+        if (!filler(w) && toU32(w).size() >= 2 && firstKeyLetter(w) == letter && w != "эм" && w != "эс" && w != "ка")
+            right = true;
+    if (!right && u && u->correct && *u->correct) right = true;
+    if (right) return advance(t(lang, "Да, правильно!", "Yes, that's right!") + mine);
+    if (u && u->intent == Intent::Chat) return std::nullopt;
+    if (++tries_ < 2) {
+        CompanionReply r;
+        r.expectAnswer = true;
+        r.say = t(lang, "Хм, а оно начинается на «" + letter + "»? Попробуй ещё!",
+                  "Hmm, does it start with \"" + letter + "\"? Try again!");
+        r.show = CompanionReply::Show::Caption;
+        r.caption = letter;
+        return r;
+    }
+    return advance(t(lang, "Хорошая попытка!", "Good try!") + mine);
+}
+
+void Companion::makeSum(Lang lang) {
+    auto n = [&](int lo, int hi) { return lo + static_cast<int>(next(static_cast<uint32_t>(hi - lo + 1))); };
+    std::string a, b, op, opEn, sign;
+    int x = 0, y = 0;
+    const bool young = band_ == AgeBand::Two || band_ == AgeBand::ThreeFour;
+    if (band_ == AgeBand::FiveSix && next(2) == 0) {
+        // Which number is missing: 2, 3, _, 5.
+        const int s = n(1, 6), gap = n(1, 2);
+        target_ = s + gap;
+        std::string seq;
+        for (int i = 0; i < 4; ++i) seq += (i ? ", " : "") + (i == gap ? std::string("…") : std::to_string(s + i));
+        question_ = t(lang, "Какое число пропало: " + seq + "?", "Which number is missing: " + seq + "?");
+        sumCaption_ = seq;
+        return;
+    }
+    int kind = 0;  // 0 plus, 1 minus, 2 times
+    if (young) { x = n(1, 3); y = n(1, 2); }
+    else if (band_ == AgeBand::FiveSix) { x = n(1, 5); y = n(1, 5); }
+    else if (band_ == AgeBand::SevenEight) {
+        kind = static_cast<int>(next(2));
+        x = n(5, 15); y = n(1, 9);
+        if (kind == 1 && y > x) std::swap(x, y);
+    } else {
+        kind = static_cast<int>(next(3));
+        if (kind == 2) { x = n(2, 9); y = n(2, 9); }
+        else { x = n(10, 60); y = n(5, 39); if (kind == 1 && y > x) std::swap(x, y); }
+    }
+    target_ = kind == 0 ? x + y : kind == 1 ? x - y : x * y;
+    const char* ru[] = {" плюс ", " минус ", " умножить на "};
+    const char* en[] = {" plus ", " minus ", " times "};
+    const char* sg[] = {" + ", " - ", " x "};
+    question_ = t(lang, "Сколько будет " + std::to_string(x) + ru[kind] + std::to_string(y) + "?",
+                  "What is " + std::to_string(x) + en[kind] + std::to_string(y) + "?");
+    sumCaption_ = std::to_string(x) + sg[kind] + std::to_string(y) + " = ?";
+}
+
+std::optional<CompanionReply> Companion::playMaths(const std::string& utterance, const Understanding* u, Lang lang,
+                                                   const std::string& well) {
+    auto advance = [&](const std::string& lead) {
+        ++round_;
+        if (round_ >= std::min(gameRounds(band_), 6)) {
+            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            e.show = CompanionReply::Show::Celebrate;
+            return e;
+        }
+        return nextWordItem(lang, lead + " ");
+    };
+    const std::string answer = std::to_string(target_);
+    if (givesUp(utterance)) return advance(t(lang, "Ответ: ", "The answer is ") + answer + ".");
+    // "три плюс четыре будет семь": the number after "будет" / "равно" / "is".
+    std::string tail = utterance;
+    {
+        const auto ws = words(utterance);
+        for (size_t i = 0; i < ws.size(); ++i)
+            if (ws[i] == "будет" || ws[i] == "равно" || ws[i] == "is" || ws[i] == "equals" || ws[i] == "makes") {
+                tail.clear();
+                for (size_t k = i + 1; k < ws.size(); ++k) tail += ws[k] + " ";
+            }
+    }
+    const std::optional<int> got = parseAge(tail);
+    if (!got) {
+        if (u && u->correct && *u->correct) return advance(t(lang, "Правильно, ", "Right, ") + answer + "!");
+        if (u && u->intent == Intent::Chat) return std::nullopt;
+        CompanionReply r;
+        r.expectAnswer = true;
+        r.say = t(lang, "Скажи число! ", "Say a number! ") + question_;
+        r.show = CompanionReply::Show::Caption;
+        r.caption = sumCaption_;
+        return r;
+    }
+    if (*got == target_) {
+        CompanionReply r = advance(t(lang, "Правильно, ", "Right, ") + answer + "!");
+        return r;
+    }
+    if (tries_++ == 0) {
+        CompanionReply r;
+        r.expectAnswer = true;
+        r.say = (*got < target_ ? t(lang, "Чуть больше! ", "A bit more! ") : t(lang, "Чуть меньше! ", "A bit less! ")) +
+                question_;
+        r.show = CompanionReply::Show::Caption;
+        r.caption = sumCaption_;
+        return r;
+    }
+    return advance(t(lang, "Почти! Ответ: ", "Close! The answer is ") + answer + ".");
 }
 
 CompanionReply Companion::askMore(Lang lang, const std::string& lead, Game again) {

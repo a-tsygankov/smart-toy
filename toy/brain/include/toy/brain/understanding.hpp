@@ -42,12 +42,14 @@ bool parseIntent(const std::string& s, Intent& out);
 // много», Colour «какого цвета»; phase 2: Story «сказка с вопросами»,
 // Pretend «понарошку», Choose «что лучше», WhatIf «что было бы, если»,
 // Build «сочиним сказку»; phase 3: Chain «слова по цепочке», Cities
-// «Города», Three «назови три», Picnic «я беру в поход».
+// «Города», Three «назови три», Picnic «я беру в поход»; phase 4: Odd «что
+// лишнее», Quiz «викторина», Sounds «слово на звук», Maths «посчитаем».
 enum class Activity : uint8_t {
     None, Joke, Play, Riddle, Number, Animal, Stop,
     Eat, Silly, Rhyme, Babies, Opposites, Diminutive, Plural, Colour,
     Story, Pretend, Choose, WhatIf, Build,
     Chain, Cities, Three, Picnic,
+    Odd, Quiz, Sounds, Maths,
     Sing, GuessTune  // songs (songs.hpp): sing anything, guess the toy's tune
 };
 const char* toString(Activity a);
