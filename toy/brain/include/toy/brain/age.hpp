@@ -58,12 +58,15 @@ struct BandTopics {
 };
 const BandTopics& topics(AgeBand b);
 
-// The child's age today: the stored age plus whole years since it was said
-// (ChildProfile::ageSet). today: "2026-12-14"; empty or unknown dates keep the
-// stored age.
+// The child's age today: from the birthday a grown-up set when there is one,
+// else the stored age plus whole years since it was said (ChildProfile::ageSet).
+// today: "2026-12-14"; empty or unknown dates keep the stored age.
 int currentAge(const ChildProfile& p, const std::string& today);
 // The band to talk in: the grown-up's pinned band, else the one for the age.
 AgeBand bandFor(const ChildProfile& p, const std::string& today);
+
+// Today is the child's birthday (month and day of ChildProfile::birthday).
+bool isBirthday(const ChildProfile& p, const std::string& today);
 
 // Whole years from one "YYYY-MM-DD" day to another (0 if either is unreadable).
 int yearsBetween(const std::string& from, const std::string& to);
