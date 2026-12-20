@@ -161,7 +161,8 @@ const threeIds=["trumbo","piko","momo"];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); $("companionControls").hidden=!threeIds.includes(character);canvas.classList.toggle("companion3d",threeIds.includes(character)); }
-for(const id of ["material","quality"]){let n=Number(pref(id,id==="material"?"6":"0"));$(id).selectedIndex=Number.isInteger(n)&&n>=0&&n<$(id).options.length?n:0;$(id).onchange=()=>persist(id,$(id).selectedIndex)}
+const savedMaterial=pref("material","6");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"6";$("material").onchange=()=>persist("material",$("material").value);
+$("quality").selectedIndex=pref("quality","0")==="1"?1:0;$("quality").onchange=()=>persist("quality",$("quality").selectedIndex);
 $("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rotation",$("rotation").value);
 $("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
 labelCharacter();
@@ -175,7 +176,7 @@ function drawFrame(now=performance.now()) {
     const w=$("quality").selectedIndex?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
-    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),$("material").selectedIndex,$("quality").selectedIndex,now/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex);
+    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,now/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
     const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4);
     ctx.putImageData(new ImageData(data,w,h),0,0);
     return;
@@ -386,7 +387,7 @@ function toyContext() {
     state: {
       ...status,
       voiceMode,
-      character, material: $("material").selectedIndex, quality: $("quality").selectedIndex,
+      character, material: Number($("material").value), quality: $("quality").selectedIndex,
       bandOverride: $("band").value,
       build: buildSha,
       userAgent: navigator.userAgent,
