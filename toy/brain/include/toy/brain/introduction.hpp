@@ -73,6 +73,15 @@ public:
     Reply answer(const std::string& transcript, const Understanding* understood = nullptr);
     // What an Understander needs to know about this moment.
     DialogueContext context() const;
+    // How sure the built-in rules are about this answer at the current step
+    // (ADR 0006). Sure: the rules handle it alone. Guess or None: an
+    // Understander (an LLM) should look, when one is available.
+    Certainty certainty(const std::string& transcript) const;
+    // Whether to ask the Understander about this answer: in the introduction
+    // only when the rules are not sure; after it (free talk, games) always.
+    bool wantsUnderstanding(const std::string& transcript) const {
+        return step_ == Step::Done || certainty(transcript) != Certainty::Sure;
+    }
     // Today's date for new memories ("2026-12-14"); set by the host.
     void setToday(std::string day) { today_ = std::move(day); }
     // Grown-ups' marks (feedback.hpp), owned by the host; null: none.
@@ -122,6 +131,7 @@ private:
     std::string pending_;  // name or nickname waiting for confirmation
     std::string offeredToyName_;  // a nickname the child gave before being asked
     int misses_ = 0;       // unclear answers to the current question
+    int offers_ = 0;       // names the toy offered for itself (ADR 0006)
     int silences_ = 0;     // questions nobody answered
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
     std::string today_;

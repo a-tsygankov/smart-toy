@@ -55,6 +55,7 @@ add_library(toy_brain STATIC
   brain/src/safety.cpp
   brain/src/llm.cpp
   brain/src/companion.cpp
+  brain/src/word_games.cpp
   brain/src/companion_songs.cpp
   brain/src/music.cpp
   brain/src/songs.cpp
@@ -379,7 +380,7 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_games_ru
     COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
   set_tests_properties(sim_games_ru PROPERTIES
-    PASS_REGULAR_EXPRESSION "toy +Слушай загадку.*toy +Это .*Сыграем ещё.*toy +[^\n]*Рассказать ещё"
+    PASS_REGULAR_EXPRESSION "toy +Слушай загадку.*toy +Это .*Сыграем ещё.*toy +[^\n]*Рассказать ещё.*toy +Я называю слово.*Это едят\\?"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Singing games (docs/research/singing-games.md).
   add_test(NAME sim_songs_ru

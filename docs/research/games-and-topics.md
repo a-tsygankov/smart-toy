@@ -154,6 +154,16 @@ Every new item list is reviewed by a grown-up before it ships (model-written dra
 4. **Fact quizzes:** only from a checked list (safer, more work), or let the model ask questions with a fact-check step?
 5. **Who writes the content:** I can draft all lists with a model and you review them, or you have favourite games from your own childhood to put first.
 
+## 10. Decisions and progress
+
+Andrey asked on December 20, 2026 to carry on without supervision, so the recommended answers to §9 were taken as defaults; any of them can still be changed:
+
+1. **Order:** phase 1 first. *Built December 20, 2026* (architecture handoff revision 34): «съедобное — несъедобное», «бывает — не бывает», «доскажи словечко», «чей малыш», «скажи наоборот», «назови ласково», «один — много», «какого цвета», plus the topics line per band in the prompt. The existing riddles, number and animal games were left as they are rather than moved into the new `WordGame` table; the sound riddles for 2-year-olds already exist as riddles.
+2. **Movement games:** kept in the plan, built in phase 5 together with the song player.
+3. **Winning and scores:** no scores and no "wrong" up to 6 (built: at 2 and 3–4 a miss is answered kindly with the word); from 7 a score only if the child asks.
+4. **Fact quizzes:** only from a checked list.
+5. **Content:** drafted here; Andrey reviews the lists in `toy/brain/src/word_games.cpp` and marks anything off with the usual marks.
+
 ## Sources
 
 - [CDC, Milestones by 2 years](https://www.cdc.gov/act-early/milestones/2-years.html) and [CDC milestone checklists](https://cdc.gov/act-early/media/pdfs/2025/10/cdc-milestone-checklists-ltsae-english-508.pdf)

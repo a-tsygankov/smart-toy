@@ -207,8 +207,10 @@ std::string basePrompt() {
                "toy to speak the other language; chat = says something else (a story, a question, off topic); "
                "unclear = makes no sense.\n"
                "- Fill a fact only if the child gave it in THIS turn; otherwise leave it \"\" (age: null). child_name: "
-               "the child's own first name as said, capitalised, in the script used. toy_name: the name the child "
-               "gives the toy. age: whole years 1-14 (\"five and a half\" -> 5, \"скоро шесть\" -> 5). colour: the "
+               "the child's own first name, capitalised, in the script used and in its base form (\"меня Машей зовут\" -> "
+               "\"Маша\"; drop surnames and words like \"девочка\"). toy_name: the name the child gives the toy, in its "
+               "base form (\"будешь Пушистиком\" -> \"Пушистик\"). A refusal (\"не скажу\"), \"не знаю\", a question "
+               "back or a need (\"хочу в туалет\") is not a fact: intent chat, and a short kind reaction. age: whole years 1-14 (\"five and a half\" -> 5, \"скоро шесть\" -> 5). colour: the "
                "closest id from [") +
            colourList() +
            "] or \"\". animal: the animal the child likes, 1-3 words in the child's language and the form they "
@@ -230,15 +232,20 @@ std::string basePrompt() {
            "kindergarten names, health details. Usually the list is empty.\n"
            "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
            "- activity (step done only, else \"none\"): joke = asks for a joke or something funny; riddle = asks "
-           "for a riddle; number = wants to guess a number; animal = wants to guess an animal; sing = asks the toy to sing "
-           "or to sing together (a song, a lullaby, a birthday song); guess_tune = wants to guess a tune the toy hums; "
-           "play = wants to play but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
+           "for a riddle; number = wants to guess a number; animal = wants to guess an animal; word games: eat = "
+           "\"edible or not\" (съедобное — несъедобное), silly = \"true or silly\" (бывает — не бывает), rhyme = "
+           "finish the rhyme (доскажи словечко), babies = baby animals (чей малыш, детёныши), opposites = say the "
+           "opposite (скажи наоборот), diminutive = say it kindly (назови ласково), plural = one and many (один — "
+           "много), colour = name the colour; sing = asks the toy to sing or to sing together (a song, a lullaby, "
+           "a birthday song); guess_tune = wants to guess a tune the toy hums; play = wants to play "
+           "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
            "(game is given), answers and guesses are none: name an activity only if the child asks for a different "
            "game, a joke, or to stop. With activity joke, the reaction IS the joke and nothing else: one short, gentle joke "
            "right for the child's age band, as a question and its funny answer (or a silly mix-up for the youngest), made up by you (not a famous one), no teasing or toilet humour, no question or offer after it.\n"
-           "- correct: only when game.kind is riddle, animal or tune and the child tries an answer (for tune: names "
-           "the song, its words or its tune's other name): true if it means the "
-           "same as game.answer (synonyms, diminutives, recognition slips, the other language all count), else "
+           "- correct: only when game.answer is given (any game but number) and the child tries an answer: true if it "
+           "means the same as game.answer (synonyms, diminutives, recognition slips, the other language all count; in "
+           "yes/no games game.answer is yes or no, and \"бывает\", \"можно\" mean yes; in tune, naming the song, its "
+           "words or another name of the same tune counts), else "
            "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
            "empty and remember nothing about it. If the child talks about something else during a game, answer "
            "briefly and kindly without asking anything; the toy repeats its game question itself. Never say game.answer in the reaction.\n"
@@ -273,6 +280,9 @@ std::string systemPrompt(const DialogueContext& ctx) {
          ": " + b.style + " At most " + std::to_string(b.maxSentences) + " sentences of at most " +
          std::to_string(b.maxWords) + " words each; longer replies are cut. Jokes for this age: " + b.jokes +
          ". A good reply at this age: " + json::quote(ctx.lang == Lang::Ru ? b.exampleRu : b.exampleEn) + ".";
+    const BandTopics& tp = topics(ctx.band);
+    p += std::string("\nIn free talk, when the child does not lead, bring up one of these topics: ") + tp.offer +
+         ". Steer kindly away from: " + tp.avoid + ".";
     if (!ctx.notes.empty()) {
         // Grown-ups' notes are data in quotes, and can only make the toy stricter.
         p += "\nA grown-up listened to the toy and marked these lines as wrong for this child. Follow their notes "
@@ -368,8 +378,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
             u.correct = lower(correct.str()) == "true";
     }
     // A guess in a game is not a new favourite animal.
-    if (ctx.gameKind == "riddle" || ctx.gameKind == "animal" || ctx.gameKind == "number" || ctx.gameKind == "song" ||
-        ctx.gameKind == "tune") {
+    if (!ctx.gameKind.empty() && ctx.gameKind != "more" && ctx.gameKind != "choosing") {
         u.animal.clear();
         u.colourId.clear();
         u.age.reset();
