@@ -87,7 +87,13 @@ const std::vector<Joke>& jokes(Lang lang);
 // there is one, and fixed lines offline.
 // Item ids are "<game id>.<lang>.<index>" ("eat.ru.3"), so a grown-up's mark
 // blocks one item; add new items at the end of a list.
-enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic, Letter, Maths };
+// Guesser: the toy asks yes/no questions about the child's animal; Hider: the
+// child asks about the toy's; Rule: things fit a secret rule or not; Spell:
+// one of two spellings, shown on the screen.
+enum class WordEngine : uint8_t {
+    YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic, Letter, Maths,
+    Guesser, Hider, Rule, Spell
+};
 
 struct WordItem {
     const char* prompt;              // what the toy says
@@ -100,7 +106,18 @@ struct WordItem {
     // ending). Builder: the toy's own next sentences when offline (answer =
     // the ending). Open: unused (answer = the toy's own choice).
     std::vector<const char*> steps = {};
+    // Rule: the rule ("start:к", "has:р", "end:y", "double"); Spell: the caption ("м?локо").
+    const char* spec = "";
+    uint32_t traits = 0;  // Guesser and Hider: animalTraits() bits
 };
+
+// What the toy can ask, and answer, about an animal in twenty questions.
+struct AnimalTrait {
+    const char* questionRu;  // "Оно умеет летать?"
+    const char* questionEn;
+    std::vector<const char*> wordsRu, wordsEn;  // a child's question about it ("лета", "fly"); phrases allowed
+};
+const std::vector<AnimalTrait>& animalTraits();
 
 struct WordGame {
     const char* id;  // "eat"
@@ -228,6 +245,16 @@ private:
     // Makes up the next sum for the band: question_, caption_ and target_.
     void makeSum(Lang lang);
     std::string wordQuestion(Lang lang) const;
+    // Twenty questions, the secret rule and spelling.
+    CompanionReply guesserNext(Lang lang, const std::string& lead);
+    std::optional<CompanionReply> playGuesser(const std::string& utterance, const Understanding* u, Lang lang,
+                                              const std::string& well);
+    std::optional<CompanionReply> playHider(const std::string& utterance, const Understanding* u, Lang lang,
+                                            const std::string& well);
+    std::optional<CompanionReply> playRule(const std::string& utterance, const Understanding* u, Lang lang,
+                                           const std::string& well);
+    std::optional<CompanionReply> playSpell(const std::string& utterance, const Understanding* u, Lang lang,
+                                            const std::string& well);
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
     std::string choiceName(const Choice& c, Lang lang) const;
@@ -280,6 +307,9 @@ private:
     std::string question_, sumCaption_;  // Maths: the question and "3 + 4 = ?"
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
+    std::vector<size_t> alive_;          // Guesser: animals that still fit the answers
+    uint32_t asked_ = 0;                 // Guesser: traits asked about
+    int trait_ = -1;                     // Guesser: the trait just asked (-1: a guess)
 };
 
 }  // namespace toy::brain
