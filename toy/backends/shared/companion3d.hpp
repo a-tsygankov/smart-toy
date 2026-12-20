@@ -14,7 +14,7 @@ inline float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V unit(V a){return a*(1.f/std::max(.00001f,std::sqrt(dot(a,a))));}
 inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::cos(t)-a.x*std::sin(t)};}
 struct Color{float r,g,b;};
-struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3;};
+struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
 struct State {int character=0, material=0, quality=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline const char* materialName(int n){static const char* names[]={"Plush","Fluffy fur","Smooth skin","Ceramic","Velvet","Wood"};return names[std::clamp(n,0,5)];}
@@ -85,7 +85,7 @@ private:
   V A=transform(a),B=transform(b),C=transform(c);
   V n=cross(B-A,C-A);if(n.z<=.00000001f)return;
   Color ca=shade(col,normal(na),a,textured),cb=shade(col,normal(nb),b,textured),cc=shade(col,normal(nc),c,textured);
-  faces.push_back({A.x,A.y,B.x,B.y,C.x,C.y,(A.z+B.z+C.z)/3,ca.r,ca.g,ca.b,A.z,B.z,C.z,cb.r,cb.g,cb.b,cc.r,cc.g,cc.b});
+  faces.push_back({A.x,A.y,B.x,B.y,C.x,C.y,(A.z+B.z+C.z)/3,ca.r,ca.g,ca.b,A.z,B.z,C.z,cb.r,cb.g,cb.b,cc.r,cc.g,cc.b,textured?float(state.material+1):0.f});
  }
  void tri(V a,V b,V c,Color col,float=0){V n=unit(cross(b-a,c-a));smooth(a,b,c,n,n,n,col,false);}
  void ball(V p,V r,Color color,bool textured=true,int detail=0){
@@ -210,18 +210,23 @@ class Raster {
 public:
  std::vector<uint8_t> pixels;
  std::vector<float> depth;
+ std::vector<float> surface;
+ std::vector<uint8_t> background;
+ int cachedSize=0;
  void draw(const Mesh& mesh,int size){
   size=std::clamp(size,160,640);
   const int n=size*size;
-  pixels.resize(n*4);depth.assign(n,-1e9f);
+  pixels.resize(n*4);depth.assign(n,-1e9f);surface.assign(n,0.f);
+  if(cachedSize!=size){cachedSize=size;background.resize(n*4);
   for(int y=0;y<size;++y)for(int x=0;x<size;++x){
    float dx=(x-size*.5f)/(size*.5f),dy=(y-size*.45f)/(size*.55f);
    float vignette=std::min(1.f,dx*dx+dy*dy);
    float sx=(x-size*.5f)/(size*.33f),sy=(y-size*.86f)/(size*.045f);
    float shadow=std::exp(-2*(sx*sx+sy*sy))*.23f;
    auto k=4*(y*size+x);float a=1-.085f*vignette-shadow;
-   pixels[k]=uint8_t(245*a);pixels[k+1]=uint8_t(232*a);pixels[k+2]=uint8_t(213*a);pixels[k+3]=255;
-  }
+   background[k]=uint8_t(245*a);background[k+1]=uint8_t(232*a);background[k+2]=uint8_t(213*a);background[k+3]=255;
+  }}
+  pixels=background;
   float scale=size*.35f,cy=size*.53f,cx=size*.5f;
   for(const auto& t:mesh.faces){
    float ax=cx+t.x1*scale,ay=cy-t.y1*scale,bx=cx+t.x2*scale,by=cy-t.y2*scale,cx2=cx+t.x3*scale,cy2=cy-t.y3*scale;
@@ -234,12 +239,23 @@ public:
     float u=((by-cy2)*(x+.5f-cx2)+(cx2-bx)*(y+.5f-cy2))*inv;
     float v=((cy2-ay)*(x+.5f-cx2)+(ax-cx2)*(y+.5f-cy2))*inv,w=1-u-v;
     if(u<-.00001f||v<-.00001f||w<-.00001f)continue;
-    float z=u*t.z1+v*t.z2+w*t.z3;int k=y*size+x;if(z<=depth[k])continue;depth[k]=z;
+    float z=u*t.z1+v*t.z2+w*t.z3;int k=y*size+x;if(z<=depth[k])continue;depth[k]=z;surface[k]=t.texture;
     auto byte=[](float f){return uint8_t(std::clamp(f,0.f,1.f)*255+.5f);};
     pixels[k*4]=byte(u*t.r+v*t.r2+w*t.r3);
     pixels[k*4+1]=byte(u*t.g+v*t.g2+w*t.g3);
     pixels[k*4+2]=byte(u*t.b+v*t.b2+w*t.b3);
    }
+  }
+  // Fine, inexpensive fabric grain applied only to visible fabric surfaces.
+  // Screen-space approximation; no strand simulation or additional meshes.
+  for(int y=0;y<size;++y)for(int x=0;x<size;++x){
+   int k=y*size+x,mat=int(surface[k])-1;
+   if(mat!=0&&mat!=1&&mat!=4)continue;
+   uint32_t seed=uint32_t(x)*73856093u^uint32_t(y)*19349663u;
+   seed^=seed>>13;seed*=1274126177u;seed^=seed>>16;
+   int noise=int(seed&255u)-128;
+   int delta=noise/(mat==1?12:mat==0?23:36);
+   for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(std::clamp(int(pixels[4*k+c])+delta,0,255));
   }
  }
 };
