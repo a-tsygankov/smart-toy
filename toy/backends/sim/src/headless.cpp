@@ -191,8 +191,9 @@ int runHeadless(App& app) {
         // The amplifier consumes samples in real time (the device's does, when one is attached).
         if (app.deviceActive() && app.device->laptopSpeaker()) {
             // --laptop-speaker: what the device has played by now, as the PC would play it.
-            const size_t n = app.device->takeLaptopAudio(out.data(), out.size());
-            app.speakerWav.write(out.data(), n);
+            // Take all that is due: a slow loop turn must not fall behind the device.
+            size_t n;
+            while ((n = app.device->takeLaptopAudio(out.data(), out.size())) > 0) app.speakerWav.write(out.data(), n);
         } else if (!app.deviceActive()) {
             const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
             app.speakerWav.write(out.data(), n);
