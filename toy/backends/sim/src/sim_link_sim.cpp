@@ -81,6 +81,7 @@ void LinkSim::deliver(uint64_t now) {
                 open_ = true;
                 lastSeen_ = false;
                 playing_ = false;
+                dry_ = false;
                 everPlayed_ = false;
                 streamPlayed_ = 0;
                 streamUnderruns_ = 0;
@@ -90,6 +91,13 @@ void LinkSim::deliver(uint64_t now) {
                 break;
             case Kind::Audio:
                 if (!open_) break;  // late frames of a stopped stream
+                // The speaker ran dry and more of the reply came after: a real
+                // gap. (Dry just before a stop or the end is the reply ending.)
+                if (dry_) {
+                    dry_ = false;
+                    ++streamUnderruns_;
+                    ++stats_.underruns;
+                }
                 buffer_.insert(buffer_.end(), p.pcm.begin(), p.pcm.end());
                 streamMaxBuffer_ = std::max(streamMaxBuffer_, buffer_.size());
                 break;
@@ -123,9 +131,9 @@ size_t LinkSim::read(uint64_t now, int16_t* out, size_t n) {
             endStream(false);
         } else if (k < n) {
             // Ran dry mid-reply: the device goes quiet and prebuffers again.
+            // Counted when more audio arrives (deliver), not if a stop does.
             playing_ = false;
-            ++streamUnderruns_;
-            ++stats_.underruns;
+            dry_ = true;
         }
     }
     return k;
