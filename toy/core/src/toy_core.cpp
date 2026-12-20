@@ -248,6 +248,8 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
         hasAccent_ = true;
         accent_ = rgb565From(reply.accentRgb);
         accentRgb_ = reply.accentRgb;
+        status_.hasAccent = true;
+        status_.accentRgb = reply.accentRgb;
     }
     mood_ = reply.mood;
     status_.mood = reply.mood;

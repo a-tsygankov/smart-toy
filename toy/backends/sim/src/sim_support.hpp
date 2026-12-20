@@ -55,6 +55,15 @@ struct Options {
     std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
     std::string face = "plush";  // plush | classic (G in the window)
     std::string faceGallery;     // write every mood and mouth shape to this PNG and exit
+    // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
+    // toy's mic, speaker, face and buttons; toy-sim is everything else.
+    bool device = false;
+    uint16_t devicePort = 8765;
+    std::string deviceToken;     // pairing token the device must send in hello
+    std::string deviceName;      // shown on the device (default: this PC's name)
+    std::string deviceStyle = "eye";  // face style asked of the device (eye = the minion eye)
+    bool deviceDiscovery = true; // UDP beacon on port 47800
+    bool deviceFollowDisplay = true;  // the window takes the device's panel size
 };
 
 // Parses argv. On error or --help, prints to stderr/stdout and returns nullopt

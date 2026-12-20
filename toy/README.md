@@ -153,9 +153,35 @@ Privacy: the child's words, name and profile go to the provider. Google may use 
 --list-voices   --tts-dir DIR   --say TEXT
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini   --secrets FILE   --show-memory
 --band 2|3-4|5-6|7-8|9-10|auto
+--device   --device-port 8765   --device-token TEXT   --device-name TEXT   --device-style eye|plush|classic
+--no-discovery   --keep-display
 ```
 
 `toy-sim --help` lists them all. The turn counter and other stored blobs live in `.toy-sim/` (`--storage ""` keeps them in memory).
+
+### Device mode: the ESP32 round display as the toy's face, ears and voice
+
+`--device` makes `toy-sim` wait for a front device (the ESP32 round-screen board, maybe inside the minion toy) on the home Wi-Fi. While one is attached, the device's microphone feeds the turn and speech recognition, the toy's voice plays on the device's speaker, and the device draws the face from `eye`, `scene` and `caption` messages; the core, the brain, STT, TTS and the LLM stay on the laptop. The window keeps showing the face as a preview at the device's panel size, and the PC microphone and speaker stand aside until the device leaves. Protocol: [front link v1](../docs/protocols/front-link-v1.md) ([ADR 0005](../docs/adr/0005-device-front-end.md)).
+
+```
+toy-sim --device                         # window; or add --headless --brain parrot to test the audio path
+toy-sim --device --device-token 7f3a...  # only a device that knows the token may attach
+```
+
+- It listens on `ws://<this PC>:8765/v1/device` and broadcasts a UDP beacon on port 47800 once a second, so the device finds it without an address. The window's right panel shows the address while it waits, then the device's name, IP, round-trip time, Wi-Fi signal and frame counts.
+- **Windows firewall:** the first run asks whether to allow `toy-sim`. Allow it on **private** networks (inbound TCP 8765 and UDP 47800), or the device cannot connect. If the laptop's Wi-Fi is set as a public network, discovery will not work; give the device the address instead.
+- One device at a time. A device that reconnects (reboot, Wi-Fi drop) replaces its old link; a different device gets `busy` while the first is alive. If the link drops mid-squeeze the toy lets go by itself.
+- Device inputs map to the HAL: `squeeze_down/up`, `stop` (the device has already silenced itself), `mute_on/off`; `status` sets the battery, charging and temperature the core sees. The ear servo angle goes out as `motor` messages.
+
+**No hardware?** `toy-fake-device` speaks the same protocol: it finds `toy-sim`, squeezes, streams a tone or a WAV as its microphone, plays the reply in real time (with `speaker_status` reports) and writes what it heard to a WAV.
+
+```
+toy-sim --device --brain parrot                       # in one terminal
+toy-fake-device --tone 300 --hold 1500 --turns 2 --out reply.wav
+toy-fake-device --wav hello.wav --stop-after 400      # press stop 0.4 s into the reply
+```
+
+CI runs both, as two processes over loopback (`sim_device_fake`), and `toy_device_link_tests` covers the WebSocket codec, the audio header, hello checks (token, version), discovery and a whole turn through the pump.
 
 ### Scripts and headless runs
 
