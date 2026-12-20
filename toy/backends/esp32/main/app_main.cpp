@@ -405,7 +405,9 @@ extern "C" void app_main() {
         if (now - lastReadings >= 1000) {
             lastReadings = now;
             readings.rssi = wifi::rssi();
-            readings.tempC = board::temperatureC();
+            // temp_c is the toy's body temperature, and the brain rests the toy above ~45 C.
+            // The ESP32-S3's own die runs at 45-55 C, so it is not reported; the info page still shows it.
+            readings.tempC = -1000.0f;
             readings.heapKb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
             readings.psramKb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
             readings.battery = -1;  // the AMOLED-1.75's battery gauge is not read yet

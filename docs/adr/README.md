@@ -8,3 +8,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0002](0002-toy-simulator.md) | How to simulate the toy's hardware | Accepted |
 | [0003](0003-age-adaptation-and-feedback.md) | Talking to the child's age, and learning from a grown-up's marks | Accepted |
 | [0004](0004-hosted-simulator.md) | Running the simulator from Cloudflare for reviewers | Accepted |
+| [0005](0005-device-front-end.md) | The round-screen ESP32 as a front end for the simulator on the laptop | Proposed |

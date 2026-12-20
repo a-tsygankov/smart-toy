@@ -1,4 +1,7 @@
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <ctime>
 #include <sstream>
 
@@ -133,8 +136,10 @@ int runHeadless(App& app) {
     const Options& o = app.opt;
     // Without --duration: run to the script's end, let the toy finish talking,
     // then one more second (at most 10 virtual minutes).
-    const bool untilQuiet = o.durationMs == 0;
-    uint64_t end = untilQuiet ? 600000 : o.durationMs;
+    // Device mode runs until --duration (or forever): the device drives it.
+    const bool untilQuiet = o.durationMs == 0 && !app.device;
+    uint64_t end = o.durationMs == 0 ? 600000 : o.durationMs;
+    if (app.device && o.durationMs == 0) end = UINT64_MAX;
     uint64_t quietSince = 0;
 
     std::string last;
@@ -180,11 +185,14 @@ int runHeadless(App& app) {
                 ++errors;
             }
         }
-        app.micSource.pump(app.sim.mic, now);
+        if (!app.deviceActive()) app.micSource.pump(app.sim.mic, now);
         app.core.tick();
-        // The amplifier consumes samples in real time.
-        const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
-        app.speakerWav.write(out.data(), n);
+        if (app.device) app.device->tick();
+        // The amplifier consumes samples in real time (the device's does, when one is attached).
+        if (!app.deviceActive()) {
+            const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
+            app.speakerWav.write(out.data(), n);
+        }
 
         if (o.printStatus) {
             std::string key = statusLine(app, false);
@@ -193,7 +201,8 @@ int runHeadless(App& app) {
                 last = key;
             }
         }
-        app.sim.clock.advance(kStepMs);
+        if (app.sim.clock.isVirtual()) app.sim.clock.advance(kStepMs);
+        else std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
     }
 
     if (!o.screenshot.empty()) {
@@ -209,6 +218,10 @@ int runHeadless(App& app) {
                 static_cast<unsigned long long>(app.sim.speaker.samplesPlayed()), app.sim.eyes.frameWidth(),
                 app.sim.eyes.frameHeight(), profileLine(app).c_str());
     (void)s;
+    if (app.device)
+        std::printf("device_summary %s mic_samples=%llu speaker_samples_sent=%llu connections=%u\n",
+                    app.device->summary().c_str(), static_cast<unsigned long long>(app.device->micSamples()),
+                    static_cast<unsigned long long>(app.device->speakerSamples()), app.device->stats().connections);
     return errors == 0 ? 0 : 1;
 }
 
