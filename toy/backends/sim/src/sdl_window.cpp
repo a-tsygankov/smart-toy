@@ -101,6 +101,8 @@ private:
     int companionId_ = 0, materialId_ = 6, qualityId_ = 0;
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
+    int companionAction_=0;
+    uint64_t companionActionStart_=0;
     int moodPreview_ = 0;  // F7
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
@@ -165,7 +167,7 @@ bool Window::init() {
     if (FILE* f = std::fopen(".toy-sim-companion", "r")) {
         int c=0,m=0,q=0,a=0; float angle=.3f;
         if (std::fscanf(f,"%d %d %d %f %d",&c,&m,&q,&angle,&a)==5) {
-            companionId_=std::clamp(c,-1,2); materialId_=std::clamp(m,0,6); qualityId_=std::clamp(q,0,1);
+            companionId_=std::clamp(c,-1,2); materialId_=companion3d::validMaterial(m); qualityId_=std::clamp(q,0,1);
             companionAngle_=std::isfinite(angle)?std::clamp(angle,-6.3f,6.3f):.3f; autoRotate_=a!=0;
         }
         std::fclose(f);
@@ -408,9 +410,10 @@ void Window::handle(const SDL_Event& e) {
                     }
                     break;
                 case SDLK_F8: companionId_=(companionId_+2)%4-1; break;
-                case SDLK_F9: materialId_=(materialId_+1)%7; break;
+                case SDLK_F9: materialId_=companion3d::nextMaterial(materialId_); break;
                 case SDLK_F10: qualityId_=1-qualityId_; break;
                 case SDLK_F11: autoRotate_=!autoRotate_; break;
+                case SDLK_F12: companionAction_=(companionAction_+1)%5; companionActionStart_=sim_.clock.nowMs(); break;
                 case SDLK_COMMA: companionAngle_=std::remainder(companionAngle_-.18f,6.2831853f); break;
                 case SDLK_PERIOD: companionAngle_=std::remainder(companionAngle_+.18f,6.2831853f); break;
                 case SDLK_g: {
@@ -1021,8 +1024,8 @@ void Window::render() {
     if(companionId_>=0){
         const auto& st=app_.core.status();
         companion3d::State state;
-        state.character=companionId_; state.material=materialId_; state.quality=qualityId_;
-        state.time=static_cast<float>(sim_.clock.nowMs())*.001f;
+        state.character=companionId_; state.action=companionAction_; state.material=materialId_; state.quality=qualityId_;
+        state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
         state.mouth=st.mouthOpen; state.mood=st.moodLevel; state.emotion=static_cast<int>(st.mood);
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
@@ -1068,7 +1071,7 @@ void Window::render() {
     }
     }
     text(disp_.x,disp_.y+disp_.h+8,"F8 character  F9 material  F10 quality",kText);
-    text(disp_.x,disp_.y+disp_.h+26,"F11 auto rotate  , . turn  G original",kDim);
+    text(disp_.x,disp_.y+disp_.h+26,"F11 rotate  F12 movement  , . turn  G original",kDim);
     drawPanel(disp_.x + disp_.w + 2 * kPad, kPad);
     SDL_RenderPresent(ren_);
 }

@@ -15,18 +15,35 @@ inline V unit(V a){return a*(1.f/std::max(.00001f,std::sqrt(dot(a,a))));}
 inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::cos(t)-a.x*std::sin(t)};}
 struct Color{float r,g,b;};
 struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
-struct State {int character=0, material=0, quality=0, emotion=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false;};
+struct Fiber{V root,mid,tip;Color color;};
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
-inline const char* materialName(int n){static const char* names[]={"Plush fabric","Long fur","Smooth skin","Ceramic","Velvet","Wood","Short fur"};return names[std::clamp(n,0,6)];}
+inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
+inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
+inline int nextMaterial(int n){auto i=std::find(materialIds.begin(),materialIds.end(),validMaterial(n));return materialIds[(size_t(i-materialIds.begin())+1)%materialIds.size()];}
+inline const char* materialName(int n){static const char* names[]={"Plush fabric","Long fur","Smooth skin","Short fur","Velvet","Short fur","Short fur"};return names[validMaterial(n)];}
+inline float ease(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
+struct JumpPose{float height=0,squash=0,stretch=0;};
+inline JumpPose jumpPose(float phase,float peak=.23f){
+ if(phase<0||phase>=1.12f)return{};
+ if(phase<.23f)return{0,.16f*ease(phase/.23f),0};
+ if(phase<.34f){float u=ease((phase-.23f)/.11f);return{0,.16f*(1-u),.095f*u};}
+ if(phase<.80f){float u=(phase-.34f)/.46f;return{4*peak*u*(1-u),0,.075f*std::abs(2*u-1)};}
+ if(phase<.91f){float u=ease((phase-.80f)/.11f);return{0,.18f*u,.075f*(1-u)};}
+ return{0,.18f*(1-ease((phase-.91f)/.21f)),0};
+}
+inline float sleepyLid(float t,bool reduced){if(reduced)return .48f;float p=std::fmod(std::max(0.f,t),5.4f);if(p<1.5f)return .48f;if(p<2.75f)return .48f-.425f*ease((p-1.5f)/1.25f);if(p<3.6f)return .055f;if(p<4.8f)return .055f+.425f*ease((p-3.6f)/1.2f);return .48f;}
+inline V mix(V a,V b,float t){return a*(1-t)+b*t;}
 class Mesh {
 public:
  std::vector<Triangle> faces;
+ std::vector<Fiber> fibers;
  void build(State s){
-  faces.clear();faces.reserve(8000);state=s;state.character=std::clamp(s.character,0,2);state.material=std::clamp(s.material,0,6);
+  faces.clear();faces.reserve(8000);fibers.clear();fibers.reserve(14000);state=s;state.character=std::clamp(s.character,0,2);state.material=validMaterial(s.material);
   const float t=s.reduced?0:s.time; const bool bird=state.character==1, momo=state.character==2;
   const float bob=.025f*std::sin(t*2), headY=bird?.68f:.46f;
   Color body=bird?Color{.88f,.79f,.62f}:momo?Color{.48f,.74f,.53f}:Color{.29f,.65f,.66f};
-  if(state.material==5)body={.69f,.43f,.23f};
+
   Color belly{.91f,.83f,.68f}, dark{.13f,.085f,.065f}, white{.98f,.94f,.84f};
   if(state.character==0){trumbo(body,t,bob);std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});return;}
   origin={0,bob,0};headAngle=headTilt=headPitch=0;
@@ -71,9 +88,9 @@ private:
  Color shade(Color col,V n,V p,bool textured){
   const V light=unit({-.48f,.72f,1.f});
   float diffuse=.42f+.58f*std::max(0.f,dot(n,light));
-  float spec=std::pow(std::max(0.f,dot(n,unit(light+V{0,0,1}))),state.material==3?28.f:12.f);
-  float sheen=!textured?.16f:state.material==3?.55f:state.material==2?.24f:state.material==4?.09f:.018f;
-  if(textured && state.material==5)diffuse*=.79f+.21f*std::sin(68*p.y+8*std::sin(p.x*12));
+  float spec=std::pow(std::max(0.f,dot(n,unit(light+V{0,0,1}))),state.material==2?24.f:12.f);
+  float sheen=!textured?.16f:state.material==2?.24f:state.material==4?.09f:.018f;
+
   if(textured && state.material==2)diffuse*=.94f+.06f*std::sin(18*p.x)*std::cos(22*p.y);
   if(textured && (state.material==0||state.material==1||state.material==4||state.material==6)){
    // Low-amplitude spatial variation rather than random triangle colors.
@@ -90,6 +107,22 @@ private:
   faces.push_back({A.x,A.y,B.x,B.y,C.x,C.y,(A.z+B.z+C.z)/3,ca.r,ca.g,ca.b,A.z,B.z,C.z,cb.r,cb.g,cb.b,cc.r,cc.g,cc.b,textured?float(state.material+1):0.f});
  }
  void tri(V a,V b,V c,Color col,float=0){V n=unit(cross(b-a,c-a));smooth(a,b,c,n,n,n,col,false);}
+ // Deterministic surface-attached guides, sampled independently of mesh LOD.
+ // Curved, tapered fibers stay attached during rotation and articulation.
+ void groom(V p,V n,Color col,uint32_t seed){
+  if(state.character!=0||(state.material!=1&&state.material!=6))return;
+  seed^=seed>>13;seed*=1274126177u;seed^=seed>>16;
+  float random=float(seed&65535u)/65535.f;
+  float len=(state.material==1?.065f:.024f)*(.65f+.7f*random);
+  V down={0,-1,0};V tangent=down-n*dot(down,n);
+  tangent=unit(tangent+V{(random-.5f)*.35f,0,.05f});
+  V mid=p+n*(len*.52f)+tangent*(len*.24f);
+  V tip=p+n*(len*.67f)+tangent*(len*.76f);
+  Color c=shade(col,normal(n),p,true);
+  float variation=.77f+.46f*random;
+  c={std::min(1.f,c.r*variation+.045f),std::min(1.f,c.g*variation+.045f),std::min(1.f,c.b*variation+.045f)};
+  fibers.push_back({transform(p),transform(mid),transform(tip),c});
+ }
  void ball(V p,V r,Color color,bool textured=true,int detail=0){
   int N=detail?detail:(state.quality?28:20),M=N/2;
   auto pt=[&](int i,int j){float a=pi*i/M,b=2*pi*(j%N)/N;return p+V{r.x*std::sin(a)*std::cos(b),r.y*std::cos(a),r.z*std::sin(a)*std::sin(b)};};
@@ -97,6 +130,11 @@ private:
   for(int i=0;i<M;++i)for(int j=0;j<N;++j){
    V a=pt(i,j),b=pt(i+1,j),c=pt(i+1,j+1),d=pt(i,j+1);
    smooth(a,c,b,n(a),n(c),n(b),color,textured);smooth(a,d,c,n(a),n(d),n(c),color,textured);
+  }
+  if(textured&&state.character==0&&(state.material==1||state.material==6)){
+   float area=12.56f*(r.x*r.y+r.y*r.z+r.x*r.z)/3.f;
+   int count=std::clamp(int(area*(state.quality?1700:1050)),12,2400);
+   for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u);}
   }
  }
  // Rounded swept bead/cord, with a continuous normal field. Used for collar,
@@ -116,6 +154,14 @@ private:
    smooth(rings[a],rings[c],rings[d],normals[a],normals[c],normals[d],col,false);
   }
  }
+ void limb(V a,V b,float radius,Color color){
+  V axis=b-a;float len=std::sqrt(dot(axis,axis));if(len<.001f)return;
+  V d=unit(axis),u=unit(cross(std::abs(d.y)>.9f?V{1,0,0}:V{0,1,0},d)),v=cross(d,u);
+  constexpr int N=14,M=8;
+  auto point=[&](int i,int j){float theta=pi*i/M,phi=2*pi*j/N;V radial=u*std::cos(phi)+v*std::sin(phi);return mix(a,b,.5f)+d*(std::cos(theta)*(len*.5f+radius*.50f))+radial*(std::sin(theta)*radius);};
+  auto norm=[&](V p){V q=p-mix(a,b,.5f);float along=dot(q,d);V radial=q-d*along;float h=len*.5f+radius*.50f;return unit(d*(along/(h*h))+radial*(1/(radius*radius)));};
+  for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u);}
+ }
  void trumbo(Color body,float t,float bob){
   const bool happy=(state.emotion==1||state.emotion==2)&&state.mood>.15f;
   const bool excited=state.emotion==2&&happy;
@@ -127,42 +173,63 @@ private:
   const bool attentive=state.listening;
   const bool thinking=state.thinking;
   const bool still=state.reduced;
-  float hop=0;
-  if(happy&&!still&&!attentive&&!thinking){float phase=std::fmod(t,excited?1.55f:4.4f);if(phase<.58f)hop=(excited?.22f:.16f)*std::sin(pi*phase/.58f);}
-  bob=sleepy?-.055f+.01f*std::sin(t*.9f):bob+hop;
+  const bool active=!attentive&&!thinking&&!sleepy&&!sad;
+  float cycle=std::fmod(t,6.f);
+  float stand=0.f;
+  if(state.action==1||state.action==2||state.action==3)stand=still?1.f:ease(cycle/.85f)*(1-ease((cycle-4.9f)/.85f));
+  else if(active&&state.action==0&&(state.speaking||excited)&&!still)stand=ease((cycle-1.5f)/.65f)*(1-ease((cycle-3.9f)/.7f));
+  JumpPose jump;
+  if(!still&&(state.action==4||(happy&&active&&state.action==0)))jump=jumpPose(std::fmod(t,state.action==4?2.8f:excited?4.f:6.f),excited?.28f:.23f);
+  stand*=1-ease(jump.squash*6+jump.height*4);
+  const float hop=jump.height, compression=jump.squash-jump.stretch;
+  bob=sleepy?-.035f+.008f*std::sin(t*.9f):bob*.35f;
   switch(state.material){
    case 0:body={.34f,.65f,.62f};break;
    case 1:body={.34f,.57f,.52f};break;
    case 2:body={.26f,.63f,.48f};break;
-   case 3:body={.20f,.55f,.61f};break;
    case 4:body={.39f,.44f,.63f};break;
-   case 5:body={.67f,.40f,.21f};break;
    case 6:body={.39f,.73f,.68f};break;
   }
-  const Color cream=state.material==4?Color{.74f,.69f,.84f}:state.material==5?Color{.82f,.58f,.33f}:Color{.89f,.80f,.64f},gold{.73f,.43f,.18f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
-  const bool ornate=state.material==3||state.material==5;
-  Color trim=ornate?gold:Color{.76f,.56f,.32f};
-  origin={0,bob,0};headAngle=0;
-  // Squat sitting body; legs wrap around the belly, rather than hovering.
-  ball({0,-.37f,-.08f},{.53f,.49f,.47f},body);
-  ball({0,-.39f,.30f},{.32f,.36f,.18f},cream);
+  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.89f,.80f,.64f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
+  Color trim{.76f,.56f,.32f};
+  origin={0,hop,0};headAngle=headTilt=headPitch=0;
+  // Rear feet stay on the ground during a rise, crouch and landing.
+  // Upper body rises above these anchors; joint endpoints are explicitly
+  // connected instead of moving disconnected ellipsoids.
+  V torso{0,-.37f+.23f*stand-compression*.45f,-.08f-.13f*stand};
+  ball(torso,{.53f*(1+compression*.33f),.49f*(1-compression*.4f)+.065f*stand,.47f*(1+compression*.2f)},body);
+  ball(torso+V{0,-.02f,.38f},{.32f,.36f*(1-compression*.35f),.18f},cream);
   for(int side:{-1,1}){
-   float x=side*.43f,step=(happy?.045f:.012f)*std::sin(t*3+side);
-   ball({side*.44f,-.61f,-.25f},{.27f,.31f,.34f},body);
-   ball({side*.45f,-.80f,-.02f},{.24f,.15f,.28f},body);
-   ball({x,-.35f,.31f},{.18f,.29f,.20f},body);
-   ball({x,-.61f,.43f+step},{.16f,.22f,.19f},body);
-   ball({x,-.79f,.49f+step},{.23f,.16f,.26f},body);
-   for(int k=-1;k<=1;++k)ball({x+k*.13f,-.82f,.69f+step},{.079f,.09f,.105f},cream,false,12);
-   std::vector<V> band;for(int k=0;k<=24;++k){float a=2*pi*k/24;band.push_back({x+.165f*std::cos(a),-.64f,.43f+step+.20f*std::sin(a)});}cord(band,.027f,trim);
-   if(ornate)ball({side*.55f,-.42f,.41f},{.064f,.064f,.033f},gold,false,12);
+   float x=side*.43f;
+   V rearFoot{side*.45f,-.80f,-.02f};
+   V hip=torso+V{side*.39f,-.15f,-.15f};
+   V knee=mix({side*.44f,-.61f,-.25f},{side*.40f,-.47f,-.12f},stand);
+   limb(hip,knee,.235f,body);limb(knee,rearFoot,.18f,body);
+   ball(rearFoot,{.24f,.15f,.28f},body);
+   for(int k=-1;k<=1;++k)ball(rearFoot+V{k*.11f,-.035f,.23f},{.066f,.07f,.085f},cream,false,12);
+   // Front shoulder, elbow and wrist have a continuous silhouette.
+   V shoulder=torso+V{side*.43f,.11f,.30f};
+   float wave=0;
+   if(state.action==2&&side==1)wave=1;
+   if(state.action==3)wave=1;
+   if(state.action==0&&stand>.01f){wave=(excited||side==1)?1.f:.35f;}
+   float gesture=stand*wave;
+   float rhythm=still?0.f:std::sin(t*5.4f+side*.75f);
+   V elbow=mix({x,-.61f,.43f},{side*(.55f+.16f*gesture),torso.y-.20f+.19f*gesture,torso.z+.35f},stand);
+   V wrist=mix({x,-.79f,.49f},{side*(.55f+.22f*gesture),torso.y-.32f+gesture*(.48f+.11f*rhythm),torso.z+.53f+.07f*gesture},stand);
+   if(hop>0){wrist.y+=.12f*ease(hop/.16f);elbow.y+=.055f;}
+   limb(shoulder,elbow,.16f,body);limb(elbow,wrist,.145f,body);
+   ball(wrist,{.21f,.145f,.23f},body);
+   for(int k=-1;k<=1;++k)ball(wrist+V{k*.115f,-.035f+.06f*gesture,.18f},{.072f,.08f,.09f},cream,false,12);
+   std::vector<V> band;for(int k=0;k<=24;++k){float a=2*pi*k/24;band.push_back(wrist+V{.16f*std::cos(a),.09f,.18f*std::sin(a)});}cord(band,.023f,trim);
   }
   std::vector<V> tail;for(int k=0;k<=24;++k){float a=k*.095f;float wag=still?0.f:(happy?.40f*std::sin(t*(excited?15.f:10.f)):(sad||sleepy)?.01f*std::sin(t):.065f*std::sin(t*2));tail.push_back({(-.18f+wag)*std::sin(a),-.50f+(sad||sleepy?.25f:.43f)*(1-std::cos(a)),-.39f-.36f*std::sin(a)});}cord(tail,.10f,body,12);ball(tail.back(),{.095f,.095f,.095f},body);
+  origin=torso+V{0,.37f+hop,.06f};
   // Scarf follows the upper chest, with a triangular pendant and raised scrolls.
   std::vector<V> collar;for(int k=0;k<=48;++k){float a=2*pi*k/48;collar.push_back({.43f*std::sin(a),.005f-.12f*std::max(0.f,std::cos(a)),.40f*std::cos(a)-.02f});}cord(collar,.075f,bronze,12);cord(collar,.045f,trim,10);
   ball({0,-.16f,.405f},{.16f,.15f,.065f},bronze,false,16);ball({0,-.16f,.468f},{.085f,.085f,.035f},trim,false,16);ball({0,-.16f,.501f},{.038f,.038f,.015f},cream,false,12);
   for(int side:{-1,1})for(int k=0;k<4;++k){float a=side*(.28f+k*.24f);V p{.43f*std::sin(a),-.025f-.12f*std::cos(a),.40f*std::cos(a)+.035f};std::vector<V> spiral;for(int z=0;z<=16;++z){float q=z*.43f,rad=.008f+.0025f*z;spiral.push_back(p+V{rad*std::cos(q),rad*std::sin(q),.012f});}cord(spiral,.009f,trim,6);}
-  origin={0,.40f+bob-(sleepy?.09f:sad?.045f:0.f),attentive?.10f:surprise?-.065f:.02f};
+  origin={0,.40f+bob+hop+.23f*stand-compression*.75f-(sleepy?.09f:sad?.045f:0.f),(attentive?.10f:surprise?-.065f:.02f)-.13f*stand};
   headTilt=thinking?.16f:curious?-.18f:sad?.08f:still?0.f:happy?.055f*std::sin(t*6):0.f;
   headPitch=sleepy?.20f:sad?.12f:attentive?.06f:thinking?-.10f:state.speaking&&!still?.055f*std::sin(t*5):0.f;
   headAngle=attentive?0.f:(still?0:.08f*std::sin(t*1.4f))+(thinking?-.19f:curious?.12f:0);
@@ -180,9 +247,9 @@ private:
    float spread=attentive?.08f:happy?.04f:sad||sleepy?-.045f:0.f;
    ball({side*(.55f+spread*.4f),.035f+ear*.3f,-.04f},{.14f,.15f,.12f},body);
    ball({side*(.62f+spread),.035f+ear,.005f},{.14f,.20f+(attentive?.04f:0),.13f},body);
-   ball({side*(.65f+spread),.035f+ear,.105f},{.078f,.125f,.042f},state.material==5?Color{.43f,.23f,.11f}:Color{.64f,.43f,.39f},false,14);
-   float x=side*.285f,blink=sleepy?.15f:happy&&!excited?.50f:sad?.65f:attentive||surprise?1.15f:1.f;
-   if(!still&&!surprise&&std::fmod(t,attentive?6.5f:5.3f)>(attentive?6.32f:5.12f))blink=.055f;
+   ball({side*(.65f+spread),.035f+ear,.105f},{.078f,.125f,.042f},Color{.64f,.43f,.39f},false,14);
+   float x=side*.285f,blink=sleepy?sleepyLid(t,still):happy&&!excited?.50f:sad?.65f:attentive||surprise?1.15f:1.f;
+   if(!still&&!sleepy&&!surprise&&std::fmod(t,attentive?6.5f:5.3f)>(attentive?6.32f:5.12f))blink=.055f;
    ball({x,.16f,.31f},{.225f,.24f,.15f},deep);
    ball({x,.16f,.40f},{.188f,.203f,.10f},trim,false);
    ball({x,.16f,.45f},{.169f,.181f*blink,.105f},white,false);
@@ -194,7 +261,6 @@ private:
    }else{std::vector<V> line;for(int k=0;k<=12;++k){float u=(k-6)/6.f;line.push_back({x+u*.14f,.16f-.025f*(1-u*u),.556f});}cord(line,.015f,deep);}
    std::vector<V> brow;for(int k=0;k<=16;++k){float u=(k-8)/8.f;float raise=thinking?.10f+(side==1?.055f:0.f):surprise?.13f:attentive?.055f:happy?.025f:sleepy?-.065f:0.f;float slant=sad?-.075f*u*side:thinking?.022f*u*side:0; brow.push_back({x+u*.21f,.29f+raise+slant+.095f*(1-u*u),.36f+.035f*(1-u*u)});}cord(brow,.046f,body,10);
   }
-  if(ornate){ball({0,.43f,.27f},{.13f,.075f,.075f},bronze,false);ball({0,.43f,.33f},{.077f,.052f,.025f},gold,false);}
   float open=state.speaking?std::clamp(state.mouth,0.f,1.f):surprise?.95f:happy?.54f:attentive?.07f:0.f;if(state.speaking&&open<.03f)open=state.reduced?.3f:.25f+.23f*std::sin(t*18);
   // Recessed expression with curved smile corners and a lower lip.
   float smileWidth=surprise?.095f:happy?.29f:sad?.15f:thinking?.13f:.22f;
@@ -239,6 +305,7 @@ private:
    tri(a[j],a[k],b[k],rim);tri(a[j],b[k],b[j],rim);
    tri(center,inner[rings-4][j],inner[rings-4][k],cavity);
   }
+  if(tr&&(state.material==1||state.material==6))for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j)groom(outer[i][j],radials[i][j],body,uint32_t(i*N+j+1)*2654435761u);
   if(tr){std::vector<V> lip;for(int j=0;j<=N;++j)lip.push_back(outer.back()[j%N]);cord(lip,.025f,rim,10);}
  }
 };
@@ -314,7 +381,7 @@ public:
    }else if(mat==1||mat==6){
     delta=noise/(mat==1?6:9);
     bool edge=surface[k-1]!=surface[k]||surface[k+1]!=surface[k]||surface[k-size]!=surface[k]||surface[k+size]!=surface[k];
-    if((seed%unsigned(mat==1?5:4))==0||edge){
+    if(mesh.fibers.empty()&&((seed%unsigned(mat==1?5:4))==0||edge)){
      int length=(mat==1?5:2)+int((seed>>8)%unsigned(mat==1?6:2));
      length=std::max(1,length*size/360);
      // At a visible boundary grow away from the body, elsewhere along the nap.
@@ -337,6 +404,27 @@ public:
     }
    }
    for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(std::clamp(int(pixels[4*k+c])+delta,0,255));
+  }
+  // Draw the surface-attached groom after opaque geometry. Each guide is
+  // two short depth-tested tapered segments; no simulated strand physics.
+  for(const auto& hair:mesh.fibers){
+   auto segment=[&](V a,V b,float start,float finish){
+    float ax=size*.5f+a.x*scale,ay=cy-a.y*scale,bx=size*.5f+b.x*scale,by=cy-b.y*scale;
+    int steps=std::max(1,int(std::ceil(std::max(std::abs(bx-ax),std::abs(by-ay)))));
+    for(int i=0;i<=steps;++i){float u=float(i)/steps,x=ax+(bx-ax)*u,y=ay+(by-ay)*u,z=a.z+(b.z-a.z)*u;
+     int ix=int(std::floor(x)),iy=int(std::floor(y));
+     for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){int xx=ix+dx,yy=iy+dy;if(xx<0||yy<0||xx>=size||yy>=size)continue;int k=yy*size+xx;
+      if(z<depth[k]-.003f||z<furDepth[k]-.012f)continue;
+      if(surface[k]==0&&depth[k]>-1e8f)continue;
+      float coverage=(1-std::abs(x-xx))*(1-std::abs(y-yy));float alpha=std::clamp(coverage*(start+(finish-start)*u),0.f,1.f);
+      if(alpha<.025f)continue;
+      const float rgb[]={hair.color.r,hair.color.g,hair.color.b};
+      for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(pixels[4*k+c]*(1-alpha)+255*rgb[c]*alpha);
+      furDepth[k]=std::max(furDepth[k],z);
+     }
+    }
+   };
+   segment(hair.root,hair.mid,.72f,.64f);segment(hair.mid,hair.tip,.64f,.13f);
   }
  }
 };

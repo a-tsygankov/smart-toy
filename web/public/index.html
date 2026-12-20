@@ -9,7 +9,7 @@
 </head>
 <body>
 <header>
-  <h1>Smart toy simulator <small class="dim">UI 0.2.2</small></h1>
+  <h1>Smart toy simulator <small class="dim">UI 0.2.3</small></h1>
   <span id="who" class="dim"></span>
   <a href="/logout" class="dim">Sign out</a>
 </header>
@@ -18,10 +18,11 @@
     <canvas id="screen" width="240" height="240" aria-label="The toy's face"></canvas>
     <label class="character-choice">Character <select id="character"><option value="trumbo">Trumbo · 3D</option><option value="piko">Piko · 3D</option><option value="momo">Momo · 3D</option><option value="plush">Original plush</option><option value="fox">Foxy · fox</option><option value="robot">Pip · robot</option><option value="owl">Ollie · owl</option><option value="axolotl">Bubbles · axolotl</option></select></label>
     <div id="companionControls" class="companion-controls" hidden>
-      <label>Material <select id="material"><option>Plush fabric</option><option>Long fur</option><option>Smooth skin</option><option>Ceramic</option><option>Velvet</option><option>Wood</option><option>Short fur</option></select></label>
+      <label>Material <select id="material"><option value="0">Plush fabric</option><option value="1">Long fur</option><option value="2">Smooth skin</option><option value="4">Velvet</option><option value="6">Short fur</option></select></label>
       <label>Quality <select id="quality"><option>Balanced · 30 FPS</option><option>Detailed · 30 FPS</option></select></label>
       <label>View <input id="rotation" type="range" min="-180" max="180" value="18" aria-label="Rotate character"></label>
       <label><input id="autoRotate" type="checkbox"> Auto rotate</label>
+      <label>Movement <select id="movement"><option>Automatic</option><option>Stand on rear paws</option><option>Wave one paw</option><option>Gesture with both paws</option><option>Jump</option></select></label>
       <label>Preview <select id="preview"><option>Live toy</option><option>Listening</option><option>Thinking</option><option>Speaking</option><option>Sleepy</option><option>Happy</option><option>Excited</option><option>Surprised</option><option>Sad</option><option>Curious</option><option>Caring</option></select></label>
     </div>
     <p id="caption" class="caption"></p>

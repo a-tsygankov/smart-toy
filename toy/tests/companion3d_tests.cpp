@@ -9,7 +9,7 @@ static double signature(const Mesh& m){double sum=0;for(const auto& f:m.faces)su
 int main(){
  Mesh m; State s; size_t peak=0;
  auto start=std::chrono::steady_clock::now();
- for(int c=0;c<3;++c)for(int skin=0;skin<7;++skin)for(int q=0;q<2;++q){
+ for(int c=0;c<3;++c)for(int skin:materialIds)for(int q=0;q<2;++q){
   s.character=c;s.material=skin;s.quality=q;
   for(int pose=0;pose<6;++pose){
    s.time=pose*.73f;s.rotation=pose*.9f;s.listening=pose==1;s.thinking=pose==2;s.speaking=pose==3;s.resting=pose==4;s.mood=pose==5?1:0;s.emotion=pose==5?1:0;s.mouth=s.speaking?.7f:0;
@@ -39,7 +39,7 @@ int main(){
   size_t changed=0;for(size_t i=0;i<a.size();i+=4)if(std::abs(int(a[i])-int(b[i]))+std::abs(int(a[i+1])-int(b[i+1]))+std::abs(int(a[i+2])-int(b[i+2]))>24)++changed;return changed;
  };
  std::vector<std::vector<uint8_t>> materials;
- for(int skin=0;skin<7;++skin){s={};s.material=skin;s.reduced=true;m.build(s);raster.draw(m,360);materials.push_back(raster.pixels);}
+ for(int skin:materialIds){s={};s.material=skin;s.reduced=true;m.build(s);raster.draw(m,360);materials.push_back(raster.pixels);}
  for(size_t i=0;i<materials.size();++i)for(size_t j=0;j<i;++j)check(distance(materials[i],materials[j])>600,"materials must visibly differ");
  std::vector<std::vector<uint8_t>> expressions;
  for(int pose=0;pose<11;++pose){
@@ -48,7 +48,16 @@ int main(){
   m.build(s);raster.draw(m,360);expressions.push_back(raster.pixels);
  }
  for(size_t i=1;i<expressions.size();++i)check(distance(expressions[0],expressions[i])>400,"expression must differ from idle");
- s={};s.emotion=1;s.mood=1;s.time=.29f;m.build(s);raster.draw(m,360);auto hop=raster.pixels;
- s.time=.8f;m.build(s);raster.draw(m,360);check(distance(hop,raster.pixels)>1000,"happy hop must move body");
- std::printf("252 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+ s={};s.emotion=1;s.mood=1;s.time=.57f;m.build(s);raster.draw(m,360);auto hop=raster.pixels;
+ s.time=1.4f;m.build(s);raster.draw(m,360);check(distance(hop,raster.pixels)>1000,"happy hop must move body");
+ check(validMaterial(3)==6&&validMaterial(5)==6,"retired material migration");
+ for(int n:materialIds)check(nextMaterial(n)!=3&&nextMaterial(n)!=5,"native picker excludes retired finishes");
+ check(sleepyLid(0,false)>.4f&&sleepyLid(3,false)<.1f&&sleepyLid(5,false)>.4f,"sleepy lid cycle");
+ check(sleepyLid(3,true)==sleepyLid(0,true),"reduced motion sleepy");
+ check(jumpPose(.23f).squash>.1f&&jumpPose(.57f).height>.2f&&jumpPose(.91f).squash>.1f&&jumpPose(1.2f).height==0,"jump phases");
+ s={};s.material=1;m.build(s);check(m.fibers.size()>1000&&m.fibers.size()<30000,"bounded attached fur");
+ s.material=2;m.build(s);check(m.fibers.empty(),"no fur on smooth skin");
+ s={};s.reduced=true;m.build(s);raster.draw(m,360);auto sitting=raster.pixels;
+ for(int action=1;action<=3;++action){s.action=action;m.build(s);raster.draw(m,360);check(distance(sitting,raster.pixels)>1000,"distinct standing and gesture pose");}
+ std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }
