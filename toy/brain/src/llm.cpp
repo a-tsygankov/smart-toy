@@ -207,8 +207,10 @@ std::string basePrompt() {
                "toy to speak the other language; chat = says something else (a story, a question, off topic); "
                "unclear = makes no sense.\n"
                "- Fill a fact only if the child gave it in THIS turn; otherwise leave it \"\" (age: null). child_name: "
-               "the child's own first name as said, capitalised, in the script used. toy_name: the name the child "
-               "gives the toy. age: whole years 1-14 (\"five and a half\" -> 5, \"скоро шесть\" -> 5). colour: the "
+               "the child's own first name, capitalised, in the script used and in its base form (\"меня Машей зовут\" -> "
+               "\"Маша\"; drop surnames and words like \"девочка\"). toy_name: the name the child gives the toy, in its "
+               "base form (\"будешь Пушистиком\" -> \"Пушистик\"). A refusal (\"не скажу\"), \"не знаю\", a question "
+               "back or a need (\"хочу в туалет\") is not a fact: intent chat, and a short kind reaction. age: whole years 1-14 (\"five and a half\" -> 5, \"скоро шесть\" -> 5). colour: the "
                "closest id from [") +
            colourList() +
            "] or \"\". animal: the animal the child likes, 1-3 words in the child's language and the form they "

@@ -704,22 +704,34 @@ void testLinkUsesUnderstander() {
     auto u = said(Intent::Answer);
     u.childName = "Sam";
     fake.answers.push_back(u);
-    rec.next = "they call me sam";
+    // The rules are only guessing here, so the model is asked (ADR 0006).
+    rec.next = "everyone knows me as sam";
     link.turn({0, 0}, 16000);
     CHECK(link.poll(out));
     CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(fake.seen.size(), size_t(1));
     CHECK_EQ(fake.seen.back().step, std::string("ask_name"));
-    // The LLM is down: the rules carry on.
+    // A plain "yes": the rules are sure, the model is not asked.
     rec.next = "yes";
     link.turn({0, 0}, 16000);
     CHECK(link.poll(out));
     CHECK(s.step() == Step::AskToyName);
-    bool sawOffline = false, sawFacts = false;
+    CHECK_EQ(fake.seen.size(), size_t(1));
+    // Unsure and the LLM is down: the rules carry on.
+    rec.next = "hmm maybe Fluffy";
+    link.turn({0, 0}, 16000);
+    CHECK(link.poll(out));
+    CHECK_EQ(fake.seen.size(), size_t(2));
+    CHECK(s.step() == Step::ConfirmToyName);
+    CHECK_EQ(s.pending(), std::string("Fluffy"));
+    bool sawOffline = false, sawFacts = false, sawSure = false;
     for (const auto& l : log) {
         sawOffline = sawOffline || contains(l, "llm: (offline");
+        sawSure = sawSure || contains(l, "llm: (not asked: the rules are sure)");
         sawFacts = sawFacts || contains(l, "llm: intent=answer name=Sam [fake]");
     }
     CHECK(sawOffline);
+    CHECK(sawSure);
     CHECK(sawFacts);
     // Nothing heard: the LLM is not asked.
     const size_t asked = fake.seen.size();
@@ -770,7 +782,7 @@ void testLinkUnderstanderOffWhileThinking() {
         }
         return false;
     };
-    rec.next = "they call me sam";
+    rec.next = "everyone knows me as sam";
     link.turn({0, 0}, 16000);
     for (int i = 0; i < 400 && gated.asked == 0; ++i) {
         link.poll(out);

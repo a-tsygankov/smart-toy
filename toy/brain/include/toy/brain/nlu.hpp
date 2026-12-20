@@ -25,6 +25,7 @@ YesNo parseYesNo(const std::string& utterance);
 // "привет", "peekaboo") are never names.
 //
 // The child's name: "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam";
+// "я девочка Маша" -> "Маша"; "Меня Машей зовут" -> "Маша";
 // "меня зовут Андрюша, а тебя зовут Киса" -> "Андрюша". Empty if none.
 std::string parseName(const std::string& utterance);
 // The toy's name: "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister
@@ -41,7 +42,8 @@ struct NameClaims {
 };
 NameClaims parseNameClaims(const std::string& utterance);
 // "мне пять лет", "five and a half", "5" -> 5; "почти шесть", "шестой год",
-// "almost six" -> 5 (the age now).
+// "almost six", "I'll be six" -> 5 (the age now). A number next to "мне",
+// "лет", "years" or "I'm" wins over others ("у меня два брата и мне пять" -> 5).
 std::optional<int> parseAge(const std::string& utterance);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);
@@ -56,6 +58,9 @@ struct Colour {
 
 const std::vector<Colour>& colours();
 const Colour* findColour(const std::string& id);
+// "не красный, а синий" -> blue (a colour after "не" / "not" is skipped);
+// "как небо", "the colour of grass" -> light blue, green (by association,
+// only when no colour word was said).
 const Colour* parseColour(const std::string& utterance);
 
 // The other language, if the child clearly answered in it (only letters of
@@ -66,6 +71,38 @@ std::optional<Lang> detectLanguage(const std::string& utterance);
 bool isRestartRequest(const std::string& utterance);
 // "говори по-английски", "speak russian": the language asked for.
 std::optional<Lang> languageRequest(const std::string& utterance);
+
+// How sure the rules are about an answer (ADR 0006). Sure: act on it without
+// asking an LLM. Guess: something was found, but other words are not
+// explained, so an LLM should look when one is available. None: nothing usable.
+enum class Certainty : uint8_t { None, Guess, Sure };
+const char* toString(Certainty c);
+
+// True when every word of the utterance is a word of `answer`, a lead-in
+// phrase word ("меня", "зовут", "call"), a filler, a yes or no, or one of
+// `extra`. "Я Маша" is explained by "Маша"; "я девочка Маша" is not.
+bool explainedBy(const std::string& utterance, const std::string& answer,
+                 std::initializer_list<const char*> extra = {});
+// How sure the rules are of an age, a colour and an animal in this answer.
+Certainty ageCertainty(const std::string& utterance);
+Certainty colourCertainty(const std::string& utterance);
+Certainty animalCertainty(const std::string& utterance);
+
+// The child asks the toy something back ("а тебя как зовут?", "what's yours?").
+bool isQuestionBack(const std::string& utterance);
+// "не знаю", "не скажу", "I'm not telling": no answer, on purpose or not.
+bool isNonAnswer(const std::string& utterance);
+// "придумай сам", "you choose": the child wants the toy to pick its own name.
+bool asksToyToChoose(const std::string& utterance);
+// "хочу в туалет", "I need the potty": the child has to go somewhere.
+bool isNeed(const std::string& utterance);
+// The favourite animal: "у меня есть собака Шарик" -> "собака", "ну наверное
+// лиса, а может волк" -> "лиса"; "" for non-answers, needs and questions back.
+std::string parseAnimal(const std::string& utterance);
+// A Russian name said in the instrumental back to its base form ("Машей" ->
+// "Маша", "Пушистиком" -> "Пушистик", "Сергеем" -> "Сергей"); other words
+// are returned unchanged.
+std::string nominative(const std::string& word);
 
 // Russian noun after a number: 1 год, 2 года, 5 лет.
 const char* ruYears(int n);
