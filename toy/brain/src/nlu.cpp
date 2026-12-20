@@ -22,7 +22,7 @@ const std::initializer_list<const char*> kYes = {"да", "ага", "угу", "к
                                                   "yeah", "yep", "yup", "sure", "right", "correct", "true", "ок",
                                                   "okay", "ok", "правда", "даа", "дааа", "именно", "разумеется",
                                                   "естественно", "exactly", "absolutely", "definitely", "yea",
-                                                  "ya", "yah", "mhm", "mhmm", "uh-huh", "mm-hm", "aha"};
+                                                  "ya", "yah", "mhm", "mhmm", "uh-huh", "mm-hm", "mm-hmm", "aha"};
 // Agreeing with a name the toy offers ("Киса, правильно?" - "хорошо!"). Not
 // refused as names (a toy may be called "Супер").
 const std::initializer_list<const char*> kApprove = {
@@ -30,7 +30,8 @@ const std::initializer_list<const char*> kApprove = {
     "good", "great", "cool", "fine", "perfect", "alright", "nice", "awesome"};
 const std::initializer_list<const char*> kNo = {"нет", "неа", "не", "неправильно", "неверно", "no", "nope", "nah",
                                                  "wrong", "not", "нееет", "неет", "неправда", "ошибка",
-                                                 "incorrect", "нету"};
+                                                 "incorrect", "нету", "ошибся", "ошиблась", "перепутал",
+                                                 "перепутала", "перепутал"};
 
 Words dropFillers(Words w) {
     while (!w.empty() && in(w.front(), kFillers)) w.erase(w.begin());
@@ -107,7 +108,7 @@ YesNo parseYesNo(const std::string& u) {
     // "не знаю" / "don't know" is not a no.
     if (has({"не знаю", "не уверен", "не уверена", "don't know", "dont know", "not sure", "no idea"}))
         return YesNo::Unclear;
-    if (has({"не так", "это не я", "не меня", "не мое", "not me", "not my", "that's not", "thats not", "not right",
+    if (has({"да нет", "не так", "это не я", "не меня", "не мое", "not me", "not my", "that's not", "thats not", "not right",
              "not it"}))
         return YesNo::No;
     if (has({"так и есть", "это я", "меня так зовут", "так зовут", "так меня зовут", "мое имя", "все так",
@@ -131,6 +132,7 @@ enum class Role : uint8_t { Neutral, Child, Toy };
 struct Marker {
     std::vector<const char*> words;
     Role role;
+    bool weak = false;  // "я", "I'm": a name when asked, never a correction
 };
 
 // Phrases that introduce a name. "меня зовут X" names the child, "тебя зовут Y"
@@ -141,13 +143,13 @@ const std::vector<Marker>& markers() {
     static const std::vector<Marker> k = {
         // The child.
         {{"меня", "зовут"}, Role::Child}, {{"меня", "звать"}, Role::Child}, {{"мое", "имя"}, Role::Child},
-        {{"меня"}, Role::Child}, {{"я"}, Role::Child}, {{"зови", "меня"}, Role::Child},
+        {{"меня"}, Role::Child}, {{"я"}, Role::Child, true}, {{"зови", "меня"}, Role::Child},
         {{"my", "name", "is"}, Role::Child}, {{"my", "name's"}, Role::Child}, {{"my", "name"}, Role::Child},
-        {{"i'm"}, Role::Child}, {{"im"}, Role::Child}, {{"i", "am"}, Role::Child}, {{"call", "me"}, Role::Child},
-        {{"me"}, Role::Child},
+        {{"i'm"}, Role::Child, true}, {{"im"}, Role::Child, true}, {{"i", "am"}, Role::Child, true}, {{"call", "me"}, Role::Child},
+        {{"me"}, Role::Child, true},
         // The toy.
         {{"тебя", "будут", "звать"}, Role::Toy}, {{"тебя", "будет", "звать"}, Role::Toy}, {{"тебя", "зовут"}, Role::Toy},
-        {{"тебя"}, Role::Toy}, {{"ты"}, Role::Toy}, {{"будешь"}, Role::Toy}, {{"назову"}, Role::Toy},
+        {{"тебя"}, Role::Toy}, {{"звать", "тебя"}, Role::Toy}, {{"ты"}, Role::Toy}, {{"будешь"}, Role::Toy}, {{"назову"}, Role::Toy},
         {{"назовем"}, Role::Toy}, {{"называть"}, Role::Toy}, {{"звать"}, Role::Toy}, {{"твое", "имя"}, Role::Toy},
         {{"your", "name", "is"}, Role::Toy}, {{"your", "name's"}, Role::Toy}, {{"your", "name"}, Role::Toy},
         {{"yours", "is"}, Role::Toy}, {{"yours"}, Role::Toy}, {{"i'll", "call", "you"}, Role::Toy},
@@ -178,7 +180,7 @@ const std::initializer_list<const char*> kNotNames = {
     "peekaboo", "boo", "hi", "hello", "hey", "bye", "goodbye", "wow", "yay", "haha", "hmm", "oops", "ouch", "um",
     "uh", "oh", "ah", "huh", "i", "you", "he", "she", "we", "they", "me", "my", "your", "who", "what", "how",
     "where", "why", "when", "which", "don't", "dont", "know", "not", "want", "will", "is", "it", "this", "that",
-    "the", "a", "an", "name", "called", "just", "too"};
+    "the", "a", "an", "name", "called", "just", "too", "what's", "whats", "that's", "thats", "it's", "its", "есть"};
 
 // "Ку-ку", "ха-ха", "ля-ля": the same short sound twice is play, not a name.
 bool isReduplicated(const std::string& w) {
@@ -188,10 +190,19 @@ bool isReduplicated(const std::string& w) {
     return a == b && toU32(a).size() <= 3;
 }
 
-bool notAName(const std::string& w) { return in(w, kNotNames) || isReduplicated(w); }
+// "слышишь", "знаешь": a verb said to the toy, not a name.
+bool isYouVerb(const std::string& w) {
+    const std::u32string u = toU32(w);
+    if (u.size() < 4) return false;
+    const std::u32string end = u.substr(u.size() - 3);
+    return end == U"ешь" || end == U"ишь" || end == U"ёшь";
+}
+
+bool notAName(const std::string& w) { return in(w, kNotNames) || isReduplicated(w) || isYouVerb(w); }
 
 struct NameSpan {
     Role role;
+    bool weak;
     Words words;
 };
 
@@ -199,7 +210,7 @@ struct NameSpan {
 // before the first marker are a Neutral span ("Маша, а тебя как зовут?").
 std::vector<NameSpan> nameSpans(const Words& w) {
     std::vector<NameSpan> spans;
-    NameSpan cur{Role::Neutral, {}};
+    NameSpan cur{Role::Neutral, false, {}};
     bool inMarkerRun = false;
     for (size_t i = 0; i < w.size();) {
         // The longest marker starting here.
@@ -214,9 +225,10 @@ std::vector<NameSpan> nameSpans(const Words& w) {
         if (best) {
             if (!inMarkerRun) {
                 spans.push_back(std::move(cur));
-                cur = {best->role, {}};
+                cur = {best->role, best->weak, {}};
             } else if (best->role != Role::Neutral) {
                 cur.role = best->role;
+                cur.weak = best->weak;
             }
             inMarkerRun = true;
             i += best->words.size();
@@ -227,14 +239,27 @@ std::vector<NameSpan> nameSpans(const Words& w) {
         ++i;
     }
     spans.push_back(std::move(cur));
+    // "Андрюша меня зовут": a name right before its phrase, with nothing after
+    // the phrase, is that phrase's. Not across a joiner ("Маша, а тебя?").
+    for (size_t k = 1; k < spans.size(); ++k) {
+        NameSpan& prev = spans[k - 1];
+        NameSpan& s = spans[k];
+        if (s.role == Role::Neutral || !dropFillers(s.words).empty() || prev.role != Role::Neutral) continue;
+        const Words p = dropFillers(prev.words);
+        if (p.empty() || in(prev.words.back(), kJoiners) ||
+            std::any_of(p.begin(), p.end(), [](const std::string& x) { return notAName(x); }))
+            continue;
+        s.words = p;
+        prev.words.clear();
+    }
     // Each span keeps only the name: no fillers or "нет" before it, nothing
-    // after a joiner ("Андрюша, а ...").
+    // after a joiner or a yes/no ("Маша, правильно", "Киса, да").
     for (auto& s : spans) {
         Words x = dropFillers(s.words);
         while (!x.empty() && (in(x.front(), kNo) || in(x.front(), kYes) || in(x.front(), kJoiners)))
             x = dropFillers(Words(x.begin() + 1, x.end()));
-        for (size_t k = 0; k < x.size(); ++k)
-            if (in(x[k], kJoiners)) {
+        for (size_t k = 1; k < x.size(); ++k)
+            if (in(x[k], kJoiners) || in(x[k], kYes) || in(x[k], kNo)) {
                 x.resize(k);
                 break;
             }
@@ -279,11 +304,14 @@ std::string parseName(const std::string& u) {
 
 std::string parseNickname(const std::string& u) { return nickname(nameFor(nameSpans(words(u)), Role::Toy)); }
 
-std::string parseToyNameAside(const std::string& u) {
-    Words w;
-    for (const auto& s : nameSpans(words(u)))
-        if (s.role == Role::Toy && usableName(s.words)) w = s.words;
-    return nickname(w);
+NameClaims parseNameClaims(const std::string& u) {
+    NameClaims c;
+    for (const auto& s : nameSpans(words(u))) {
+        if (!usableName(s.words) || s.weak) continue;
+        if (s.role == Role::Child && c.child.empty()) c.child = capitalizeWords(s.words.front());
+        if (s.role == Role::Toy && c.toy.empty()) c.toy = nickname(s.words);
+    }
+    return c;
 }
 
 namespace {

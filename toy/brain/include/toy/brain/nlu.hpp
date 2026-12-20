@@ -30,11 +30,18 @@ std::string parseName(const std::string& utterance);
 // The toy's name: "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister
 // Fluffy" -> "Mister Fluffy"; "меня зовут Андрюша" -> "" (that is the child).
 std::string parseNickname(const std::string& utterance);
-// A name given to the toy in passing while the child names themself: only an
-// explicit "тебя зовут Y" / "you're Y". "меня зовут Андрюша, а тебя зовут
-// Киса" -> "Киса"; "Маша" -> "".
-std::string parseToyNameAside(const std::string& utterance);
-// "мне пять лет", "five and a half", "5" -> 5.
+// Names said with an explicit owner, for corrections and asides at any step:
+// "Меня зовут Андрюша, а тебя зовут Киса?" -> child "Андрюша", toy "Киса";
+// "Андрюша меня зовут" -> child "Андрюша"; "давай звать тебя Пушок" -> toy
+// "Пушок". A bare name claims nothing, and so does a weak "я ..." / "I'm ..."
+// ("я люблю котиков" is not a name). The first claim of each kind counts.
+struct NameClaims {
+    std::string child;
+    std::string toy;
+};
+NameClaims parseNameClaims(const std::string& utterance);
+// "мне пять лет", "five and a half", "5" -> 5; "почти шесть", "шестой год",
+// "almost six" -> 5 (the age now).
 std::optional<int> parseAge(const std::string& utterance);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);
