@@ -202,4 +202,45 @@ private:
   if(tr){std::vector<V> lip;for(int j=0;j<=N;++j)lip.push_back(outer.back()[j%N]);cord(lip,.025f,rim,10);}
  }
 };
+
+
+// Shared z-buffer rasterizer. Interpolated vertex lighting removes flat
+// facets and depth testing prevents the inner trunk from leaking through.
+class Raster {
+public:
+ std::vector<uint8_t> pixels;
+ std::vector<float> depth;
+ void draw(const Mesh& mesh,int size){
+  size=std::clamp(size,160,640);
+  const int n=size*size;
+  pixels.resize(n*4);depth.assign(n,-1e9f);
+  for(int y=0;y<size;++y)for(int x=0;x<size;++x){
+   float dx=(x-size*.5f)/(size*.5f),dy=(y-size*.45f)/(size*.55f);
+   float vignette=std::min(1.f,dx*dx+dy*dy);
+   float sx=(x-size*.5f)/(size*.33f),sy=(y-size*.86f)/(size*.045f);
+   float shadow=std::exp(-2*(sx*sx+sy*sy))*.23f;
+   auto k=4*(y*size+x);float a=1-.085f*vignette-shadow;
+   pixels[k]=uint8_t(245*a);pixels[k+1]=uint8_t(232*a);pixels[k+2]=uint8_t(213*a);pixels[k+3]=255;
+  }
+  float scale=size*.35f,cy=size*.53f,cx=size*.5f;
+  for(const auto& t:mesh.faces){
+   float ax=cx+t.x1*scale,ay=cy-t.y1*scale,bx=cx+t.x2*scale,by=cy-t.y2*scale,cx2=cx+t.x3*scale,cy2=cy-t.y3*scale;
+   float den=(by-cy2)*(ax-cx2)+(cx2-bx)*(ay-cy2);
+   if(std::abs(den)<.00001f)continue;
+   int l=std::max(0,int(std::floor(std::min({ax,bx,cx2})))),r=std::min(size-1,int(std::ceil(std::max({ax,bx,cx2}))));
+   int top=std::max(0,int(std::floor(std::min({ay,by,cy2})))),bottom=std::min(size-1,int(std::ceil(std::max({ay,by,cy2}))));
+   float inv=1/den;
+   for(int y=top;y<=bottom;++y)for(int x=l;x<=r;++x){
+    float u=((by-cy2)*(x+.5f-cx2)+(cx2-bx)*(y+.5f-cy2))*inv;
+    float v=((cy2-ay)*(x+.5f-cx2)+(ax-cx2)*(y+.5f-cy2))*inv,w=1-u-v;
+    if(u<-.00001f||v<-.00001f||w<-.00001f)continue;
+    float z=u*t.z1+v*t.z2+w*t.z3;int k=y*size+x;if(z<=depth[k])continue;depth[k]=z;
+    auto byte=[](float f){return uint8_t(std::clamp(f,0.f,1.f)*255+.5f);};
+    pixels[k*4]=byte(u*t.r+v*t.r2+w*t.r3);
+    pixels[k*4+1]=byte(u*t.g+v*t.g2+w*t.g3);
+    pixels[k*4+2]=byte(u*t.b+v*t.b2+w*t.b3);
+   }
+  }
+ }
+};
 }
