@@ -71,12 +71,13 @@ private:
   const V light=unit({-.48f,.72f,1.f});
   float diffuse=.42f+.58f*std::max(0.f,dot(n,light));
   float spec=std::pow(std::max(0.f,dot(n,unit(light+V{0,0,1}))),state.material==3?28.f:12.f);
-  float sheen=state.material==3?.27f:state.material==2?.10f:.045f;
-  if(textured && state.material==5)diffuse*=.92f+.08f*std::sin(75*p.y+5*std::sin(p.x*12));
-  if(textured && (state.material==0||state.material==1||state.material==4)){
+  float sheen=!textured?.16f:state.material==3?.55f:state.material==2?.24f:state.material==4?.09f:.018f;
+  if(textured && state.material==5)diffuse*=.79f+.21f*std::sin(68*p.y+8*std::sin(p.x*12));
+  if(textured && state.material==2)diffuse*=.94f+.06f*std::sin(18*p.x)*std::cos(22*p.y);
+  if(textured && (state.material==0||state.material==1||state.material==4||state.material==6)){
    // Low-amplitude spatial variation rather than random triangle colors.
    diffuse*=.97f+.03f*std::sin(37*p.x+19*p.y)*std::sin(31*p.z-21*p.y);
-   sheen+=.08f*std::pow(1.f-std::max(0.f,n.z),3.f);
+   sheen+=(state.material==1?.27f:state.material==6?.19f:state.material==4?.22f:.11f)*std::pow(1.f-std::max(0.f,n.z),3.f);
   }
   auto c=[](float v){return std::clamp(v,0.f,1.f);};
   return{c(col.r*diffuse+sheen*spec),c(col.g*diffuse+sheen*spec),c(col.b*diffuse+sheen*spec)};
@@ -247,6 +248,8 @@ public:
  std::vector<uint8_t> pixels;
  std::vector<float> depth;
  std::vector<float> surface;
+ std::vector<uint8_t> basePixels;
+ std::vector<float> furDepth;
  std::vector<uint8_t> background;
  int cachedSize=0;
  void draw(const Mesh& mesh,int size){
@@ -282,15 +285,54 @@ public:
     pixels[k*4+2]=byte(u*t.b+v*t.b2+w*t.b3);
    }
   }
-  // Fine, inexpensive fabric grain applied only to visible fabric surfaces.
-  // Screen-space approximation; no strand simulation or additional meshes.
-  for(int y=0;y<size;++y)for(int x=0;x<size;++x){
+  // Bounded screen-space pile approximation: visible fibers with different
+  // lengths and density. Depth-tested silhouette strands and no physics.
+  // The seed is tied to the local pixel grid, not wall time, so idle fur
+  // does not flicker. This is not object-space groomed fur.
+  basePixels=pixels;furDepth=depth;
+  for(int y=1;y<size-1;++y)for(int x=1;x<size-1;++x){
    int k=y*size+x,mat=int(surface[k])-1;
-   if(mat!=0&&mat!=1&&mat!=4)continue;
+   if(mat<0)continue;
    uint32_t seed=uint32_t(x)*73856093u^uint32_t(y)*19349663u;
    seed^=seed>>13;seed*=1274126177u;seed^=seed>>16;
    int noise=int(seed&255u)-128;
-   int delta=noise/(mat==1?12:mat==0?23:36);
+   int delta=0;
+   if(mat==0){ // visible woven plush, not the same as animal fur
+    delta=noise/12+((x+y)%3==0?8:-3);
+   }else if(mat==4){ // fine directional velvet nap
+    delta=noise/24+((x+2*y)%5==0?5:-1);
+   }else if(mat==5){ // flowing wood grain, strongly contrasted
+    delta=int(17*std::sin(y*.37f+5*std::sin(x*.045f)+depth[k]*8));
+   }else if(mat==3){ // mottled ceramic glaze, fine crackle
+    float a=std::sin(x*.15f+y*.06f+3*std::sin(y*.09f)),b=std::sin(y*.19f-x*.08f);
+    delta=(std::abs(a)<.075f&&b>.1f)?-23:noise/22;
+   }else if(mat==2){ // tiny smooth-skin pores
+    delta=noise/30;
+   }else if(mat==1||mat==6){
+    delta=noise/(mat==1?6:9);
+    bool edge=surface[k-1]!=surface[k]||surface[k+1]!=surface[k]||surface[k-size]!=surface[k]||surface[k+size]!=surface[k];
+    if((seed%unsigned(mat==1?5:4))==0||edge){
+     int length=(mat==1?5:2)+int((seed>>8)%unsigned(mat==1?6:2));
+     length=std::max(1,length*size/360);
+     // At a visible boundary grow away from the body, elsewhere along the nap.
+     int dx=0,dy=1;
+     if(edge){dx=(surface[k+1]!=surface[k])-(surface[k-1]!=surface[k]);dy=(surface[k+size]!=surface[k])-(surface[k-size]!=surface[k]);}
+     if(!dx&&!dy)dy=1;
+     if(!edge)dx=int((seed>>16)%3)-1;
+     for(int n=1;n<=length;++n){
+      int xx=x+dx*n/2,yy=y+dy*n;
+      if(xx<0||xx>=size||yy<0||yy>=size)break;
+      int q=yy*size+xx;
+      float z=depth[k]-.0004f*n;
+      if(z<furDepth[q]-.015f)continue;
+      // Do not draw over eyes, nostril or accessories at similar depth.
+      if(surface[q]==0&&depth[q]>-1e8f)continue;
+      furDepth[q]=std::max(z,furDepth[q]);
+      int alpha=mat==1?std::max(32,155-10*n):std::max(45,115-12*n);
+      for(int c=0;c<3;++c){int tint=std::clamp(int(basePixels[4*k+c])+noise/4+8,0,255);pixels[4*q+c]=uint8_t((pixels[4*q+c]*(255-alpha)+tint*alpha)/255);}
+     }
+    }
+   }
    for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(std::clamp(int(pixels[4*k+c])+delta,0,255));
   }
  }
