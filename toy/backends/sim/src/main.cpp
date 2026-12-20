@@ -161,6 +161,36 @@ int main(int argc, char** argv) {
             std::printf("%s", sim::feedbackReport(brain::FeedbackBook::parse(marks)).c_str());
         return 0;
     }
+    if (opt.exportMarks) {
+        // One-time export of the saved marks (sim_cloud_marks.hpp, exportedMark).
+        std::string text;
+        bridge::HalProfileStore marksStore(board.storage, "brain.feedback");
+        const brain::FeedbackBook book =
+            marksStore.load(text) ? brain::FeedbackBook::parse(text) : brain::FeedbackBook{};
+        if (book.empty()) {
+            std::printf("No saved marks to export (storage: %s).\n",
+                        opt.storageDir.empty() ? "memory" : opt.storageDir.c_str());
+            return 0;
+        }
+        sim::CloudMarks::Config cc;
+        cc.secretsPath = opt.cloudSecrets;
+        if (!opt.cloudDb.empty()) cc.databaseId = opt.cloudDb;
+        // No outbox file: a failed export is simply run again.
+        sim::CloudMarks exporter(cc, sim::makeHttpClient(), [](const std::string& line) {
+            std::fprintf(stderr, "toy-sim: %s\n", line.c_str());
+        });
+        for (const auto& note : book.notes()) exporter.submit(sim::exportedMark(note, sim::simBuildSha()));
+        exporter.syncOnce();  // problems are logged above
+        exporter.takeNotice();
+        const size_t total = book.notes().size(), left = exporter.pending();
+        if (left)
+            std::printf("Exported %zu of %zu saved marks; %zu not sent. Fix the problem above and run "
+                        "--export-marks again (marks already in the database are not stored twice).\n",
+                        total - left, total, left);
+        else
+            std::printf("Exported all %zu saved marks (those already in the database were skipped).\n", total);
+        return left ? 1 : 0;
+    }
     // The toy's voice: a brain setting (voices.hpp), kept in storage. Headless
     // runs read it but never save it, so tests do not change the developer's choice.
     bridge::HalProfileStore voiceStore(board.storage, "brain.voice");
