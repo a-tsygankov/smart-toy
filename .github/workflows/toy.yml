@@ -40,3 +40,23 @@ jobs:
         with:
           name: toy-sim-windows
           path: build/Release/toy-sim.exe
+
+  # The ESP32 front-end firmware (toy/backends/esp32). Its drivers come from
+  # the ESP Component Registry, which the GitHub runner can reach.
+  esp32-front:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          target: esp32s3
+          path: toy/backends/esp32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toy-front-esp32s3
+          path: |
+            toy/backends/esp32/build/toy_front.bin
+            toy/backends/esp32/build/bootloader/bootloader.bin
+            toy/backends/esp32/build/partition_table/partition-table.bin
+            toy/backends/esp32/build/flasher_args.json
