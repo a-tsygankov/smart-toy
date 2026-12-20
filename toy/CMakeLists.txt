@@ -150,7 +150,8 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_device.cpp
     backends/sim/src/sim_link_sim.cpp
     backends/sim/src/sim_actions.cpp
-    backends/sim/src/sim_conversation.cpp)
+    backends/sim/src/sim_conversation.cpp
+    backends/sim/src/sim_cloud_marks.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
   # (optional: without it the toy uses the offline script).
@@ -166,6 +167,17 @@ if(TOY_BUILD_SIM)
     endif()
   endif()
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
+  # The commit marks sent to D1 say they came from (read when CMake configures).
+  find_package(Git QUIET)
+  if(GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                    OUTPUT_VARIABLE TOY_SIM_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
+  if(TOY_SIM_GIT_SHA)
+    set_source_files_properties(backends/sim/src/headless.cpp PROPERTIES
+                                COMPILE_DEFINITIONS "TOY_SIM_GIT_SHA=\"${TOY_SIM_GIT_SHA}\"")
+  endif()
   # sherpa-onnx is loaded at run time; only its C header is needed here.
   target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
   target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge toy_link Threads::Threads ${CMAKE_DL_LIBS})
@@ -287,6 +299,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_sim_ui_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_sim_ui_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME sim_ui COMMAND toy_sim_ui_tests)
+  add_executable(toy_cloud_marks_tests tests/cloud_marks_tests.cpp)
+  target_link_libraries(toy_cloud_marks_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_cloud_marks_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME cloud_marks COMMAND toy_cloud_marks_tests)
 
   # toy-sim in device mode and the fake device as two processes, over loopback.
   add_test(NAME sim_device_fake

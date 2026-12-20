@@ -28,6 +28,7 @@ const std::vector<ActionInfo>& simActions() {
         {A::MemoryScroll, kGrown, "PgUp / PgDn", "scroll the memory", K::Do, Need::Brain, false},
         {A::MarkLast, kGrown, "X", "mark the toy's last line", K::View, Need::Link, true},
         {A::Marks, kGrown, "F6", "the marks (Space on/off, Del)", K::View, Need::Feedback, true},
+        {A::CloudSync, kGrown, "", "send waiting marks to the cloud now", K::Do, Need::Cloud, true},
         {A::Conversation, kGrown, "L", "conversation log (mark any line)", K::View, Need::Link, true},
 
         {A::NextVoice, kVoice, "V", "next voice", K::Step, Need::Voices, true},
@@ -72,6 +73,7 @@ bool available(const ActionInfo& a, const ActionContext& c) {
         case Need::Feedback: return c.feedback;
         case Need::Device: return c.device;
         case Need::Llm: return c.llm;
+        case Need::Cloud: return c.cloud;
     }
     return false;
 }

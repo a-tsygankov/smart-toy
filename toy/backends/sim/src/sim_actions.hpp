@@ -14,11 +14,11 @@ namespace toy::sim {
 enum class ActionKind { Do, View, Toggle, Step };
 
 // What a row needs to work; without it the row is dimmed and does nothing.
-enum class Need { None, Brain, Link, Voices, Feedback, Device, Llm };
+enum class Need { None, Brain, Link, Voices, Feedback, Device, Llm, Cloud };
 
 enum class ActionId {
     Squeeze, Type, Stop, Mute, Shutter, StartOver, Band,
-    Memory, MemoryScroll, MarkLast, Marks, Conversation,
+    Memory, MemoryScroll, MarkLast, Marks, CloudSync, Conversation,
     NextVoice, VoiceList, Studio, VoicesPage, Pitch,
     Temperature, Battery, Charger, RoundScreen, Preset, Zoom, Screenshot,
     Face, EyePanel, Mood, Character, Material, Quality, AutoRotate, Movement, Turn,
@@ -47,6 +47,7 @@ struct ActionContext {
     bool feedback = false;
     bool device = false;
     bool llm = false;
+    bool cloud = false;  // marks go to the D1 database (--cloud-marks)
 };
 
 bool available(const ActionInfo& a, const ActionContext& c);

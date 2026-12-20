@@ -369,6 +369,19 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         app.device = device.get();
     }
+    // New marks go to the hosted simulator's D1 database too (sim_cloud_marks.hpp).
+    std::unique_ptr<sim::CloudMarks> cloudMarks;
+    if (withBrain && (opt.cloudMarks == "on" || (opt.cloudMarks == "auto" && !opt.headless))) {
+        sim::CloudMarks::Config cc;
+        cc.secretsPath = opt.cloudSecrets;
+        if (!opt.cloudDb.empty()) cc.databaseId = opt.cloudDb;
+        if (!opt.storageDir.empty()) cc.outboxPath = opt.storageDir + "/cloud-marks-outbox.jsonl";
+        cloudMarks = std::make_unique<sim::CloudMarks>(cc, sim::makeHttpClient(), [](const std::string& line) {
+            std::fprintf(stderr, "toy-sim: %s\n", line.c_str());
+        });
+        cloudMarks->start();
+        app.cloudMarks = cloudMarks.get();
+    }
     toyCore.begin();
     if (withBrain && !opt.band.empty()) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
@@ -379,6 +392,7 @@ int main(int argc, char** argv) {
 #if TOY_SIM_HAS_SDL
     else rc = sim::runWindow(app);
 #endif
+    if (cloudMarks) cloudMarks->flush(10000);  // a mark made just before quitting
     if (warmUp.joinable()) warmUp.join();
     if (llmWarmUp.joinable()) llmWarmUp.join();
     return rc;

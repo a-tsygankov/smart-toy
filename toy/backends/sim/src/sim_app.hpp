@@ -3,6 +3,7 @@
 #include <string>
 
 #include "sim_board.hpp"
+#include "sim_cloud_marks.hpp"
 #include "sim_conversation.hpp"
 #include "sim_device.hpp"
 #include "sim_support.hpp"
@@ -31,6 +32,8 @@ struct App {
     // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
     brain::FeedbackBook* feedback = nullptr;
     brain::ProfileStore* feedbackStore = nullptr;
+    // Sends new marks to the hosted simulator's D1 database; null when off (--cloud-marks).
+    CloudMarks* cloudMarks = nullptr;
     // The run's conversation, for the window's log (L). Fed by logSpeech.
     Conversation* conversation = nullptr;
     // The LLM chain built at start (null without keys), for the menu's LLM toggle.

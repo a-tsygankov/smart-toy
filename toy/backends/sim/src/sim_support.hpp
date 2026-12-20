@@ -51,6 +51,11 @@ struct Options {
     std::string llm = "auto";
     std::string llmOrder;      // "groq,cloudflare,openrouter,gemini" (default)
     std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
+    // Marks to the hosted simulator's D1 database (sim_cloud_marks.hpp):
+    // auto = on in the window, off headless (tests and CI stay offline).
+    std::string cloudMarks = "auto";
+    std::string cloudSecrets = "cloud-secrets.local.env";  // relative to the working folder
+    std::string cloudDb;       // D1 database id; "" = the file's D1_DATABASE_ID, else smart-toy-sim
     bool showMemory = false;   // print what the toy remembers about the child and exit
     std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
     std::string face = "plush";  // plush | classic (G in the window)

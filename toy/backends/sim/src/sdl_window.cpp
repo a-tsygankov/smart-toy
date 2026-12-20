@@ -608,6 +608,14 @@ void Window::runAction(ActionId id, int arg) {
                 memoryView_ = voiceView_ = logView_ = markView_ = false;
             }
             break;
+        case A::CloudSync:
+            if (app_.cloudMarks) {
+                app_.cloudMarks->syncNow();
+                const size_t n = app_.cloudMarks->pending();
+                note(n ? "cloud: sending " + std::to_string(n) + (n == 1 ? " mark" : " marks") + "..."
+                       : "cloud: checking the connection...");
+            }
+            break;
         case A::Conversation: openLog(!logView_); break;
         case A::NextVoice:
             if (app_.voices) chooseVoice(app_.voices->cycle(voiceLang(), 1, false));
@@ -728,6 +736,7 @@ ActionContext Window::actionContext() const {
     c.feedback = app_.feedback != nullptr;
     c.device = app_.device != nullptr;
     c.llm = app_.link != nullptr && app_.llm != nullptr;
+    c.cloud = app_.cloudMarks != nullptr;
     return c;
 }
 
@@ -990,7 +999,13 @@ void Window::drawNotes(int x, int y) {
     char head[64];
     std::snprintf(head, sizeof head, "MARKED BY A GROWN-UP (%zu)", notes.size());
     text(x, y, head, kAccent);
-    y += lh + 6;
+    y += lh;
+    if (app_.cloudMarks) {
+        const std::string st = app_.cloudMarks->status();
+        const bool ok = st.find("wait") == std::string::npos && (st.find("connected") != std::string::npos || st.find("sent") != std::string::npos);
+        y += utext(x, y - 2, st, ok ? kGreen : kYellow, kPanelW - 8, 2);
+    }
+    y += 6;
     if (notes.empty()) {
         text(x, y, "None yet: X marks the toy's last line.", kDim);
         y += lh;
@@ -1947,6 +1962,11 @@ std::string Window::menuState(const ActionInfo& a) const {
                                  : "";
         case A::Face: return core::toString(app_.core.status().face);
         case A::Zoom: return zoomLabel();
+        case A::CloudSync: {
+            if (!app_.cloudMarks) return "off";
+            const size_t n = app_.cloudMarks->pending();
+            return n ? std::to_string(n) + " waiting" : "none waiting";
+        }
         default: return "";
     }
 }
@@ -2257,6 +2277,12 @@ int Window::run() {
             notice_ = warn;
             noticeUntil_ = now + 8000;
         }
+        // The cloud sender's news (already logged by it): a warning stays longer.
+        if (app_.cloudMarks)
+            if (const std::string n = app_.cloudMarks->takeNotice(); !n.empty()) {
+                notice_ = n;
+                noticeUntil_ = now + (n.find("WARNING") != std::string::npos ? 10000 : 4000);
+            }
 
         // The panel's resolution changed under the user: a device linked (its
         // panel replaces the laptop's) or unlinked, or a script resized it.

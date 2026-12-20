@@ -9,6 +9,8 @@
 #include <sstream>
 
 #include "sim_app.hpp"
+#include "toy/brain/json.hpp"
+#include "toy/link/device_protocol.hpp"
 
 namespace toy::sim {
 
@@ -82,6 +84,51 @@ void saveFeedback(App& app) {
     if (app.feedback && app.feedbackStore) app.feedbackStore->save(app.feedback->serialize());
 }
 
+namespace {
+// A new mark as a row of the D1 comments table, with the context the daily
+// analysis reads (the same fields a web reviewer's mark has, where the native
+// simulator knows them).
+CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidId) {
+    namespace json = brain::json;
+    CloudMark m;
+    m.category = brain::toString(note.reason);
+    m.text = note.note;
+    m.better = note.better;
+    m.line = note.line;
+    m.source = note.source;
+#ifdef TOY_SIM_GIT_SHA
+    m.build = TOY_SIM_GIT_SHA;
+#endif
+    const bool latest = app.link && app.link->lastSaidId() == saidId;
+    m.state = "{\"origin\":\"toy-sim (native)\",\"os\":" + json::quote(link::hostOs()) +
+              ",\"markedOn\":" + json::quote(note.day) + ",\"child\":" + json::quote(note.child) +
+              ",\"scope\":" + json::quote(note.child.empty() ? "family" : "child") +
+              ",\"lang\":" + json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band) +
+              ",\"hearing\":" + json::quote(app.hearing ? app.hearing : "") +
+              ",\"llm\":" + std::string(app.llm ? "true" : "false") +
+              ",\"device\":" + std::string(app.deviceActive() ? "true" : "false") +
+              ",\"status\":" + json::quote(statusLine(app, false)) +
+              ",\"about\":{\"line\":" + std::to_string(saidId) + ",\"band\":" + json::quote(note.band) +
+              ",\"source\":" + json::quote(note.source) + ",\"latest\":" + (latest ? "true" : "false") + "}}";
+    // The conversation up to the marked line (the last 40 lines of it).
+    if (app.conversation) {
+        const auto& lines = app.conversation->lines();
+        int end = app.conversation->indexOf(saidId);
+        end = end < 0 ? static_cast<int>(lines.size()) : end + 1;
+        std::string log = "[";
+        for (int i = std::max(0, end - 40); i < end; ++i) {
+            const ConvLine& l = lines[static_cast<size_t>(i)];
+            if (log.size() > 1) log += ',';
+            log += "{\"who\":" + json::quote(l.toy ? "toy" : "child") + ",\"text\":" + json::quote(l.text);
+            if (l.toy) log += ",\"source\":" + json::quote(l.source) + ",\"id\":" + std::to_string(l.saidId);
+            log += "}";
+        }
+        m.log = log + "]";
+    }
+    return m;
+}
+}  // namespace
+
 bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message) {
     if (!app.feedback || !app.link || !app.scenario) {
         message = "no brain to mark";
@@ -116,6 +163,7 @@ bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& messa
     }
     saveFeedback(app);
     if (app.conversation) app.conversation->setMark(id, reason);
+    if (app.cloudMarks) app.cloudMarks->submit(cloudMarkFor(app, *note, id));
     message = std::string("marked ") + brain::describe(reason) +
               (note->child.empty() ? " for the family" : " for " + note->child) + ": \"" + note->line + "\" [" +
               note->source + "]";

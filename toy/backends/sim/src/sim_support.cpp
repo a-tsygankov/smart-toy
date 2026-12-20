@@ -114,7 +114,14 @@ void printUsage(const char* prog) {
         "  --llm-order LIST         providers to try, in order (default\n"
         "                           groq,cloudflare,openrouter,gemini)\n"
         "  --secrets FILE           API keys file (default: setup-secrets.local.ps1 in the\n"
-        "                           working folder or above; environment variables win)\n\n"
+        "                           working folder or above; environment variables win)\n"
+        "  --cloud-marks on|off|auto  send new marks to the hosted simulator's D1 database\n"
+        "                           (default auto: on in the window, off headless); marks\n"
+        "                           that cannot be sent wait in <storage>/cloud-marks-outbox.jsonl\n"
+        "  --cloud-secrets FILE     Cloudflare credentials (default cloud-secrets.local.env\n"
+        "                           in the working folder: CLOUDFLARE_ACCOUNT_ID,\n"
+        "                           CLOUDFLARE_API_TOKEN with D1 Edit, optional D1_DATABASE_ID)\n"
+        "  --cloud-db ID            D1 database id (default: smart-toy-sim)\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -279,6 +286,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.llmOrder = v;
         } else if (a == "--secrets") {
             o.secrets = v;
+        } else if (a == "--cloud-marks") {
+            if (v != "on" && v != "off" && v != "auto") return fail("--cloud-marks must be on, off or auto");
+            o.cloudMarks = v;
+        } else if (a == "--cloud-secrets") {
+            o.cloudSecrets = v;
+        } else if (a == "--cloud-db") {
+            o.cloudDb = v;
         } else if (a == "--voice") {
             o.voice = v;  // ids are checked once the voices are known
         } else if (a == "--tts-dir") {
