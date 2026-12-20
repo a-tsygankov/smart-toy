@@ -25,8 +25,7 @@ cd C:\Workspaces\smart-toy
 cmake -S toy -B build\toy
 cmake --build build\toy --config Release
 ctest --test-dir build\toy -C Release --output-on-failure
-powershell -ExecutionPolicy Bypass -File toy\tools\get-stt.ps1   # once: speech recognition, ~520 MB
-powershell -ExecutionPolicy Bypass -File toy\tools\get-tts.ps1   # once: neural voices, ~420 MB (optional)
+powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1   # once: recognition + neural voices, about 1 GB
 build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
 ```
 
@@ -40,6 +39,8 @@ powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1
 
 It runs the newest built `toy-sim.exe` from the repository root (the console log is UTF-8, so Russian lines show in PowerShell); `-Voice piper-denis`, `-Pitch 5`, `-Lang en`, `-Forget` and any other `toy-sim` option can be added.
 
+**Models and voices are not in git.** The recognition model, the neural voices and their runtime (about 1 GB on disk) live in `.toy-sim\stt` and `.toy-sim\tts`, which are ignored, so a fresh clone or another PC needs the one-time download above. `get-models` runs `get-stt` and `get-tts` (each skips what is already there) and then lists what is present; `-Check` (`--check` on Linux) only lists it and exits with 1 if something is missing. Every file comes from pinned releases on GitHub: sherpa-onnx v2.0.4 (runtime, Parakeet v3, Supertonic 3, Piper voices) and Piper 2023.11.14-2 (eSpeak NG for Windows). The Windows voices come with Windows: the script names the Russian ones it finds, and if there are none, add Russian with "Text-to-speech" in Settings → Time & language → Language & region (or, as admin, `Add-WindowsCapability -Online -Name Language.TextToSpeech~~~ru-RU~0.0.1.0`). The rest of `.toy-sim` is this PC's own state, not downloads: the child's profile and memories, the reviewer marks, the chosen voice and pitch, and the saved voice favourites (`brain.*.bin`); copy those files by hand to keep them on another PC.
+
 **If the build fails on Windows:**
 
 - *No C++ compiler in Visual Studio 2022.* Add the "Desktop development with C++" workload, or use another installed toolset, for example the VS 2019 Build Tools: `cmake -S toy -B build\toy -G "Visual Studio 16 2019" -A x64`.
@@ -52,8 +53,8 @@ sudo apt install build-essential cmake libsdl2-dev   # or let CMake download SDL
 cmake -S toy -B build/toy -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
 ctest --test-dir build/toy --output-on-failure
-toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB
-toy/tools/get-tts.sh                                  # once: neural voices (optional; Piper needs libespeak-ng1)
+sudo apt install libespeak-ng1 espeak-ng             # Piper's phonemes and the fallback voice
+toy/tools/get-models.sh                               # once: recognition + neural voices, about 1 GB
 ./build/toy/toy-sim --preset gc9a01
 ```
 
