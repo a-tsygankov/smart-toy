@@ -297,6 +297,76 @@ void testScenarioBothNames() {
     CHECK(a.step() == Step::AskToyName);
 }
 
+// Start over after the fix: nothing from the first introduction lingers,
+// neither the saved names nor a toy's name heard in passing.
+void testScenarioRestart() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    s.answer("меня зовут Андрюша, а тебя зовут Киса");
+    s.answer("да");
+    s.answer("да");
+    s.answer("мне скоро шесть");
+    CHECK_EQ(s.profile().age, 5);
+    s.answer("синий");
+    s.answer("кошки");
+    CHECK(s.step() == Step::Done);
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    CHECK_EQ(s.profile().toyName, std::string("Киса"));
+
+    // A full restart: the store is wiped and the intro runs from the top.
+    brain::Reply r = s.answer("давай заново");
+    CHECK(s.step() == Step::AskName);
+    CHECK(contains(r.say, "Как тебя зовут?"));
+    CHECK(s.profile().childName.empty());
+    CHECK(s.profile().toyName.empty());
+    CHECK_EQ(s.profile().age, 0);
+    {
+        brain::IntroductionScenario fresh(store, Lang::Ru);  // the toy switched off and on
+        fresh.start();
+        CHECK(fresh.step() == Step::AskName);
+        CHECK(fresh.profile().childName.empty());
+    }
+    r = s.answer("Ку-ку");
+    CHECK(s.step() == Step::AskName);
+    r = s.answer("тебя зовут Пушок, а меня зовут Маша");
+    CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(r.scene.text, std::string("Маша"));
+    r = s.answer("угу");
+    CHECK(s.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "Меня зовут Пушок, правильно?"));
+    CHECK(!contains(r.say, "Киса"));
+    s.answer("так и есть");
+    CHECK_EQ(s.profile().childName, std::string("Маша"));
+    CHECK_EQ(s.profile().toyName, std::string("Пушок"));
+    CHECK(s.step() == Step::AskAge);
+
+    // A restart half way: the toy's name heard before it is forgotten too.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario h(store2, Lang::Ru);
+    h.start();
+    h.answer("меня зовут Андрюша, а тебя зовут Киса");
+    CHECK(h.step() == Step::ConfirmName);
+    h.answer("начнём заново");
+    CHECK(h.step() == Step::AskName);
+    h.answer("Маша");
+    r = h.answer("да");
+    CHECK(h.step() == Step::AskToyName);
+    CHECK(!contains(r.say, "Киса"));
+
+    // English.
+    brain::MemoryProfileStore store3;
+    brain::IntroductionScenario e(store3, Lang::En);
+    e.start();
+    e.answer("my name is Sam and your name is Bobo");
+    e.answer("start over");
+    CHECK(e.step() == Step::AskName);
+    r = e.answer("I'm Lily, you're Fluffy");
+    CHECK_EQ(r.scene.text, std::string("Lily"));
+    r = e.answer("that's me");
+    CHECK(contains(r.say, "So my name is Fluffy, right?"));
+}
+
 void testScenarioRussian() {
     brain::MemoryProfileStore store;
     brain::IntroductionScenario s(store, Lang::Ru);
@@ -569,6 +639,7 @@ int main() {
         {"profile round trip", testProfileRoundTrip},
         {"scenario ru", testScenarioRussian},
         {"scenario both names", testScenarioBothNames},
+        {"scenario restart", testScenarioRestart},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
         {"scenario through the core", testThroughCore},
         {"text rendering", testTextRendering},
