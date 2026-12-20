@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the toy simulator with everything on (macOS and Linux; run-sim.ps1 is
 # the Windows one): the saved child profile and memories (.toy-sim), microphone
-# recognition, the LLM (keys from the environment or setup-secrets.local.ps1,
+# recognition, the local model if get-llm.sh downloaded one, the LLM (keys from the environment or setup-secrets.local.ps1,
 # read as text, never printed), the saved voice, and the voice played on this
 # computer too (--laptop-speaker). Run from anywhere:
 #   toy/tools/run-sim.sh [--voice macos-milena] [--pitch 5] [--lang en] [--forget] [more toy-sim options]
@@ -29,5 +29,15 @@ fi
 ARGS=(--preset gc9a01)
 [ "$(uname -s)" = Darwin ] || ARGS+=(--scale 2)
 ARGS+=(--llm auto --laptop-speaker "$@")
+# The local model (toy/tools/get-llm.sh), if downloaded: started now and
+# stopped when the simulator closes (TOY_NO_LOCAL_LLM=1 skips it). With
+# Ollama nothing is started here: Ollama runs on its own.
+LLM_PID=""
+[ -n "${TOY_NO_LOCAL_LLM:-}" ] || LLM_PID="$("$ROOT/toy/tools/start-llm.sh" | tail -1)"
 echo "Starting $EXE ${ARGS[*]}"
-exec "$EXE" "${ARGS[@]}"
+if [ -n "$LLM_PID" ]; then
+  trap 'kill "$LLM_PID" 2>/dev/null || true' EXIT
+  "$EXE" "${ARGS[@]}"
+else
+  exec "$EXE" "${ARGS[@]}"
+fi
