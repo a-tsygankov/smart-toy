@@ -165,7 +165,7 @@ bool Window::init() {
     if (FILE* f = std::fopen(".toy-sim-companion", "r")) {
         int c=0,m=0,q=0,a=0; float angle=.3f;
         if (std::fscanf(f,"%d %d %d %f %d",&c,&m,&q,&angle,&a)==5) {
-            companionId_=std::clamp(c,-1,2); materialId_=std::clamp(m,0,5); qualityId_=std::clamp(q,0,1);
+            companionId_=std::clamp(c,-1,2); materialId_=std::clamp(m,0,6); qualityId_=std::clamp(q,0,1);
             companionAngle_=std::isfinite(angle)?std::clamp(angle,-6.3f,6.3f):.3f; autoRotate_=a!=0;
         }
         std::fclose(f);
@@ -408,7 +408,7 @@ void Window::handle(const SDL_Event& e) {
                     }
                     break;
                 case SDLK_F8: companionId_=(companionId_+2)%4-1; break;
-                case SDLK_F9: materialId_=(materialId_+1)%6; break;
+                case SDLK_F9: materialId_=(materialId_+1)%7; break;
                 case SDLK_F10: qualityId_=1-qualityId_; break;
                 case SDLK_F11: autoRotate_=!autoRotate_; break;
                 case SDLK_COMMA: companionAngle_=std::remainder(companionAngle_-.18f,6.2831853f); break;
@@ -1024,7 +1024,7 @@ void Window::render() {
         state.character=companionId_; state.material=materialId_; state.quality=qualityId_;
         state.time=static_cast<float>(sim_.clock.nowMs())*.001f;
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
-        state.mouth=st.mouthOpen; state.mood=st.moodLevel;
+        state.mouth=st.mouthOpen; state.mood=st.moodLevel; state.emotion=static_cast<int>(st.mood);
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
         state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
         companion_.build(state);
