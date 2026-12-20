@@ -76,11 +76,15 @@ const std::vector<Joke>& jokes(Lang lang);
 //   Open:      a question with no right answer ("что лучше…", "что было
 //              бы, если…"); the toy reacts and tells its own choice.
 //   Builder:   a story made together, one sentence each.
+//   Chain:     words in turn, each starting with the last letter of the one
+//              before (animals, cities); items are the toy's vocabulary.
+//   Three:     "name three fruits"; steps are words of the category.
+//   Picnic:    «я беру в поход…»: a list that grows, said again each turn.
 // Story, Open and Builder use the model's reaction to the child's words when
 // there is one, and fixed lines offline.
 // Item ids are "<game id>.<lang>.<index>" ("eat.ru.3"), so a grown-up's mark
 // blocks one item; add new items at the end of a list.
-enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder };
+enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic };
 
 struct WordItem {
     const char* prompt;              // what the toy says
@@ -204,6 +208,14 @@ private:
     std::optional<CompanionReply> playTalk(const std::string& utterance, const Understanding* u, Lang lang,
                                            const std::string& well);
     bool talkGame() const;
+    std::optional<CompanionReply> playChain(const std::string& utterance, const Understanding* u, Lang lang,
+                                            const std::string& well);
+    std::optional<CompanionReply> playThree(const std::string& utterance, const Understanding* u, Lang lang,
+                                            const std::string& well);
+    std::optional<CompanionReply> playPicnic(const std::string& utterance, Lang lang, const std::string& well);
+    // The toy's word for the chain starting with letter, not said yet ("" if none).
+    std::string chainWord(const std::string& letter);
+    std::string picnicList(Lang lang) const;
     std::string wordQuestion(Lang lang) const;
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
@@ -251,6 +263,9 @@ private:
     int round_ = 0;                      // items played in this go of the word game
     int step_ = 0;                       // Story and Builder: the step reached; Open: asked "why"
     size_t ack_ = 0;                     // rotates the fixed "Интересно!" lines
+    std::string letter_;                 // Chain: the letter the next word starts with
+    std::set<std::string> said_;         // Chain: words said (match keys); Three: category words named
+    std::vector<std::string> list_;      // Picnic: the things packed, in order
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
 };

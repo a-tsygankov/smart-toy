@@ -56,6 +56,7 @@ add_library(toy_brain STATIC
   brain/src/llm.cpp
   brain/src/companion.cpp
   brain/src/word_games.cpp
+  brain/src/chain_games.cpp
   brain/src/companion_songs.cpp
   brain/src/music.cpp
   brain/src/songs.cpp
