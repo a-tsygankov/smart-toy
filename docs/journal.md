@@ -218,6 +218,12 @@ Live retry by voice, turn 0056: "do you wanna play with me" was heard as "do whe
 ## Shared 3D trunk companions
 Added three procedural 3D character shapes and six material options, a hollow flexible trunk, animated eyes and mouth, live state, rotation and persistent appearance selectors for both desktop and hosted simulator. Shared simulator-only C++ renderer with SDL geometry and WASM Canvas projection; retained the original display and previous browser characters. Added geometry tests over 216 combinations; CI and hardware visual/performance verification pending. Detailed sculpted textures, true skeletal GLB assets and native companion screenshots are future refinements.
 
+## December 20, 2026 · plan: the round-screen ESP32 as the simulator's front end
+
+- **Asked.** Use the existing ESP32 round-screen board (maybe inside a minion-like toy with mechanical parts) as the front side of the simulator on the laptop, with voice both ways: a minion-eye character that can also show system information and text, a connection to the laptop, audio protocols, Wi-Fi. Plan it and start building in several threads.
+- **Proposed.** [ADR 0005](adr/0005-device-front-end.md): the board is a thin front end; the core and the brain stay in `toy-sim`, and the device draws the face itself from parameters with the same `toy/core` renderers. [Front link v1](protocols/front-link-v1.md) with a JSON schema and two fixture sessions in `contracts/`: WebSocket with the laptop as server, UDP discovery, Improv Wi-Fi provisioning over USB, 16 kHz PCM in 20 ms frames, pacing and `speaker_status`, `eye`/`scene`/`caption`/`sysinfo`, inputs from touch, BOOT and the IMU, named motors, a pairing token. The wire shape was agreed with the laptop-bridge and firmware threads before writing it down.
+- **Pending.** The owner's choice on the ADR; which mechanical parts the minion toy has; a speaker for the board's MX1.25 connector; whether the board's current firmware must be kept (flashing replaces it). Nothing measured yet; latency targets are in the spec §5.
+
 ## December 20, 2026 · simulator device mode: the laptop side of the front link
 
 - **Asked.** As part of the ESP32 front-end plan: a mode in `toy-sim` that accepts the round-screen device over Wi-Fi, advertises itself, takes the device's microphone into speech recognition, sends the toy's voice and face back, shows the link status, and a fake device to test it without hardware.
