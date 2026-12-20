@@ -17,8 +17,10 @@
 // Keys are only ever put in an Authorization header; they are never logged.
 //
 // Local models (llama.cpp's llama-server, Ollama) speak the same API on the
-// same machine and come first in the default order: no key, no quota, no
-// network. A local server that is not running is noticed on the first try
+// same machine: no key, no quota, no network. They come last in the default
+// order, as the fallback when offline or out of quota (a 4B model misreads
+// children more often than the online ones); "local" first in an order list
+// makes them the first choice. A local server that is not running is noticed on the first try
 // and left alone for ten minutes; one that is too slow rests for two, so the
 // online providers answer meanwhile (toy/tools/get-llm.*, docs in toy/README).
 #pragma once
@@ -80,7 +82,7 @@ constexpr const char* kLocalModelAlias = "smart-toy";
 //   CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_KEY) + CLOUDFLARE_ACCOUNT_ID
 //   OPENROUTER_API_KEY  (":free" models only)
 //   GEMINI_API_KEY (or GOOGLE_API_KEY)
-// and, first, the local servers whose address is given (not secrets, but read
+// and, last, the local servers whose address is given (not secrets, but read
 // the same way; the simulator fills in the default addresses):
 //   TOY_LLAMACPP_URL    e.g. http://127.0.0.1:8080  -> provider "llamacpp"
 //   TOY_OLLAMA_URL      e.g. http://127.0.0.1:11434 -> provider "ollama"

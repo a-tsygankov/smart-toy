@@ -147,7 +147,7 @@ brain::DialogueContext askAge() {
 }
 
 void testProviders() {
-    // Nothing local unless an address is given; then local first, no key.
+    // Nothing local unless an address is given; then local last, no key.
     auto none = brain::knownProviders(keys({{"GEMINI_API_KEY", "m"}}));
     CHECK_EQ(none.size(), size_t(1));
     auto all = brain::knownProviders(keys({{"GEMINI_API_KEY", "m"},
@@ -155,27 +155,27 @@ void testProviders() {
                                            {"TOY_OLLAMA_URL", "http://127.0.0.1:11434/v1"},
                                            {"TOY_LOCAL_LLM_TIMEOUT_MS", "7000"}}));
     CHECK_EQ(all.size(), size_t(3));
-    CHECK_EQ(all[0].name, std::string("llamacpp"));
-    CHECK_EQ(all[0].chatUrl, std::string("http://127.0.0.1:8080/v1/chat/completions"));
-    CHECK_EQ(all[1].name, std::string("ollama"));
-    CHECK_EQ(all[1].modelsUrl, std::string("http://127.0.0.1:11434/v1/models"));
-    CHECK(all[0].local && all[1].local && !all[2].local);
-    CHECK(all[0].apiKey.empty());
-    CHECK_EQ(all[0].timeoutMs, 7000);
-    CHECK_EQ(all[2].name, std::string("gemini"));
+    CHECK_EQ(all[0].name, std::string("gemini"));
+    CHECK_EQ(all[1].name, std::string("llamacpp"));
+    CHECK_EQ(all[1].chatUrl, std::string("http://127.0.0.1:8080/v1/chat/completions"));
+    CHECK_EQ(all[2].name, std::string("ollama"));
+    CHECK_EQ(all[2].modelsUrl, std::string("http://127.0.0.1:11434/v1/models"));
+    CHECK(!all[0].local && all[1].local && all[2].local);
+    CHECK(all[1].apiKey.empty());
+    CHECK_EQ(all[1].timeoutMs, 7000);
     // "local" in the order stands for both servers.
     auto order = brain::knownProviders(keys({{"GEMINI_API_KEY", "m"}, {"TOY_LLAMACPP_URL", "http://a:1"},
                                              {"TOY_OLLAMA_URL", "http://b:2"}}),
-                                       {"gemini", "local"});
+                                       {"local", "gemini"});
     CHECK_EQ(order.size(), size_t(3));
-    CHECK_EQ(order[0].name, std::string("gemini"));
-    CHECK_EQ(order[2].name, std::string("ollama"));
+    CHECK_EQ(order[0].name, std::string("llamacpp"));
+    CHECK_EQ(order[2].name, std::string("gemini"));
     // A fixed model name.
     auto fixed = brain::knownProviders(keys({{"TOY_OLLAMA_URL", "http://b:2"}, {"TOY_LOCAL_LLM_MODEL", "qwen3:4b"}}));
     CHECK_EQ(fixed.at(0).model, std::string("qwen3:4b"));
 
     // Model choice: the toy's own copy, else a known small model, else anything.
-    const auto& o = all[1];
+    const auto& o = all[2];
     CHECK_EQ(brain::chooseModel(o, {"nomic-embed-text:latest", "llama3.2:3b", "smart-toy:latest", "gemma3:4b"}),
              std::string("smart-toy:latest"));
     CHECK_EQ(brain::chooseModel(o, {"llama3.2:3b", "gemma3:4b"}), std::string("gemma3:4b"));
@@ -206,7 +206,8 @@ void testLocalFirst() {
     brain::LlmChain chain(http,
                           brain::knownProviders(keys({{"GEMINI_API_KEY", "m"},
                                                       {"TOY_LLAMACPP_URL", brain::kLlamaCppUrl},
-                                                      {"TOY_OLLAMA_URL", brain::kOllamaUrl}})),
+                                                      {"TOY_OLLAMA_URL", brain::kOllamaUrl}}),
+                                                {"local", "gemini"}),
                           {}, [&clock] { return clock; });
     auto u = chain.understand(askAge(), "six");
     CHECK(u.has_value());
@@ -242,7 +243,8 @@ void testSlowLocalFallsBack() {
     http.on("googleapis.com/v1beta/openai/chat", 200, chatReply(kAnswer), 800);
     std::vector<std::string> logs;
     brain::LlmChain chain(
-        http, brain::knownProviders(keys({{"GEMINI_API_KEY", "m"}, {"TOY_OLLAMA_URL", brain::kOllamaUrl}})),
+        http, brain::knownProviders(keys({{"GEMINI_API_KEY", "m"}, {"TOY_OLLAMA_URL", brain::kOllamaUrl}}),
+                                    {"local", "gemini"}),
         [&logs](const std::string& l) { logs.push_back(l); }, [&clock] { return clock; });
     const int64_t t0 = clock;
     auto u = chain.understand(askAge(), "six");
@@ -262,6 +264,26 @@ void testSlowLocalFallsBack() {
     // After two minutes it is tried again and now answers quickly.
     clock += 121000;
     http.only("11434/v1/chat", 200, chatReply(kAnswer), 900);
+    u = chain.understand(askAge(), "six");
+    CHECK(u && contains(u->source, "ollama/"));
+}
+
+void testDefaultOrderOnlineFirst() {
+    int64_t clock = 0;
+    FakeHttp http;
+    http.clock = &clock;
+    http.on("11434/v1/models", 200, kOllamaModels, 5);
+    http.on("11434/v1/chat", 200, chatReply(kAnswer), 1500);
+    http.on("googleapis.com/v1beta/openai/models", 200, kGeminiModels);
+    http.on("googleapis.com/v1beta/openai/chat", 200, chatReply(kAnswer), 600);
+    brain::LlmChain chain(
+        http, brain::knownProviders(keys({{"GEMINI_API_KEY", "m"}, {"TOY_OLLAMA_URL", brain::kOllamaUrl}})), {},
+        [&clock] { return clock; });
+    auto u = chain.understand(askAge(), "six");
+    CHECK(u && contains(u->source, "gemini/"));
+    CHECK_EQ(http.count("11434/v1/chat"), 0);
+    // Offline (or out of quota): the local model answers.
+    http.only("googleapis.com/v1beta/openai/chat", 0, "", 5);
     u = chain.understand(askAge(), "six");
     CHECK(u && contains(u->source, "ollama/"));
 }
@@ -322,6 +344,7 @@ int main() {
     testSimLookup();
     testLocalFirst();
     testSlowLocalFallsBack();
+    testDefaultOrderOnlineFirst();
     testLlamaServerAnyModel();
     testWarmUp();
     if (failures) {

@@ -99,7 +99,11 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
     const std::vector<std::string> nonChat = {"whisper", "guard", "tts", "orpheus", "playai", "embed", "vision",
                                               "image",   "audio", "live", "veo",     "imagen", "aqa",   "lora",
                                               "coder",   "math",  "-r1", "qwq",     "safety", "moderation"};
-    // Local servers first: free, private, and no network needed.
+    // Local servers: free, private, no network. They come LAST in the default
+    // order: on the owner's PC (December 2026) Gemma 3 4B misread the child
+    // far more often than Gemini Flash-Lite, so it is the offline fallback;
+    // --llm-order local,... puts it first.
+    std::vector<ProviderConfig> locals;
     {
         const std::string fixed = secret("TOY_LOCAL_LLM_MODEL");
         int timeout = std::atoi(secret("TOY_LOCAL_LLM_TIMEOUT_MS").c_str());
@@ -119,7 +123,7 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
             p.avoid = nonChat;
             p.local = true;
             p.timeoutMs = timeout;
-            all.push_back(p);
+            locals.push_back(p);
         };
         if (std::string url = secret("TOY_LLAMACPP_URL"); !url.empty()) local("llamacpp", url);
         if (std::string url = secret("TOY_OLLAMA_URL"); !url.empty()) local("ollama", url);
@@ -184,6 +188,7 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
             all.push_back(p);
         }
     }
+    all.insert(all.end(), locals.begin(), locals.end());
     if (order.empty()) return all;
     std::vector<ProviderConfig> picked;
     for (const auto& name : order)
