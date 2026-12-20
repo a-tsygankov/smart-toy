@@ -340,9 +340,22 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `list games` test in `llm_tests` (requests, the chain's letter and repeats, "не знаю" in the chain, cities in English, name three with partial answers and word forms, the picnic list with a forgotten thing and its end at 5–6, offers by band, prompt rule). All 25 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the word lists; phase 4 (quiz from checked facts, maths, first sound, spelling, odd one out).
 
+## December 20, 2026 · parent app, first version
+
+- Built the first parent app on the hosted simulator ([ADR 0008](adr/0008-parent-app.md), architecture handoff revision 37): `/parent/` edits the signed-in toy's child profile (name, toy's nickname, birthday, age, band, language), topics to avoid, memories (concerns first, Forget), marks (switch off, delete) and shows the grown-up's own history. The brain gained a birthday (the age follows it; the introduction skips the age question) and a topics-to-avoid prompt section that survives "start over".
+- Defaults chosen without the owner, all listed in the ADR: one child per toy, same sign-in, English only, conflicts merged by re-applying the grown-up's edits to the toy's newest version, no transcripts, made-up data only on the hosted simulator.
+- Tested: `ctest` on the cloud build machine (25 of 25, `-DTOY_SIM_WINDOW=OFF -DTOY_SIM_TINYVOCA=OFF`), `npm test` in `web/` (11 of 11), `tsc --noEmit`, and a Playwright run against `wrangler dev` with local D1 at phone size: sign-in redirect, edits on every screen, a toy save in the middle (409, merged, the new memory kept), a stale save refused, service worker registered. Not tested: WebKit/iPhone, the toy page's banner with a live WebAssembly toy, the deployed Worker.
+
 ## December 20, 2026 · odd one out, quiz, words on a sound and maths
 
 - **Asked.** Andrey: continue implementing the games plan without supervision.
-- **Built.** Phase 4: «что лишнее» / odd one out, «викторина» / quiz from 20 checked facts per language, «слово на звук» / words on a sound and «посчитаем» / maths (sums made up for each band, shown on the screen). Spelling is deferred: spoken single letters are not recognised reliably. Architecture handoff revision 37.
+- **Built.** Phase 4: «что лишнее» / odd one out, «викторина» / quiz from 20 checked facts per language, «слово на звук» / words on a sound and «посчитаем» / maths (sums made up for each band, shown on the screen). Spelling is deferred: spoken single letters are not recognised reliably. Architecture handoff revision 38.
 - **Tested.** New `fact games` test in `llm_tests` (requests, odd one out, number answers in the quiz, the letter alone refused on sounds, maths hints and "будет", sums by band in both languages, "which number is missing" at 5–6). All 25 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the facts and word lists; phase 5 (movement games with the song player, camera games) waits for the sing-along work.
+
+## December 20, 2026 · «сдаюсь» no longer restarts the introduction
+
+- **Asked.** Andrey's PC test: saying «сдаюсь» in the animal game restarted the introduction and lost the child's name.
+- **Cause.** The LLM returned `restart` for «сдаюсь», and the scenario reset the profile whenever the model said `restart`.
+- **Fixed.** The model's `restart` is ignored during a game, at "ещё?" and choice questions, and for give-up phrases; the prompt now says giving up or stopping a game is never restart. "Давай заново" still restarts. Architecture handoff revision 39.
+- **Tested.** `llm_tests` gains the case (model says restart for «сдаюсь» in the animal game: name and introduction kept). All 25 ctest tests pass on Linux.

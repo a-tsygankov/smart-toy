@@ -1002,6 +1002,18 @@ void testAgeBands() {
     const brain::ChildProfile q = brain::ChildProfile::parse(p.serialize());
     CHECK_EQ(q.ageSet, std::string("2026-12-14"));
     CHECK_EQ(q.bandOverride, std::string("2"));
+    // A birthday from the parent app decides the age, and knows its day.
+    brain::ChildProfile bd;
+    bd.age = 4;
+    bd.ageSet = "2026-12-14";
+    bd.birthday = "2021-05-17";
+    CHECK(brain::currentAge(bd, "2026-12-14") == 5);
+    CHECK(brain::currentAge(bd, "2027-05-17") == 6);
+    CHECK(brain::isBirthday(bd, "2027-05-17"));
+    CHECK(!brain::isBirthday(bd, "2027-05-18"));
+    bd.birthday = "bad";
+    CHECK(brain::currentAge(bd, "2026-12-14") == 4);
+    CHECK(!brain::isBirthday(bd, "2027-05-17"));
 
     CHECK(brain::syllables("замечательно") == 5);
     CHECK(brain::syllables("кот") == 1);
@@ -1094,6 +1106,13 @@ void testPromptBandAndNotes() {
     CHECK(contains(p, "\"Фотосинтез помогает растениям расти.\": too hard"));
     CHECK(contains(p, "instead say something like \"Цветочкам нужно солнышко.\""));
     CHECK(contains(p, "never relax the safety rules"));
+    CHECK(!contains(p, "never to bring up"));
+
+    // Topics a grown-up set in the parent app.
+    ctx.profile.avoidTopics = {"смерть", "monsters"};
+    p = brain::systemPrompt(ctx);
+    CHECK(contains(p, "never to bring up these topics"));
+    CHECK(contains(p, "\"смерть\"; \"monsters\";"));
 
     // A model that says a marked line again is not heard.
     auto u = brain::parseUnderstanding(
