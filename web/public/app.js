@@ -67,7 +67,11 @@ async function api(path, init) {
 // Writes go back to the server, newest value per key, a moment after the toy saves.
 const pendingWrites = new Map();
 let writeTimer = 0;
+// Keys a grown-up changed in the parent app (ADR 0008) since this page loaded:
+// the toy here holds an older copy, so it stops writing them until reloaded.
+const staleKeys = new Set();
 function queueWrite(key, bytes) {
+  if (staleKeys.has(key)) return;
   pendingWrites.set(key, bytes);
   clearTimeout(writeTimer);
   writeTimer = setTimeout(flushWrites, 400);
@@ -85,6 +89,14 @@ async function flushWrites() {
   if (items.some(([k]) => k === "brain.feedback")) loadMarks();
 }
 addEventListener("pagehide", () => { if (pendingWrites.size) flushWrites(); });
+try {
+  new BroadcastChannel("smart-toy").onmessage = (e) => {
+    if (e.data?.type !== "settings-changed") return;
+    for (const key of e.data.keys ?? []) { staleKeys.add(key); pendingWrites.delete(key); }
+    $("parentChanged").hidden = false;
+  };
+  $("reloadToy").addEventListener("click", () => location.reload());
+} catch {}
 
 // ------------------------------------------------------------------ sound
 let audio = null, gain = null, playEnd = 0, sources = [], speakerStops = 0;

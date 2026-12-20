@@ -9,10 +9,12 @@
 </head>
 <body>
 <header>
-  <h1>Smart toy simulator <small class="dim">UI 0.2.4</small></h1>
+  <h1>Smart toy simulator <small class="dim">UI 0.2.5</small></h1>
   <span id="who" class="dim"></span>
+  <a href="/parent/" class="dim">For grown-ups</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
+<p id="parentChanged" class="banner warn" role="status" hidden>A grown-up changed the toy's settings. <button id="reloadToy">Reload the toy</button> to use them; until then this page keeps them as they are.</p>
 <main class="layout">
   <section class="toy">
     <p id="renderWarning" role="status" hidden></p>

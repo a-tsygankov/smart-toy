@@ -340,6 +340,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `list games` test in `llm_tests` (requests, the chain's letter and repeats, "не знаю" in the chain, cities in English, name three with partial answers and word forms, the picnic list with a forgotten thing and its end at 5–6, offers by band, prompt rule). All 25 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the word lists; phase 4 (quiz from checked facts, maths, first sound, spelling, odd one out).
 
+## December 20, 2026 · parent app, first version
+
+- Built the first parent app on the hosted simulator ([ADR 0008](adr/0008-parent-app.md), architecture handoff revision 37): `/parent/` edits the signed-in toy's child profile (name, toy's nickname, birthday, age, band, language), topics to avoid, memories (concerns first, Forget), marks (switch off, delete) and shows the grown-up's own history. The brain gained a birthday (the age follows it; the introduction skips the age question) and a topics-to-avoid prompt section that survives "start over".
+- Defaults chosen without the owner, all listed in the ADR: one child per toy, same sign-in, English only, conflicts merged by re-applying the grown-up's edits to the toy's newest version, no transcripts, made-up data only on the hosted simulator.
+- Tested: `ctest` on the cloud build machine (25 of 25, `-DTOY_SIM_WINDOW=OFF -DTOY_SIM_TINYVOCA=OFF`), `npm test` in `web/` (11 of 11), `tsc --noEmit`, and a Playwright run against `wrangler dev` with local D1 at phone size: sign-in redirect, edits on every screen, a toy save in the middle (409, merged, the new memory kept), a stale save refused, service worker registered. Not tested: WebKit/iPhone, the toy page's banner with a live WebAssembly toy, the deployed Worker.
+
 ## December 20, 2026 · a local model for the introduction and the games
 
 - **Asked.** Andrey: continue without supervision with character behaviour and games on local models; the plan was a small local LLM behind the existing LLM interface, with a download script, falling back from local to the online providers.
