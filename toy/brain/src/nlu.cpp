@@ -259,7 +259,7 @@ std::vector<NameSpan> nameSpans(const Words& w) {
         while (!x.empty() && (in(x.front(), kNo) || in(x.front(), kYes) || in(x.front(), kJoiners)))
             x = dropFillers(Words(x.begin() + 1, x.end()));
         for (size_t k = 1; k < x.size(); ++k)
-            if (in(x[k], kJoiners) || in(x[k], kYes) || in(x[k], kNo)) {
+            if (in(x[k], kJoiners) || in(x[k], kYes) || in(x[k], kNo) || in(x[k], {"все", "так"})) {
                 x.resize(k);
                 break;
             }
@@ -481,8 +481,10 @@ std::optional<Lang> detectLanguage(const std::string& u) {
 
 bool isRestartRequest(const std::string& u) {
     const std::string k = " " + matchKey(u) + " ";
-    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "сначала", "забудь меня", "start over",
-                          "start again", "forget me", "begin again"})
+    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "начать заново", "сначала", "забудь меня",
+                          "познакомимся заново", "познакомиться заново", "знакомиться заново", "знакомимся заново",
+                          "давай снова познакомимся", "давай опять познакомимся", "забудь все", "start over",
+                          "start again", "forget me", "begin again", "forget everything", "meet again"})
         if (k.find(matchKey(p)) != std::string::npos) return true;
     return false;
 }
