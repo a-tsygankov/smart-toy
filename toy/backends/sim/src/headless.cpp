@@ -17,7 +17,7 @@ std::string statusLine(App& app, bool withEar) {
     if (withEar) o << static_cast<int>(app.sim.motor.degrees() + 0.5f);
     o << (app.sim.motor.enabled() ? "" : "(off)")
       << " battery=" << static_cast<int>(p.batteryPercent) << " temp=" << p.temperatureC
-      << " turns=" << s.turns;
+      << " turns=" << s.turns << " face=" << core::toString(s.face) << " panel=" << core::toString(s.panel);
     return o.str();
 }
 
@@ -162,6 +162,16 @@ int runHeadless(App& app) {
             } else if (ev.command == "band") {
                 if (!app.scenario || !app.scenario->setBandOverride(ev.arg == "auto" ? "" : ev.arg))
                     err = "bad band " + ev.arg;
+            } else if (ev.command == "face") {
+                core::FaceStyle fs;
+                if (core::parseFaceStyle(ev.arg, fs)) app.core.setFaceStyle(fs);
+                else err = "bad face " + ev.arg;
+            } else if (ev.command == "panel") {
+                core::FacePanel fp;
+                if (core::parseFacePanel(ev.arg, fp)) app.core.showPanel(fp);
+                else err = "bad panel " + ev.arg;
+            } else if (ev.command == "text") {
+                app.core.showText(ev.arg);
             } else if (!applyCommand(app.sim, ev.command, ev.arg, err)) {
                 running = false;
             }

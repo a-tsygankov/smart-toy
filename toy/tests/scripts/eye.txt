@@ -1,0 +1,9 @@
+# The goggle eye: switch to it, show the info and text panels, then a turn.
+0     face eye
+300   panel info
+1500  screenshot eye-info.png
+1600  text Привет! Hello!
+2800  screenshot eye-text.png
+3000  panel face
+3600  screenshot eye-face.png
+3700  squeeze 1100

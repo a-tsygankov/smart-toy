@@ -160,7 +160,9 @@ bool writePng(const std::string& path, const std::vector<uint16_t>& rgb565, int 
 // A sheet of the face in every mood, expression and mouth shape, one tile per
 // panel of this size, labelled (--face-gallery). For design review.
 // msPerFrame: average time to draw one plush frame on this PC.
-bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame = nullptr);
+// eye: the goggle eye's moods, expressions and panels instead of the plush face's.
+bool writeFaceGallery(const std::string& path, const hal::DisplayInfo& tile, double* msPerFrame = nullptr,
+                      bool eye = false);
 
 // True if (x, y) is a lit pixel on a panel of this shape.
 bool insidePanel(int x, int y, int w, int h, hal::DisplayShape shape);
