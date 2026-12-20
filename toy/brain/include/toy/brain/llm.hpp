@@ -15,6 +15,12 @@
 //   5xx, timeout   rest 30 s
 //   bad answer     try the next provider
 // Keys are only ever put in an Authorization header; they are never logged.
+//
+// Local models (llama.cpp's llama-server, Ollama) speak the same API on the
+// same machine and come first in the default order: no key, no quota, no
+// network. A local server that is not running is noticed on the first try
+// and left alone for ten minutes; one that is too slow rests for two, so the
+// online providers answer meanwhile (toy/tools/get-llm.*, docs in toy/README).
 #pragma once
 
 #include <cstdint>
@@ -57,7 +63,16 @@ struct ProviderConfig {
     bool jsonMode = true;    // send response_format {"type":"json_object"}
     std::string reasoningEffort;      // sent as reasoning_effort when non-empty
     std::vector<std::string> reasoningModels;  // ...but only for models containing one of these
+    bool local = false;      // a model server on this machine (no key; slow to load, may be absent)
+    int timeoutMs = 0;       // longest single request; 0: the chain's default
 };
+
+// Where local model servers listen by default.
+constexpr const char* kLlamaCppUrl = "http://127.0.0.1:8080";
+constexpr const char* kOllamaUrl = "http://127.0.0.1:11434";
+// The model name toy/tools/get-llm gives the toy's own copy (Ollama alias or
+// llama-server --alias); taken first when a server offers several.
+constexpr const char* kLocalModelAlias = "smart-toy";
 
 // The providers this code knows, in the default order, built from whichever
 // keys are present. secret(name) returns "" when a key is missing.
@@ -65,7 +80,14 @@ struct ProviderConfig {
 //   CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_KEY) + CLOUDFLARE_ACCOUNT_ID
 //   OPENROUTER_API_KEY  (":free" models only)
 //   GEMINI_API_KEY (or GOOGLE_API_KEY)
-// order: provider names to use, in order; empty = default order.
+// and, first, the local servers whose address is given (not secrets, but read
+// the same way; the simulator fills in the default addresses):
+//   TOY_LLAMACPP_URL    e.g. http://127.0.0.1:8080  -> provider "llamacpp"
+//   TOY_OLLAMA_URL      e.g. http://127.0.0.1:11434 -> provider "ollama"
+//   TOY_LOCAL_LLM_MODEL a fixed model name for both (default: pick from the list)
+//   TOY_LOCAL_LLM_TIMEOUT_MS  longest local answer (default 10000)
+// order: provider names to use, in order; empty = default order. "local"
+// stands for llamacpp,ollama.
 std::vector<ProviderConfig> knownProviders(const std::function<std::string(const std::string&)>& secret,
                                            const std::vector<std::string>& order = {});
 
@@ -92,7 +114,10 @@ public:
     std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) override;
 
     // Looks up models now (e.g. on a background thread at start-up) so the
-    // first answer is not slowed down. Returns how many providers are usable.
+    // first answer is not slowed down, and has each local server load its
+    // model and read the instructions once (the server keeps them cached).
+    // Local providers are skipped by understand() while they warm up.
+    // Returns how many providers are usable.
     int prepare();
 
     // Whole-turn budget and the longest single request.
@@ -116,6 +141,9 @@ private:
     };
 
     bool ensureModel(State& s, int64_t deadline);
+    int requestLimit(const State& s) const { return s.cfg.timeoutMs > 0 ? s.cfg.timeoutMs : requestMs_; }
+    HttpClient::Headers headers(const State& s, bool json) const;
+    void transportFailed(State& s, const HttpResponse& r, int64_t took, int limit);
     std::optional<Understanding> ask(State& s, const DialogueContext& ctx, const std::string& utterance,
                                      int64_t deadline);
     void rest(State& s, int64_t ms, const std::string& why);

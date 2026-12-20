@@ -278,6 +278,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME llm COMMAND toy_llm_tests)
 
+  add_executable(toy_local_llm_tests tests/local_llm_tests.cpp)
+  target_link_libraries(toy_local_llm_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_local_llm_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME local_llm COMMAND toy_local_llm_tests)
+
   add_executable(toy_front_tests tests/front_tests.cpp)
   target_link_libraries(toy_front_tests PRIVATE toy_front)
   target_compile_options(toy_front_tests PRIVATE ${TOY_WARNINGS})

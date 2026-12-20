@@ -49,7 +49,8 @@ struct Options {
     // whose keys are found (window default), off = offline rules only
     // (headless default, so CI stays deterministic).
     std::string llm = "auto";
-    std::string llmOrder;      // "groq,cloudflare,openrouter,gemini" (default)
+    std::string llmOrder;      // "llamacpp,ollama,groq,cloudflare,openrouter,gemini" (default)
+    std::string llmLocal = "auto";  // auto | off | URL of an OpenAI-compatible local server
     std::string secrets;       // secrets file (default: setup-secrets.local.ps1 found upwards)
     // Marks to the hosted simulator's D1 database (sim_cloud_marks.hpp):
     // auto = on in the window, off headless (tests and CI stay offline).
