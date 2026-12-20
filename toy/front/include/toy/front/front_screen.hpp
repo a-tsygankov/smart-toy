@@ -1,0 +1,79 @@
+// Draws what the front end shows: the face from FrontSession::face(), animated
+// on the device (blinks, idle gaze, mouth from the audio being played), the
+// scene and caption over it, text pages, and the device's own status screens
+// when there is no laptop session.
+//
+// Face art comes from the core's portable FaceRenderer seam, so the simulator
+// and the device draw the same characters. A new character (the minion eye)
+// is registered with addStyle() under the name the laptop sends in eye.style.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "toy/core/eyes_renderer.hpp"
+#include "toy/core/scene_renderer.hpp"
+#include "toy/front/front_session.hpp"
+
+namespace toy::front {
+
+// Blinks and idle gaze, deterministic for a given seed (tests use fixed seeds).
+class EyeAnimator {
+public:
+    explicit EyeAnimator(uint32_t seed = 1) : rng_(seed ? seed : 1) {}
+    // Fills blink, lookX/lookY and the mouth into pose.
+    // ownGaze off: only the laptop's look is passed on (a renderer that
+    // darts its own gaze, like the goggle eye, does the rest).
+    void animate(core::EyePose& pose, const FaceState& face, float level, float brightness, bool speaking,
+                 uint64_t nowMs, bool ownGaze = true);
+
+private:
+    uint32_t rand();
+    uint32_t rng_;
+    uint64_t nextBlinkMs_ = 0;
+    bool doubleBlink_ = false;
+    uint64_t nextGlanceMs_ = 0;
+    float gazeX_ = 0, gazeY_ = 0, targetX_ = 0, targetY_ = 0;
+    float mouthOpen_ = 0;
+    uint64_t lastMs_ = 0;
+};
+
+class FrontScreen {
+public:
+    // scale: draw at panel/scale and let the board enlarge each pixel
+    // (2 on the 466x466 AMOLED: a quarter of the pixels to shade).
+    explicit FrontScreen(hal::DisplayInfo panel, int scale = 1);
+
+    // Registers a face renderer by style name. Built in, default first:
+    // "eye" (the goggle eye for the minion toy), "plush", "classic".
+    void addStyle(const std::string& name, std::unique_ptr<core::FaceRenderer> r);
+    std::vector<std::string> styles() const;
+
+    // Draws a full frame into fb, sized info().width * info().height.
+    void draw(std::vector<uint16_t>& fb, const FrontSession& s, const Playout& p, uint64_t nowMs);
+    // Loudness 0..1 of what the microphone hears now (the eye reacts while listening).
+    void setHearLevel(float level) { hearLevel_ = level; }
+    // The brightness the panel should have now (0..100), from the face state.
+    int brightness(const FrontSession& s) const;
+    // The size drawn (the panel divided by the scale).
+    const hal::DisplayInfo& info() const { return info_; }
+    int scale() const { return scale_; }
+
+private:
+    core::FaceRenderer& renderer(const std::string& style);
+    void drawPage(std::vector<uint16_t>& fb, const std::string& title, const std::vector<std::string>& lines);
+    void drawCaption(std::vector<uint16_t>& fb, const std::string& text, bool top);
+    void drawMicDot(std::vector<uint16_t>& fb);
+
+    hal::DisplayInfo info_;
+    int scale_ = 1;
+    std::vector<std::pair<std::string, std::unique_ptr<core::FaceRenderer>>> styles_;
+    core::SceneRenderer scene_;
+    EyeAnimator anim_;
+    float hearLevel_ = 0.0f;
+};
+
+}  // namespace toy::front
