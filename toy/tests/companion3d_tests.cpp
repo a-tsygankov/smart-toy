@@ -9,10 +9,10 @@ static double signature(const Mesh& m){double sum=0;for(const auto& f:m.faces)su
 int main(){
  Mesh m; State s; size_t peak=0;
  auto start=std::chrono::steady_clock::now();
- for(int c=0;c<3;++c)for(int skin=0;skin<6;++skin)for(int q=0;q<2;++q){
+ for(int c=0;c<3;++c)for(int skin=0;skin<7;++skin)for(int q=0;q<2;++q){
   s.character=c;s.material=skin;s.quality=q;
   for(int pose=0;pose<6;++pose){
-   s.time=pose*.73f;s.rotation=pose*.9f;s.listening=pose==1;s.thinking=pose==2;s.speaking=pose==3;s.resting=pose==4;s.mood=pose==5?1:0;s.mouth=s.speaking?.7f:0;
+   s.time=pose*.73f;s.rotation=pose*.9f;s.listening=pose==1;s.thinking=pose==2;s.speaking=pose==3;s.resting=pose==4;s.mood=pose==5?1:0;s.emotion=pose==5?1:0;s.mouth=s.speaking?.7f:0;
    m.build(s);check(m.faces.size()>100&&m.faces.size()<30000,"mesh budget");
    peak=std::max(peak,m.faces.size());
    float last=-100;
@@ -34,5 +34,21 @@ int main(){
  // Two overlapping triangles: nearer teal must occlude dark interior even when drawn first.
  Mesh overlap; overlap.faces={{-.5f,-.5f,.5f,-.5f,0,.5f,1,0,.7f,.6f,1,1,1,0,.7f,.6f,0,.7f,.6f,0},{-.5f,-.5f,.5f,-.5f,0,.5f,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
  raster.draw(overlap,360);size_t center=(191*360+180)*4;check(raster.pixels[center+1]>150,"near outer wall occludes black cavity");
- std::printf("216 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+ // Compare actual raster output, not just mesh signatures.
+ auto distance=[](const std::vector<uint8_t>& a,const std::vector<uint8_t>& b){
+  size_t changed=0;for(size_t i=0;i<a.size();i+=4)if(std::abs(int(a[i])-int(b[i]))+std::abs(int(a[i+1])-int(b[i+1]))+std::abs(int(a[i+2])-int(b[i+2]))>24)++changed;return changed;
+ };
+ std::vector<std::vector<uint8_t>> materials;
+ for(int skin=0;skin<7;++skin){s={};s.material=skin;s.reduced=true;m.build(s);raster.draw(m,360);materials.push_back(raster.pixels);}
+ for(size_t i=0;i<materials.size();++i)for(size_t j=0;j<i;++j)check(distance(materials[i],materials[j])>600,"materials must visibly differ");
+ std::vector<std::vector<uint8_t>> expressions;
+ for(int pose=0;pose<11;++pose){
+  s={};s.reduced=true;s.listening=pose==1;s.thinking=pose==2;s.speaking=pose==3;s.resting=pose==4;s.mouth=s.speaking?.7f:0;
+  s.emotion=pose==5?1:pose==6?2:pose==7?4:pose==8?3:pose==9?5:pose==10?7:0;s.mood=pose>=5?1.f:0.f;
+  m.build(s);raster.draw(m,360);expressions.push_back(raster.pixels);
+ }
+ for(size_t i=1;i<expressions.size();++i)check(distance(expressions[0],expressions[i])>400,"expression must differ from idle");
+ s={};s.emotion=1;s.mood=1;s.time=.29f;m.build(s);raster.draw(m,360);auto hop=raster.pixels;
+ s.time=.8f;m.build(s);raster.draw(m,360);check(distance(hop,raster.pixels)>1000,"happy hop must move body");
+ std::printf("252 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }
