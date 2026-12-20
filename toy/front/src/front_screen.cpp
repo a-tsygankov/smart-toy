@@ -1,0 +1,243 @@
+#include "toy/front/front_screen.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "toy/core/plush_face.hpp"
+#include "toy/core/text.hpp"
+
+namespace toy::front {
+
+using core::Expression;
+using core::rgb565;
+
+uint32_t EyeAnimator::rand() {
+    // xorshift32
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return rng_;
+}
+
+void EyeAnimator::animate(core::EyePose& pose, const FaceState& face, float level, float brightness, bool speaking,
+                          uint64_t now) {
+    constexpr uint64_t kBlinkMs = 160;
+    const float dt = lastMs_ ? std::min(0.2f, static_cast<float>(now - lastMs_) / 1000.0f) : 0.0f;
+    lastMs_ = now;
+
+    // Blink every 2.5-6 s, sometimes twice; never while the lids are meant to be shut.
+    if (nextBlinkMs_ == 0) nextBlinkMs_ = now + 1500 + rand() % 2000;
+    if (now >= nextBlinkMs_) {
+        const uint64_t into = now - nextBlinkMs_;
+        if (into < kBlinkMs) {
+            pose.blink = 1.0f - std::fabs(2.0f * static_cast<float>(into) / kBlinkMs - 1.0f);
+        } else if (doubleBlink_) {
+            doubleBlink_ = false;
+            nextBlinkMs_ = now + 120;
+        } else {
+            doubleBlink_ = rand() % 5 == 0;
+            nextBlinkMs_ = now + 2500 + rand() % 3500;
+        }
+    }
+
+    // Gaze: the laptop's look, or a glance somewhere new every 1.5-4 s.
+    if (face.hasLook) {
+        targetX_ = face.lookX;
+        targetY_ = face.lookY;
+    } else if (now >= nextGlanceMs_) {
+        const bool centre = rand() % 3 == 0;
+        targetX_ = centre ? 0.0f : (static_cast<float>(rand() % 1000) / 1000.0f - 0.5f) * 1.0f;
+        targetY_ = centre ? 0.0f : (static_cast<float>(rand() % 1000) / 1000.0f - 0.5f) * 0.6f;
+        nextGlanceMs_ = now + 1500 + rand() % 2500;
+    }
+    // Quick saccade: about 90 % of the way in 100 ms.
+    const float k = dt > 0 ? 1.0f - std::exp(-dt / 0.045f) : 1.0f;
+    gazeX_ += (targetX_ - gazeX_) * k;
+    gazeY_ += (targetY_ - gazeY_) * k;
+    pose.lookX = gazeX_;
+    pose.lookY = gazeY_;
+
+    // The mouth follows what the speaker is playing right now.
+    const float target = speaking ? level : 0.0f;
+    mouthOpen_ += (target - mouthOpen_) * (target > mouthOpen_ ? 0.7f : 0.45f);
+    if (mouthOpen_ < 0.01f) mouthOpen_ = 0.0f;
+    pose.mouthOpen = mouthOpen_;
+    pose.level = speaking ? level : 0.0f;
+    pose.mouthWide = speaking ? brightness : 0.5f;
+}
+
+FrontScreen::FrontScreen(hal::DisplayInfo panel, int scale) : scale_(std::max(1, scale)) {
+    info_ = panel;
+    info_.width = static_cast<uint16_t>(panel.width / scale_);
+    info_.height = static_cast<uint16_t>(panel.height / scale_);
+    auto plush = std::make_unique<core::PlushFaceRenderer>();
+    styles_.emplace_back("plush", std::move(plush));
+    styles_.emplace_back("classic", std::make_unique<core::EyesRenderer>());
+}
+
+void FrontScreen::addStyle(const std::string& name, std::unique_ptr<core::FaceRenderer> r) {
+    for (auto& s : styles_)
+        if (s.first == name) {
+            s.second = std::move(r);
+            return;
+        }
+    styles_.emplace_back(name, std::move(r));
+}
+
+std::vector<std::string> FrontScreen::styles() const {
+    std::vector<std::string> v;
+    for (const auto& s : styles_) v.push_back(s.first);
+    return v;
+}
+
+core::FaceRenderer& FrontScreen::renderer(const std::string& style) {
+    for (auto& s : styles_)
+        if (s.first == style) return *s.second;
+    return *styles_.front().second;
+}
+
+int FrontScreen::brightness(const FrontSession& s) const {
+    const FaceState& f = s.face();
+    if (f.panelOff) return 0;
+    if (!s.welcomed()) return 60;
+    return f.dim ? std::min(f.brightness, 10) : f.brightness;
+}
+
+void FrontScreen::draw(std::vector<uint16_t>& fb, const FrontSession& s, const Playout& p, uint64_t now) {
+    const FaceState& f = s.face();
+    fb.assign(static_cast<size_t>(info_.width) * info_.height, 0);
+    if (f.panelOff && s.welcomed()) return;
+
+    const PlayoutStats ps = p.stats();
+    const bool speaking = ps.playing;
+    core::EyePose pose;
+    pose.nowMs = now;
+
+    if (!s.welcomed()) {
+        // No laptop yet: a sleepy face and a status line.
+        pose.expression = Expression::Sleepy;
+        anim_.animate(pose, FaceState{}, 0, 0.5f, false, now);
+        pose.shiftY = -0.08f;
+        renderer(f.style).draw(fb, info_, pose);
+        std::string line = s.localLine();
+        if (line.empty()) {
+            switch (s.localState()) {
+                case LocalState::NoWifi: line = "Connect me to Wi-Fi"; break;
+                case LocalState::JoiningWifi: line = "Wi-Fi..."; break;
+                case LocalState::LookingForLaptop: line = "Looking for the laptop..."; break;
+                case LocalState::Connecting: line = "Connecting..."; break;
+                case LocalState::Linked: line = "Hello?"; break;
+            }
+        }
+        drawCaption(fb, line);
+        if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
+        return;
+    }
+
+    pose.expression = f.muted ? Expression::Muted : f.expression;
+    if (speaking && pose.expression == Expression::Neutral) pose.expression = Expression::Talking;
+    if (f.dim && pose.expression == Expression::Neutral) pose.expression = Expression::Sleepy;
+    pose.mood = f.mood;
+    pose.moodLevel = f.moodLevel;
+    anim_.animate(pose, f, p.level(), p.brightness(), speaking, now);
+    if (pose.expression == Expression::Thinking && !f.hasLook)
+        pose.lookX = 0.5f * std::sin(static_cast<float>(now % 100000) / 300.0f);
+
+    const core::DisplayScene& scene = f.scene;
+    pose.shiftY = core::SceneRenderer::eyeShift(scene);
+    if (scene.kind == core::SceneKind::Colour) {
+        pose.background = core::rgb565From(scene.rgb);
+        pose.customSkin = true;
+        pose.skinRgb = scene.rgb;
+        pose.flatSkin = true;
+    } else if (f.hasAccent) {
+        const auto pastel = [](uint32_t c) { return (c + (255 - c) * 2 / 5) & 0xFF; };
+        pose.customSkin = true;
+        pose.skinRgb = (pastel(f.accentRgb >> 16) << 16) | (pastel((f.accentRgb >> 8) & 0xFF) << 8) |
+                       pastel(f.accentRgb & 0xFF);
+    }
+    if (f.hasAccent) {
+        pose.customIris = true;
+        pose.iris = core::rgb565From(f.accentRgb);
+    }
+    renderer(f.style).draw(fb, info_, pose);
+    scene_.draw(fb, info_, scene, false, f.hasAccent ? core::rgb565From(f.accentRgb) : rgb565(90, 200, 210), now);
+    if (!f.caption.empty()) drawCaption(fb, f.caption);
+    if (f.pageShown) drawPage(fb, f.pageTitle, f.pageLines);
+    // The device's own marker whenever it is sending microphone audio (spec §9).
+    if (s.micWanted()) drawMicDot(fb);
+}
+
+namespace {
+// Width of the round panel's row at y (whole width for a rectangle).
+int rowWidth(const hal::DisplayInfo& info, int y) {
+    if (info.shape != hal::DisplayShape::Round) return info.width;
+    const float r = info.width / 2.0f;
+    const float dy = (y + 0.5f) - info.height / 2.0f;
+    const float t = r * r - dy * dy;
+    return t > 0 ? static_cast<int>(2.0f * std::sqrt(t)) : 0;
+}
+
+void darken(std::vector<uint16_t>& fb, int w, int x0, int y0, int x1, int y1) {
+    for (int y = std::max(0, y0); y < y1; ++y)
+        for (int x = std::max(0, x0); x < std::min(w, x1); ++x) {
+            uint16_t& px = fb[static_cast<size_t>(y) * w + x];
+            px = static_cast<uint16_t>((px >> 2) & 0x39E7);  // a quarter of each channel
+        }
+}
+}  // namespace
+
+void FrontScreen::drawCaption(std::vector<uint16_t>& fb, const std::string& text) {
+    if (text.empty()) return;
+    const int w = info_.width, h = info_.height;
+    const int y = static_cast<int>(h * 0.80f);
+    const int maxW = std::max(40, rowWidth(info_, y + core::lineHeight(core::FontSize::Small)) - 40);
+    auto lines = core::wrapText(core::FontSize::Small, text, maxW);
+    if (lines.size() > 2) lines.resize(2);
+    const int lh = core::lineHeight(core::FontSize::Small);
+    darken(fb, w, 0, y - 4, w, y + lh * static_cast<int>(lines.size()) + 4);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const int tw = core::textWidth(core::FontSize::Small, lines[i]);
+        core::drawText(fb, w, h, (w - tw) / 2, y + static_cast<int>(i) * lh, core::FontSize::Small, lines[i],
+                       rgb565(245, 245, 245));
+    }
+}
+
+void FrontScreen::drawPage(std::vector<uint16_t>& fb, const std::string& title, const std::vector<std::string>& lines) {
+    const int w = info_.width, h = info_.height;
+    darken(fb, w, 0, 0, w, h);
+    const int lhL = core::lineHeight(core::FontSize::Large);
+    const int lhS = core::lineHeight(core::FontSize::Small);
+    std::vector<std::string> wrapped;
+    int y = static_cast<int>(h * 0.18f);
+    for (const auto& l : lines) {
+        const int yy = y + lhL + lhS * static_cast<int>(wrapped.size());
+        for (auto& part : core::wrapText(core::FontSize::Small, l, std::max(40, rowWidth(info_, yy) - 36)))
+            wrapped.push_back(part);
+    }
+    const int maxLines = std::max(1, (h - y - lhL - static_cast<int>(h * 0.12f)) / lhS);
+    if (static_cast<int>(wrapped.size()) > maxLines) wrapped.resize(static_cast<size_t>(maxLines));
+    if (!title.empty()) {
+        const int tw = core::textWidth(core::FontSize::Large, title);
+        core::drawText(fb, w, h, (w - tw) / 2, y, core::FontSize::Large, title, rgb565(255, 214, 64));
+    }
+    y += lhL + 4;
+    for (const auto& l : wrapped) {
+        const int tw = core::textWidth(core::FontSize::Small, l);
+        core::drawText(fb, w, h, (w - tw) / 2, y, core::FontSize::Small, l, rgb565(235, 235, 235));
+        y += lhS;
+    }
+}
+
+void FrontScreen::drawMicDot(std::vector<uint16_t>& fb) {
+    const int w = info_.width, h = info_.height;
+    const float cx = w / 2.0f, cy = h * 0.06f + 8, r = std::max(4.0f, w * 0.018f);
+    for (int y = static_cast<int>(cy - r - 1); y <= static_cast<int>(cy + r + 1); ++y)
+        for (int x = static_cast<int>(cx - r - 1); x <= static_cast<int>(cx + r + 1); ++x) {
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            const float d = std::hypot(x + 0.5f - cx, y + 0.5f - cy);
+            if (d <= r) fb[static_cast<size_t>(y) * w + x] = rgb565(235, 40, 40);
+        }
+}
+
+}  // namespace toy::front

@@ -87,6 +87,19 @@ if(EMSCRIPTEN)
   return()
 endif()
 
+# --- Front end: the device side of front link v1 (ADR 0005) ----------------
+# Portable logic of the ESP32 front-end firmware (backends/esp32), tested here
+# on the laptop. Depends on the core's renderers and the brain's JSON reader.
+add_library(toy_front STATIC
+  front/src/playout.cpp
+  front/src/improv.cpp
+  front/src/gestures.cpp
+  front/src/front_session.cpp
+  front/src/front_screen.cpp)
+target_include_directories(toy_front PUBLIC front/include)
+target_link_libraries(toy_front PUBLIC toy_core toy_brain)
+target_compile_options(toy_front PRIVATE ${TOY_WARNINGS})
+
 # --- Simulator backend -------------------------------------------------------
 if(TOY_BUILD_SIM)
   add_library(toy_sim_backend STATIC
@@ -178,6 +191,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME llm COMMAND toy_llm_tests)
+
+  add_executable(toy_front_tests tests/front_tests.cpp)
+  target_link_libraries(toy_front_tests PRIVATE toy_front)
+  target_compile_options(toy_front_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME front COMMAND toy_front_tests)
 
   add_executable(toy_voice_tests tests/voice_tests.cpp)
   target_link_libraries(toy_voice_tests PRIVATE toy_sim_backend)
