@@ -67,17 +67,28 @@ const std::vector<Joke>& jokes(Lang lang);
 //   Transform: the toy gives a word, the child changes it (opposites, baby
 //              animals, «назови ласково», «один — много»).
 //   Colour:    the screen fills with a colour, the child names it.
+//   Story:     the toy tells a short story (or plays pretend) and asks a
+//              question at each step; every answer is welcome (phase 2).
+//   Open:      a question with no right answer ("что лучше…", "что было
+//              бы, если…"); the toy reacts and tells its own choice.
+//   Builder:   a story made together, one sentence each.
+// Story, Open and Builder use the model's reaction to the child's words when
+// there is one, and fixed lines offline.
 // Item ids are "<game id>.<lang>.<index>" ("eat.ru.3"), so a grown-up's mark
 // blocks one item; add new items at the end of a list.
-enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour };
+enum class WordEngine : uint8_t { YesNo, Gap, Transform, Colour, Story, Open, Builder };
 
 struct WordItem {
     const char* prompt;              // what the toy says
     const char* answer;              // YesNo: said after the answer ("Яблоко едят!"); else the word expected
-    std::vector<const char*> stems;  // accepted answers (Gap, Transform), matched as word prefixes
+    std::vector<const char*> stems = {};  // accepted answers (Gap, Transform), matched as word prefixes
     bool yes = false;                // YesNo: the right answer
     int minAge = 2;
     int maxAge = 99;
+    // Story: one line per step, each ending in a question (answer = the
+    // ending). Builder: the toy's own next sentences when offline (answer =
+    // the ending). Open: unused (answer = the toy's own choice).
+    std::vector<const char*> steps = {};
 };
 
 struct WordGame {
@@ -179,6 +190,10 @@ private:
     CompanionReply nextWordItem(Lang lang, const std::string& lead);
     std::optional<CompanionReply> playWord(const std::string& utterance, const Understanding* u, Lang lang,
                                            const std::string& well);
+    // Story, Open and Builder: every answer is welcome.
+    std::optional<CompanionReply> playTalk(const std::string& utterance, const Understanding* u, Lang lang,
+                                           const std::string& well);
+    bool talkGame() const;
     std::string wordQuestion(Lang lang) const;
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
@@ -204,6 +219,8 @@ private:
     const WordGame* word_ = nullptr;     // the word game running or last played
     const WordGame* lastWord_ = nullptr;
     int round_ = 0;                      // items played in this go of the word game
+    int step_ = 0;                       // Story and Builder: the step reached; Open: asked "why"
+    size_t ack_ = 0;                     // rotates the fixed "Интересно!" lines
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
 };
