@@ -572,13 +572,20 @@ void Window::pumpAudio(uint64_t now) {
             capturing_ = false;
         }
         micLevel_ = sim_.mic.started() ? 0.3f : 0.0f;
-        if (app_.deviceSpeaker()) {
-            if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
-            lastStopCount_ = sim_.speaker.stopCount();
-            lastDrainMs_ = now;
-            return;
+        if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
+        lastStopCount_ = sim_.speaker.stopCount();
+        lastDrainMs_ = now;
+        if (play_ && app_.device->laptopSpeaker()) {
+            // The voice went to the device as usual; play each sample here when
+            // the device plays it, so the PC sounds with the device's latency.
+            int16_t buf[512];
+            size_t n;
+            while ((n = app_.device->takeLaptopAudio(buf, 512)) > 0) {
+                app_.speakerWav.write(buf, n);
+                SDL_QueueAudio(play_, buf, static_cast<Uint32>(n * 2));
+            }
         }
-        // --laptop-speaker: the device listens, this PC's output speaks (below).
+        return;
     } else if (cap_) {
         // Microphone: PC capture device, or the generated/WAV source.
         if (sim_.mic.started() && !capturing_) {
@@ -606,28 +613,35 @@ void Window::pumpAudio(uint64_t now) {
         micLevel_ = sim_.mic.started() ? 0.3f : 0.0f;
     }
 
-    // Speaker: keep ~80 ms queued on the PC device; a stop flushes it.
+    // --laptop-speaker through the simulated link: the voice comes out of the
+    // simulated device speaker (late, with its gaps), not straight from the core.
+    DevicePump* viaLink = app_.device && app_.device->simulatedLink() ? app_.device : nullptr;
+    auto take = [&](int16_t* out, size_t n) {
+        return viaLink ? viaLink->playLaptop(out, n) : sim_.speaker.drain(out, n);
+    };
+    // Speaker: keep ~80 ms queued on the PC device; a stop flushes it (through
+    // the link the stop arrives late, as it would on the device).
     if (sim_.speaker.stopCount() != lastStopCount_) {
         lastStopCount_ = sim_.speaker.stopCount();
-        if (play_) SDL_ClearQueuedAudio(play_);
+        if (play_ && !viaLink) SDL_ClearQueuedAudio(play_);
     }
     int16_t buf[512];
     if (play_) {
         const size_t target = opt_.sampleRate * 80 / 1000;
         size_t queued = SDL_GetQueuedAudioSize(play_) / 2;
         while (queued < target) {
-            const size_t n = sim_.speaker.drain(buf, std::min<size_t>(512, target - queued));
+            const size_t n = take(buf, std::min<size_t>(512, target - queued));
             if (n == 0) break;
             app_.speakerWav.write(buf, n);
             SDL_QueueAudio(play_, buf, static_cast<Uint32>(n * 2));
             queued += n;
         }
-        sim_.speaker.setDevicePending(queued);
+        if (!viaLink) sim_.speaker.setDevicePending(queued);  // else the pump counts the link
     } else {
         // No sound card: consume in real time so playback still ends.
         size_t due = static_cast<size_t>((now - lastDrainMs_) * opt_.sampleRate / 1000);
         while (due > 0) {
-            const size_t n = sim_.speaker.drain(buf, std::min<size_t>(512, due));
+            const size_t n = take(buf, std::min<size_t>(512, due));
             if (n == 0) break;
             app_.speakerWav.write(buf, n);
             due -= n;

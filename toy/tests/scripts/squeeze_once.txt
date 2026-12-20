@@ -1,0 +1,2 @@
+# One squeeze turn (for device-mode tests without a device).
+200   squeeze 1100

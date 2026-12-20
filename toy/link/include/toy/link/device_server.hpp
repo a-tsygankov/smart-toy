@@ -25,7 +25,8 @@ struct DeviceServerConfig {
     std::string name;                      // shown by devices; default: host name
     std::string token;                     // if set, hello must carry it
     uint32_t pingIntervalMs = 2000;
-    uint32_t silenceTimeoutMs = 6000;      // drop a device not heard from for this long (no pong)
+    uint32_t silenceTimeoutMs = 10000;     // drop a device not heard from for this long (no pong);
+                                           // 10 s rides out a few lost pongs on weak Wi-Fi
 };
 
 struct DeviceEvent {

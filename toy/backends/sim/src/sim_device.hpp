@@ -14,11 +14,13 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
 
 #include "sim_board.hpp"
+#include "sim_link_sim.hpp"
 #include "toy/core/toy_core.hpp"
 #include "toy/link/device_server.hpp"
 
@@ -29,7 +31,14 @@ struct DevicePumpConfig {
     std::string style = "eye";  // eye style asked of the device
     bool followDisplay = true;     // resize the simulated panel to the device's
     uint32_t leadMs = 300;         // speaker audio sent ahead of real time
-    bool laptopSpeaker = false;    // the voice stays on the PC; the device only listens and shows
+    // The voice plays on the PC too, for a device without a speaker of its own.
+    // While a device is linked the voice still streams to it, and the PC plays
+    // each sample when the device's playout clock says it played it (the real
+    // latency). While none is linked, the voice crosses a model of the Wi-Fi
+    // link and the device's speaker buffer instead (sim_link_sim.hpp).
+    bool laptopSpeaker = false;
+    bool simulateLink = true;      // the model when no device is linked (--no-link-sim: off)
+    LinkSimConfig link;
     std::vector<std::string> sysinfo;  // lines shown on the device when it connects
 };
 
@@ -47,6 +56,17 @@ public:
     bool active() const { return server_.connected(); }
     // True when the PC plays the toy's voice even while a device is attached.
     bool laptopSpeaker() const { return cfg_.laptopSpeaker; }
+    // --laptop-speaker: the samples the device has played by now and the PC
+    // has not yet taken (the device's playout clock, from its speaker_status).
+    size_t takeLaptopAudio(int16_t* out, size_t max);
+    uint64_t laptopSamples() const { return laptopTaken_; }
+    // True when the PC plays the voice through the link model: --laptop-speaker,
+    // the model on, and no device linked. The front end then takes its
+    // samples from playLaptop(), not from the SimSpeaker.
+    bool simulatedLink() const { return cfg_.laptopSpeaker && cfg_.simulateLink && !server_.connected(); }
+    // Up to n samples the modelled device speaker plays now (simulatedLink()).
+    size_t playLaptop(int16_t* out, size_t n);
+    const LinkSimStats& linkStats() const { return linkSim_.stats(); }
     link::LinkStats stats() const { return server_.stats(); }
     std::string url() const { return server_.url(); }
     uint16_t port() const { return server_.port(); }
@@ -68,7 +88,12 @@ private:
     void pumpSpeaker(uint64_t now);
     void pumpFace(uint64_t now);
     void endStream(bool flush);
-    size_t devicePending(uint64_t now) const;
+    size_t devicePending(uint64_t now);
+    // The speaker stream goes to the device, or into the simulated link.
+    void sinkStart(uint64_t now);
+    void sinkFrame(uint64_t now, link::AudioFrame& f);
+    void sinkLast(uint64_t now);
+    void sinkStop(uint64_t now);
 
     SimBoard& sim_;
     core::ToyCore& core_;
@@ -92,13 +117,19 @@ private:
     uint64_t streamSent_ = 0;      // samples sent in this stream
     uint64_t speakerSent_ = 0;     // all samples sent
     uint64_t emptySinceMs_ = 0;
+    uint64_t partialSinceMs_ = 0;  // a part frame has waited since
     uint16_t seqOut_ = 0;
     bool reportValid_ = false;     // speaker_status seen in this stream
     uint64_t reportPlayed_ = 0;    // samples the device said it played
     uint64_t reportAtMs_ = 0;
     uint64_t reportQueued_ = 0;    // samples the device said it still holds
     uint64_t reportSentAt_ = 0;    // streamSent_ when the report arrived
+    // --laptop-speaker: a copy of what was sent, released as the device plays it.
+    std::deque<int16_t> echo_;
+    uint64_t echoGiven_ = 0;       // speakerSent_ index of echo_.front()
+    uint64_t laptopTaken_ = 0;
     uint8_t lastVolume_ = 255;
+    LinkSim linkSim_;
 
     // Face
     std::string lastEye_, lastScene_, lastCaption_;

@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -64,6 +65,7 @@ struct MicBlock {
 std::mutex g_settingsMu;
 Settings g_settings;
 std::atomic<bool> g_micWanted{false};
+std::atomic<uint32_t> g_sendFails{0};  // text sends that timed out (kept and retried)
 std::atomic<float> g_hearLevel{0.0f};  // mic loudness 0..1, for the eye while listening
 QueueHandle_t g_micQueue = nullptr;
 Playout* g_playout = nullptr;
@@ -109,11 +111,11 @@ void micTask(void*) {
 // ---------------------------------------------------------------- console
 std::string infoLine() {
     std::lock_guard<std::mutex> lock(g_settingsMu);
-    char b[200];
-    std::snprintf(b, sizeof b, "%s %s name=%s wifi=%s ip=%s rssi=%d host=%s:%u token=%s", kFirmware, kVersion,
+    char b[220];
+    std::snprintf(b, sizeof b, "%s %s name=%s wifi=%s ip=%s rssi=%d host=%s:%u token=%s send_retries=%u", kFirmware, kVersion,
                   g_settings.name.c_str(), wifi::ssid().c_str(), wifi::ip().c_str(), wifi::rssi(),
                   g_settings.host.empty() ? "(discover)" : g_settings.host.c_str(), g_settings.port,
-                  g_settings.token.empty() ? "none" : "set");
+                  g_settings.token.empty() ? "none" : "set", static_cast<unsigned>(g_sendFails.load()));
     return b;
 }
 
@@ -295,6 +297,7 @@ extern "C" void app_main() {
     int lastBrightness = -1;
     Readings readings;
     std::string laptopLabel;
+    std::deque<std::string> outbox;  // texts waiting for the link (see the send loop)
 
     auto dropLink = [&](uint64_t now) {
         wslink::close();
@@ -364,6 +367,7 @@ extern "C" void app_main() {
         wslink::Event ev;
         while (wslink::nextEvent(ev, 5)) {
             if (ev.kind == wslink::EventKind::Connected) {
+                outbox.clear();
                 session.connected(now);
                 net = Net::Linked;
                 wifi::setLowLatency(true);
@@ -414,8 +418,21 @@ extern "C" void app_main() {
         }
         session.tick(now, readings);
         g_micWanted = session.micWanted();
+        // On weak Wi-Fi a send can time out while the socket is busy with the
+        // downlink; keep the message (a pong above all) and try again next
+        // turn of the loop instead of dropping it, so the laptop keeps hearing us.
         std::string text;
-        while (session.nextText(text)) wslink::sendText(text);
+        while (session.nextText(text)) {
+            if (outbox.size() >= 32) outbox.pop_front();
+            outbox.push_back(std::move(text));
+        }
+        while (!outbox.empty() && net == Net::Linked) {
+            if (!wslink::sendText(outbox.front())) {
+                ++g_sendFails;
+                break;
+            }
+            outbox.pop_front();
+        }
         MicBlock block;
         while (xQueueReceive(g_micQueue, &block, 0) == pdTRUE) {
             const auto frame = session.micFrame(block.pcm, block.n);
