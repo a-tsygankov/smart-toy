@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -144,6 +145,7 @@ int runHeadless(App& app) {
 
     std::string last;
     std::vector<int16_t> out(app.opt.sampleRate * kStepMs / 1000 + 1);
+    uint64_t modelAtMs = 0;  // --laptop-speaker link model: played up to here
     int errors = 0;
     bool running = true;
     while (running && app.sim.clock.nowMs() <= end) {
@@ -189,9 +191,28 @@ int runHeadless(App& app) {
         app.core.tick();
         if (app.device) app.device->tick();
         // The amplifier consumes samples in real time (the device's does, when one is attached).
-        if (!app.deviceSpeaker()) {
-            const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
-            app.speakerWav.write(out.data(), n);
+        if (app.deviceActive() && app.device->laptopSpeaker()) {
+            // --laptop-speaker: what the device has played by now, as the PC would play it.
+            // Take all that is due: a slow loop turn must not fall behind the device.
+            size_t n;
+            while ((n = app.device->takeLaptopAudio(out.data(), out.size())) > 0) app.speakerWav.write(out.data(), n);
+        } else if (!app.deviceActive()) {
+            if (app.device && app.device->simulatedLink()) {
+                // --laptop-speaker with no device linked: the link model's speaker
+                // plays in real time, however long this loop turn took.
+                if (!modelAtMs) modelAtMs = now;
+                size_t due = static_cast<size_t>((now - modelAtMs) * app.opt.sampleRate / 1000);
+                modelAtMs = now;
+                while (due > 0) {
+                    const size_t n = app.device->playLaptop(out.data(), std::min(due, out.size()));
+                    app.speakerWav.write(out.data(), n);
+                    if (n == 0) break;
+                    due -= n;
+                }
+            } else {
+                const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
+                app.speakerWav.write(out.data(), n);
+            }
         }
 
         if (o.printStatus) {
@@ -219,9 +240,10 @@ int runHeadless(App& app) {
                 app.sim.eyes.frameHeight(), profileLine(app).c_str());
     (void)s;
     if (app.device)
-        std::printf("device_summary %s mic_samples=%llu speaker_samples_sent=%llu connections=%u\n",
+        std::printf("device_summary %s mic_samples=%llu speaker_samples_sent=%llu connections=%u laptop_samples=%llu\n",
                     app.device->summary().c_str(), static_cast<unsigned long long>(app.device->micSamples()),
-                    static_cast<unsigned long long>(app.device->speakerSamples()), app.device->stats().connections);
+                    static_cast<unsigned long long>(app.device->speakerSamples()), app.device->stats().connections,
+                    static_cast<unsigned long long>(app.device->laptopSamples()));
     return errors == 0 ? 0 : 1;
 }
 
