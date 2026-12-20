@@ -31,6 +31,7 @@ target_include_directories(toy_hal INTERFACE hal/include)
 # --- Core: portable C++17, depends on the HAL and nothing else -------------
 add_library(toy_core STATIC
   core/src/toy_core.cpp
+  core/src/character.cpp
   core/src/eyes_renderer.cpp
   core/src/plush_face.cpp
   core/src/goggle_eye.cpp

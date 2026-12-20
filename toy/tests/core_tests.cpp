@@ -1,4 +1,5 @@
 // Tests of the toy core against the simulator backend, with a virtual clock.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -333,6 +334,223 @@ void testScriptParsing() {
     std::remove(path.c_str());
 }
 
+
+// ------------------------------------------------------------- character
+// The character (character.hpp): taps, long presses, shakes, idle bits, drives.
+
+void testTapGiggles() {
+    Rig r;
+    r.run(100);
+    r.press(hal::InputKind::SqueezeDown);  // the round screen sends the touch first
+    r.run(100);
+    r.press(hal::InputKind::SqueezeUp);
+    r.press(hal::InputKind::Tap);
+    r.run(60);
+    CHECK(r.core.status().turns == 0);  // the short squeeze was no turn
+    CHECK(r.core.status().mode == core::Mode::Speaking);
+    CHECK(r.core.status().giggling);
+    CHECK(r.core.status().bit == core::Bit::Giggle);
+    CHECK(r.core.status().faceMood == core::Mood::Happy);
+    CHECK(r.core.status().faceMoodLevel == 1.0f);
+    const uint64_t before = r.played;
+    r.run(1500);
+    CHECK(r.played > before + 3000);  // the giggle was heard
+    CHECK(r.core.status().mode == core::Mode::Idle);
+    CHECK(!r.core.status().giggling);
+    CHECK(r.core.status().taps == 1);
+    CHECK(r.core.status().drives.joy > 0.05f);
+}
+
+void testManyTapsMakeItDizzy() {
+    Rig r;
+    r.run(100);
+    for (int i = 0; i < 4; ++i) {
+        r.press(hal::InputKind::Tap);
+        r.run(300);
+    }
+    CHECK(r.core.status().bit == core::Bit::Giggle);
+    r.press(hal::InputKind::Tap);  // the fifth in a row
+    r.run(400);
+    CHECK(r.core.status().bit == core::Bit::Dizzy);
+    CHECK(r.core.status().hasLook);
+    CHECK(r.core.status().faceMood == core::Mood::Surprised);
+    r.run(2500);
+    CHECK(r.core.status().bit == core::Bit::None);
+    // A shake makes it dizzy too, a pick-up startles it.
+    r.press(hal::InputKind::Shake);
+    r.run(50);
+    CHECK(r.core.status().bit == core::Bit::Dizzy);
+    r.run(2500);
+    r.press(hal::InputKind::PickedUp);
+    r.run(50);
+    CHECK(r.core.status().bit == core::Bit::Startle);
+}
+
+void testLongPressShowsStatus() {
+    core::CoreConfig cfg;
+    cfg.face = core::FaceStyle::Eye;
+    {
+        // Held without a word: the status page, not a turn.
+        Rig r({240, 240, hal::DisplayShape::Round}, cfg);
+        r.mic = sim::MicSource(sim::MicMode::Silence, 16000, 0.0f);
+        r.run(100);
+        r.press(hal::InputKind::SqueezeDown);
+        r.run(950);
+        r.press(hal::InputKind::LongPress);
+        r.run(300);
+        CHECK(r.core.status().mode == core::Mode::Listening);
+        r.press(hal::InputKind::SqueezeUp);
+        r.run(100);
+        CHECK(r.core.status().turns == 0);
+        CHECK(r.core.status().panel == core::FacePanel::Info);
+        CHECK(r.core.status().mode == core::Mode::Idle);
+        r.run(cfg.statusPageMs + 500);
+        CHECK(r.core.status().panel == core::FacePanel::Face);  // times out
+    }
+    {
+        // Held while talking: a normal turn (the tone is loud).
+        Rig r({240, 240, hal::DisplayShape::Round}, cfg);
+        r.run(100);
+        r.press(hal::InputKind::SqueezeDown);
+        r.run(950);
+        r.press(hal::InputKind::LongPress);
+        r.run(300);
+        r.press(hal::InputKind::SqueezeUp);
+        r.run(100);
+        CHECK(r.core.status().turns == 1);
+        CHECK(r.core.status().panel == core::FacePanel::Face);
+    }
+    {
+        // Muted, the squeeze does not listen: the long press shows the page at once.
+        Rig r({240, 240, hal::DisplayShape::Round}, cfg);
+        r.press(hal::InputKind::MuteOn);
+        r.run(100);
+        r.press(hal::InputKind::LongPress);
+        r.run(50);
+        CHECK(r.core.status().panel == core::FacePanel::Info);
+    }
+}
+
+void testIdleLife() {
+    core::CoreConfig cfg;
+    cfg.dimAfterMs = 600000;  // stay awake for this test
+    Rig r({240, 240, hal::DisplayShape::Round}, cfg);
+    int seen[core::kBitCount] = {};
+    core::Bit last = core::Bit::None;
+    for (int i = 0; i < 1200; ++i) {  // two minutes alone
+        r.run(100);
+        const core::Bit b = r.core.status().bit;
+        if (b != last && b != core::Bit::None) ++seen[static_cast<int>(b)];
+        last = b;
+    }
+    int bits = 0, kinds = 0;
+    for (int n : seen) {
+        bits += n;
+        kinds += n > 0;
+    }
+    CHECK(bits >= 7);   // one every 7 to 16 s
+    CHECK(kinds >= 2);  // not the same thing every time
+    CHECK(r.core.status().drives.boredom == 1.0f);
+    CHECK(r.core.status().drives.energy < 1.0f);
+    CHECK(r.core.status().turns == 0);  // bits never start a turn
+    // Calm: no bits at all.
+    Rig calm({240, 240, hal::DisplayShape::Round}, cfg);
+    calm.core.setLively(false);
+    bool any = false;
+    for (int i = 0; i < 300; ++i) {
+        calm.run(100);
+        any = any || calm.core.status().bit != core::Bit::None;
+    }
+    CHECK(!any);
+    CHECK(calm.core.status().faceMoodLevel == 0.0f);
+}
+
+void testCharacterDrives() {
+    core::CharacterConfig cfg;
+    cfg.awakeMinutes = 1.0f;  // tire quickly
+    cfg.restMinutes = 0.5f;
+    core::Character c(cfg);
+    core::Situation idle;
+    idle.idle = true;
+    uint64_t t = 0;
+    for (; t < 50000; t += 100) c.update(t, idle);
+    CHECK(c.drives().energy < 0.2f);
+    CHECK(c.sleepy());
+    CHECK(c.blinkMs() > 250);  // slow, heavy blinks
+    c.play(core::Bit::None, t);
+    core::CharacterLook l = c.look(t);
+    CHECK(l.mood == core::Mood::Sleepy && l.moodLevel > 0.5f);
+    // A tired toy yawns.
+    int yawns = 0;
+    for (int i = 0; i < 200; ++i) {
+        t += 100;
+        c.update(t, idle);
+        if (c.bit() == core::Bit::Yawn) ++yawns;
+    }
+    CHECK(yawns > 0);
+    // Dozing rests it.
+    core::Situation dozing = idle;
+    dozing.dimmed = true;
+    for (uint64_t end = t + 40000; t < end; t += 100) c.update(t, dozing);
+    CHECK(c.drives().energy > 0.9f);
+    CHECK(!c.sleepy());
+
+    // Replies move joy; the idle face follows.
+    core::Character h;
+    h.update(0, idle);
+    h.replied(core::Mood::Happy, 0);
+    h.replied(core::Mood::Happy, 0);
+    h.update(100, idle);
+    l = h.look(100);
+    CHECK(l.mood == core::Mood::Happy && l.moodLevel > 0.15f);
+    h.replied(core::Mood::Sad, 100);
+    h.replied(core::Mood::Sad, 100);
+    h.replied(core::Mood::Sad, 100);
+    h.update(200, idle);
+    CHECK(h.look(200).mood == core::Mood::Sad);
+    CHECK(h.drives().joy < 0.0f);
+
+    // Waiting for an answer: an expectant look at the child.
+    core::Character w;
+    core::Situation waiting = idle;
+    waiting.awaitingAnswer = true;
+    w.update(0, waiting);
+    l = w.look(0);
+    CHECK(l.mood == core::Mood::Curious && l.hasLook && l.lookX == 0.0f);
+
+    // Held but silent: "go on?" after a moment; the child's voice resets it.
+    core::Character g;
+    core::Situation listening;
+    listening.listening = true;
+    g.update(0, listening);
+    g.update(1000, listening);
+    CHECK(g.look(1000).moodLevel == 0.0f);
+    g.update(2000, listening);
+    CHECK(g.look(2000).mood == core::Mood::Curious);
+    listening.hearLevel = 0.6f;
+    g.update(2100, listening);
+    CHECK(g.look(2100).moodLevel == 0.0f);
+
+    // Names round-trip.
+    for (int i = 0; i < core::kBitCount; ++i) {
+        core::Bit b;
+        CHECK(core::parseBit(core::toString(static_cast<core::Bit>(i)), b) && b == static_cast<core::Bit>(i));
+    }
+}
+
+void testGiggleSound() {
+    std::vector<int16_t> a, b, c;
+    core::synthGiggle(a, 16000, 7);
+    core::synthGiggle(b, 16000, 7);
+    core::synthGiggle(c, 16000, 8, 1.2f);
+    CHECK(a == b);  // deterministic
+    CHECK(a != c);
+    CHECK(a.size() > 16000 * 3 / 10 && a.size() < 16000);  // about half a second
+    int peak = 0;
+    for (int16_t s : a) peak = std::max(peak, std::abs(static_cast<int>(s)));
+    CHECK(peak > 3000 && peak < 32001);
+}
+
 }  // namespace
 
 // The goggle eye: draws on any panel, moods change it, blinks close it, and
@@ -439,6 +657,12 @@ int main() {
         {"reply mood shows on the face", testReplyMoodShowsOnTheFace},
         {"plush face moods differ", testPlushFaceMoodsDiffer},
         {"goggle eye", testGoggleEye},
+        {"a tap giggles", testTapGiggles},
+        {"many taps or a shake make it dizzy", testManyTapsMakeItDizzy},
+        {"a silent long press shows the status page", testLongPressShowsStatus},
+        {"idle life: bits, boredom, calm", testIdleLife},
+        {"character drives and looks", testCharacterDrives},
+        {"giggle sound", testGiggleSound},
     };
     for (const auto& t : tests) {
         const int before = failures;

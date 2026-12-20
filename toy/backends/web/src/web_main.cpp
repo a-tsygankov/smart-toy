@@ -419,7 +419,8 @@ EMSCRIPTEN_KEEPALIVE void toy_tick() {
 }
 
 // Input kinds as in hal.hpp: 0 squeeze down, 1 squeeze up, 2 stop, 3 mute on,
-// 4 mute off, 5 shutter closed, 6 shutter open.
+// 4 mute off, 5 shutter closed, 6 shutter open, 7 tap, 8 long press, 9 shake,
+// 10 picked up.
 EMSCRIPTEN_KEEPALIVE void toy_press(int kind) {
     if (gToy) gToy->sim.press(static_cast<hal::InputKind>(kind));
 }

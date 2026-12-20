@@ -66,6 +66,7 @@ struct Options {
     // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
+    bool calm = false;           // --calm: the character has no idle life (character.hpp)
     bool noDevice = false;       // --no-device: a window does not offer itself to devices
     uint16_t devicePort = 8765;
     std::string deviceToken;     // pairing token the device must send in hello
@@ -101,6 +102,7 @@ const std::vector<Preset>& presets();
 //   idle+800    800 ms after the toy is next idle (done speaking or thinking)
 // Scripts that use only absolute times may list lines in any order. Commands: squeeze_down, squeeze_up,
 // squeeze <hold_ms>, stop, mute_on, mute_off, shutter_close, shutter_open,
+// tap, long_press, shake, pickup (touch and motion gestures, character.hpp),
 // battery <pct>, temp <celsius>, charging <0|1>, shape <round|rect>,
 // resize <WxH>, screenshot <file.png>, quit, child <words…>: the child
 // squeezes, says the words (simulated recognition) and lets go; and, for the

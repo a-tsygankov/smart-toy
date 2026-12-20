@@ -10,4 +10,5 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0004](0004-hosted-simulator.md) | Running the simulator from Cloudflare for reviewers | Accepted |
 | [0005](0005-device-front-end.md) | The round-screen ESP32 as a front end for the simulator on the laptop | Proposed |
 | [0006](0006-introduction-understanding.md) | Making the introduction understand loose wording | Accepted |
+| [0007](0007-character-behaviour.md) | Giving the character a life of its own | Proposed (built with defaults) |
 | [0008](0008-parent-app.md) | Parent app, first version | Accepted |
