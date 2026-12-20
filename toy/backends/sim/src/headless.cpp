@@ -2,11 +2,15 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <ctime>
+#include <cstring>
 #include <sstream>
 
 #include "sim_app.hpp"
+#include "toy/brain/json.hpp"
+#include "toy/link/device_protocol.hpp"
 
 namespace toy::sim {
 
@@ -80,7 +84,52 @@ void saveFeedback(App& app) {
     if (app.feedback && app.feedbackStore) app.feedbackStore->save(app.feedback->serialize());
 }
 
-bool markLast(App& app, const std::string& spec, std::string& message) {
+namespace {
+// A new mark as a row of the D1 comments table, with the context the daily
+// analysis reads (the same fields a web reviewer's mark has, where the native
+// simulator knows them).
+CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidId) {
+    namespace json = brain::json;
+    CloudMark m;
+    m.category = brain::toString(note.reason);
+    m.text = note.note;
+    m.better = note.better;
+    m.line = note.line;
+    m.source = note.source;
+#ifdef TOY_SIM_GIT_SHA
+    m.build = TOY_SIM_GIT_SHA;
+#endif
+    const bool latest = app.link && app.link->lastSaidId() == saidId;
+    m.state = "{\"origin\":\"toy-sim (native)\",\"os\":" + json::quote(link::hostOs()) +
+              ",\"markedOn\":" + json::quote(note.day) + ",\"child\":" + json::quote(note.child) +
+              ",\"scope\":" + json::quote(note.child.empty() ? "family" : "child") +
+              ",\"lang\":" + json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band) +
+              ",\"hearing\":" + json::quote(app.hearing ? app.hearing : "") +
+              ",\"llm\":" + std::string(app.llm && app.llmOn ? "true" : "false") +
+              ",\"device\":" + std::string(app.deviceActive() ? "true" : "false") +
+              ",\"status\":" + json::quote(statusLine(app, false)) +
+              ",\"about\":{\"line\":" + std::to_string(saidId) + ",\"band\":" + json::quote(note.band) +
+              ",\"source\":" + json::quote(note.source) + ",\"latest\":" + (latest ? "true" : "false") + "}}";
+    // The conversation up to the marked line (the last 40 lines of it).
+    if (app.conversation) {
+        const auto& lines = app.conversation->lines();
+        int end = app.conversation->indexOf(saidId);
+        end = end < 0 ? static_cast<int>(lines.size()) : end + 1;
+        std::string log = "[";
+        for (int i = std::max(0, end - 40); i < end; ++i) {
+            const ConvLine& l = lines[static_cast<size_t>(i)];
+            if (log.size() > 1) log += ',';
+            log += "{\"who\":" + json::quote(l.toy ? "toy" : "child") + ",\"text\":" + json::quote(l.text);
+            if (l.toy) log += ",\"source\":" + json::quote(l.source) + ",\"id\":" + std::to_string(l.saidId);
+            log += "}";
+        }
+        m.log = log + "]";
+    }
+    return m;
+}
+}  // namespace
+
+bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message) {
     if (!app.feedback || !app.link || !app.scenario) {
         message = "no brain to mark";
         return false;
@@ -101,17 +150,28 @@ bool markLast(App& app, const std::string& spec, std::string& message) {
                   "\" (too_hard, too_easy, scary, rude, not_funny, wrong_for_age, wrong_fact, other)";
         return false;
     }
-    const auto note = app.feedback->mark(app.link->lastSaid(), reason, app.scenario->profile().childName, parts[1],
-                                         parts[2], brain::toString(app.scenario->band()), todayString());
+    // The line's own child and band, as when it was said (the web page does the same).
+    const bridge::SaidRecord* rec = id ? app.link->said(id) : nullptr;
+    if (!rec) {
+        message = id ? "that line is too old to mark" : "the toy has not said anything yet";
+        return false;
+    }
+    const auto note = app.feedback->mark(rec->said, reason, rec->child, parts[1], parts[2], rec->band, todayString());
     if (!note) {
         message = "the toy has not said anything yet";
         return false;
     }
     saveFeedback(app);
+    if (app.conversation) app.conversation->setMark(id, reason);
+    if (app.cloudMarks) app.cloudMarks->submit(cloudMarkFor(app, *note, id));
     message = std::string("marked ") + brain::describe(reason) +
               (note->child.empty() ? " for the family" : " for " + note->child) + ": \"" + note->line + "\" [" +
               note->source + "]";
     return true;
+}
+
+bool markLast(App& app, const std::string& spec, std::string& message) {
+    return markSaid(app, app.link ? app.link->lastSaidId() : 0, spec, message);
 }
 
 std::string todayString() {
@@ -128,6 +188,14 @@ std::string todayString() {
 }
 
 void logSpeech(App& app, const char* who, const std::string& text) {
+    if (app.conversation) {
+        const bool toy = std::strcmp(who, "toy") == 0;
+        const bridge::SaidRecord* rec = toy && app.link && !app.link->saidHistory().empty()
+                                            ? &app.link->saidHistory().back()
+                                            : nullptr;
+        app.conversation->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
+        if (rec) app.conversation->trim(app.link->saidHistory().front().id);
+    }
     std::printf("%6llu ms  %-5s %s\n", static_cast<unsigned long long>(app.sim.clock.nowMs()), who, text.c_str());
     std::fflush(stdout);
 }
@@ -135,6 +203,8 @@ void logSpeech(App& app, const char* who, const std::string& text) {
 int runHeadless(App& app) {
     constexpr uint64_t kStepMs = 5;
     const Options& o = app.opt;
+    // Headless takes the PC's copy at once (into the speaker WAV): a player that never lags.
+    if (app.device) app.device->setPcPlayer(true);
     // Without --duration: run to the script's end, let the toy finish talking,
     // then one more second (at most 10 virtual minutes).
     // Device mode runs until --duration (or forever): the device drives it.
@@ -164,6 +234,17 @@ int runHeadless(App& app) {
             if (ev.command == "mark") {
                 std::string msg;
                 if (markLast(app, ev.arg, msg))
+                    std::printf("%6llu ms  mark  %s\n", static_cast<unsigned long long>(now), msg.c_str());
+                else err = msg;
+            } else if (ev.command == "mark_line") {
+                // "<n> <reason>[|…]": the toy's line n before the last.
+                std::string msg;
+                const size_t sp = ev.arg.find(' ');
+                const uint32_t back = static_cast<uint32_t>(std::strtoul(ev.arg.c_str(), nullptr, 10));
+                const uint32_t last = app.link ? app.link->lastSaidId() : 0;
+                const uint32_t id = last > back ? last - back : 0;
+                if (!id && last) err = "that line is too old to mark";  // before the run's first line
+                else if (markSaid(app, id, sp == std::string::npos ? "" : ev.arg.substr(sp + 1), msg))
                     std::printf("%6llu ms  mark  %s\n", static_cast<unsigned long long>(now), msg.c_str());
                 else err = msg;
             } else if (ev.command == "band") {

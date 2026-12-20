@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
     } else if (opt.voice == "system") {
         for (brain::Lang l : {brain::Lang::Ru, brain::Lang::En}) {
             for (const brain::VoiceInfo* v : voices.voicesFor(l)) {
-                if (v->engine == "Windows" || v->engine == "espeak-ng") {
+                if (v->engine == "Windows" || v->engine == "macOS" || v->engine == "espeak-ng") {
                     voices.select(l, v->id, false);
                     break;
                 }
@@ -302,6 +302,8 @@ int main(int argc, char** argv) {
     toyCore.setInfoLines({std::string("brain ") + (withBrain ? "local (in the sim)" : "parrot"),
                           "link: sim, no Wi-Fi"});
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
+    sim::Conversation conversation;
+    app.conversation = &conversation;
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
@@ -311,6 +313,8 @@ int main(int argc, char** argv) {
         app.hearing = recognizer.name();
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;
+        app.llm = llm.get();
+        app.llmOn = app.llm != nullptr;  // the link was given the chain above
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
                     opt.voice == "none" ? "none" : cur ? cur->label().c_str() : "babble", voices.pitch(),
@@ -366,6 +370,19 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         app.device = device.get();
     }
+    // New marks go to the hosted simulator's D1 database too (sim_cloud_marks.hpp).
+    std::unique_ptr<sim::CloudMarks> cloudMarks;
+    if (withBrain && (opt.cloudMarks == "on" || (opt.cloudMarks == "auto" && !opt.headless))) {
+        sim::CloudMarks::Config cc;
+        cc.secretsPath = opt.cloudSecrets;
+        if (!opt.cloudDb.empty()) cc.databaseId = opt.cloudDb;
+        if (!opt.storageDir.empty()) cc.outboxPath = opt.storageDir + "/cloud-marks-outbox.jsonl";
+        cloudMarks = std::make_unique<sim::CloudMarks>(cc, sim::makeHttpClient(), [](const std::string& line) {
+            std::fprintf(stderr, "toy-sim: %s\n", line.c_str());
+        });
+        cloudMarks->start();
+        app.cloudMarks = cloudMarks.get();
+    }
     toyCore.begin();
     if (withBrain && !opt.band.empty()) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
@@ -376,6 +393,7 @@ int main(int argc, char** argv) {
 #if TOY_SIM_HAS_SDL
     else rc = sim::runWindow(app);
 #endif
+    if (cloudMarks) cloudMarks->flush(10000);  // a mark made just before quitting
     if (warmUp.joinable()) warmUp.join();
     if (llmWarmUp.joinable()) llmWarmUp.join();
     return rc;

@@ -114,7 +114,14 @@ void printUsage(const char* prog) {
         "  --llm-order LIST         providers to try, in order (default\n"
         "                           groq,cloudflare,openrouter,gemini)\n"
         "  --secrets FILE           API keys file (default: setup-secrets.local.ps1 in the\n"
-        "                           working folder or above; environment variables win)\n\n"
+        "                           working folder or above; environment variables win)\n"
+        "  --cloud-marks on|off|auto  send new marks to the hosted simulator's D1 database\n"
+        "                           (default auto: on in the window, off headless); marks\n"
+        "                           that cannot be sent wait in <storage>/cloud-marks-outbox.jsonl\n"
+        "  --cloud-secrets FILE     Cloudflare credentials (default cloud-secrets.local.env\n"
+        "                           in the working folder: CLOUDFLARE_ACCOUNT_ID,\n"
+        "                           CLOUDFLARE_API_TOKEN with D1 Edit, optional D1_DATABASE_ID)\n"
+        "  --cloud-db ID            D1 database id (default: smart-toy-sim)\n\n"
         "Presets:\n",
         prog);
     for (const auto& p : presets())
@@ -279,6 +286,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.llmOrder = v;
         } else if (a == "--secrets") {
             o.secrets = v;
+        } else if (a == "--cloud-marks") {
+            if (v != "on" && v != "off" && v != "auto") return fail("--cloud-marks must be on, off or auto");
+            o.cloudMarks = v;
+        } else if (a == "--cloud-secrets") {
+            o.cloudSecrets = v;
+        } else if (a == "--cloud-db") {
+            o.cloudDb = v;
         } else if (a == "--voice") {
             o.voice = v;  // ids are checked once the voices are known
         } else if (a == "--tts-dir") {
@@ -345,8 +359,9 @@ bool Script::load(const std::string& path, std::string& error) {
             error = path + ":" + std::to_string(lineNo) + ": missing command";
             return false;
         }
-        if (ev.command == "mark") {
+        if (ev.command == "mark" || ev.command == "mark_line") {
             // mark <reason>[|note[|better line]]: a grown-up marks the toy's last line.
+            // mark_line <n> <reason>[|…]: the line n before the last (1 = the one before).
             std::getline(in >> std::ws, ev.arg);
             while (!ev.arg.empty() && (ev.arg.back() == ' ' || ev.arg.back() == '\t' || ev.arg.back() == '\r'))
                 ev.arg.pop_back();
@@ -521,15 +536,28 @@ bool readWav(const std::string& path, uint32_t wantRate, std::vector<int16_t>& o
         }
         pos += 8 + len + (len & 1);
     }
-    if (fmt != 1 || bits != 16 || channels == 0 || !pcm) {
-        error = path + ": only 16-bit PCM WAV is supported";
+    // 16-bit PCM, or 32-bit float (what Python's soundfile writes).
+    const bool isFloat = fmt == 3 && bits == 32;
+    if (!((fmt == 1 && bits == 16) || isFloat) || channels == 0 || !pcm) {
+        error = path + ": only 16-bit PCM or 32-bit float WAV is supported";
         return false;
     }
-    const size_t frames = pcmLen / (2u * channels);
+    const size_t bytes = isFloat ? 4u : 2u;
+    const size_t frames = pcmLen / (bytes * channels);
     std::vector<int16_t> mono(frames);
     for (size_t i = 0; i < frames; ++i) {
         int32_t sum = 0;
-        for (uint16_t c = 0; c < channels; ++c) sum += static_cast<int16_t>(le16(pcm + 2 * (i * channels + c)));
+        for (uint16_t c = 0; c < channels; ++c) {
+            const uint8_t* at = pcm + bytes * (i * channels + c);
+            if (isFloat) {
+                const uint32_t bitsLe = le32(at);
+                float f;
+                std::memcpy(&f, &bitsLe, sizeof f);
+                sum += static_cast<int32_t>(std::lround(std::clamp(f, -1.0f, 1.0f) * 32767.0f));
+            } else {
+                sum += static_cast<int16_t>(le16(at));
+            }
+        }
         mono[i] = static_cast<int16_t>(sum / channels);
     }
     if (rate == wantRate || rate == 0) {

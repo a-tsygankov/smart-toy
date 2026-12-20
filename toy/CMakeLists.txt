@@ -8,6 +8,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(TOY_BUILD_SIM "Build the desktop simulator (ADR 0002)" ON)
 option(TOY_SIM_WINDOW "Build the simulator window (needs SDL2); OFF = headless only" ON)
 option(TOY_FETCH_SDL2 "Download and build SDL2 if it is not installed" ON)
+# tiny-voca, the AMOLED ESP32 front device's English voice (bench/voice-eval):
+# its portable reference kernels use POSIX calls, so it is off on Windows.
+if(WIN32)
+  set(TOY_TINYVOCA_DEFAULT OFF)
+else()
+  set(TOY_TINYVOCA_DEFAULT ON)
+endif()
+option(TOY_SIM_TINYVOCA "Download and build tiny-voca, the AMOLED ESP32 device's voice" ${TOY_TINYVOCA_DEFAULT})
 option(TOY_BUILD_TESTS "Build tests" ON)
 
 if(MSVC)
@@ -140,7 +148,10 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_stt.cpp
     backends/sim/src/sim_llm.cpp
     backends/sim/src/sim_device.cpp
-    backends/sim/src/sim_link_sim.cpp)
+    backends/sim/src/sim_link_sim.cpp
+    backends/sim/src/sim_actions.cpp
+    backends/sim/src/sim_conversation.cpp
+    backends/sim/src/sim_cloud_marks.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
   # (optional: without it the toy uses the offline script).
@@ -156,10 +167,49 @@ if(TOY_BUILD_SIM)
     endif()
   endif()
   target_include_directories(toy_sim_backend PUBLIC backends/sim/src)
+  # The commit marks sent to D1 say they came from (read when CMake configures).
+  find_package(Git QUIET)
+  if(GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                    OUTPUT_VARIABLE TOY_SIM_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
+  if(TOY_SIM_GIT_SHA)
+    set_source_files_properties(backends/sim/src/headless.cpp PROPERTIES
+                                COMPILE_DEFINITIONS "TOY_SIM_GIT_SHA=\"${TOY_SIM_GIT_SHA}\"")
+  endif()
   # sherpa-onnx is loaded at run time; only its C header is needed here.
   target_include_directories(toy_sim_backend PRIVATE backends/sim/third_party)
   target_link_libraries(toy_sim_backend PUBLIC toy_core toy_bridge toy_link Threads::Threads ${CMAKE_DL_LIBS})
   target_compile_options(toy_sim_backend PRIVATE ${TOY_WARNINGS})
+
+  # The same engine, phonemizer and sentence splitter as the AMOLED board, at
+  # the commit bench/voice-eval/fetch_deps.sh pins (Apache-2.0). The model files
+  # are downloaded by toy/tools/get-tts.
+  if(TOY_SIM_TINYVOCA)
+    enable_language(C)
+    include(FetchContent)
+    FetchContent_Declare(tinyvoca
+      URL https://github.com/ngxson/tiny-voca-esp32s3/archive/272c24d6842925e659009912ba405b3bc7fb0fa2.tar.gz
+      URL_HASH SHA256=ecaca77ceb99881fd26ff45181a0b89f65c67488c8057184b9f1ffbb93bd6cde
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(tinyvoca)
+    set(TV_SRC ${tinyvoca_SOURCE_DIR})
+    file(GLOB TV_DIZIONE ${TV_SRC}/third_party/dizione/*.cpp)
+    add_library(toy_tinyvoca STATIC
+      ${TV_SRC}/engine/tv.c ${TV_SRC}/engine/tv_dsp.c ${TV_SRC}/engine/tv_kernels_ref.c
+      ${TV_SRC}/firmware/main/sentences.c ${TV_DIZIONE})
+    target_include_directories(toy_tinyvoca SYSTEM PUBLIC
+      ${TV_SRC}/engine ${TV_SRC}/third_party/dizione ${TV_SRC}/firmware/main)
+    set_target_properties(toy_tinyvoca PROPERTIES C_STANDARD 11 CXX_STANDARD 17)
+    # Third-party code: no warnings, and optimised even in Debug (the
+    # reference kernels are scalar loops).
+    target_compile_options(toy_tinyvoca PRIVATE -w -O2)
+    target_link_libraries(toy_tinyvoca PUBLIC m)
+    target_sources(toy_sim_backend PRIVATE backends/sim/src/sim_tinyvoca.cpp)
+    target_link_libraries(toy_sim_backend PUBLIC toy_tinyvoca)
+    target_compile_definitions(toy_sim_backend PRIVATE TOY_SIM_HAS_TINYVOCA=1)
+  endif()
 
   set(TOY_SDL_TARGET "")
   if(TOY_SIM_WINDOW)
@@ -245,6 +295,15 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_device_link_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME device_link COMMAND toy_device_link_tests)
 
+  add_executable(toy_sim_ui_tests tests/sim_ui_tests.cpp)
+  target_link_libraries(toy_sim_ui_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_sim_ui_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME sim_ui COMMAND toy_sim_ui_tests)
+  add_executable(toy_cloud_marks_tests tests/cloud_marks_tests.cpp)
+  target_link_libraries(toy_cloud_marks_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_cloud_marks_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME cloud_marks COMMAND toy_cloud_marks_tests)
+
   # toy-sim in device mode and the fake device as two processes, over loopback.
   add_test(NAME sim_device_fake
     COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DFAKE=$<TARGET_FILE:toy-fake-device>
@@ -320,6 +379,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_marks_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +У меня в голове число от одного до трёх.*mark +marked not funny for the family: [^\n]*\\[joke\\.ru\\.[0-9]+\\].*toy +У меня в голове число от одного до двадцати.*summary .*band=7-8 marks=1"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # A mark on an earlier line (the window's conversation log, L).
+  add_test(NAME sim_mark_earlier_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/mark_earlier_ru.txt)
+  set_tests_properties(sim_mark_earlier_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "that line is too old to mark.*mark +marked too hard for Маша: \"Тебя зовут Маша\\? Правильно\\?\" \\[script\\].*marks=1")
   add_test(NAME sim_intro_en
     COMMAND toy-sim --headless --storage "" --lang en --preset st7789 --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_en.txt
             --screenshot ${CMAKE_CURRENT_BINARY_DIR}/intro-en-end.png)

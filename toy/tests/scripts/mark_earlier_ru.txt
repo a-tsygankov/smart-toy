@@ -1,0 +1,7 @@
+# A grown-up marks an earlier line, not the last one (the window's log, L):
+# the mark names the toy's line before the last, and a line from before the
+# run is refused as too old.
+idle+600   child меня зовут Маша
+idle+500   child да
+idle+300   mark_line 1 too_hard|слишком длинно
+idle+300   mark_line 70 scary

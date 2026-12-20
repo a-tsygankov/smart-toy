@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "sim_actions.hpp"
 #include "sim_app.hpp"
 #include "../../shared/companion3d.hpp"
 #include "sim_speech.hpp"
@@ -37,6 +38,11 @@ constexpr Color kAccent{90, 200, 210};
 constexpr Color kRed{230, 70, 60};
 constexpr Color kGreen{80, 200, 110};
 constexpr Color kYellow{230, 190, 60};
+
+bool inside(const SDL_Rect& r, int x, int y) {
+    const SDL_Point p{x, y};
+    return SDL_PointInRect(&p, &r);
+}
 
 class Window {
 public:
@@ -75,6 +81,25 @@ private:
     void syncTextInput();
     // ? / F1: every key and what it does.
     void drawHelp();
+    // Every key's action, for keys and menu rows alike (sim_actions.hpp).
+    void runAction(ActionId id, int arg = 1);
+    ActionContext actionContext() const;
+    // The Menu button: every action as a row, grouped like the help.
+    void drawMenuButton(int panelX);
+    void drawMenu();
+    void menuClick(int x, int y);
+    void menuKey(const SDL_KeyboardEvent& k);
+    void menuWheel(int dy);
+    void runMenuRow(int i);
+    std::vector<int> menuItems() const;  // simActions() indices shown in the menu
+    std::string menuState(const ActionInfo& a) const;  // "[x]", "3-4"... or ""
+    // L: the conversation log; any toy line in it can be marked.
+    void openLog(bool open);
+    void drawLog(int x, int y);
+    bool logKey(const SDL_KeyboardEvent& k);  // false: not the log's key
+    bool logClick(int x, int y);
+    void logMove(int dir);
+    void markLogLine();
     void pitchChanged(int now, bool hear);
     void previewVoice();
     void fill(const SDL_Rect& r, Color c, Uint8 alpha = 255);
@@ -107,7 +132,13 @@ private:
     int texW_ = 0, texH_ = 0;
     hal::DisplayShape maskShape_ = hal::DisplayShape::Rectangle;
     int maskW_ = 0, maskH_ = 0;
-    int scale_ = 2;
+    int scale_ = 2;         // the zoom step the user picked (+/-, --scale)
+    // Window points per panel pixel. Starts as scale_; when the panel's
+    // resolution changes under the user (a device links with its own panel),
+    // it changes so the panel keeps its size on screen.
+    float zoom_ = 2.0f;
+    int laidW_ = 0, laidH_ = 0;  // the panel resolution layout() last used
+    std::string zoomLabel() const;
     SDL_Rect disp_{};
     SDL_AudioDeviceID play_ = 0, cap_ = 0;
     bool capturing_ = false;
@@ -166,6 +197,25 @@ private:
     std::vector<SDL_Rect> modelRows_, faveRows_;
 
     bool help_ = false;  // ? or F1
+    // Esc asks before quitting; closing the window (or Cmd+W / Cmd+Q) does not.
+    bool quitAsk_ = false;
+    void drawQuitAsk();
+
+    bool menu_ = false;  // the Menu button's list
+    int menuCursor_ = 0;  // index into menuItems()
+    int menuFirst_ = 0;
+    SDL_Rect menuButton_{}, menuBox_{};
+    std::vector<std::pair<SDL_Rect, int>> menuRows_;  // row rect, index into menuItems()
+    int presetIndex_ = -1;  // the display preset last chosen (1-5), -1: the start one
+    bool llmOn_ = false;    // the LLM toggle (starts on when the chain exists)
+
+    bool logView_ = false;  // L
+    uint32_t logSel_ = 0;   // the selected toy line, by said id (survives trimming); 0: none
+    int logScroll_ = 0;     // lines hidden at the bottom (0: newest in view)
+    bool logFollow_ = false;  // scroll so the selection shows (set when it moves, not on wheel)
+    std::vector<std::pair<SDL_Rect, uint32_t>> logRows_;  // drawn toy lines: rect, said id
+    uint32_t markId_ = 0;   // the line being marked: a said id, 0 = the last line (X)
+    bool markFromLog_ = false;  // the mark view returns to the log when done
 };
 
 bool Window::init() {
@@ -177,6 +227,7 @@ bool Window::init() {
     const bool audio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
     if (!audio) std::fprintf(stderr, "toy-sim: no audio (%s)\n", SDL_GetError());
     scale_ = opt_.scale;
+    zoom_ = static_cast<float>(scale_);
     win_ = SDL_CreateWindow("Smart Toy simulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600,
                             SDL_WINDOW_ALLOW_HIGHDPI);
     if (!win_) {
@@ -201,6 +252,7 @@ bool Window::init() {
         if (play_) SDL_PauseAudioDevice(play_, 0);
         else std::fprintf(stderr, "toy-sim: no speaker device (%s); audio is not played\n", SDL_GetError());
     }
+    if (app_.device) app_.device->setPcPlayer(play_ != 0);  // --laptop-speaker needs a player
     micLabel_ = opt_.mic == MicMode::Tone ? "tone" : opt_.mic == MicMode::Wav ? "wav file" : "silence";
     if (opt_.mic == MicMode::Device) {
         cap_ = audio ? SDL_OpenAudioDevice(nullptr, 1, &want, &have, 0) : 0;
@@ -213,6 +265,7 @@ bool Window::init() {
         }
     }
     SDL_StopTextInput();  // on only while the child's words are typed
+    llmOn_ = app_.llm != nullptr;  // main.cpp gives the link the chain whenever it exists
     if (FILE* f = std::fopen(".toy-sim-companion", "r")) {
         int c=0,m=0,q=0,a=0; float angle=.3f;
         if (std::fscanf(f,"%d %d %d %f %d",&c,&m,&q,&angle,&a)==5) {
@@ -237,9 +290,19 @@ void Window::shutdown() {
     SDL_Quit();
 }
 
+std::string Window::zoomLabel() const {
+    char buf[16];
+    if (zoom_ == std::round(zoom_)) std::snprintf(buf, sizeof buf, "x%d", static_cast<int>(zoom_));
+    else std::snprintf(buf, sizeof buf, "x%.2f", zoom_);
+    return buf;
+}
+
 void Window::layout() {
     const auto info = sim_.eyes.info();
-    disp_ = {kPad, kPad, info.width * scale_, info.height * scale_};
+    laidW_ = info.width;
+    laidH_ = info.height;
+    disp_ = {kPad, kPad, std::max(1, static_cast<int>(std::lround(info.width * zoom_))),
+             std::max(1, static_cast<int>(std::lround(info.height * zoom_)))};
     const int h = std::max(kMinH, disp_.h + 2 * kPad);
     disp_.y = (h - disp_.h) / 2;
     SDL_SetWindowSize(win_, disp_.w + 3 * kPad + kPanelW, h);
@@ -255,12 +318,25 @@ void Window::apply(const char* cmd, const std::string& arg) {
 }
 
 void Window::handle(const SDL_Event& e) {
-    auto& p = sim_.power.state();
     switch (e.type) {
         case SDL_QUIT: running_ = false; break;
         case SDL_MOUSEBUTTONDOWN:
+            if (quitAsk_) {
+                quitAsk_ = false;  // a click stays
+                break;
+            }
             if (help_) {
                 help_ = false;
+                break;
+            }
+            if (e.button.button == SDL_BUTTON_LEFT && !typing_ && inside(menuButton_, e.button.x, e.button.y)) {
+                menu_ = !menu_;
+                if (menu_) studio_ = voiceDrop_ = false;
+                break;
+            }
+            if (menu_) {
+                if (e.button.button == SDL_BUTTON_LEFT) menuClick(e.button.x, e.button.y);
+                else menu_ = false;
                 break;
             }
             if (studio_) {
@@ -271,6 +347,7 @@ void Window::handle(const SDL_Event& e) {
                 if (e.button.button == SDL_BUTTON_LEFT) voiceDropClick(e.button.x, e.button.y);
                 break;
             }
+            if (logView_ && !typing_ && e.button.button == SDL_BUTTON_LEFT && logClick(e.button.x, e.button.y)) break;
             if (e.button.button == SDL_BUTTON_LEFT) {
                 SDL_Point pt{e.button.x, e.button.y};
                 if (SDL_PointInRect(&pt, &disp_)) {
@@ -283,7 +360,9 @@ void Window::handle(const SDL_Event& e) {
             if (pitchDrag_) pitchFromMouse(e.motion.x, false);
             break;
         case SDL_MOUSEWHEEL:
-            if (studio_) studioWheel(e.wheel.y);
+            if (menu_) menuWheel(e.wheel.y);
+            else if (studio_) studioWheel(e.wheel.y);
+            else if (logView_) logScroll_ = std::max(0, logScroll_ + e.wheel.y);
             else if (voiceDrop_ && app_.voices) {
                 const int n = static_cast<int>(app_.voices->voicesFor(voiceLang()).size());
                 if (n) dropCursor_ = std::clamp(dropCursor_ - e.wheel.y, 0, n - 1);
@@ -338,9 +417,20 @@ void Window::handle(const SDL_Event& e) {
                 }
                 break;
             }
+            if (quitAsk_) {
+                // Enter or Y quits; Esc, N or any other key stays.
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_y) running_ = false;
+                quitAsk_ = false;
+                break;
+            }
             if (help_) {
                 const SDL_Keycode k = e.key.keysym.sym;
                 if (k == SDLK_ESCAPE || k == SDLK_F1 || k == SDLK_SLASH || k == SDLK_QUESTION) help_ = false;
+                break;
+            }
+            if (menu_) {
+                menuKey(e.key);
                 break;
             }
             if (studio_) {
@@ -363,9 +453,12 @@ void Window::handle(const SDL_Event& e) {
                 } else if (k == SDLK_ESCAPE || k == SDLK_x) {
                     markView_ = false;
                     markReason_ = -1;
+                    if (markFromLog_) logView_ = true;  // back to the conversation
+                    markFromLog_ = false;
                 }
                 break;
             }
+            if (logView_ && app_.conversation && logKey(e.key)) break;
             if (notesView_ && app_.feedback) {
                 const SDL_Keycode k = e.key.keysym.sym;
                 auto& notes = app_.feedback->notes();
@@ -409,159 +502,258 @@ void Window::handle(const SDL_Event& e) {
             if (e.key.repeat && e.key.keysym.sym != SDLK_UP && e.key.keysym.sym != SDLK_DOWN &&
                 e.key.keysym.sym != SDLK_LEFT && e.key.keysym.sym != SDLK_RIGHT)
                 break;
-            switch (e.key.keysym.sym) {
-                case SDLK_ESCAPE: running_ = false; break;
-                case SDLK_SPACE:
-                    spaceSqueeze_ = true;
-                    apply("squeeze_down");
-                    break;
-                case SDLK_s: apply("stop"); break;
-                case SDLK_m: apply(sim_.muteSwitch ? "mute_off" : "mute_on"); break;
-                case SDLK_c: apply(sim_.shutterSwitch ? "shutter_open" : "shutter_close"); break;
-                case SDLK_UP: p.temperatureC = std::min(90.0f, p.temperatureC + 1.0f); break;
-                case SDLK_DOWN: p.temperatureC = std::max(-10.0f, p.temperatureC - 1.0f); break;
-                case SDLK_RIGHT: p.batteryPercent = static_cast<uint8_t>(std::min(100, p.batteryPercent + 5)); break;
-                case SDLK_LEFT: p.batteryPercent = static_cast<uint8_t>(std::max(0, p.batteryPercent - 5)); break;
-                case SDLK_p: p.charging = !p.charging; break;
-                case SDLK_r:
-                    apply("shape", sim_.eyes.info().shape == hal::DisplayShape::Round ? "rect" : "round");
-                    break;
-                case SDLK_EQUALS:
-                case SDLK_PLUS:
-                case SDLK_KP_PLUS:
-                    scale_ = std::min(8, scale_ + 1);
-                    layout();
-                    break;
-                case SDLK_MINUS:
-                case SDLK_KP_MINUS:
-                    scale_ = std::max(1, scale_ - 1);
-                    layout();
-                    break;
-                case SDLK_F2: screenshot(); break;
-                case SDLK_x:
-                    if (app_.feedback && app_.link) {
-                        markView_ = true;
-                        markReason_ = -1;
-                        memoryView_ = voiceView_ = notesView_ = false;
-                    }
-                    break;
-                case SDLK_F6:
-                    if (app_.feedback) {
-                        notesView_ = !notesView_;
-                        notesCursor_ = 0;
-                        memoryView_ = voiceView_ = false;
-                    }
-                    break;
-                case SDLK_b: cycleBand(); break;
-                case SDLK_F3:
-                    memoryView_ = !memoryView_;
-                    voiceView_ = false;
-                    notesView_ = false;
-                    memoryScroll_ = 0;
-                    break;
-                case SDLK_F4:
-                    if (!app_.voices) break;
-                    voiceView_ = !voiceView_;
-                    memoryView_ = false;
-                    notesView_ = false;
-                    if (voiceView_) {
-                        const auto list = app_.voices->voicesFor(voiceLang());
-                        const auto it = std::find(list.begin(), list.end(), app_.voices->current(voiceLang()));
-                        voiceCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
-                    }
-                    break;
-                case SDLK_LEFTBRACKET:
-                case SDLK_RIGHTBRACKET:
-                    if (app_.voices)
-                        pitchChanged(app_.voices->setPitch(app_.voices->pitch() +
-                                                           (e.key.keysym.sym == SDLK_RIGHTBRACKET ? 1 : -1)),
-                                     true);
-                    break;
-                case SDLK_v:
-                    if (!app_.voices) break;
-                    if (e.key.keysym.mod & KMOD_CTRL) openStudio();
-                    else if (e.key.keysym.mod & KMOD_SHIFT) openVoiceDrop();
-                    else chooseVoice(app_.voices->cycle(voiceLang(), 1, false));
-                    break;
-                case SDLK_F1:
-                case SDLK_QUESTION:
-                    help_ = true;
-                    break;
-                case SDLK_SLASH:
-                    if (e.key.keysym.mod & KMOD_SHIFT) help_ = true;  // '?'
-                    break;
-                case SDLK_PAGEDOWN: memoryScroll_ += 5; break;
-                case SDLK_PAGEUP: memoryScroll_ = std::max(0, memoryScroll_ - 5); break;
-                case SDLK_RETURN:
-                case SDLK_KP_ENTER:
-                    if (app_.link) {
-                        typing_ = true;
-                        typed_.clear();
-                        SDL_StartTextInput();
-                    }
-                    break;
-                case SDLK_F8: companionId_=(companionId_+2)%4-1; break;
-                case SDLK_F9: materialId_=companion3d::nextMaterial(materialId_); break;
-                case SDLK_F10: qualityId_=1-qualityId_; break;
-                case SDLK_F11: autoRotate_=!autoRotate_; break;
-                case SDLK_F12: companionAction_=(companionAction_+1)%5; companionActionStart_=sim_.clock.nowMs(); break;
-                case SDLK_COMMA: companionAngle_=std::remainder(companionAngle_-.18f,6.2831853f); break;
-                case SDLK_PERIOD: companionAngle_=std::remainder(companionAngle_+.18f,6.2831853f); break;
-                case SDLK_g: {
-                    companionId_=-1;
-                    // plush -> classic -> eye -> plush
-                    const auto f = app_.core.status().face;
-                    app_.core.setFaceStyle(f == core::FaceStyle::Plush     ? core::FaceStyle::Classic
-                                           : f == core::FaceStyle::Classic ? core::FaceStyle::Eye
-                                                                           : core::FaceStyle::Plush);
-                    notice_ = std::string("face: ") + core::toString(app_.core.status().face);
-                    noticeUntil_ = sim_.clock.nowMs() + 2500;
-                    break;
-                }
-                case SDLK_i: {
-                    // The goggle eye's panels: eye -> info -> text (what the toy said last) -> eye.
-                    const auto p = app_.core.status().panel;
-                    const auto next = p == core::FacePanel::Face ? core::FacePanel::Info
-                                      : p == core::FacePanel::Info ? core::FacePanel::Text
-                                                                   : core::FacePanel::Face;
-                    if (next == core::FacePanel::Text) app_.core.showText("");
-                    else app_.core.showPanel(next);
-                    notice_ = std::string("panel: ") + core::toString(next) +
-                              (app_.core.status().face == core::FaceStyle::Eye ? "" : " (G to the eye face)");
-                    noticeUntil_ = sim_.clock.nowMs() + 2500;
-                    break;
-                }
-                case SDLK_F7: {
-                    // Preview the moods one by one (Shift: back).
-                    const int n = core::kMoodCount;
-                    moodPreview_ = (moodPreview_ + ((e.key.keysym.mod & KMOD_SHIFT) ? n - 1 : 1)) % n;
-                    const auto m = static_cast<core::Mood>(moodPreview_);
-                    app_.core.showMood(m, 4000);
-                    notice_ = std::string("mood: ") + core::toString(m);
-                    noticeUntil_ = sim_.clock.nowMs() + 2500;
-                    break;
-                }
-                case SDLK_F5:
-                    if (app_.scenario)
-                        sayAsChild(app_.scenario->lang() == brain::Lang::Ru ? "давай заново" : "start over");
-                    break;
-                default: {
-                    const SDL_Keycode k = e.key.keysym.sym;
-                    if (k >= SDLK_1 && k <= SDLK_9) {
-                        const size_t i = static_cast<size_t>(k - SDLK_1);
-                        if (i < presets().size()) {
-                            sim_.eyes.setInfo(presets()[i].display);
-                            notice_ = std::string("preset ") + presets()[i].name;
-                            noticeUntil_ = sim_.clock.nowMs() + 2500;
-                            layout();
-                        }
-                    }
+            {
+                using A = ActionId;
+                const SDL_Keycode k = e.key.keysym.sym;
+                const bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                switch (k) {
+                    case SDLK_ESCAPE: runAction(A::Quit); break;
+                    case SDLK_SPACE:
+                        spaceSqueeze_ = true;
+                        apply("squeeze_down");
+                        break;
+                    case SDLK_s: runAction(A::Stop); break;
+                    case SDLK_m: runAction(A::Mute); break;
+                    case SDLK_c: runAction(A::Shutter); break;
+                    case SDLK_UP: runAction(A::Temperature, 1); break;
+                    case SDLK_DOWN: runAction(A::Temperature, -1); break;
+                    case SDLK_RIGHT: runAction(A::Battery, 1); break;
+                    case SDLK_LEFT: runAction(A::Battery, -1); break;
+                    case SDLK_p: runAction(A::Charger); break;
+                    case SDLK_r: runAction(A::RoundScreen); break;
+                    case SDLK_EQUALS:
+                    case SDLK_PLUS:
+                    case SDLK_KP_PLUS: runAction(A::Zoom, 1); break;
+                    case SDLK_MINUS:
+                    case SDLK_KP_MINUS: runAction(A::Zoom, -1); break;
+                    case SDLK_F2: runAction(A::Screenshot); break;
+                    case SDLK_x: runAction(A::MarkLast); break;
+                    case SDLK_F6: runAction(A::Marks); break;
+                    case SDLK_l: runAction(A::Conversation); break;
+                    case SDLK_b: runAction(A::Band); break;
+                    case SDLK_F3: runAction(A::Memory); break;
+                    case SDLK_F4: runAction(A::VoicesPage); break;
+                    case SDLK_LEFTBRACKET: runAction(A::Pitch, -1); break;
+                    case SDLK_RIGHTBRACKET: runAction(A::Pitch, 1); break;
+                    case SDLK_v:
+                        if (e.key.keysym.mod & KMOD_CTRL) runAction(A::Studio);
+                        else if (shift) runAction(A::VoiceList);
+                        else runAction(A::NextVoice);
+                        break;
+                    case SDLK_F1:
+                    case SDLK_QUESTION: runAction(A::Help); break;
+                    case SDLK_SLASH:
+                        if (shift) runAction(A::Help);  // '?'
+                        break;
+                    case SDLK_PAGEDOWN: runAction(A::MemoryScroll, 1); break;
+                    case SDLK_PAGEUP: runAction(A::MemoryScroll, -1); break;
+                    case SDLK_RETURN:
+                    case SDLK_KP_ENTER: runAction(A::Type); break;
+                    case SDLK_F8: runAction(A::Character); break;
+                    case SDLK_F9: runAction(A::Material); break;
+                    case SDLK_F10: runAction(A::Quality); break;
+                    case SDLK_F11: runAction(A::AutoRotate); break;
+                    case SDLK_F12: runAction(A::Movement); break;
+                    case SDLK_COMMA: runAction(A::Turn, -1); break;
+                    case SDLK_PERIOD: runAction(A::Turn, 1); break;
+                    case SDLK_g: runAction(A::Face); break;
+                    case SDLK_i: runAction(A::EyePanel); break;
+                    case SDLK_F7: runAction(A::Mood, shift ? -1 : 1); break;
+                    case SDLK_F5: runAction(A::StartOver); break;
+                    default:
+                        if (k >= SDLK_1 && k <= SDLK_9) runAction(A::Preset, static_cast<int>(k - SDLK_1) + 1);
                 }
             }
             break;
         }
         default: break;
     }
+}
+
+// One place for what every key and menu row does (sim_actions.hpp). arg: the
+// direction for steppers (+1 / -1), the preset number for Preset (0: next).
+void Window::runAction(ActionId id, int arg) {
+    using A = ActionId;
+    for (const auto& a : simActions())
+        if (a.id == id && !available(a, actionContext())) return;
+    auto& p = sim_.power.state();
+    auto note = [this](const std::string& msg) {
+        notice_ = msg;
+        noticeUntil_ = sim_.clock.nowMs() + 2500;
+    };
+    switch (id) {
+        case A::Squeeze:
+            // A click from the menu: a short squeeze (hold-to-talk needs the key or the face).
+            apply("squeeze_down");
+            releaseAt_ = sim_.clock.nowMs() + 150;
+            break;
+        case A::Type:
+            if (app_.link) {
+                typing_ = true;
+                typed_.clear();
+                SDL_StartTextInput();
+            }
+            break;
+        case A::Stop: apply("stop"); break;
+        case A::Mute: apply(sim_.muteSwitch ? "mute_off" : "mute_on"); break;
+        case A::Shutter: apply(sim_.shutterSwitch ? "shutter_open" : "shutter_close"); break;
+        case A::StartOver:
+            if (app_.scenario) sayAsChild(app_.scenario->lang() == brain::Lang::Ru ? "давай заново" : "start over");
+            break;
+        case A::Band: cycleBand(); break;
+        case A::Memory:
+            memoryView_ = !memoryView_;
+            voiceView_ = notesView_ = logView_ = markView_ = false;
+            memoryScroll_ = 0;
+            break;
+        case A::MemoryScroll: memoryScroll_ = std::max(0, memoryScroll_ + 5 * arg); break;
+        case A::MarkLast:
+            if (app_.feedback && app_.link) {
+                markView_ = true;
+                markReason_ = -1;
+                markId_ = 0;
+                markFromLog_ = false;
+                memoryView_ = voiceView_ = notesView_ = logView_ = false;
+            }
+            break;
+        case A::Marks:
+            if (app_.feedback) {
+                notesView_ = !notesView_;
+                notesCursor_ = 0;
+                memoryView_ = voiceView_ = logView_ = markView_ = false;
+            }
+            break;
+        case A::CloudSync:
+            if (app_.cloudMarks) {
+                app_.cloudMarks->syncNow();
+                const size_t n = app_.cloudMarks->pending();
+                note(n ? "cloud: sending " + std::to_string(n) + (n == 1 ? " mark" : " marks") + "..."
+                       : "cloud: checking the connection...");
+            }
+            break;
+        case A::Conversation: openLog(!logView_); break;
+        case A::NextVoice:
+            if (app_.voices) chooseVoice(app_.voices->cycle(voiceLang(), 1, false));
+            break;
+        case A::VoiceList:
+            if (app_.voices) openVoiceDrop();
+            break;
+        case A::Studio:
+            if (app_.voices) openStudio();
+            break;
+        case A::VoicesPage:
+            if (!app_.voices) break;
+            voiceView_ = !voiceView_;
+            memoryView_ = notesView_ = logView_ = markView_ = false;
+            if (voiceView_) {
+                const auto list = app_.voices->voicesFor(voiceLang());
+                const auto it = std::find(list.begin(), list.end(), app_.voices->current(voiceLang()));
+                voiceCursor_ = it == list.end() ? 0 : static_cast<int>(it - list.begin());
+            }
+            break;
+        case A::Pitch:
+            if (app_.voices) pitchChanged(app_.voices->setPitch(app_.voices->pitch() + arg), true);
+            break;
+        case A::Temperature:
+            p.temperatureC = std::clamp(p.temperatureC + static_cast<float>(arg), -10.0f, 90.0f);
+            break;
+        case A::Battery:
+            p.batteryPercent = static_cast<uint8_t>(std::clamp(p.batteryPercent + 5 * arg, 0, 100));
+            break;
+        case A::Charger: p.charging = !p.charging; break;
+        case A::RoundScreen:
+            apply("shape", sim_.eyes.info().shape == hal::DisplayShape::Round ? "rect" : "round");
+            break;
+        case A::Preset: {
+            const int n = static_cast<int>(presets().size());
+            if (!n) break;
+            const int i = arg > 0 ? arg - 1 : (presetIndex_ + 1) % n;
+            if (i >= n) break;
+            presetIndex_ = i;
+            sim_.eyes.setInfo(presets()[static_cast<size_t>(i)].display);
+            note(std::string("preset ") + presets()[static_cast<size_t>(i)].name);
+            zoom_ = static_cast<float>(scale_);  // a chosen panel shows at the chosen zoom
+            layout();
+            break;
+        }
+        case A::Zoom:
+            scale_ = std::clamp(scale_ + arg, 1, 8);
+            zoom_ = static_cast<float>(scale_);
+            layout();
+            break;
+        case A::Screenshot: screenshot(); break;
+        case A::Face: {
+            companionId_ = -1;
+            // plush -> classic -> eye -> plush
+            const auto f = app_.core.status().face;
+            app_.core.setFaceStyle(f == core::FaceStyle::Plush     ? core::FaceStyle::Classic
+                                   : f == core::FaceStyle::Classic ? core::FaceStyle::Eye
+                                                                   : core::FaceStyle::Plush);
+            note(std::string("face: ") + core::toString(app_.core.status().face));
+            break;
+        }
+        case A::EyePanel: {
+            // The goggle eye's panels: eye -> info -> text (what the toy said last) -> eye.
+            const auto cur = app_.core.status().panel;
+            const auto next = cur == core::FacePanel::Face   ? core::FacePanel::Info
+                              : cur == core::FacePanel::Info ? core::FacePanel::Text
+                                                             : core::FacePanel::Face;
+            if (next == core::FacePanel::Text) app_.core.showText("");
+            else app_.core.showPanel(next);
+            note(std::string("panel: ") + core::toString(next) +
+                 (app_.core.status().face == core::FaceStyle::Eye ? "" : " (G to the eye face)"));
+            break;
+        }
+        case A::Mood: {
+            // Preview the moods one by one (Shift: back).
+            const int n = core::kMoodCount;
+            moodPreview_ = (moodPreview_ + (arg < 0 ? n - 1 : 1)) % n;
+            const auto m = static_cast<core::Mood>(moodPreview_);
+            app_.core.showMood(m, 4000);
+            note(std::string("mood: ") + core::toString(m));
+            break;
+        }
+        case A::Character: companionId_ = (companionId_ + 2) % 4 - 1; break;
+        case A::Material: materialId_ = companion3d::nextMaterial(materialId_); break;
+        case A::Quality: qualityId_ = 1 - qualityId_; break;
+        case A::AutoRotate: autoRotate_ = !autoRotate_; break;
+        case A::Movement:
+            companionAction_ = (companionAction_ + 1) % 5;
+            companionActionStart_ = sim_.clock.nowMs();
+            break;
+        case A::Turn: companionAngle_ = std::remainder(companionAngle_ + .18f * static_cast<float>(arg), 6.2831853f); break;
+        case A::LaptopSpeaker:
+            if (app_.device) {
+                const bool on = !app_.device->laptopSpeakerWanted();
+                app_.device->setLaptopSpeaker(on);
+                if (!on && play_ && app_.deviceActive()) SDL_ClearQueuedAudio(play_);  // quiet now
+                note(std::string("laptop speaker: ") + (on ? "on" : "off") +
+                     (app_.deviceActive() || app_.device->laptopSpeaker() == on ? "" : " (after this line)"));
+            }
+            break;
+        case A::Llm:
+            if (app_.link && app_.llm) {
+                llmOn_ = !llmOn_;
+                app_.link->setUnderstander(llmOn_ ? app_.llm : nullptr);
+                app_.llmOn = llmOn_;
+                note(std::string("LLM: ") + (llmOn_ ? "on" : "off (the script's own rules)"));
+            }
+            break;
+        case A::Help: help_ = true; break;
+        case A::Quit: quitAsk_ = true; break;  // Esc: ask first (drawQuitAsk)
+    }
+}
+
+ActionContext Window::actionContext() const {
+    ActionContext c;
+    c.brain = app_.scenario != nullptr;
+    c.link = app_.link != nullptr && app_.feedback != nullptr;
+    c.voices = app_.voices != nullptr;
+    c.feedback = app_.feedback != nullptr;
+    c.device = app_.device != nullptr;
+    c.llm = app_.link != nullptr && app_.llm != nullptr;
+    c.cloud = app_.cloudMarks != nullptr;
+    return c;
 }
 
 void Window::pumpAudio(uint64_t now) {
@@ -584,6 +776,7 @@ void Window::pumpAudio(uint64_t now) {
                 app_.speakerWav.write(buf, n);
                 SDL_QueueAudio(play_, buf, static_cast<Uint32>(n * 2));
             }
+            app_.device->setLaptopQueued(SDL_GetQueuedAudioSize(play_) / 2);
         }
         return;
     } else if (cap_) {
@@ -748,11 +941,14 @@ void Window::submitMark() {
     const size_t bar = typed_.find('|');
     spec += "|" + (bar == std::string::npos ? typed_ : typed_.substr(0, bar) + "|" + typed_.substr(bar + 1));
     std::string msg;
-    markLast(app_, spec, msg);
+    markSaid(app_, markId_ ? markId_ : app_.link->lastSaidId(), spec, msg);
     say(msg);
     typed_.clear();
     markReason_ = -1;
     markView_ = false;
+    if (markFromLog_) logView_ = true;  // back to the conversation, now with the mark
+    markFromLog_ = false;
+    markId_ = 0;
 }
 
 void Window::cycleBand() {
@@ -776,7 +972,9 @@ void Window::drawMark(int x, int y) {
     const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad);
     text(x, y, "MARK WHAT THE TOY SAID", kAccent);
     y += lh + 6;
-    const brain::SaidLine& said = app_.link->lastSaid();
+    // The line chosen in the log (L), else the last one (X).
+    const bridge::SaidRecord* rec = markId_ ? app_.link->said(markId_) : nullptr;
+    const brain::SaidLine& said = rec ? rec->said : app_.link->lastSaid();
     if (said.text.empty()) {
         text(x, y, "The toy has not said anything yet.", kDim);
         y += lh;
@@ -817,7 +1015,13 @@ void Window::drawNotes(int x, int y) {
     char head[64];
     std::snprintf(head, sizeof head, "MARKED BY A GROWN-UP (%zu)", notes.size());
     text(x, y, head, kAccent);
-    y += lh + 6;
+    y += lh;
+    if (app_.cloudMarks) {
+        const std::string st = app_.cloudMarks->status();
+        const bool ok = st.find("wait") == std::string::npos && (st.find("connected") != std::string::npos || st.find("sent") != std::string::npos);
+        y += utext(x, y - 2, st, ok ? kGreen : kYellow, kPanelW - 8, 2);
+    }
+    y += 6;
     if (notes.empty()) {
         text(x, y, "None yet: X marks the toy's last line.", kDim);
         y += lh;
@@ -993,6 +1197,11 @@ void Window::drawVoices(int x, int y) {
 }
 
 void Window::drawPanel(int x, int y) {
+    drawMenuButton(x);
+    if (logView_ && app_.conversation) {
+        drawLog(x, y);
+        return;
+    }
     if (markView_ && app_.link) {
         drawMark(x, y);
         return;
@@ -1042,8 +1251,8 @@ void Window::drawPanel(int x, int y) {
         y += lh + 6;
     }
 
-    std::snprintf(tmp, sizeof tmp, "%dx%d %s  zoom x%d", info.width, info.height,
-                  info.shape == hal::DisplayShape::Round ? "round" : "rect", scale_);
+    std::snprintf(tmp, sizeof tmp, "%dx%d %s  zoom %s", info.width, info.height,
+                  info.shape == hal::DisplayShape::Round ? "round" : "rect", zoomLabel().c_str());
     text(x, y, "Display", kDim);
     text(x + 90, y, tmp, kText);
     y += lh;
@@ -1173,7 +1382,7 @@ void Window::drawPanel(int x, int y) {
         "P charger  R round/rect  +/- zoom",
         "1-5 presets  F2 screenshot  F3 memory",
         "V voice  Shift+V list  Ctrl+V voice studio",
-        "X mark line  F6 marks  B age band",
+        "X mark line  L log  F6 marks  B band",
         "G face plush/classic/eye  F7 next mood",
         "I eye panel: info/text",
         "F4 voices  [ ] pitch  ? all keys  Esc quit",
@@ -1208,10 +1417,6 @@ void Window::frame(const SDL_Rect& r, Color c) {
 }
 
 namespace {
-bool inside(const SDL_Rect& r, int x, int y) {
-    const SDL_Point p{x, y};
-    return SDL_PointInRect(&p, &r);
-}
 
 // Keeps the cursor row on screen: the first row to show.
 int scrollFirst(int cursor, int first, int rows, int n) {
@@ -1700,48 +1905,11 @@ void Window::drawHelp() {
         const char* title;
         std::vector<Key> keys;
     };
-    const std::vector<Group> groups = {
-        {"TALK TO THE TOY",
-         {{"Space / hold click", "squeeze the toy (hold to talk)"},
-          {"Enter", "type what the child says"},
-          {"S", "stop the toy"},
-          {"M", "mute switch"},
-          {"C", "camera shutter"},
-          {"F5", "start over (\"давай заново\")"},
-          {"B", "age band: auto, 2, 3-4 ... 9-10"}}},
-        {"GROWN-UP",
-         {{"F3", "what the toy remembers"},
-          {"PgUp / PgDn", "scroll the memory"},
-          {"X", "mark the toy's last line"},
-          {"F6", "the marks (Space on/off, Del)"}}},
-        {"VOICE",
-         {{"V", "next voice"},
-          {"Shift+V", "voice list (drop-down)"},
-          {"Ctrl+V", "voice studio: details, pitch, faves"},
-          {"F4", "voices page"},
-          {"[  ]", "pitch down / up"}}},
-        {"DEVICE",
-         {{"Up / Down", "temperature"},
-          {"Left / Right", "battery"},
-          {"P", "charger on/off"},
-          {"R", "round / rectangular screen"},
-          {"1-5", "display presets"},
-          {"+  -", "zoom"},
-          {"F2", "screenshot"}}},
-        {"FACE",
-         {{"G", "face: plush / classic / goggle eye"},
-          {"I", "goggle eye panel: info / text"},
-          {"F7 / Shift+F7", "next / previous mood"},
-          {"F8", "3D character"},
-          {"F9", "material"},
-          {"F10", "quality"},
-          {"F11", "auto-rotate"},
-          {"F12", "movement"},
-          {",  .", "turn the character"}}},
-        {"WINDOW",
-         {{"? or F1", "this list"},
-          {"Esc", "close a page, else quit"}}},
-    };
+    std::vector<Group> groups;
+    for (const auto& a : simActions()) {
+        if (groups.empty() || std::strcmp(groups.back().title, a.group) != 0) groups.push_back({a.group, {}});
+        groups.back().keys.push_back({*a.keys ? a.keys : "(menu)", a.label});
+    }
     const int W = windowW(), H = windowH();
     fill({0, 0, W, H}, {10, 11, 14}, 200);
     const SDL_Rect box{kPad, kPad, W - 2 * kPad, H - 2 * kPad};
@@ -1773,6 +1941,266 @@ void Window::drawHelp() {
     }
 }
 
+// ---- The Menu button -----------------------------------------------------------
+
+void Window::drawMenuButton(int panelX) {
+    menuButton_ = {panelX + kPanelW - 76, kPad - 4, 72, 20};
+    fill(menuButton_, menu_ ? kRowBg : kFieldBg);
+    frame(menuButton_, menu_ ? kAccent : kDim);
+    // Three bars, then the word (the font has no ☰).
+    for (int i = 0; i < 3; ++i) fill({menuButton_.x + 8, menuButton_.y + 5 + 4 * i, 12, 2}, kText);
+    text(menuButton_.x + 26, menuButton_.y + 4, "Menu", kText);
+}
+
+std::vector<int> Window::menuItems() const {
+    std::vector<int> v;
+    const auto& t = simActions();
+    for (size_t i = 0; i < t.size(); ++i)
+        if (t[i].inMenu) v.push_back(static_cast<int>(i));
+    return v;
+}
+
+std::string Window::menuState(const ActionInfo& a) const {
+    using A = ActionId;
+    auto box = [](bool on) { return std::string(on ? "[x]" : "[ ]"); };
+    switch (a.id) {
+        case A::Mute: return box(sim_.muteSwitch);
+        case A::Shutter: return box(sim_.shutterSwitch);
+        case A::Charger: return box(sim_.power.state().charging);
+        case A::RoundScreen: return box(sim_.eyes.info().shape == hal::DisplayShape::Round);
+        case A::AutoRotate: return box(autoRotate_);
+        case A::Quality: return qualityId_ ? "high" : "fast";
+        case A::LaptopSpeaker: return box(app_.device && app_.device->laptopSpeakerWanted());
+        case A::Llm: return app_.llm ? box(llmOn_) : "no keys";
+        case A::Band:
+            return app_.scenario ? std::string(brain::toString(app_.scenario->band())) +
+                                       (app_.scenario->profile().bandOverride.empty() ? " auto" : "")
+                                 : "";
+        case A::Face: return core::toString(app_.core.status().face);
+        case A::Zoom: return zoomLabel();
+        case A::CloudSync: {
+            if (!app_.cloudMarks) return "off";
+            const size_t n = app_.cloudMarks->pending();
+            return n ? std::to_string(n) + " waiting" : "none waiting";
+        }
+        default: return "";
+    }
+}
+
+void Window::drawMenu() {
+    const auto items = menuItems();
+    const auto& t = simActions();
+    const auto ctx = actionContext();
+    const int n = static_cast<int>(items.size());
+    const int rowH = 18;
+    const int w = kPanelW - 20;
+    const int x = menuButton_.x + menuButton_.w - w;
+    const int y = menuButton_.y + menuButton_.h + 4;
+    // Group headers take a row too: count what fits.
+    const int maxH = windowH() - y - kPad;
+    menuCursor_ = std::clamp(menuCursor_, 0, std::max(0, n - 1));
+    int rows = std::max(4, (maxH - 30) / rowH - 7);  // room for up to 7 headers
+    rows = std::min(rows, n);
+    menuFirst_ = scrollFirst(menuCursor_, menuFirst_, rows, n);
+    // Height: rows plus the headers among them.
+    int headers = 0;
+    for (int i = menuFirst_; i < menuFirst_ + rows; ++i) {
+        const char* g = t[static_cast<size_t>(items[static_cast<size_t>(i)])].group;
+        if (i == menuFirst_ || std::strcmp(g, t[static_cast<size_t>(items[static_cast<size_t>(i - 1)])].group) != 0) ++headers;
+    }
+    menuBox_ = {x, y, w, 8 + (rows + headers) * rowH + 24};
+    fill(menuBox_, kPanelBg, 252);
+    frame(menuBox_, kAccent);
+    menuRows_.clear();
+    int ry = y + 6;
+    for (int i = menuFirst_; i < menuFirst_ + rows; ++i) {
+        const ActionInfo& a = t[static_cast<size_t>(items[static_cast<size_t>(i)])];
+        if (i == menuFirst_ || std::strcmp(a.group, t[static_cast<size_t>(items[static_cast<size_t>(i - 1)])].group) != 0) {
+            text(x + 8, ry + 3, a.group, kYellow);
+            ry += rowH;
+        }
+        const SDL_Rect row{x + 2, ry, w - 4, rowH};
+        menuRows_.push_back({row, i});
+        const bool ok = available(a, ctx);
+        if (i == menuCursor_) fill(row, kRowBg);
+        const std::string state = menuState(a);
+        const int keysW = static_cast<int>(std::strlen(a.keys)) * kGlyphW;
+        const int stateW = static_cast<int>(state.size()) * kGlyphW;
+        utext(x + 14, ry + 1, a.label, ok ? kText : kDim, w - 40 - keysW - stateW, 1);
+        if (!state.empty()) text(x + w - 16 - keysW - stateW, ry + 3, state, ok ? kGreen : kDim);
+        text(x + w - 8 - keysW, ry + 3, a.keys, kDim);
+        ry += rowH;
+    }
+    text(x + 8, menuBox_.y + menuBox_.h - 18, "click or Enter: run   Esc: close", kDim);
+}
+
+void Window::runMenuRow(int i) {
+    const auto items = menuItems();
+    if (i < 0 || i >= static_cast<int>(items.size())) return;
+    const ActionInfo& a = simActions()[static_cast<size_t>(items[static_cast<size_t>(i)])];
+    if (!available(a, actionContext())) return;
+    // Pages and one-off actions close the menu; settings keep it open.
+    if (a.kind == ActionKind::View || a.kind == ActionKind::Do) menu_ = false;
+    runAction(a.id, a.id == ActionId::Preset ? 0 : 1);
+}
+
+void Window::menuClick(int x, int y) {
+    for (const auto& [r, i] : menuRows_)
+        if (inside(r, x, y)) {
+            menuCursor_ = i;
+            runMenuRow(i);
+            return;
+        }
+    if (!inside(menuBox_, x, y)) menu_ = false;  // a click elsewhere closes it
+}
+
+void Window::menuKey(const SDL_KeyboardEvent& k) {
+    const int n = static_cast<int>(menuItems().size());
+    switch (k.keysym.sym) {
+        case SDLK_UP: if (n) menuCursor_ = (menuCursor_ + n - 1) % n; break;
+        case SDLK_DOWN: if (n) menuCursor_ = (menuCursor_ + 1) % n; break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: runMenuRow(menuCursor_); break;
+        case SDLK_ESCAPE: menu_ = false; break;
+        default: break;
+    }
+}
+
+void Window::menuWheel(int dy) {
+    const int n = static_cast<int>(menuItems().size());
+    if (n) menuCursor_ = std::clamp(menuCursor_ - dy, 0, n - 1);
+}
+
+// ---- L: the conversation log ---------------------------------------------------
+
+void Window::openLog(bool open) {
+    logView_ = open && app_.conversation && app_.link;
+    if (!logView_) return;
+    memoryView_ = voiceView_ = notesView_ = markView_ = false;
+    logScroll_ = 0;
+    logSel_ = app_.conversation->newestToy();
+}
+
+void Window::logMove(int dir) {
+    logSel_ = app_.conversation->nextToy(logSel_, dir);
+    logFollow_ = true;
+}
+
+void Window::markLogLine() {
+    // By id: a line that left the history is refused, never swapped for another.
+    if (!logSel_ || app_.conversation->indexOf(logSel_) < 0 || !app_.link->said(logSel_)) {
+        say("that line is too old to mark");
+        return;
+    }
+    markId_ = logSel_;
+    markFromLog_ = true;
+    markReason_ = -1;
+    markView_ = true;
+    logView_ = false;
+}
+
+bool Window::logKey(const SDL_KeyboardEvent& k) {
+    switch (k.keysym.sym) {
+        case SDLK_UP: logMove(-1); break;
+        case SDLK_DOWN: logMove(1); break;
+        case SDLK_PAGEUP: logScroll_ += 5; break;
+        case SDLK_PAGEDOWN: logScroll_ = std::max(0, logScroll_ - 5); break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: markLogLine(); break;
+        case SDLK_ESCAPE:
+        case SDLK_l: logView_ = false; break;
+        default: return false;
+    }
+    return true;
+}
+
+bool Window::logClick(int x, int y) {
+    for (const auto& [r, id] : logRows_)
+        if (inside(r, x, y)) {
+            if (id == logSel_) markLogLine();  // a second click marks it
+            else logSel_ = id;
+            return true;
+        }
+    return false;
+}
+
+void Window::drawLog(int x, int y) {
+    const int lh = core::lineHeight(core::FontSize::Small);
+    const int bottom = disp_.y + std::max(disp_.h, kMinH - 2 * kPad) - 40;
+    text(x, y, "CONVERSATION", kAccent);
+    y += 24;
+    logRows_.clear();
+    const auto& lines = app_.conversation->lines();
+    if (lines.empty()) {
+        text(x, y, "Nothing said yet: talk to the toy.", kDim);
+    } else {
+        // Lay out from the newest up; logScroll_ hides that many lines at the bottom.
+        struct Row { int line, h; };
+        const int textW = kPanelW - 8 - 46;
+        const int n = static_cast<int>(lines.size());
+        const int room = bottom - y;
+        auto heightOf = [&](int i) {
+            const ConvLine& l = lines[static_cast<size_t>(i)];
+            const int textLines = std::min(4, static_cast<int>(core::wrapText(core::FontSize::Small, l.text, textW).size()));
+            return textLines * lh + (l.toy ? lh : 0) + 6;
+        };
+        // The oldest line that fits when sc lines are hidden at the bottom.
+        auto firstShown = [&](int sc) {
+            int used = 0, i = n - 1 - sc;
+            for (; i >= 0; --i) {
+                if (used + heightOf(i) > room) break;
+                used += heightOf(i);
+            }
+            return i + 1;
+        };
+        logScroll_ = std::clamp(logScroll_, 0, std::max(0, n - 1));
+        const int sel = app_.conversation->indexOf(logSel_);
+        if (logFollow_ && sel >= 0) {
+            // Only when the selection moved: bring it into view, then let the wheel be.
+            if (sel > n - 1 - logScroll_) logScroll_ = n - 1 - sel;
+            while (logScroll_ < n - 1 && firstShown(logScroll_) > sel) ++logScroll_;
+        }
+        logFollow_ = false;
+        std::vector<Row> rows;
+        int used = 0;
+        for (int i = n - 1 - logScroll_; i >= 0; --i) {
+            const int h = heightOf(i);
+            if (used + h > room) break;
+            used += h;
+            rows.push_back({i, h});
+        }
+        int ry = y + room - used;
+        for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+            const ConvLine& l = lines[static_cast<size_t>(it->line)];
+            const SDL_Rect r{x - 4, ry - 2, kPanelW - 4, it->h - 2};
+            if (l.toy) {
+                logRows_.push_back({r, l.saidId});
+                if (l.saidId == logSel_) fill(r, kRowBg);
+            }
+            text(x, ry + 2, l.toy ? "toy" : "child", l.toy ? kAccent : kYellow);
+            const int used2 = utext(x + 46, ry, l.text, l.toy ? kText : kDim, textW, 4);
+            if (l.toy) {
+                std::string meta = l.source;
+                if (l.mark) meta = std::string("v ") + brain::describe(*l.mark) + "   " + meta;
+                utext(x + 46, ry + used2, meta, l.mark ? kGreen : kDim, textW, 1);
+            }
+            ry += it->h;
+        }
+    }
+    text(x, bottom + 8, "Up/Down line  Enter or click: mark", kDim);
+    text(x, bottom + 24, "PgUp/PgDn scroll  Esc or L close", kDim);
+}
+
+void Window::drawQuitAsk() {
+    const int W = windowW(), H = windowH();
+    fill({0, 0, W, H}, {10, 11, 14}, 170);
+    const SDL_Rect box{W / 2 - 170, H / 2 - 40, 340, 80};
+    fill(box, kPanelBg, 252);
+    frame(box, kAccent);
+    text(box.x + 20, box.y + 20, "Quit the simulator?", kText);
+    text(box.x + 20, box.y + 48, "Enter or Y: quit    Esc or N: stay", kDim);
+}
+
 void Window::screenshot() {
     char name[64];
     std::snprintf(name, sizeof name, "toy-sim-%d.png", ++shots_);
@@ -1784,6 +2212,13 @@ void Window::screenshot() {
 }
 
 void Window::render() {
+    // High-DPI screens (Retina, Windows scaling): the drawable has more pixels
+    // than the window has points. Draw in points, as the layout and the mouse
+    // use them, so the window is filled and text keeps its size.
+    int winW = 0, winH = 0, outW = 0, outH = 0;
+    SDL_GetWindowSize(win_, &winW, &winH);
+    if (winW > 0 && winH > 0 && SDL_GetRendererOutputSize(ren_, &outW, &outH) == 0)
+        SDL_RenderSetScale(ren_, static_cast<float>(outW) / winW, static_cast<float>(outH) / winH);
     SDL_SetRenderDrawColor(ren_, 24, 26, 30, 255);
     SDL_RenderClear(ren_);
 
@@ -1841,7 +2276,9 @@ void Window::render() {
     drawPanel(disp_.x + disp_.w + 2 * kPad, kPad);
     if (voiceDrop_ && app_.voices) drawVoiceDrop();
     if (studio_ && app_.voices) drawStudio();
+    if (menu_) drawMenu();
     if (help_) drawHelp();
+    if (quitAsk_) drawQuitAsk();
     SDL_RenderPresent(ren_);
 }
 
@@ -1867,10 +2304,23 @@ int Window::run() {
             notice_ = warn;
             noticeUntil_ = now + 8000;
         }
+        // The cloud sender's news (already logged by it): a warning stays longer.
+        if (app_.cloudMarks)
+            if (const std::string n = app_.cloudMarks->takeNotice(); !n.empty()) {
+                notice_ = n;
+                noticeUntil_ = now + (n.find("WARNING") != std::string::npos ? 10000 : 4000);
+            }
 
-        // Window must follow the display if a script or preset resized it.
+        // The panel's resolution changed under the user: a device linked (its
+        // panel replaces the laptop's) or unlinked, or a script resized it.
+        // Keep the panel's size on screen, so the window does not jump.
         const auto info = sim_.eyes.info();
-        if (info.width * scale_ != disp_.w || info.height * scale_ != disp_.h) layout();
+        if (info.width != laidW_ || info.height != laidH_) {
+            const int before = std::max(laidW_, laidH_), after = std::max<int>(info.width, info.height);
+            if (before > 0 && after > 0) zoom_ = zoom_ * static_cast<float>(before) / static_cast<float>(after);
+            if (std::fabs(zoom_ - std::round(zoom_)) < 1e-3f) zoom_ = std::round(zoom_);  // back on a step
+            layout();
+        }
 
         app_.core.tick();
         if (app_.device) app_.device->tick();

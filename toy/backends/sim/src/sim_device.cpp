@@ -28,6 +28,7 @@ DevicePump::DevicePump(SimBoard& sim, core::ToyCore& core, Log log) : sim_(sim),
 
 bool DevicePump::start(const DevicePumpConfig& cfg, std::string& error) {
     cfg_ = cfg;
+    wantLaptop_ = cfg.laptopSpeaker;
     cfg_.link.sampleRate = kSampleRate;
     cfg_.link.prebufferMs = kPrebufferMs;
     linkSim_ = LinkSim(cfg_.link);
@@ -101,6 +102,9 @@ void DevicePump::tick() {
         }
     }
     if (!server_.connected()) {
+        // A menu switch waits for the toy to be quiet, so a line keeps its path.
+        if (cfg_.laptopSpeaker != wantLaptop_ && !streaming_ && !draining_ && sim_.speaker.pending() == 0)
+            applyLaptopSpeaker();
         // --laptop-speaker with no device linked: the voice crosses the link model.
         if (simulatedLink()) pumpSpeaker(steadyMs());
         return;
@@ -128,6 +132,7 @@ void DevicePump::onConnected() {
     echo_.clear();
     echoGiven_ = speakerSent_;
     linkSim_ = LinkSim(cfg_.link);  // the real device's clock takes over from the model
+    applyLaptopSpeaker();  // a menu switch still waiting for the end of a line
     lastEye_.clear();
     lastScene_.clear();
     lastCaption_.clear();
@@ -265,6 +270,22 @@ size_t DevicePump::devicePending(uint64_t now) {
     return static_cast<size_t>(streamSent_ > played ? streamSent_ - played : 0);
 }
 
+void DevicePump::setLaptopSpeaker(bool on) {
+    wantLaptop_ = on;
+    if (server_.connected()) applyLaptopSpeaker();  // else in tick(), between lines
+}
+
+void DevicePump::applyLaptopSpeaker() {
+    if (cfg_.laptopSpeaker == wantLaptop_) return;
+    cfg_.laptopSpeaker = wantLaptop_;
+    // From now on: nothing queued for the PC from before.
+    echo_.clear();
+    echoGiven_ = speakerSent_;
+    laptopQueued_ = 0;
+    linkSim_ = LinkSim(cfg_.link);
+    log_(std::string("laptop speaker: ") + (wantLaptop_ ? "on" : "off"));
+}
+
 size_t DevicePump::takeLaptopAudio(int16_t* out, size_t max) {
     if (!cfg_.laptopSpeaker) return 0;
     const uint64_t played = speakerSent_ - std::min<uint64_t>(speakerSent_, devicePending(steadyMs()));
@@ -334,7 +355,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
             sinkFrame(now, f);
-            if (cfg_.laptopSpeaker && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
+            if (cfg_.laptopSpeaker && pcPlayer_ && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
             streamSent_ += n;
             if (!simulatedLink()) speakerSent_ += n;  // samples that went to the device
         }
@@ -348,7 +369,12 @@ void DevicePump::pumpSpeaker(uint64_t now) {
     }
     const size_t left = devicePending(now);
     if (draining_ && left == 0) draining_ = false;
-    sim_.speaker.setDevicePending(left);
+    // --laptop-speaker: the PC plays each part after the device has, so the
+    // line is over only when the PC's own queue is empty too. Otherwise the
+    // core's end-of-line stop would flush the PC's last words and reopen the
+    // mic while the PC is still talking.
+    const size_t pcLeft = cfg_.laptopSpeaker && pcPlayer_ && server_.connected() ? echo_.size() + laptopQueued_ : 0;
+    sim_.speaker.setDevicePending(std::max(left, pcLeft));
 }
 
 void DevicePump::pumpFace(uint64_t now) {
