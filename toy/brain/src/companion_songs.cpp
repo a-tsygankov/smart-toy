@@ -342,4 +342,43 @@ std::optional<CompanionReply> Companion::tuneTurn(const std::string& utterance, 
     return r;
 }
 
+// «Замри» / freeze: one sung line of a dance song, then the freeze call.
+CompanionReply Companion::freezeItem(Lang lang, const std::string& lead) {
+    const WordItem& it = wordItems(*word_, lang_)[item_];
+    const auto& list = songs(lang_);
+    if (!danceSong_ || danceLine_ >= list[song_].lines.size()) {
+        std::vector<size_t> ok;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const uint8_t u = list[i].uses;
+            if (!(u & (kSongGaps | kSongEcho)) || (u & (kSongLullaby | kSongBirthday | kSongName))) continue;
+            if (blocked_.count(itemId(lang_, i)) || !fits(band_, list[i].minAge, list[i].maxAge)) continue;
+            if (danceSong_ && i == song_ && ok.size() + 1 < list.size()) continue;
+            ok.push_back(i);
+        }
+        danceSong_ = !ok.empty();
+        if (danceSong_) song_ = ok[next(static_cast<uint32_t>(ok.size()))];
+        danceLine_ = 0;
+    }
+    Performance perf;
+    if (!lead.empty()) perf.push_back(speakPart(lead));
+    if (danceSong_) {
+        const Song& s = list[song_];
+        std::vector<Note> line = songLine(s, danceLine_++);
+        for (Note& n : line) n.gap = false;
+        perf.push_back(sing(s, line));
+    } else {
+        perf.push_back(speakPart(t(lang, "Ля-ля-ля, танцуем!", "La-la-la, let's dance!")));
+    }
+    perf.push_back(speakPart(it.prompt));
+    CompanionReply r;
+    r.say = textOf(perf);
+    r.perform = std::move(perf);
+    r.expectAnswer = true;
+    r.answerWaitMs = 3000;
+    r.show = CompanionReply::Show::Caption;
+    r.caption = t(lang, "Замри!", "Freeze!");
+    source_ = std::string(word_->id) + "." + toString(lang_) + "." + std::to_string(item_);
+    return r;
+}
+
 }  // namespace toy::brain

@@ -151,6 +151,7 @@ Every new item list is reviewed by a grown-up before it ships (model-written dra
 1. **Order:** phase 1 first as proposed, or start with stories (phase 2), which may be the most engaging for 3–6?
    *Phase 2 built December 20, 2026* (revision 35): stories with questions, pretend play, would you rather, what if and the story builder. Odd one out moved to phase 4 as planned.
    *Phase 3 built December 20, 2026* (revision 36): animal word chain, «Города», «назови три» and «я беру в поход». Twenty questions and the hidden-rule game are deferred until the toy can answer free questions reliably (they need the model every turn).
+   *Phase 5 built December 20, 2026* (revision 44): «покажи носик», «повторяй за мной» (with the «пожалуйста» trick from 5) and «замри» with a sung line, all on trust since the toy cannot see; echo and tap is the singing work's echo song. Camera games wait for P03's shutter rules.
    *Held games built December 20, 2026* (revision 43): twenty questions both ways, the secret rule and spelling, all offline: the toy answers the child's questions from a table of animal traits (the model answers the rest), checks rules letter by letter, and spelling is a choice between two options on the screen.
    *Phase 4 built December 20, 2026* (revision 39): odd one out, quiz from checked facts, words on a sound and maths. Spelling is deferred (spoken single letters are not recognised reliably; it needs answer choices on the screen). Phase 5 waits for the song player and camera rules.
 2. **Movement games:** the toy cannot see the child, so "Copy me" runs on trust. Keep them, or leave them out until a camera game exists?
@@ -163,7 +164,7 @@ Every new item list is reviewed by a grown-up before it ships (model-written dra
 Andrey asked on December 20, 2026 to carry on without supervision, so the recommended answers to §9 were taken as defaults; any of them can still be changed:
 
 1. **Order:** phase 1 first. *Built December 20, 2026* (architecture handoff revision 34): «съедобное — несъедобное», «бывает — не бывает», «доскажи словечко», «чей малыш», «скажи наоборот», «назови ласково», «один — много», «какого цвета», plus the topics line per band in the prompt. The existing riddles, number and animal games were left as they are rather than moved into the new `WordGame` table; the sound riddles for 2-year-olds already exist as riddles.
-2. **Movement games:** kept in the plan, built in phase 5 together with the song player.
+2. **Movement games:** kept, built in phase 5 together with the song player (revision 44), taken on trust.
 3. **Winning and scores:** no scores and no "wrong" up to 6 (built: at 2 and 3–4 a miss is answered kindly with the word); from 7 a score only if the child asks.
 4. **Fact quizzes:** only from a checked list.
 5. **Content:** drafted here; Andrey reviews the lists in `toy/brain/src/word_games.cpp` and marks anything off with the usual marks.

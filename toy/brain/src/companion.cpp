@@ -42,6 +42,9 @@ const char* toString(Activity a) {
         case Activity::AskMe: return "askme";
         case Activity::Rule: return "rule";
         case Activity::Spell: return "spell";
+        case Activity::ShowMe: return "showme";
+        case Activity::Copy: return "copy";
+        case Activity::Freeze: return "freeze";
     }
     return "?";
 }
@@ -62,7 +65,8 @@ bool parseActivity(const std::string& s, Activity& out) {
         {"sing", Activity::Sing},     {"guess_tune", Activity::GuessTune},
         {"twenty", Activity::Twenty},
         {"askme", Activity::AskMe},   {"ask_me", Activity::AskMe}, {"rule", Activity::Rule},
-        {"spell", Activity::Spell},   {"spelling", Activity::Spell}};
+        {"spell", Activity::Spell},   {"spelling", Activity::Spell}, {"showme", Activity::ShowMe},
+        {"show_me", Activity::ShowMe}, {"copy", Activity::Copy},    {"freeze", Activity::Freeze}};
     const std::string l = lower(s);
     for (const auto& [name, v] : k)
         if (l == name) {
@@ -259,6 +263,11 @@ Activity activityRequest(const std::string& utterance, bool choosing) {
         return Activity::Rule;
     if (hasPhrase(j, {"как пишется", "как пишутся"}) || hasStem(ws, {"правописан", "орфограф", "spelling", "spell"}))
         return Activity::Spell;
+    // Movement games (phase 5).
+    if (hasPhrase(j, {"покажи носик", "где носик", "части тела", "show me your nose", "body parts"}))
+        return Activity::ShowMe;
+    if (hasPhrase(j, {"повторяй за мной", "делай как я", "copy me", "simon says", "follow me"})) return Activity::Copy;
+    if (hasStem(ws, {"замри", "freeze"}) || hasPhrase(j, {"морская фигура", "musical statues"})) return Activity::Freeze;
     // Baby animals before "guess the animal": "поиграем в детёнышей животных".
     if (hasStem(ws, {"детеныш", "детёныш", "малыш"}) && (gameWord || hasStem(ws, {"чей", "чьи", "животн"})))
         return Activity::Babies;
@@ -582,7 +591,9 @@ GameState Companion::state() const {
                             " starting with \"" + letter_ + "\", not said yet")
                 : word_->engine == WordEngine::Three  ? t(lang_, "три слова: ", "three words: ") + it.answer
                 : word_->engine == WordEngine::Picnic ? std::string()
-                : talkGame() || word_->engine == WordEngine::Guesser ? std::string()
+                : talkGame() || word_->engine == WordEngine::Guesser || word_->engine == WordEngine::Move ||
+                          word_->engine == WordEngine::Freeze
+                      ? std::string()
                                        : word_->engine == WordEngine::YesNo ? (it.yes ? "yes" : "no")
                                                                             : std::string(it.answer);
             s = {word_->id, wordQuestion(lang_), answer};
@@ -734,7 +745,11 @@ CompanionReply Companion::startWord(const WordGame& g, Lang lang, const std::str
     word_ = lastWord_ = &g;
     lang_ = lang;
     round_ = 0;
-    return nextWordItem(lang, lead + t(lang, g.introRu, g.introEn) + " ");
+    danceSong_ = false;
+    std::string intro = t(lang, g.introRu, g.introEn);
+    if (std::string(g.id) == "copy" && band_ != AgeBand::Two && band_ != AgeBand::ThreeFour)
+        intro += t(lang, " Но только если я скажу «пожалуйста»!", " But only if I say please!");
+    return nextWordItem(lang, lead + intro + " ");
 }
 
 CompanionReply Companion::nextWordItem(Lang lang, const std::string& lead) {
@@ -758,6 +773,8 @@ CompanionReply Companion::nextWordItem(Lang lang, const std::string& lead) {
     source_ = itemId(word_->id, lang_, item_);
     tries_ = 0;
     step_ = 0;
+    if (word_->engine == WordEngine::Move) return moveItem(lang, lead);
+    if (word_->engine == WordEngine::Freeze) return freezeItem(lang, lead);
     if (word_->engine == WordEngine::Guesser) {
         alive_.clear();
         for (size_t i = 0; i < items.size(); ++i)
@@ -822,6 +839,7 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
     if (word_->engine == WordEngine::Hider) return playHider(utterance, u, lang, well);
     if (word_->engine == WordEngine::Rule) return playRule(utterance, u, lang, well);
     if (word_->engine == WordEngine::Spell) return playSpell(utterance, u, lang, well);
+    if (word_->engine == WordEngine::Move || word_->engine == WordEngine::Freeze) return playMove(lang, well);
     const WordGame& g = *word_;
     const WordItem& it = wordItems(g, lang_)[item_];
     const auto ws = words(utterance);
@@ -1605,6 +1623,44 @@ std::optional<CompanionReply> Companion::playSpell(const std::string& utterance,
     return advance(t(lang, "Не совсем. ", "Not quite. ") + why);
 }
 
+CompanionReply Companion::moveItem(Lang lang, const std::string& lead) {
+    const WordItem& it = wordItems(*word_, lang_)[item_];
+    std::string say = it.prompt;
+    trick_ = false;
+    if (std::string(word_->id) == "copy") {
+        // From 5: «пожалуйста» in front, or left out as the trick (never first).
+        if (band_ != AgeBand::Two && band_ != AgeBand::ThreeFour) {
+            trick_ = round_ > 0 && next(3) == 0;
+            say = trick_ ? capitalised(say) : t(lang, "Пожалуйста, ", "Please ") + say;
+        } else {
+            say = capitalised(say);
+        }
+    }
+    CompanionReply r;
+    r.say = lead + say;
+    r.expectAnswer = true;
+    r.answerWaitMs = band_ == AgeBand::Two || band_ == AgeBand::ThreeFour ? 5000 : 4000;
+    return r;
+}
+
+std::optional<CompanionReply> Companion::playMove(Lang lang, const std::string& well) {
+    const auto& items = wordItems(*word_, lang_);
+    const std::string praise =
+        trick_ ? t(lang, "Ага! А «пожалуйста» не было, значит, не делаем! Хитро, правда?",
+                   "Aha! I didn't say please, so we don't do it! Tricky, isn't it?")
+               : std::string(items[item_].answer);
+    trick_ = false;
+    size_t fitting = 0;
+    for (const auto& i : items) fitting += fits(band_, i.minAge, i.maxAge) ? 1 : 0;
+    ++round_;
+    if (round_ >= static_cast<int>(std::min<size_t>(gameRounds(band_), std::max<size_t>(fitting, 1)))) {
+        CompanionReply r = askMore(lang, praise + " " + well + " ", Game::Word);
+        r.show = CompanionReply::Show::Celebrate;
+        return r;
+    }
+    return nextWordItem(lang, praise + " ");
+}
+
 CompanionReply Companion::askMore(Lang lang, const std::string& lead, Game again) {
     game_ = Game::AskMore;
     lastGame_ = again;
@@ -1840,6 +1896,9 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
 std::optional<CompanionReply> Companion::noAnswer(Lang lang) {
     if (game_ == Game::None || game_ == Game::Joke) return std::nullopt;
     if (game_ == Game::Song) return songNoAnswer(lang);
+    // Moving, not talking: silence is the child doing it.
+    if (game_ == Game::Word && word_ && (word_->engine == WordEngine::Move || word_->engine == WordEngine::Freeze))
+        return playMove(lang, t(lang, "Молодец!", "Well done!"));
     if (++silences_ >= 2) {
         game_ = Game::None;
         silences_ = 0;
