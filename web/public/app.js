@@ -157,19 +157,44 @@ const ctx = canvas.getContext("2d");
 let character = ToyCharacters.load(localStorage), characterState = {};
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 $("character").value = character;
-function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); }
+const threeIds=["trumbo","piko","momo"];
+const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
+const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
+function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); $("companionControls").hidden=!threeIds.includes(character);canvas.classList.toggle("companion3d",threeIds.includes(character)); }
+for(const id of ["material","quality"]){let n=Number(pref(id,"0"));$(id).selectedIndex=Number.isInteger(n)&&n>=0&&n<$(id).options.length?n:0;$(id).onchange=()=>persist(id,$(id).selectedIndex)}
+$("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rotation",$("rotation").value);
+$("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
 labelCharacter();
 $("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
-function drawFrame() {
+let lastDraw=-100;
+function drawFrame(now=performance.now()) {
+  requestAnimationFrame(drawFrame);
+  if(document.hidden||now-lastDraw<32)return;
+  lastDraw=now;
+  if(threeIds.includes(character)&&M._toy_companion_mesh){
+    const w=360,h=360;
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
+    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),$("material").selectedIndex,$("quality").selectedIndex,now/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex);
+    const data=new Float32Array(M.HEAPU8.buffer,ptr,M._toy_companion_count()*10);
+    ctx.fillStyle="#ede5d8";ctx.fillRect(0,0,w,h);
+    ctx.fillStyle="#00000020";ctx.beginPath();ctx.ellipse(w/2,h*.86,w*.25,h*.035,0,0,Math.PI*2);ctx.fill();
+    const scale=w*.34,cy=h*.53;
+    for(let i=0;i<data.length;i+=10){
+      ctx.fillStyle="rgb("+Math.round(data[i+7]*255)+","+Math.round(data[i+8]*255)+","+Math.round(data[i+9]*255)+")";
+      ctx.beginPath();ctx.moveTo(w/2+data[i]*scale,cy-data[i+1]*scale);ctx.lineTo(w/2+data[i+2]*scale,cy-data[i+3]*scale);ctx.lineTo(w/2+data[i+4]*scale,cy-data[i+5]*scale);ctx.closePath();ctx.fill();
+    }
+    return;
+  }
   const ptr = M._toy_frame();
   if (ptr) {
     const w = M._toy_frame_width(), h = M._toy_frame_height();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
-    if (character === "plush") ctx.putImageData(img, 0, 0);
-    else ToyCharacters.draw(ctx,w,h,character,performance.now(),{...characterState,listening:holding,speaking:voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime},reducedMotion.matches);
+    if (character === "plush"||threeIds.includes(character)) {
+      const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
+      ctx.putImageData(img, 0, 0);
+    } else ToyCharacters.draw(ctx,w,h,character,now,{...characterState,listening:holding,speaking:voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime},reducedMotion.matches);
   }
-  requestAnimationFrame(drawFrame);
 }
 
 // ------------------------------------------------------------------ conversation
@@ -367,7 +392,7 @@ function toyContext() {
     state: {
       ...status,
       voiceMode,
-      character,
+      character, material: $("material").selectedIndex, quality: $("quality").selectedIndex,
       bandOverride: $("band").value,
       build: buildSha,
       userAgent: navigator.userAgent,
