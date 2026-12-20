@@ -287,3 +287,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testSimPicker` (beacon status, list, expiry, automatic choice, picker drawing and hit tests) and `testBeaconStatus`; all 22 ctest tests pass on Linux; the firmware builds with ESP-IDF 5.5.
 - **Pending.** Try the picker on the board with two simulators (Windows and Mac).
 
+## December 20, 2026 · the introduction and loose wording (analysis)
+
+- **Asked.** Andrey: the introduction seems too strict and easily thrown by unusual sentences; use an external large LLM (Gemini for now, maybe a small local model later) when the reply is not clear. Analysis first.
+- **Found.** The LLM chain (Groq, Cloudflare, OpenRouter, Gemini) already exists but is asked about every turn when keys are present; with no keys or network the rules decide alone. A probe of 110 Russian and English answers through the offline rules: about 30 wrong answers taken as fact and about 20 good answers refused. The rules have no notion of being unsure, so a confident wrong answer would also slip past an "ask the LLM when unclear" gate. Full table and causes in [ADR 0006](adr/0006-introduction-understanding.md).
+- **Proposed.** ADR 0006 option A: parsers return Sure / Guess / None; the introduction calls the LLM only on Guess or None (free talk keeps calling it every turn); offline guesses become one clarifying question; plus rule fixes (non-answers, stop words, negation, Russian case endings, school grade to age, more colours and toy-name phrases) and a prompt change (names in base form).
+- **Pending.** Andrey's choice of option and answers to the three open questions in the ADR; no code changed.
