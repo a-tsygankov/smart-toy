@@ -287,3 +287,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testSimPicker` (beacon status, list, expiry, automatic choice, picker drawing and hit tests) and `testBeaconStatus`; all 22 ctest tests pass on Linux; the firmware builds with ESP-IDF 5.5.
 - **Pending.** Try the picker on the board with two simulators (Windows and Mac).
 
+
+## December 20, 2026 · singing games research
+
+- **Asked.** Andrey asked for research on options for singing games (singing along, karaoke and the like), building on the sing-along design (PR 24).
+- **Found.** Fifteen formats fit the toy; most of the value needs no pitch tracking: lullaby, finish the line, echo song, name and birthday song, silly swap, sing it like a mouse, freeze the music, clap back and "guess the toy's tune" (the toy hums, the child names it) all run on today's half-duplex hardware. Early-childhood guidance names the same activities for ages 1 to 4. New singing synthesiser SoulX-Singer (Apache-2.0, February 2026) covers Mandarin, English and Cantonese only, so DiffSinger stays the route for Russian.
+- **Written.** [Singing games](research/singing-games.md): games per age band, three tiers by hardware, new parts (note synth, clap detector, sung slots from the TTS voice, `Activity::Sing`), where each game runs, a revised build order and four new owner decisions. Architecture handoff revision 30. Nothing built; documentation only, so no module version changes.
