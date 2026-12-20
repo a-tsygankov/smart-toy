@@ -106,7 +106,7 @@ The toy's screen is on the left, its state on the right.
 | B | Age band: follow the age → 2 → 3–4 → 5–6 → 7–8 → 9–10 → follow the age (saved with the profile) |
 | ? or F1 | Every key and what it does |
 | Menu button | Top right of the panel: every key's action as a list, grouped like the F1 help, with each key beside it. Settings (mute, band, face, zoom...) keep the menu open so several can be changed; pages close it. It also switches two start options live: **laptop speaker** (`--laptop-speaker`; with no board linked it changes after the current line) and **LLM understanding** (off: the offline script; dimmed without keys) |
-| Esc | Close the open page or list, else quit |
+| Esc | Close the open page or list, else quit (asks first: Enter or Y quits, Esc or N stays). Closing the window, Cmd+W or Cmd+Q quits without asking |
 
 By default the toy runs the **introduction scenario** (next section). `--brain parrot` makes it play each turn back instead, so you can hear the microphone → speaker path.
 

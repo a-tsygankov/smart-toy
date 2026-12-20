@@ -197,6 +197,9 @@ private:
     std::vector<SDL_Rect> modelRows_, faveRows_;
 
     bool help_ = false;  // ? or F1
+    // Esc asks before quitting; closing the window (or Cmd+W / Cmd+Q) does not.
+    bool quitAsk_ = false;
+    void drawQuitAsk();
 
     bool menu_ = false;  // the Menu button's list
     int menuCursor_ = 0;  // index into menuItems()
@@ -317,6 +320,10 @@ void Window::handle(const SDL_Event& e) {
     switch (e.type) {
         case SDL_QUIT: running_ = false; break;
         case SDL_MOUSEBUTTONDOWN:
+            if (quitAsk_) {
+                quitAsk_ = false;  // a click stays
+                break;
+            }
             if (help_) {
                 help_ = false;
                 break;
@@ -407,6 +414,13 @@ void Window::handle(const SDL_Event& e) {
                         if ((c & 0xC0) != 0x80) break;
                     }
                 }
+                break;
+            }
+            if (quitAsk_) {
+                // Enter or Y quits; Esc, N or any other key stays.
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_y) running_ = false;
+                quitAsk_ = false;
                 break;
             }
             if (help_) {
@@ -724,7 +738,7 @@ void Window::runAction(ActionId id, int arg) {
             }
             break;
         case A::Help: help_ = true; break;
-        case A::Quit: running_ = false; break;
+        case A::Quit: quitAsk_ = true; break;  // Esc: ask first (drawQuitAsk)
     }
 }
 
@@ -2175,6 +2189,16 @@ void Window::drawLog(int x, int y) {
     text(x, bottom + 24, "PgUp/PgDn scroll  Esc or L close", kDim);
 }
 
+void Window::drawQuitAsk() {
+    const int W = windowW(), H = windowH();
+    fill({0, 0, W, H}, {10, 11, 14}, 170);
+    const SDL_Rect box{W / 2 - 170, H / 2 - 40, 340, 80};
+    fill(box, kPanelBg, 252);
+    frame(box, kAccent);
+    text(box.x + 20, box.y + 20, "Quit the simulator?", kText);
+    text(box.x + 20, box.y + 48, "Enter or Y: quit    Esc or N: stay", kDim);
+}
+
 void Window::screenshot() {
     char name[64];
     std::snprintf(name, sizeof name, "toy-sim-%d.png", ++shots_);
@@ -2252,6 +2276,7 @@ void Window::render() {
     if (studio_ && app_.voices) drawStudio();
     if (menu_) drawMenu();
     if (help_) drawHelp();
+    if (quitAsk_) drawQuitAsk();
     SDL_RenderPresent(ren_);
 }
 

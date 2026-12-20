@@ -59,7 +59,7 @@ const std::vector<ActionInfo>& simActions() {
         {A::Llm, kSettings, "", "LLM understanding", K::Toggle, Need::Llm, true},
 
         {A::Help, kWindow, "? or F1", "this list", K::View, Need::None, true},
-        {A::Quit, kWindow, "Esc", "close a page, else quit", K::Do, Need::None, false},
+        {A::Quit, kWindow, "Esc", "close a page, else quit (asks first)", K::Do, Need::None, false},
     };
     return table;
 }
