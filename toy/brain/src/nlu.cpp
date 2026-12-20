@@ -16,22 +16,23 @@ bool in(const std::string& w, std::initializer_list<const char*> set) {
 
 const std::initializer_list<const char*> kFillers = {
     "ну", "а", "э", "эм", "ммм", "мм", "вот", "так", "ой", "привет", "здравствуй", "um", "uh", "er", "erm", "well",
-    "so", "oh", "hi", "hello", "hey", "ok", "okay", "ладно", "хорошо"};
+    "so", "oh", "hi", "hello", "hey", "ok", "okay", "ладно", "хорошо", "хм", "хмм", "hmm", "hm", "like"};
 
 const std::initializer_list<const char*> kYes = {"да", "ага", "угу", "конечно", "правильно", "верно", "точно", "yes",
                                                   "yeah", "yep", "yup", "sure", "right", "correct", "true", "ок",
                                                   "okay", "ok", "правда", "даа", "дааа", "именно", "разумеется",
                                                   "естественно", "exactly", "absolutely", "definitely", "yea",
-                                                  "ya", "yah", "mhm", "mhmm", "uh-huh", "mm-hm", "mm-hmm", "aha"};
+                                                  "ya", "yah", "mhm", "mhmm", "uh-huh", "mm-hm", "mm-hmm", "aha", "угадал",
+                                                  "угадала", "угадали"};
 // Agreeing with a name the toy offers ("Киса, правильно?" - "хорошо!"). Not
 // refused as names (a toy may be called "Супер").
 const std::initializer_list<const char*> kApprove = {
     "хорошо", "ладно", "давай", "согласен", "согласна", "отлично", "супер", "класс", "здорово", "нравится",
-    "good", "great", "cool", "fine", "perfect", "alright", "nice", "awesome"};
+    "good", "great", "cool", "fine", "perfect", "alright", "nice", "awesome", "молодец", "умница"};
 const std::initializer_list<const char*> kNo = {"нет", "неа", "не", "неправильно", "неверно", "no", "nope", "nah",
                                                  "wrong", "not", "нееет", "неет", "неправда", "ошибка",
                                                  "incorrect", "нету", "ошибся", "ошиблась", "перепутал",
-                                                 "перепутала", "перепутал"};
+                                                 "перепутала", "nuh", "nuh-uh", "naw"};
 
 Words dropFillers(Words w) {
     while (!w.empty() && in(w.front(), kFillers)) w.erase(w.begin());
@@ -146,7 +147,8 @@ const std::vector<Marker>& markers() {
         {{"меня"}, Role::Child}, {{"я"}, Role::Child, true}, {{"зови", "меня"}, Role::Child},
         {{"my", "name", "is"}, Role::Child}, {{"my", "name's"}, Role::Child}, {{"my", "name"}, Role::Child},
         {{"i'm"}, Role::Child, true}, {{"im"}, Role::Child, true}, {{"i", "am"}, Role::Child, true}, {{"call", "me"}, Role::Child},
-        {{"me"}, Role::Child, true},
+        {{"me"}, Role::Child, true}, {{"i", "am", "called"}, Role::Child}, {{"i'm", "called"}, Role::Child},
+        {{"меня", "называют"}, Role::Child}, {{"people", "call", "me"}, Role::Child},
         // The toy.
         {{"тебя", "будут", "звать"}, Role::Toy}, {{"тебя", "будет", "звать"}, Role::Toy}, {{"тебя", "зовут"}, Role::Toy},
         {{"тебя"}, Role::Toy}, {{"звать", "тебя"}, Role::Toy}, {{"ты"}, Role::Toy}, {{"будешь"}, Role::Toy}, {{"назову"}, Role::Toy},
@@ -156,7 +158,9 @@ const std::vector<Marker>& markers() {
         {{"i", "will", "call", "you"}, Role::Toy}, {{"let's", "call", "you"}, Role::Toy},
         {{"lets", "call", "you"}, Role::Toy}, {{"call", "you"}, Role::Toy}, {{"name", "you"}, Role::Toy},
         {{"you're"}, Role::Toy}, {{"youre"}, Role::Toy}, {{"you", "are"}, Role::Toy}, {{"назвать"}, Role::Toy},
-        {{"назови"}, Role::Toy},
+        {{"назови"}, Role::Toy}, {{"you", "can", "be"}, Role::Toy}, {{"you", "could", "be"}, Role::Toy},
+        {{"you", "will", "be"}, Role::Toy}, {{"you'll", "be"}, Role::Toy}, {{"you", "should", "be"}, Role::Toy},
+        {{"можешь", "быть"}, Role::Toy}, {{"будь"}, Role::Toy},
         // Whoever was asked about.
         {{"зовут"}, Role::Neutral}, {{"имя"}, Role::Neutral}, {{"это"}, Role::Neutral}, {{"пусть", "будет"}, Role::Neutral},
         {{"давай"}, Role::Neutral}, {{"name's"}, Role::Neutral}, {{"name", "is"}, Role::Neutral},
@@ -180,7 +184,20 @@ const std::initializer_list<const char*> kNotNames = {
     "peekaboo", "boo", "hi", "hello", "hey", "bye", "goodbye", "wow", "yay", "haha", "hmm", "oops", "ouch", "um",
     "uh", "oh", "ah", "huh", "i", "you", "he", "she", "we", "they", "me", "my", "your", "who", "what", "how",
     "where", "why", "when", "which", "don't", "dont", "know", "not", "want", "will", "is", "it", "this", "that",
-    "the", "a", "an", "name", "called", "just", "too", "what's", "whats", "that's", "thats", "it's", "its", "есть"};
+    "the", "a", "an", "name", "called", "just", "too", "what's", "whats", "that's", "thats", "it's", "its", "есть",
+    // Words a child says around a name, never the name (ADR 0006 probe).
+    "скажу", "короче", "типа", "сказала", "сказал", "говорю", "почти", "девочка", "мальчик", "молодец",
+    "угадал", "угадала", "мама", "папа", "бабушка", "дедушка", "пусть", "может", "быть", "наверное", "секрет",
+    "игрушка", "правильно", "верно", "girl", "boy", "mom", "mommy", "dad", "daddy", "maybe", "perhaps",
+    "probably", "telling", "tell", "kind", "sort", "of", "nuh", "should", "be", "can", "could", "secret", "toy",
+    "right", "dunno", "named", "like", "as", "knows", "everyone", "everybody"};
+
+// Said before a name and dropped from it: "я девочка Маша", "нет, я сказала
+// Даша", "почти, Маруся", "maybe Fluffy", "your name should be Max".
+const std::initializer_list<const char*> kLeadNoise = {
+    "девочка", "мальчик", "короче", "типа", "сказала", "сказал", "говорю", "почти", "просто", "вот", "может",
+    "быть", "наверное", "пусть", "girl", "boy", "just", "called", "said", "kind", "sort", "of", "maybe", "perhaps",
+    "probably", "should", "be", "can", "could", "named", "um", "uh", "like", "as"};
 
 // "Ку-ку", "ха-ха", "ля-ля": the same short sound twice is play, not a name.
 bool isReduplicated(const std::string& w) {
@@ -198,7 +215,25 @@ bool isYouVerb(const std::string& w) {
     return end == U"ешь" || end == U"ишь" || end == U"ёшь";
 }
 
-bool notAName(const std::string& w) { return in(w, kNotNames) || isReduplicated(w) || isYouVerb(w); }
+// "правильно-правильно", "да-да": a yes or no said twice.
+bool isDashedYesNo(const std::string& w) {
+    const size_t dash = w.find('-');
+    if (dash == std::string::npos || dash == 0) return false;
+    const std::string head = w.substr(0, dash);
+    return in(head, kYes) || in(head, kNo) || in(head, kApprove);
+}
+
+bool isNumberWord(const std::string& w) { return parseAge(w).has_value(); }
+
+bool notAName(const std::string& w) {
+    return in(w, kNotNames) || isReduplicated(w) || isYouVerb(w) || isDashedYesNo(w) || isNumberWord(w);
+}
+
+// "sam's" -> "sam".
+std::string dropPossessive(const std::string& w) {
+    if (w.size() > 3 && w.compare(w.size() - 2, 2, "'s") == 0) return w.substr(0, w.size() - 2);
+    return w;
+}
 
 struct NameSpan {
     Role role;
@@ -256,8 +291,10 @@ std::vector<NameSpan> nameSpans(const Words& w) {
     // after a joiner or a yes/no ("Маша, правильно", "Киса, да").
     for (auto& s : spans) {
         Words x = dropFillers(s.words);
-        while (!x.empty() && (in(x.front(), kNo) || in(x.front(), kYes) || in(x.front(), kJoiners)))
+        while (!x.empty() &&
+               (in(x.front(), kNo) || in(x.front(), kYes) || in(x.front(), kJoiners) || in(x.front(), kLeadNoise)))
             x = dropFillers(Words(x.begin() + 1, x.end()));
+        for (auto& word : x) word = dropPossessive(word);
         for (size_t k = 1; k < x.size(); ++k)
             if (in(x[k], kJoiners) || in(x[k], kYes) || in(x[k], kNo) || in(x[k], {"все", "так"})) {
                 x.resize(k);
@@ -291,6 +328,7 @@ std::string nickname(const Words& w) {
         if (name.size() == 3 || notAName(x)) break;
         name.push_back(x);
     }
+    for (auto& x : name) x = nominative(x);
     return capitalizeWords(join(name, 3));
 }
 
@@ -299,7 +337,7 @@ std::string nickname(const Words& w) {
 std::string parseName(const std::string& u) {
     const Words w = nameFor(nameSpans(words(u)), Role::Child);
     // One given name; keep a double name joined by a hyphen ("Анна-Мария").
-    return w.empty() ? "" : capitalizeWords(w.front());
+    return w.empty() ? "" : capitalizeWords(nominative(w.front()));
 }
 
 std::string parseNickname(const std::string& u) { return nickname(nameFor(nameSpans(words(u)), Role::Toy)); }
@@ -308,7 +346,7 @@ NameClaims parseNameClaims(const std::string& u) {
     NameClaims c;
     for (const auto& s : nameSpans(words(u))) {
         if (!usableName(s.words) || s.weak) continue;
-        if (s.role == Role::Child && c.child.empty()) c.child = capitalizeWords(s.words.front());
+        if (s.role == Role::Child && c.child.empty()) c.child = capitalizeWords(nominative(s.words.front()));
         if (s.role == Role::Toy && c.toy.empty()) c.toy = nickname(s.words);
     }
     return c;
@@ -341,7 +379,8 @@ const NumberWord kOrdinals[] = {
 // "почти шесть", "скоро будет шесть", "almost six": not yet, so one less.
 bool almostBefore(const std::vector<std::string>& w, size_t i) {
     for (size_t back = 1; back <= 2 && back <= i; ++back)
-        if (in(w[i - back], {"почти", "скоро", "almost", "nearly"})) return true;
+        if (in(w[i - back], {"почти", "скоро", "almost", "nearly", "буду", "будет", "will", "i'll", "gonna"}))
+            return true;
     return false;
 }
 }  // namespace
@@ -364,9 +403,20 @@ std::optional<int> parseAge(const std::string& u) {
             return tens + unit;
         }
     }
+    // Each number with its value now; one next to "мне", "лет", "years" or
+    // "I'm" wins ("у меня два брата и мне пять" is 5).
+    auto anchored = [&all](size_t i) {
+        if (i > 0 && in(all[i - 1], {"мне", "уже", "исполнилось", "i'm", "im", "am", "turned", "age", "aged"}))
+            return true;
+        return i + 1 < all.size() &&
+               in(all[i + 1], {"лет", "год", "года", "годик", "годика", "годиков", "годков", "years", "year", "old",
+                               "yrs"});
+    };
+    std::optional<int> first;
     for (size_t i = 0; i < all.size(); ++i) {
         const std::string& w = all[i];
         std::optional<int> n;
+        bool ordinal = false;
         // "5", "5-ти", "5ть"
         if (!w.empty() && w[0] >= '0' && w[0] <= '9') {
             size_t k = 0;
@@ -376,11 +426,16 @@ std::optional<int> parseAge(const std::string& u) {
         for (const auto& x : kNumbers)
             if (!n && w == x.word) n = x.value;
         for (const auto& x : kOrdinals)
-            if (!n && w == x.word) return x.value - 1;
+            if (!n && w == x.word) {
+                n = x.value - 1;
+                ordinal = true;
+            }
         if (!n) continue;
-        if (*n > 1 && almostBefore(all, i)) return *n - 1;
-        return n;
+        if (!ordinal && *n > 1 && almostBefore(all, i)) n = *n - 1;
+        if (anchored(i) || ordinal) return n;
+        if (!first) first = n;
     }
+    if (first) return first;
     return std::nullopt;
 }
 
@@ -457,18 +512,62 @@ bool ruColourMatch(const std::string& word, const std::string& stem) {
 }
 }  // namespace
 
+namespace {
+// Things a child names instead of a colour (used only when no colour word was
+// said): "как небо", "the colour of grass".
+struct ColourThing {
+    const char* word;
+    const char* id;
+};
+const ColourThing kColourThings[] = {
+    {"небо", "lightblue"},   {"неба", "lightblue"}, {"небу", "lightblue"},  {"sky", "lightblue"},
+    {"трава", "green"},      {"травы", "green"},    {"травка", "green"},    {"grass", "green"},
+    {"листья", "green"},     {"leaves", "green"},   {"солнце", "yellow"},   {"солнышко", "yellow"},
+    {"солнца", "yellow"},    {"sun", "yellow"},     {"банан", "yellow"},    {"banana", "yellow"},
+    {"море", "blue"},        {"моря", "blue"},      {"sea", "blue"},        {"ocean", "blue"},
+    {"снег", "white"},       {"снега", "white"},    {"snow", "white"},      {"огонь", "red"},
+    {"fire", "red"},         {"клубника", "red"},   {"strawberry", "red"},  {"ночь", "black"},
+    {"night", "black"},      {"шоколад", "brown"},  {"chocolate", "brown"}, {"апельсин", "orange"},
+    {"морковка", "orange"},  {"carrot", "orange"},  {"magenta", "pink"},    {"fuchsia", "pink"},
+    {"silver", "grey"},      {"cyan", "turquoise"}, {"aqua", "turquoise"},  {"lavender", "purple"},
+};
+const char* kRuOnlyColourStems[][2] = {{"малинов", "pink"}, {"серебрян", "grey"}, {"небесн", "lightblue"},
+                                       {"изумрудн", "green"}, {"лимонн", "yellow"}, {"алый", "red"}};
+
+// A colour word said after "не" / "not" / "no" ("не красный, а синий").
+bool negatedAt(const Words& w, size_t i) {
+    return (i > 0 && in(w[i - 1], {"не", "not", "no"})) || (i > 1 && in(w[i - 2], {"не", "not"}));
+}
+
+const Colour* colourWordAt(const Words& w, size_t i) {
+    const std::string& x = w[i];
+    for (const auto& cw : kColourWords)
+        if (cw.russian ? ruColourMatch(x, cw.stem) : x == cw.stem) return findColour(cw.id);
+    for (const auto& st : kRuOnlyColourStems)
+        if (x.compare(0, std::string(st[0]).size(), st[0]) == 0) return findColour(st[1]);
+    return nullptr;
+}
+}  // namespace
+
 const Colour* parseColour(const std::string& u) {
     const Words w = words(u);
     // English two-word colours first.
     for (size_t i = 0; i + 1 < w.size(); ++i) {
+        if (negatedAt(w, i)) continue;
         if ((w[i] == "light" || w[i] == "sky" || w[i] == "baby") && w[i + 1] == "blue") return findColour("lightblue");
         if (w[i] == "dark" && w[i + 1] == "blue") return findColour("blue");
     }
-    for (const auto& x : w) {
-        for (const auto& cw : kColourWords) {
-            if (cw.russian ? ruColourMatch(x, cw.stem) : x == cw.stem) return findColour(cw.id);
-        }
+    const Colour* negated = nullptr;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const Colour* c = colourWordAt(w, i);
+        if (!c) continue;
+        if (!negatedAt(w, i)) return c;
+        if (!negated) negated = c;
     }
+    if (negated) return nullptr;  // only "не красный": not an answer
+    for (const auto& x : w)
+        for (const auto& t : kColourThings)
+            if (x == t.word) return findColour(t.id);
     return nullptr;
 }
 
@@ -496,6 +595,170 @@ std::optional<Lang> languageRequest(const std::string& u) {
     for (const char* p : {"по-русски", "по русски", "на русском", "in russian", "speak russian"})
         if (k.find(matchKey(p)) != std::string::npos) return Lang::Ru;
     return std::nullopt;
+}
+
+namespace {
+bool hasPhrase(const std::string& u, std::initializer_list<const char*> phrases) {
+    const std::string k = " " + join(words(u), 64) + " ";
+    for (const char* p : phrases)
+        if (k.find(" " + matchKey(p) + " ") != std::string::npos) return true;
+    return false;
+}
+}  // namespace
+
+const char* toString(Certainty c) {
+    switch (c) {
+        case Certainty::None: return "none";
+        case Certainty::Guess: return "guess";
+        case Certainty::Sure: return "sure";
+    }
+    return "?";
+}
+
+bool explainedBy(const std::string& u, const std::string& answer, std::initializer_list<const char*> extra) {
+    const Words a = words(answer);
+    for (const auto& w : words(u)) {
+        if (std::find(a.begin(), a.end(), w) != a.end()) continue;
+        if (in(w, kFillers) || in(w, kYes) || in(w, kNo) || in(w, kApprove) || in(w, kJoiners) || in(w, extra)) continue;
+        bool marker = false;
+        for (const auto& m : markers())
+            for (const char* mw : m.words) marker = marker || w == mw;
+        if (marker) continue;
+        return false;
+    }
+    return true;
+}
+
+bool isQuestionBack(const std::string& u) {
+    if (hasPhrase(u, {"а тебя", "а у тебя", "а ты", "а тебе", "а твой", "а твое", "а твоя", "кто ты", "ты кто",
+                      "как тебя зовут", "сколько тебе", "what's yours", "whats yours", "what about you", "and you",
+                      "who are you", "how about you", "what's your", "whats your", "how old are you", "and yours"}))
+        return true;
+    const Words w = words(u);
+    return u.find('?') != std::string::npos && !w.empty() &&
+           in(w.front(), {"а", "кто", "что", "как", "где", "почему", "зачем", "какой", "какая", "какое", "сколько",
+                          "what", "who", "how", "where", "why", "which", "do", "are", "can", "is"});
+}
+
+bool isNonAnswer(const std::string& u) {
+    const Words w = dropFillers(words(u));
+    if (w.empty()) return false;
+    if (w.size() == 1 && in(w.front(), {"секрет", "secret", "dunno", "никакой", "никакое", "никакая", "nothing",
+                                         "none", "nobody"}))
+        return true;
+    return hasPhrase(u, {"не знаю", "не скажу", "не хочу говорить", "не буду говорить", "это секрет", "не помню",
+                         "не могу", "don't know", "dont know", "do not know", "not telling", "won't tell",
+                         "wont tell", "not gonna tell", "no idea", "it's a secret", "its a secret",
+                         "don't remember", "dont remember", "i don't have", "i dont have", "у меня нет"});
+}
+
+bool asksToyToChoose(const std::string& u) {
+    return hasPhrase(u, {"придумай сам", "придумай сама", "сам придумай", "сама придумай", "придумай ты",
+                         "ты придумай", "выбери сам", "выбери сама", "сам выбери", "ты выбери", "не могу придумать",
+                         "не знаю", "you choose", "you pick", "you decide", "you think of", "you name yourself",
+                         "don't know", "dont know", "no idea", "dunno", "can't think", "cant think"});
+}
+
+bool isNeed(const std::string& u) {
+    return hasPhrase(u, {"туалет", "в туалет", "пописать", "покакать", "писать хочу", "хочу писать", "хочу пить",
+                         "хочу кушать", "хочу есть", "хочу спать", "toilet", "potty", "bathroom", "pee", "need to go",
+                         "i'm hungry", "im hungry", "i'm thirsty", "im thirsty", "i'm sleepy", "im sleepy"});
+}
+
+std::string parseAnimal(const std::string& u) {
+    if (isNonAnswer(u) || isNeed(u) || isQuestionBack(u)) return "";
+    Words w = dropFillers(words(u));
+    if (w.size() == 1 && in(w.front(), {"всех", "все", "всё", "everything", "everyone", "all"})) return "";
+    if (hasPhrase(u, {"всех люблю", "люблю всех", "all of them", "i love all", "i like all", "all animals"})) return "";
+    Words rest;
+    static const std::vector<std::vector<const char*>> phrases = {
+        {"мое", "любимое", "животное"}, {"любимое", "животное"}, {"это"}, {"my", "favourite", "animal", "is"},
+        {"my", "favorite", "animal", "is"}, {"it's"}, {"я", "люблю"}, {"больше", "всех"}, {"люблю"},
+        {"мне", "нравятся"}, {"мне", "нравится"}, {"наверное"}, {"наверно"}, {"может", "быть"}, {"i", "like"},
+        {"i", "love"}, {"i", "really", "like"}, {"my", "favourite", "is"}, {"my", "favorite", "is"}, {"i", "think"},
+        {"probably"}, {"maybe"}, {"у", "меня", "есть"}, {"у", "меня", "дома", "есть"}, {"дома", "есть"},
+        {"i", "have", "a"}, {"i", "have", "an"}, {"i", "have"}, {"we", "have", "a"}, {"we", "have"}};
+    for (int pass = 0; pass < 3 && afterPhrase(w, phrases, rest); ++pass) w = dropFillers(rest);
+    // "собака Шарик", "a cat named Tom", "лиса, а может волк": the first animal.
+    for (size_t k = 1; k < w.size(); ++k)
+        if (in(w[k], {"а", "или", "но", "or", "but", "named", "called", "по", "которую", "который", "которого",
+                      "зовут", "maybe", "может"})) {
+            w.resize(k);
+            break;
+        }
+    while (!w.empty() && in(w.front(), {"a", "an", "the", "one"})) w.erase(w.begin());
+    w = dropFillers(w);
+    if (w.empty()) return "";
+    // A pet with its name ("собака Шарик"): the name is not the animal. Only
+    // after "у меня есть" / "I have": a pet name is capitalised in the transcript.
+    if (w.size() == 2 && hasPhrase(u, {"у меня", "дома", "i have", "we have"})) w.resize(1);
+    return join(w, 4);
+}
+
+Certainty ageCertainty(const std::string& u) {
+    const auto age = parseAge(u);
+    if (!age) return Certainty::None;
+    static const char* const kAgeWords[] = {"мне", "уже", "лет", "год", "года", "годик", "годика", "годиков", "с",
+                                            "половиной", "years", "year", "old", "i'm", "im", "i", "am", "and",
+                                            "a", "half", "почти", "скоро", "будет", "almost", "nearly", "turned",
+                                            "just", "only", "всего", "исполнилось", "целых"};
+    for (const auto& w : words(u)) {
+        if (isNumberish(w) || isNumberWord(w) || in(w, kFillers) || in(w, kYes)) continue;
+        if (std::find_if(std::begin(kAgeWords), std::end(kAgeWords), [&w](const char* x) { return w == x; }) ==
+            std::end(kAgeWords))
+            return Certainty::Guess;
+    }
+    return Certainty::Sure;
+}
+
+Certainty colourCertainty(const std::string& u) {
+    const Colour* c = parseColour(u);
+    if (!c) return Certainty::None;
+    const Words w = words(u);
+    int found = 0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (colourWordAt(w, i)) ++found;
+        else if (!in(w[i], {"мой", "моя", "мое", "любимый", "цвет", "это", "я", "люблю", "мне", "нравится", "my",
+                            "favourite", "favorite", "colour", "color", "is", "it's", "i", "like", "love", "light",
+                            "dark", "sky", "baby", "самый", "very"}) &&
+                 !in(w[i], kFillers) && !in(w[i], kYes))
+            return Certainty::Guess;  // "как небо", "не красный, а синий", "sparkly pink"
+    }
+    return found == 1 ? Certainty::Sure : Certainty::Guess;
+}
+
+Certainty animalCertainty(const std::string& u) {
+    const std::string a = parseAnimal(u);
+    if (a.empty()) return Certainty::None;
+    if (words(a).size() > 2 || words(u).size() > 5 || hasPhrase(u, {"а может", "или", "or", "maybe", "может"}))
+        return Certainty::Guess;
+    if (hasPhrase(u, {"у меня есть", "у меня дома", "i have", "we have"})) return Certainty::Guess;  // a pet
+    return Certainty::Sure;
+}
+
+std::string nominative(const std::string& word) {
+    std::u32string u = toU32(word);
+    const size_t n = u.size();
+    if (n < 4) return word;
+    auto cyr = [](char32_t c) { return (c >= 0x430 && c <= 0x44F) || c == 0x451 || (c >= 0x410 && c <= 0x42F); };
+    if (!std::all_of(u.begin(), u.end(), [&](char32_t c) { return cyr(c) || c == '-'; })) return word;
+    auto vowel = [](char32_t c) {
+        const char32_t l = (c >= 0x410 && c <= 0x42F) ? c + 0x20 : c;
+        return std::u32string(U"аеёиоуыэюя").find(l) != std::u32string::npos;
+    };
+    const char32_t a = u[n - 3], b = u[n - 2], c = u[n - 1];
+    // Пушистиком -> Пушистик, Котом -> Кот (not Том: too short).
+    if (b == U'о' && c == U'м' && !vowel(a) && n >= 5) return toUtf8(u.substr(0, n - 2));
+    // Сергеем -> Сергей, Ковбоем -> Ковбой.
+    if (b == U'е' && c == U'м' && vowel(a)) return toUtf8(u.substr(0, n - 2) + U"й");
+    // Машей -> Маша, Сашей -> Саша.
+    if (b == U'е' && c == U'й' && std::u32string(U"шжчщц").find(a) != std::u32string::npos)
+        return toUtf8(u.substr(0, n - 2) + U"а");
+    // Таней -> Таня, Олей -> Оля, Соней -> Соня.
+    if (b == U'е' && c == U'й' && (a == U'н' || a == U'л') && n >= 5) return toUtf8(u.substr(0, n - 2) + U"я");
+    // Зайкой -> Зайка, Машкой -> Машка.
+    if (b == U'о' && c == U'й' && (a == U'к' || a == U'г' || a == U'х')) return toUtf8(u.substr(0, n - 2) + U"а");
+    return word;
 }
 
 const char* ruYears(int n) {

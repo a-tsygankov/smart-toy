@@ -101,6 +101,13 @@ void LocalBrainLink::heard(std::string text) {
         answer(lastHeard_, std::nullopt);
         return;
     }
+    // ADR 0006: in the introduction the rules answer what they are sure of;
+    // the model is asked only when they are not (and always after it).
+    if (!scenario_.wantsUnderstanding(lastHeard_)) {
+        if (log_) log_("llm", "(not asked: the rules are sure)");
+        answer(lastHeard_, std::nullopt, false);
+        return;
+    }
     const brain::DialogueContext ctx = scenario_.context();
     if (!async_) {
         answer(lastHeard_, understander_->understand(ctx, lastHeard_));
@@ -112,9 +119,9 @@ void LocalBrainLink::heard(std::string text) {
     thinking_ = std::async(std::launch::async, [u, ctx, text = lastHeard_] { return u->understand(ctx, text); });
 }
 
-void LocalBrainLink::answer(const std::string& text, const std::optional<brain::Understanding>& u) {
+void LocalBrainLink::answer(const std::string& text, const std::optional<brain::Understanding>& u, bool asked) {
     // u without understander_: the LLM was switched off while it thought; its answer still counts.
-    if (log_ && (understander_ || u) && !brain::words(text).empty()) {
+    if (log_ && asked && (understander_ || u) && !brain::words(text).empty()) {
         if (!u) {
             log_("llm", "(offline: the script's own rules)");
         } else {
