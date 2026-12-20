@@ -79,7 +79,7 @@ private:
   auto pt=[&](int i,int j){float a=pi*i/M,b=2*pi*j/N;return p+V{r.x*std::sin(a)*std::cos(b),r.y*std::cos(a),r.z*std::sin(a)*std::sin(b)};};
   for(int i=0;i<M;++i)for(int j=0;j<N;++j){
    V a=pt(i,j),b=pt(i+1,j),c=pt(i+1,j+1),d=pt(i,j+1);
-   float g=std::sin(float(i*91+j*47));tri(a,b,c,color,g);tri(a,c,d,color,-g);
+   float g=std::sin(float(i*91+j*47));tri(a,c,b,color,g);tri(a,d,c,color,-g);
   }
  }
  void trunk(Color body,float t,bool bird,bool momo){
@@ -99,8 +99,8 @@ private:
   }
   Color cavity{.11f,.075f,.06f};
   for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j){int k=(j+1)%N;
-   tri(outer[i][j],outer[i][k],outer[i+1][k],body);tri(outer[i][j],outer[i+1][k],outer[i+1][j],body);
-   tri(inner[i][j],inner[i+1][k],inner[i][k],cavity);tri(inner[i][j],inner[i+1][j],inner[i+1][k],cavity);
+   tri(outer[i][j],outer[i+1][k],outer[i][k],body);tri(outer[i][j],outer[i+1][j],outer[i+1][k],body);
+   tri(inner[i][j],inner[i][k],inner[i+1][k],cavity);tri(inner[i][j],inner[i+1][k],inner[i+1][j],cavity);
   }
   for(int j=0;j<N;++j){int k=(j+1)%N;auto&a=outer.back();auto&b=inner.back();tri(a[j],a[k],b[k],body);tri(a[j],b[k],b[j],body);}
  }
