@@ -91,6 +91,8 @@ void DevicePump::onConnected() {
     micOn_ = false;
     squeezed_ = false;
     streaming_ = false;
+    echo_.clear();
+    echoGiven_ = speakerSent_;
     lastEye_.clear();
     lastScene_.clear();
     lastCaption_.clear();
@@ -112,6 +114,8 @@ void DevicePump::onDisconnected(const std::string& why) {
     squeezed_ = false;
     micOn_ = false;
     streaming_ = false;
+    echo_.clear();
+    echoGiven_ = speakerSent_;
     sim_.speaker.setDevicePending(0);
     if (cfg_.followDisplay) sim_.eyes.setInfo(laptopDisplay_);
 }
@@ -197,8 +201,22 @@ size_t DevicePump::devicePending(uint64_t now) const {
     return static_cast<size_t>(streamSent_ > played ? streamSent_ - played : 0);
 }
 
+size_t DevicePump::takeLaptopAudio(int16_t* out, size_t max) {
+    if (!cfg_.laptopSpeaker) return 0;
+    const uint64_t played = speakerSent_ - std::min<uint64_t>(speakerSent_, devicePending(steadyMs()));
+    if (played <= echoGiven_) return 0;
+    const size_t n = static_cast<size_t>(std::min<uint64_t>({played - echoGiven_, max, echo_.size()}));
+    std::copy(echo_.begin(), echo_.begin() + static_cast<std::ptrdiff_t>(n), out);
+    echo_.erase(echo_.begin(), echo_.begin() + static_cast<std::ptrdiff_t>(n));
+    echoGiven_ += n;
+    laptopTaken_ += n;
+    return n;
+}
+
 void DevicePump::endStream(bool flush) {
     if (flush) {
+        echo_.clear();  // a stop silences the PC too
+        echoGiven_ = speakerSent_;
         if (streaming_ || draining_) server_.sendText(Json().str("type", "speaker").str("op", "stop").done());
         streaming_ = draining_ = false;
         return;
@@ -213,7 +231,6 @@ void DevicePump::endStream(bool flush) {
 }
 
 void DevicePump::pumpSpeaker(uint64_t now) {
-    if (cfg_.laptopSpeaker) return;  // the PC's own output drains the speaker
     if (sim_.speaker.volume() != lastVolume_) {
         lastVolume_ = sim_.speaker.volume();
         server_.sendText(Json().str("type", "volume").integer("percent", lastVolume_).done());
@@ -247,6 +264,7 @@ void DevicePump::pumpSpeaker(uint64_t now) {
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
             server_.sendAudio(f);
+            if (cfg_.laptopSpeaker) echo_.insert(echo_.end(), buf, buf + n);
             streamSent_ += n;
             speakerSent_ += n;
         }

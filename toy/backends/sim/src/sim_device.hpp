@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -29,7 +30,10 @@ struct DevicePumpConfig {
     std::string style = "eye";  // eye style asked of the device
     bool followDisplay = true;     // resize the simulated panel to the device's
     uint32_t leadMs = 300;         // speaker audio sent ahead of real time
-    bool laptopSpeaker = false;    // the voice stays on the PC; the device only listens and shows
+    // The voice still streams to the device (same pacing, buffering and
+    // latency), and the PC plays each sample when the device plays it: for a
+    // device without a speaker of its own.
+    bool laptopSpeaker = false;
     std::vector<std::string> sysinfo;  // lines shown on the device when it connects
 };
 
@@ -47,6 +51,10 @@ public:
     bool active() const { return server_.connected(); }
     // True when the PC plays the toy's voice even while a device is attached.
     bool laptopSpeaker() const { return cfg_.laptopSpeaker; }
+    // --laptop-speaker: the samples the device has played by now and the PC
+    // has not yet taken (the device's playout clock, from its speaker_status).
+    size_t takeLaptopAudio(int16_t* out, size_t max);
+    uint64_t laptopSamples() const { return laptopTaken_; }
     link::LinkStats stats() const { return server_.stats(); }
     std::string url() const { return server_.url(); }
     uint16_t port() const { return server_.port(); }
@@ -98,6 +106,10 @@ private:
     uint64_t reportAtMs_ = 0;
     uint64_t reportQueued_ = 0;    // samples the device said it still holds
     uint64_t reportSentAt_ = 0;    // streamSent_ when the report arrived
+    // --laptop-speaker: a copy of what was sent, released as the device plays it.
+    std::deque<int16_t> echo_;
+    uint64_t echoGiven_ = 0;       // speakerSent_ index of echo_.front()
+    uint64_t laptopTaken_ = 0;
     uint8_t lastVolume_ = 255;
 
     // Face

@@ -572,13 +572,20 @@ void Window::pumpAudio(uint64_t now) {
             capturing_ = false;
         }
         micLevel_ = sim_.mic.started() ? 0.3f : 0.0f;
-        if (app_.deviceSpeaker()) {
-            if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
-            lastStopCount_ = sim_.speaker.stopCount();
-            lastDrainMs_ = now;
-            return;
+        if (play_ && sim_.speaker.stopCount() != lastStopCount_) SDL_ClearQueuedAudio(play_);
+        lastStopCount_ = sim_.speaker.stopCount();
+        lastDrainMs_ = now;
+        if (play_ && app_.device->laptopSpeaker()) {
+            // The voice went to the device as usual; play each sample here when
+            // the device plays it, so the PC sounds with the device's latency.
+            int16_t buf[512];
+            size_t n;
+            while ((n = app_.device->takeLaptopAudio(buf, 512)) > 0) {
+                app_.speakerWav.write(buf, n);
+                SDL_QueueAudio(play_, buf, static_cast<Uint32>(n * 2));
+            }
         }
-        // --laptop-speaker: the device listens, this PC's output speaks (below).
+        return;
     } else if (cap_) {
         // Microphone: PC capture device, or the generated/WAV source.
         if (sim_.mic.started() && !capturing_) {

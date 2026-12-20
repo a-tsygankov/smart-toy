@@ -189,7 +189,11 @@ int runHeadless(App& app) {
         app.core.tick();
         if (app.device) app.device->tick();
         // The amplifier consumes samples in real time (the device's does, when one is attached).
-        if (!app.deviceSpeaker()) {
+        if (app.deviceActive() && app.device->laptopSpeaker()) {
+            // --laptop-speaker: what the device has played by now, as the PC would play it.
+            const size_t n = app.device->takeLaptopAudio(out.data(), out.size());
+            app.speakerWav.write(out.data(), n);
+        } else if (!app.deviceActive()) {
             const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
             app.speakerWav.write(out.data(), n);
         }
@@ -219,9 +223,10 @@ int runHeadless(App& app) {
                 app.sim.eyes.frameHeight(), profileLine(app).c_str());
     (void)s;
     if (app.device)
-        std::printf("device_summary %s mic_samples=%llu speaker_samples_sent=%llu connections=%u\n",
+        std::printf("device_summary %s mic_samples=%llu speaker_samples_sent=%llu connections=%u laptop_samples=%llu\n",
                     app.device->summary().c_str(), static_cast<unsigned long long>(app.device->micSamples()),
-                    static_cast<unsigned long long>(app.device->speakerSamples()), app.device->stats().connections);
+                    static_cast<unsigned long long>(app.device->speakerSamples()), app.device->stats().connections,
+                    static_cast<unsigned long long>(app.device->laptopSamples()));
     return errors == 0 ? 0 : 1;
 }
 

@@ -94,7 +94,7 @@ device                                       laptop
 
 ### ping / pong (laptop → device every 2 s)
 
-`{"type":"ping","t":123456}` → `{"type":"pong","t":123456,"dt":51234}` where `t` is echoed and `dt` is the device's own monotonic ms. The laptop uses it for the round-trip time and shows it in the simulator's status bar. No pong for 6 s: the laptop drops the session and the core sees the device as gone (eyes go to the laptop window again).
+`{"type":"ping","t":123456}` → `{"type":"pong","t":123456,"dt":51234}` where `t` is echoed and `dt` is the device's own monotonic ms. The laptop uses it for the round-trip time and shows it in the simulator's status bar. No word from the device (pong or anything else) for 10 s: the laptop drops the session and the core sees the device as gone (eyes go to the laptop window again).
 
 ### status (device → laptop, every 5 s and on a change)
 
