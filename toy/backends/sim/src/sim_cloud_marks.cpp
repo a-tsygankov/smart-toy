@@ -184,16 +184,73 @@ std::string withUid(const std::string& stateJson, const std::string& uid) {
     return "{" + field + (rest == "}" ? "" : ",") + rest;
 }
 
+std::string noteUid(const brain::FeedbackNote& n, const std::string& user) {
+    // FNV-1a 64 over the fields that make a note (not "active", which a
+    // grown-up can switch later).
+    uint64_t h = 1469598103934665603ULL;
+    auto mix = [&h](const std::string& s) {
+        for (unsigned char c : s) {
+            h ^= c;
+            h *= 1099511628211ULL;
+        }
+        h ^= 0x1f;  // field separator
+        h *= 1099511628211ULL;
+    };
+    mix(user);
+    mix(n.day);
+    mix(n.child);
+    mix(brain::toString(n.reason));
+    mix(brain::toString(n.lang));
+    mix(n.band);
+    mix(n.source);
+    mix(n.line);
+    mix(n.note);
+    mix(n.better);
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "note-%016llx", static_cast<unsigned long long>(h));
+    return buf;
+}
+
+CloudMark exportedMark(const brain::FeedbackNote& n, const std::string& build) {
+    CloudMark m;
+    m.category = brain::toString(n.reason);
+    m.text = n.note;
+    m.better = n.better;
+    m.line = n.line;
+    m.source = n.source;
+    m.build = build;
+    m.uid = noteUid(n, m.user);
+    // No conversation, face or exact time survive in the saved notes: the
+    // daily analysis treats these like marks without context.
+    m.state = "{\"origin\":\"toy-sim (native, export)\",\"exported\":true,\"markedOn\":" + json::quote(n.day) +
+              ",\"child\":" + json::quote(n.child) + ",\"scope\":" + json::quote(n.child.empty() ? "family" : "child") +
+              ",\"lang\":" + json::quote(brain::toString(n.lang)) + ",\"band\":" + json::quote(n.band) +
+              ",\"active\":" + (n.active ? "true" : "false") + ",\"about\":{\"band\":" + json::quote(n.band) +
+              ",\"source\":" + json::quote(n.source) + "}}";
+    return m;
+}
+
 std::string d1InsertBody(const CloudMark& m) {
     // Same columns as the Worker's saveComment (web/src/worker.ts); no
     // screenshots or LLM trace from the native simulator.
-    static const std::string sql =
+    static const std::string insert =
         "INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, "
         "llm, screenshot, screenshot_now) "
         "SELECT ?, ?, 'mark', ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '' "
         "WHERE NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' AND json_extract(state, '$.uid') = ?)";
-    const std::vector<std::string> params = {m.createdAt, m.user, m.category, m.text,  m.better, m.line,
-                                             m.source,    m.build, withUid(m.state, m.uid), m.log, m.uid};
+    // An exported note (uid "note-..."): also skip it when the same user
+    // already has a mark row for that line and reason (sent live, other uid).
+    static const std::string exported = insert + " AND NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' "
+                                                 "AND user = ? AND category = ? AND line = ?)";
+    std::vector<std::string> params = {m.createdAt, m.user, m.category, m.text,  m.better, m.line,
+                                       m.source,    m.build, withUid(m.state, m.uid), m.log, m.uid};
+    const bool isExport = m.uid.rfind("note-", 0) == 0;
+    if (isExport) {
+        params.push_back(m.user);
+        params.push_back(m.category);
+        params.push_back(m.line);
+    }
+    const std::string& sql = isExport ? exported : insert;
     std::string body = "{\"sql\":" + json::quote(sql) + ",\"params\":[";
     for (size_t i = 0; i < params.size(); ++i) body += (i ? "," : "") + json::quote(params[i]);
     return body + "]}";
