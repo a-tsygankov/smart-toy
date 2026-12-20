@@ -287,9 +287,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `testSimPicker` (beacon status, list, expiry, automatic choice, picker drawing and hit tests) and `testBeaconStatus`; all 22 ctest tests pass on Linux; the firmware builds with ESP-IDF 5.5.
 - **Pending.** Try the picker on the board with two simulators (Windows and Mac).
 
+## December 20, 2026 · desktop marks to the online database
+
+- **Asked.** Andrey: check whether local simulators keep comments and send them to the database; then do both options (a one-time export of saved marks, and live upload).
+- **Found.** Live upload already exists since PR 45: each new mark in the native simulator goes to D1 `comments` (user `toy-sim-local`) through the D1 REST API, with credentials in `cloud-secrets.local.env`. Marks saved before that, or made with it off, stayed only in `.toy-sim/brain.feedback.bin`. Desktop sims have marks only, no free-text comments.
+- **Built.** `toy-sim --export-marks`: sends the saved marks once (`state.exported: true`, no conversation), with a uid hashed from each note and an insert that also skips a line already marked for the same reason by the same user, so it is safe to repeat and does not duplicate live-sent marks.
+- **Tested.** New `testExportedMark` in `cloud_marks_tests`; all 25 ctest tests pass on Linux. The export ran headless against a marked storage folder and reported the missing HTTPS/credentials correctly; it has not been run against Cloudflare from here (the cloud session cannot reach the API).
+- **Pending.** Andrey runs `toy-sim --export-marks` on the Windows PC (and the Mac) once `cloud-secrets.local.env` is in place.
 
 ## December 20, 2026 · singing games research
 
 - **Asked.** Andrey asked for research on options for singing games (singing along, karaoke and the like), building on the sing-along design (PR 24).
 - **Found.** Fifteen formats fit the toy; most of the value needs no pitch tracking: lullaby, finish the line, echo song, name and birthday song, silly swap, sing it like a mouse, freeze the music, clap back and "guess the toy's tune" (the toy hums, the child names it) all run on today's half-duplex hardware. Early-childhood guidance names the same activities for ages 1 to 4. New singing synthesiser SoulX-Singer (Apache-2.0, February 2026) covers Mandarin, English and Cantonese only, so DiffSinger stays the route for Russian.
-- **Written.** [Singing games](research/singing-games.md): games per age band, three tiers by hardware, new parts (note synth, clap detector, sung slots from the TTS voice, `Activity::Sing`), where each game runs, a revised build order and four new owner decisions. Architecture handoff revision 30. Nothing built; documentation only, so no module version changes.
+- **Written.** [Singing games](research/singing-games.md): games per age band, three tiers by hardware, new parts (note synth, clap detector, sung slots from the TTS voice, `Activity::Sing`), where each game runs, a revised build order and four new owner decisions. Architecture handoff revision 31. Nothing built; documentation only, so no module version changes.
