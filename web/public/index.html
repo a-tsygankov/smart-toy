@@ -9,12 +9,13 @@
 </head>
 <body>
 <header>
-  <h1>Smart toy simulator <small class="dim">UI 0.2.3</small></h1>
+  <h1>Smart toy simulator <small class="dim">UI 0.2.4</small></h1>
   <span id="who" class="dim"></span>
   <a href="/logout" class="dim">Sign out</a>
 </header>
 <main class="layout">
   <section class="toy">
+    <p id="renderWarning" role="status" hidden></p>
     <canvas id="screen" width="240" height="240" aria-label="The toy's face"></canvas>
     <label class="character-choice">Character <select id="character"><option value="trumbo">Trumbo · 3D</option><option value="piko">Piko · 3D</option><option value="momo">Momo · 3D</option><option value="plush">Original plush</option><option value="fox">Foxy · fox</option><option value="robot">Pip · robot</option><option value="owl">Ollie · owl</option><option value="axolotl">Bubbles · axolotl</option></select></label>
     <div id="companionControls" class="companion-controls" hidden>

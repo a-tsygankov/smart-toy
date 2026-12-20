@@ -167,20 +167,28 @@ $("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rot
 $("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
 labelCharacter();
 $("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
-let lastDraw=-100,previewEpoch=performance.now();
+let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
 for(const id of ["movement","preview"])$(id).addEventListener("change",()=>{previewEpoch=performance.now()});
 function drawFrame(now=performance.now()) {
   requestAnimationFrame(drawFrame);
   if(document.hidden||now-lastDraw<32)return;
   lastDraw=now;
-  if(threeIds.includes(character)&&M._toy_companion_mesh){
+  if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
+    try {
     const w=$("quality").selectedIndex?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
     const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,($('movement').selectedIndex||$('preview').selectedIndex?Math.max(0,now-previewEpoch):now)/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
-    const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4);
+    const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4).slice();
     ctx.putImageData(new ImageData(data,w,h),0,0);
+    $("renderWarning").hidden=true;
     return;
+    } catch(error) {
+      renderRetryAt=now+2000;
+      $("renderWarning").textContent="3D rendering unavailable; showing original face while retrying.";
+      $("renderWarning").hidden=false;
+      console.warn("Companion renderer:",error);
+    }
   }
   const ptr = M._toy_frame();
   if (ptr) {
