@@ -99,6 +99,35 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
     const std::vector<std::string> nonChat = {"whisper", "guard", "tts", "orpheus", "playai", "embed", "vision",
                                               "image",   "audio", "live", "veo",     "imagen", "aqa",   "lora",
                                               "coder",   "math",  "-r1", "qwq",     "safety", "moderation"};
+    // Local servers: free, private, no network. They come LAST in the default
+    // order: on the owner's PC (December 2026) Gemma 3 4B misread the child
+    // far more often than Gemini Flash-Lite, so it is the offline fallback;
+    // --llm-order local,... puts it first.
+    std::vector<ProviderConfig> locals;
+    {
+        const std::string fixed = secret("TOY_LOCAL_LLM_MODEL");
+        int timeout = std::atoi(secret("TOY_LOCAL_LLM_TIMEOUT_MS").c_str());
+        if (timeout <= 0) timeout = 10000;
+        auto local = [&](const char* name, std::string base) {
+            while (!base.empty() && base.back() == '/') base.pop_back();
+            if (base.size() > 3 && base.compare(base.size() - 3, 3, "/v1") == 0) base.resize(base.size() - 3);
+            ProviderConfig p;
+            p.name = name;
+            p.chatUrl = base + "/v1/chat/completions";
+            p.modelsUrl = base + "/v1/models";
+            p.model = fixed;
+            // The toy's own copy first, then small models that speak Russian
+            // well; whatever else the server has loaded is still better than
+            // nothing ("" matches any name that is not ruled out).
+            p.prefer = {kLocalModelAlias, "gemma-3", "gemma3", "qwen3", "qwen2.5", "vikhr", "llama3", ""};
+            p.avoid = nonChat;
+            p.local = true;
+            p.timeoutMs = timeout;
+            locals.push_back(p);
+        };
+        if (std::string url = secret("TOY_LLAMACPP_URL"); !url.empty()) local("llamacpp", url);
+        if (std::string url = secret("TOY_OLLAMA_URL"); !url.empty()) local("ollama", url);
+    }
     if (std::string key = secret("GROQ_API_KEY"); !key.empty()) {
         ProviderConfig p;
         p.name = "groq";
@@ -159,11 +188,12 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
             all.push_back(p);
         }
     }
+    all.insert(all.end(), locals.begin(), locals.end());
     if (order.empty()) return all;
     std::vector<ProviderConfig> picked;
     for (const auto& name : order)
         for (const auto& p : all)
-            if (p.name == name) picked.push_back(p);
+            if (p.name == name || (name == "local" && p.local)) picked.push_back(p);
     return picked;
 }
 
@@ -437,6 +467,27 @@ void LlmChain::log(const std::string& line) const {
     if (log_) log_(line);
 }
 
+HttpClient::Headers LlmChain::headers(const State& s, bool json) const {
+    HttpClient::Headers h;
+    if (!s.cfg.apiKey.empty()) h.emplace_back("Authorization", "Bearer " + s.cfg.apiKey);
+    if (json) h.emplace_back("Content-Type", "application/json");
+    return h;
+}
+
+// No HTTP answer at all. A local server that is not there is left alone for
+// ten minutes (it is usually just not started); one that did not finish in
+// time rests two (it may be loading the model, or the machine is busy).
+void LlmChain::transportFailed(State& s, const HttpResponse& r, int64_t took, int limit) {
+    if (!s.cfg.local) {
+        rest(s, 30000, "did not answer (" + errorText(r) + ")");
+    } else if (took + 200 >= limit) {
+        rest(s, 120000, "was too slow (no answer in " + std::to_string(limit / 1000) + " s)");
+    } else {
+        rest(s, 600000, "is not running at " + s.cfg.chatUrl.substr(0, s.cfg.chatUrl.find("/v1/")) + " (" +
+                            errorText(r) + "); see toy/tools/get-llm");
+    }
+}
+
 void LlmChain::rest(State& s, int64_t ms, const std::string& why) {
     s.restUntil = now() + ms;
     s.why = why;
@@ -447,9 +498,14 @@ bool LlmChain::ensureModel(State& s, int64_t deadline) {
     if (!s.model.empty()) return true;
     const int64_t left = deadline - now();
     if (left < 300) return false;
-    const HttpResponse r = http_.request("GET", s.cfg.modelsUrl, {{"Authorization", "Bearer " + s.cfg.apiKey}}, "",
-                                         static_cast<int>(std::min<int64_t>(left, requestMs_)));
+    const int limit = static_cast<int>(std::min<int64_t>(left, s.cfg.local ? 3000 : requestMs_));
+    const int64_t t0 = now();
+    const HttpResponse r = http_.request("GET", s.cfg.modelsUrl, headers(s, false), "", limit);
     s.looked = true;
+    if (r.status == 0) {
+        transportFailed(s, r, now() - t0, limit);
+        return false;
+    }
     if (r.status == 401 || r.status == 403) {
         s.disabled = true;
         s.why = "key refused (" + errorText(r) + ")";
@@ -490,10 +546,9 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
         if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);
         body += "}";
 
+        const int limit = static_cast<int>(std::min<int64_t>(left, requestLimit(s)));
         const int64_t t0 = now();
-        const HttpResponse r = http_.request(
-            "POST", s.cfg.chatUrl, {{"Authorization", "Bearer " + s.cfg.apiKey}, {"Content-Type", "application/json"}},
-            body, static_cast<int>(std::min<int64_t>(left, requestMs_)));
+        const HttpResponse r = http_.request("POST", s.cfg.chatUrl, headers(s, true), body, limit);
         const int64_t took = now() - t0;
 
         if (r.status == 200) {
@@ -529,7 +584,7 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
             s.model = s.cfg.model;  // look the model up again next time
             rest(s, 60000, "does not know model " + m);
         } else if (r.status == 0) {
-            rest(s, 30000, "did not answer (" + errorText(r) + ")");
+            transportFailed(s, r, took, limit);
         } else {
             rest(s, r.status >= 500 ? 30000 : 60000, "failed (" + errorText(r) + ")");
         }
@@ -540,9 +595,18 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
 
 std::optional<Understanding> LlmChain::understand(const DialogueContext& ctx, const std::string& utterance) {
     std::lock_guard<std::mutex> lock(mutex_);
-    const int64_t deadline = now() + budgetMs_;
+    int64_t deadline = now() + budgetMs_;
     for (auto& s : providers_) {
         if (s.disabled || now() < s.restUntil) continue;
+        if (s.cfg.local) {
+            // A local model has its own time limit; whatever it used, the
+            // online providers after it still get one full request.
+            const int64_t own = now() + requestLimit(s) + 3000;  // + the model list
+            if (ensureModel(s, own))
+                if (auto u = ask(s, ctx, utterance, own)) return u;
+            deadline = std::max(deadline, now() + requestMs_);
+            continue;
+        }
         if (!ensureModel(s, deadline)) continue;
         if (auto u = ask(s, ctx, utterance, deadline)) return u;
         if (now() >= deadline) break;
@@ -551,11 +615,45 @@ std::optional<Understanding> LlmChain::understand(const DialogueContext& ctx, co
 }
 
 int LlmChain::prepare() {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::pair<size_t, State>> warm;  // local servers to warm up, by index
     int usable = 0;
-    for (auto& s : providers_) {
-        if (s.disabled) continue;
-        if (ensureModel(s, now() + requestMs_)) ++usable;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (size_t i = 0; i < providers_.size(); ++i) {
+            State& s = providers_[i];
+            if (s.disabled) continue;
+            if (!ensureModel(s, now() + requestMs_)) continue;
+            ++usable;
+            if (s.cfg.local) {
+                s.restUntil = now() + 120000;  // understand() skips it until it is warm
+                s.why = "warming up";
+                warm.emplace_back(i, s);
+            }
+        }
+    }
+    // Outside the lock, so turns go to the online providers meanwhile: the
+    // first request makes the server load the model (seconds; at most a minute)
+    // and keep the shared start of the instructions in its cache.
+    for (auto& [i, copy] : warm) {
+        const std::string body = "{\"model\":" + json::quote(copy.model) +
+                                 ",\"messages\":[{\"role\":\"system\",\"content\":" + json::quote(systemPrompt()) +
+                                 "},{\"role\":\"user\",\"content\":\"{}\"}],\"max_tokens\":1}";
+        const int64_t t0 = now();
+        const HttpResponse r = http_.request("POST", copy.cfg.chatUrl, headers(copy, true), body, 60000);
+        const int64_t took = now() - t0;
+        std::lock_guard<std::mutex> lock(mutex_);
+        State& s = providers_[i];
+        if (r.status == 200) {
+            s.restUntil = 0;
+            s.why.clear();
+            log("llm: " + s.cfg.name + " loaded " + s.model + " in " + std::to_string(took) + " ms");
+        } else if (r.status == 0) {
+            transportFailed(s, r, took, 60000);
+        } else {
+            s.restUntil = 0;  // the real request will say what is wrong
+            s.why.clear();
+            log("llm: " + s.cfg.name + " warm-up failed (" + errorText(r) + ")");
+        }
     }
     return usable;
 }

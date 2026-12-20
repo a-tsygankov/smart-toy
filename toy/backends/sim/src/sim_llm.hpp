@@ -8,6 +8,7 @@
 // key is ever printed: only provider names, models and HTTP status codes.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -30,6 +31,14 @@ public:
 
     // NAME = 'value' / NAME = "value" lines of PowerShell-style text.
     static std::map<std::string, std::string> parse(const std::string& text);
+
+    // What brain::knownProviders reads: the keys, plus the local model
+    // servers' addresses. local = --llm-local: "auto" fills in the default
+    // addresses (llama-server :8080, Ollama :11434) unless TOY_LLAMACPP_URL /
+    // TOY_OLLAMA_URL are set; "off" leaves the local servers out; a URL is
+    // used for the "llamacpp" provider (any OpenAI-compatible server) and
+    // Ollama is then left out unless TOY_OLLAMA_URL is set.
+    std::function<std::string(const std::string&)> lookup(const std::string& local) const;
 
 private:
     std::string path_;

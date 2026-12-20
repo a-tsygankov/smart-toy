@@ -110,12 +110,17 @@ void printUsage(const char* prog) {
         "                           microphone, or typed words only (default auto: sherpa\n"
         "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
         "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n"
-        "  --llm auto|off           understand the child with an LLM (free tiers of Groq,\n"
-        "                           Cloudflare Workers AI, OpenRouter, Gemini), falling\n"
-        "                           back provider by provider and then to the offline\n"
-        "                           script (default auto; headless: off)\n"
-        "  --llm-order LIST         providers to try, in order (default\n"
-        "                           groq,cloudflare,openrouter,gemini)\n"
+        "  --llm auto|off           understand the child with an LLM: the free tiers of\n"
+        "                           Groq, Cloudflare Workers AI, OpenRouter, Gemini, then a\n"
+        "                           local model (llama-server or Ollama, toy/tools/get-llm),\n"
+        "                           falling back provider by provider and then to the\n"
+        "                           offline script (default auto; headless: off)\n"
+        "  --llm-order LIST         providers to try, in order (default groq,cloudflare,\n"
+        "                           openrouter,gemini,llamacpp,ollama; local = llamacpp,ollama)\n"
+        "  --llm-local auto|off|URL local model servers: auto = llama-server on :8080 and\n"
+        "                           Ollama on :11434 when running; off = online only; URL =\n"
+        "                           another OpenAI-compatible server (TOY_LLAMACPP_URL,\n"
+        "                           TOY_OLLAMA_URL, TOY_LOCAL_LLM_MODEL also work)\n"
         "  --secrets FILE           API keys file (default: setup-secrets.local.ps1 in the\n"
         "                           working folder or above; environment variables win)\n"
         "  --cloud-marks on|off|auto  send new marks to the hosted simulator's D1 database\n"
@@ -292,6 +297,10 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (o.llm != "auto" && o.llm != "off") return fail("--llm must be auto or off");
         } else if (a == "--llm-order") {
             o.llmOrder = v;
+        } else if (a == "--llm-local") {
+            o.llmLocal = v;
+            if (v != "auto" && v != "off" && v.rfind("http://", 0) != 0 && v.rfind("https://", 0) != 0)
+                return fail("--llm-local must be auto, off or an http:// address");
         } else if (a == "--secrets") {
             o.secrets = v;
         } else if (a == "--cloud-marks") {

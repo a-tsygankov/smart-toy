@@ -148,6 +148,7 @@ public:
         curl_slist* list = nullptr;
         for (const auto& [k, v] : headers) list = curl_slist_append(list, (k + ": " + v).c_str());
         curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(c, CURLOPT_NOPROXY, "127.0.0.1,localhost,::1");  // local model servers
         curl_easy_setopt(c, CURLOPT_HTTPHEADER, list);
         curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutMs));
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -262,6 +263,17 @@ std::string envVar(const char* name) {
 #endif
 }
 }  // namespace
+
+std::function<std::string(const std::string&)> Secrets::lookup(const std::string& local) const {
+    return [this, local](const std::string& name) -> std::string {
+        const bool llamacpp = name == "TOY_LLAMACPP_URL", ollama = name == "TOY_OLLAMA_URL";
+        if (!llamacpp && !ollama) return get(name);
+        if (local == "off") return "";
+        if (local != "auto") return llamacpp ? local : get(name);
+        if (std::string v = get(name); !v.empty()) return v;
+        return llamacpp ? brain::kLlamaCppUrl : brain::kOllamaUrl;
+    };
+}
 
 std::string Secrets::get(const std::string& name) const {
     if (std::string env = envVar(name.c_str()); !env.empty()) return env;

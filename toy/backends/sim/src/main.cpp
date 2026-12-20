@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
             if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
             at = comma + 1;
         }
-        auto providers = brain::knownProviders([&secrets](const std::string& k) { return secrets.get(k); }, order);
+        auto providers = brain::knownProviders(secrets.lookup(opt.llmLocal), order);
         http = sim::makeHttpClient();
         std::printf("toy-sim: llm keys from %s; providers:", secrets.path().empty() ? "environment" : secrets.path().c_str());
         for (const auto& p : providers) std::printf(" %s", p.name.c_str());
