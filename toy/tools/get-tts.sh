@@ -116,12 +116,23 @@ else
 fi
 
 # tiny-voca-ru Supertonic (F1-F5): tiny-voca-ru fine-tuned on Supertonic 3's
-# female voices. It is trained on this computer (OpenRAIL-M, see
-# toy/README.md), not downloaded, so this only reports whether it is there.
-if [ -f "$DIR/tiny-voca-ru-supertonic/model.onnx" ] || [ -f "$DIR/tiny-voca-ru-supertonic/int8/model.onnx" ]; then
-  have "tiny-voca-ru Supertonic (trained locally; fp32 model.onnx, int8 int8/model.onnx)"
+# female voices (OpenRAIL-M, see toy/README.md). Training takes about 2 hours,
+# so the result is in the repository (toy/voices/, Git LFS); this copies it in.
+# Rebuild it with toy/tools/train-tinyvoca-supertonic/train.sh.
+ST_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/toy/voices/tiny-voca-ru-supertonic"
+ST_DST="$DIR/tiny-voca-ru-supertonic"
+if [ ! -f "$ST_SRC/model.onnx" ]; then
+  echo "tiny-voca-ru Supertonic: not in this checkout (toy/voices/tiny-voca-ru-supertonic)"
+elif head -c 40 "$ST_SRC/model.onnx" | grep -q "git-lfs"; then
+  echo "tiny-voca-ru Supertonic: only Git LFS pointers here; run: git lfs install && git lfs pull" >&2
+elif [ -f "$ST_DST/model.onnx" ] && [ -f "$ST_DST/int8/model.onnx" ] && \
+     cmp -s "$ST_SRC/model.onnx" "$ST_DST/model.onnx" && cmp -s "$ST_SRC/int8/model.onnx" "$ST_DST/int8/model.onnx"; then
+  have "tiny-voca-ru Supertonic (fp32 model.onnx, int8 int8/model.onnx)"
 else
-  echo "tiny-voca-ru Supertonic: not present (trained locally, nothing to download; see toy/README.md)"
+  echo "Installing tiny-voca-ru Supertonic (F1-F5, fp32 and int8) from toy/voices..."
+  mkdir -p "$ST_DST/int8"
+  cp "$ST_SRC/model.onnx" "$ST_SRC/model.json" "$ST_SRC/LICENSE" "$ST_SRC/NOTICE" "$ST_DST/"
+  cp "$ST_SRC/int8/model.onnx" "$ST_SRC/int8/model.json" "$ST_DST/int8/"
 fi
 
 echo "Voices are ready in $DIR. Try: ./build/toy/toy-sim --list-voices"

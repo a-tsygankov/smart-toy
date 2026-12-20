@@ -5,7 +5,7 @@
 #   speech recognition: sherpa-onnx runtime + Parakeet TDT 0.6B v3   (get-stt.sh, ~520 MB)
 #   neural voices:      Supertonic 3, Piper Irina/Denis/Dmitri/Ruslan, tiny-voca (English),
 #                       tiny-voca-ru (Russian, in a Python venv)          (get-tts.sh, ~600 MB)
-#   trained locally:    tiny-voca-ru Supertonic F1-F5 (fp32, int8) is only reported, never downloaded
+#   from the repo:      tiny-voca-ru Supertonic F1-F5 (fp32, int8; toy/voices, Git LFS), copied by get-tts.sh
 #   system voices:      espeak-ng and libespeak-ng are checked only
 #                       (Linux: apt install espeak-ng libespeak-ng1; macOS: brew install espeak-ng)
 # Both download scripts skip what is already there, so running this again is cheap.
@@ -50,14 +50,9 @@ report "tiny-voca (English, 2 voices)" .toy-sim/tts/tiny-voca/tvoca.bin get-tts.
 report "tiny-voca-ru model (2 voices)" .toy-sim/tts/tiny-voca-ru/onnx/model.onnx get-tts.sh
 report "tiny-voca-ru Python package"   .toy-sim/tts/tiny-voca-ru/venv/bin/tiny-voca-ru-speak \
        "get-tts.sh; needs Python 3.11-3.14"
-# Trained on this computer (toy/README.md), so absent is not an error.
-for f in model.onnx:fp32 int8/model.onnx:int8; do
-  if [ -e ".toy-sim/tts/tiny-voca-ru-supertonic/${f%%:*}" ]; then
-    printf '  ok       tiny-voca-ru Supertonic %s (5 voices, trained locally)\n' "${f#*:}"
-  else
-    printf '  absent   tiny-voca-ru Supertonic %s (optional, trained locally; not downloadable)\n' "${f#*:}"
-  fi
-done
+# In the repository (toy/voices/, Git LFS); get-tts.sh copies it into .toy-sim/tts.
+report "tiny-voca-ru Supertonic fp32 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/model.onnx get-tts.sh
+report "tiny-voca-ru Supertonic int8 (5 voices)" .toy-sim/tts/tiny-voca-ru-supertonic/int8/model.onnx get-tts.sh
 espeak_lib=0
 if [ "$EXT" = dylib ]; then
   for l in /opt/homebrew/lib/libespeak-ng.dylib /usr/local/lib/libespeak-ng.dylib; do [ -e "$l" ] && espeak_lib=1; done

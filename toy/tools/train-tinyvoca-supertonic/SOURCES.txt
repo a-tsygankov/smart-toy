@@ -1,0 +1,8 @@
+sentences.txt: 4,000 Russian sentences picked from the Tatoeba corpus
+(https://tatoeba.org, export rus_sentences.tsv, downloaded 2026-12-20),
+licensed CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/),
+attribution: Tatoeba contributors. Filtered for length 12-140 chars, Cyrillic,
+child-safe vocabulary; mix of 300 with digits, ~1,000 questions, ~600 exclamations,
+~700 with commas/dashes/colons, rest statements. Seed 20261220.
+Audio: rendered with Supertonic 3 (OpenRAIL-M) styles F1-F5, sherpa-onnx,
+num_steps 8, speed 1.15, silence_scale 0.2, lang ru (toy-sim's settings).
