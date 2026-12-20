@@ -19,11 +19,29 @@ enum class YesNo : uint8_t { Unclear, Yes, No };
 
 YesNo parseYesNo(const std::string& utterance);
 
-// "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam". Empty if none.
+// Names tell whose they are: "меня зовут X" / "my name is X" is the child,
+// "тебя зовут Y" / "your name is Y" is the toy, and a bare name or "зовут X"
+// belongs to whoever was asked about. Interjections and greetings ("Ку-ку",
+// "привет", "peekaboo") are never names.
+//
+// The child's name: "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam";
+// "меня зовут Андрюша, а тебя зовут Киса" -> "Андрюша". Empty if none.
 std::string parseName(const std::string& utterance);
-// "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister Fluffy" -> "Mister Fluffy".
+// The toy's name: "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister
+// Fluffy" -> "Mister Fluffy"; "меня зовут Андрюша" -> "" (that is the child).
 std::string parseNickname(const std::string& utterance);
-// "мне пять лет", "five and a half", "5" -> 5.
+// Names said with an explicit owner, for corrections and asides at any step:
+// "Меня зовут Андрюша, а тебя зовут Киса?" -> child "Андрюша", toy "Киса";
+// "Андрюша меня зовут" -> child "Андрюша"; "давай звать тебя Пушок" -> toy
+// "Пушок". A bare name claims nothing, and so does a weak "я ..." / "I'm ..."
+// ("я люблю котиков" is not a name). The first claim of each kind counts.
+struct NameClaims {
+    std::string child;
+    std::string toy;
+};
+NameClaims parseNameClaims(const std::string& utterance);
+// "мне пять лет", "five and a half", "5" -> 5; "почти шесть", "шестой год",
+// "almost six" -> 5 (the age now).
 std::optional<int> parseAge(const std::string& utterance);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);

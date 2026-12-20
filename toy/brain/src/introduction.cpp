@@ -372,12 +372,26 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                                                         : askAgain("Ой, не слышно. Повтори, пожалуйста! ",
                                                                    "Oops, I couldn't hear you. Say it again, please! ");
 
+    // Names with their owners, from the phrase around each ("меня зовут
+    // Андрюша, а тебя зовут Киса"): the LLM's, else the rules'.
+    const NameClaims claims = offTopic || llmGaveFacts ? NameClaims{} : parseNameClaims(text);
+    const std::string childClaim = u && !u->childName.empty() ? u->childName : claims.child;
+    const std::string toyClaim = u && !u->toyName.empty() ? u->toyName : claims.toy;
+    // After the child's name is settled, "меня зовут ..." with another name
+    // corrects it: the toy says so and carries on.
+    auto correctChildName = [&]() -> std::string {
+        if (childClaim.empty() || childClaim == profile_.childName) return "";
+        profile_.childName = childClaim;
+        save();
+        return t("Ой, прости! Тебя зовут " + childClaim + ". ", "Oops, sorry! Your name is " + childClaim + ". ");
+    };
+
     switch (step_) {
         case Step::AskName: {
             // Children often name the toy first ("Давай звать тебя Киса"): keep
             // it for later instead of losing it.
-            const bool namedToy = u && !u->toyName.empty();
-            if (namedToy) offeredToyName_ = u->toyName;
+            const bool namedToy = !toyClaim.empty();
+            if (namedToy) offeredToyName_ = toyClaim;
             const std::string name = fact(u ? u->childName : "", [&] { return parseName(text); });
             if (name.empty()) {
                 if (namedToy)
@@ -394,19 +408,23 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             // no objection, so keep the name and confirm the nickname.
             // (The model may call this "no" because it is not a yes; it is only a
             // correction when another name for the child comes with it.)
-            if (u && !u->toyName.empty() && (u->childName.empty() || u->childName == pending_)) {
+            if (!toyClaim.empty() && (childClaim.empty() || childClaim == pending_)) {
                 offeredToyName_.clear();
                 profile_.childName = pending_;
-                pending_ = u->toyName;
+                pending_ = toyClaim;
                 save();
                 return goTo(Step::ConfirmToyName,
                             t("Очень приятно, " + profile_.childName + "! " + pending_ + "! Какое красивое имя! ",
                               "Nice to meet you, " + profile_.childName + "! " + pending_ + "! What a lovely name! "),
                             {SceneKind::Caption, pending_, 0, 0});
             }
+            // Another name for the child, maybe with one for the toy: keep the
+            // toy's for later and confirm the child's again.
+            if (!toyClaim.empty()) offeredToyName_ = toyClaim;
             const YesNo yn = yesNo();
             const std::string other = fact(u ? u->childName : "", [&] { return parseName(text); });
-            if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
+            // "Да", "ага, правильно", "это я", or the same name again.
+            if ((yn == YesNo::Yes && (other.empty() || other == pending_)) || (yn != YesNo::No && other == pending_)) {
                 profile_.childName = pending_;
                 pending_.clear();
                 save();
@@ -435,16 +453,24 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             return askAgain("Скажи «да» или «нет». ", "Say yes or no. ", react);
         }
         case Step::AskToyName: {
+            const std::string fixed = correctChildName();
             const std::string nick = fact(u ? u->toyName : "", [&] { return parseNickname(text); });
-            if (nick.empty()) return askAgain("Придумай мне любое имя! ", "Any name you like! ", react);
+            if (nick.empty()) {
+                if (!fixed.empty()) return askAgain("", "", fixed + t("А мне придумай имя!", "Now give me a name!"));
+                return askAgain("Придумай мне любое имя! ", "Any name you like! ", react);
+            }
             pending_ = nick;
-            return goTo(Step::ConfirmToyName, t(nick + "! Какое красивое имя! ", nick + "! What a lovely name! "),
+            return goTo(Step::ConfirmToyName,
+                        fixed + t(nick + "! Какое красивое имя! ", nick + "! What a lovely name! "),
                         {SceneKind::Caption, nick, 0, 0});
         }
         case Step::ConfirmToyName: {
+            const std::string fixed = correctChildName();
             const YesNo yn = yesNo();
             const std::string other = fact(u ? u->toyName : "", [&] { return parseNickname(text); });
-            if (yn == YesNo::Yes || (yn == YesNo::Unclear && other == pending_)) {
+            if (!fixed.empty() && other.empty() && yn != YesNo::No)  // only corrected the child's name
+                return goTo(Step::ConfirmToyName, fixed);
+            if ((yn == YesNo::Yes && (other.empty() || other == pending_)) || (yn != YesNo::No && other == pending_)) {
                 profile_.toyName = pending_;
                 pending_.clear();
                 save();
@@ -453,13 +479,13 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                               "Hooray! My name is " + profile_.toyName + " now! " + profile_.childName + ", "),
                             {SceneKind::Celebrate, profile_.toyName, 0, 0});
             }
-            if (!other.empty() && other != pending_ && yn != YesNo::Yes) {
+            if (!other.empty() && other != pending_) {  // "нет, лучше Пушок", "да, Пушок"
                 pending_ = other;
-                return goTo(Step::ConfirmToyName, t(other + "? ", other + "? "), {SceneKind::Caption, other, 0, 0});
+                return goTo(Step::ConfirmToyName, fixed + t(other + "? ", other + "? "), {SceneKind::Caption, other, 0, 0});
             }
             if (yn == YesNo::No) {
                 pending_.clear();
-                return goTo(Step::AskToyName, t("Хорошо, придумай другое имя. ", "Okay, think of another name. "));
+                return goTo(Step::AskToyName, fixed + t("Хорошо, придумай другое имя. ", "Okay, think of another name. "));
             }
             return askAgain("Скажи «да» или «нет». ", "Say yes or no. ", react);
         }
@@ -513,6 +539,13 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                     changed = true;
                 }
                 if (changed) save();
+            }
+            // "Меня зовут Андрюша" after all: the toy had it wrong.
+            if (!companion_.playing()) {
+                const std::string fixed = correctChildName();
+                if (!fixed.empty())
+                    return reply(fixed + t("Я запомню! ", "I'll remember! ") + companion_.offer(profile_.lang), true,
+                                 {SceneKind::Caption, profile_.childName, 0, 0});
             }
             if (auto c = companion_.turn(text, u, profile_.lang, profile_.childName)) return fromCompanion(*c);
             if (!react.empty() && companion_.playing())  // a word aside, then back to the game
