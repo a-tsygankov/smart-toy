@@ -1,0 +1,14 @@
+{"dir":"d2l","msg":{"type":"hello","proto":2,"role":"front","device":"front-3a9f","fw":"9.0.0","display":{"w":466,"h":466,"shape":"round"},"audio":{"rate":16000,"format":"pcm16le","frame_ms":20,"full_duplex":false},"caps":[]}}
+{"dir":"l2d","msg":{"type":"error","code":"upgrade_required","message":"laptop speaks proto 1"},"then":"close"}
+{"dir":"d2l","msg":{"type":"hello","proto":1,"role":"front","device":"front-3a9f","fw":"0.1.0","token":"wrong","display":{"w":466,"h":466,"shape":"round"},"audio":{"rate":16000,"format":"pcm16le","frame_ms":20,"full_duplex":false},"caps":["touch","speaker"]}}
+{"dir":"l2d","msg":{"type":"error","code":"bad_token"},"then":"close"}
+{"dir":"d2l","msg":{"type":"hello","proto":1,"role":"front","device":"front-3a9f","fw":"0.1.0","token":"00112233445566778899aabbccddeeff","display":{"w":466,"h":466,"shape":"round"},"audio":{"rate":16000,"format":"pcm16le","frame_ms":20,"full_duplex":false},"caps":["touch","speaker"]}}
+{"dir":"l2d","msg":{"type":"welcome","proto":1,"session":"s-0002","rate":16000}}
+{"dir":"l2d","msg":{"type":"speaker","op":"start"}}
+{"dir":"l2d","bin":{"kind":1,"flags":1,"seq":10,"bytes":640}}
+{"dir":"l2d","bin":{"kind":1,"flags":0,"seq":11,"bytes":640}}
+{"dir":"d2l","msg":{"type":"input","kind":"stop","t":9000},"note":"device flushed its speaker before sending this"}
+{"dir":"l2d","bin":{"kind":1,"flags":0,"seq":12,"bytes":640},"note":"late frame already in flight: device drops it until the next speaker start"}
+{"dir":"l2d","msg":{"type":"speaker","op":"stop"}}
+{"dir":"d2l","msg":{"type":"speaker_status","queued_ms":0,"played_frames":1,"underruns":0,"dropped":1}}
+{"dir":"l2d","msg":{"type":"motor","id":"ear","off":true}}
