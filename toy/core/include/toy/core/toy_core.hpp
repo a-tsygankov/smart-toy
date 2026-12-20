@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "toy/core/brain_link.hpp"
+#include "toy/core/character.hpp"
 #include "toy/core/eyes_renderer.hpp"
 #include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
@@ -39,6 +40,10 @@ struct CoreConfig {
     FaceStyle face = FaceStyle::Plush;   // which face art to draw
     uint32_t moodLingerMs = 3500;        // the reply's mood stays this long after it is said
     int eyeRenderScale = 1;              // goggle eye: 2 draws a quarter of the pixels (466x466 on an ESP32-S3)
+    CharacterConfig character;           // idle moods, bits, tiredness (character.hpp)
+    bool giggleSound = true;             // a tap giggles out loud, not only on the face
+    uint32_t statusPageMs = 8000;        // a long press shows the status page this long
+    float quietLevel = 0.12f;            // a long press with the voice below this is not a turn
 };
 
 struct CoreStatus {
@@ -63,6 +68,16 @@ struct CoreStatus {
     DisplayScene scene;            // what the display shows besides the eyes
     bool hasAccent = false;        // the eyes are tinted (the child's favourite colour)
     uint32_t accentRgb = 0;        // 0xRRGGBB
+    // What the face shows now: the reply's mood or the character's (character.hpp).
+    Mood faceMood = Mood::Neutral;
+    float faceMoodLevel = 0.0f;
+    bool hasLook = false;          // the character directs the gaze now
+    float lookX = 0.0f;
+    float lookY = 0.0f;
+    Bit bit = Bit::None;           // the character's bit playing now
+    Drives drives;                 // energy, boredom, joy, excitement
+    bool giggling = false;         // the speaker plays a giggle, not a reply
+    uint32_t taps = 0;             // taps the toy has felt
 };
 
 class ToyCore {
@@ -79,6 +94,11 @@ public:
     void setFaceStyle(FaceStyle s) { cfg_.face = s; status_.face = s; }
     // Show a mood for a while without a reply (the simulator's F7 preview).
     void showMood(Mood m, uint32_t forMs);
+    // Play one of the character's bits now (the simulator's preview key).
+    void playBit(Bit b) { character_.play(b, b_.clock.nowMs()); }
+    // The character's idle life on or off (off: the plain idle of before).
+    void setLively(bool on) { character_.setLively(on); }
+    const Character& character() const { return character_; }
     // Panels (the goggle eye; other faces ignore them). Info shows the toy's
     // status (battery, temperature, mode, turns, uptime, mic) plus the lines
     // set with setInfoLines; Text shows the text from showText, or what the
@@ -95,6 +115,7 @@ public:
 
 private:
     void handleInput(const hal::InputEvent& ev, uint64_t now);
+    void giggle(uint64_t now);
     void startListening(uint64_t now);
     void finishListening(uint64_t now);
     void startSpeaking(uint64_t now);
@@ -128,6 +149,10 @@ private:
     std::string pageTitle_;
     std::vector<std::string> pageLines_;
     float hearLevel_ = 0.0f;
+    float capturePeak_ = 0.0f;   // loudest the child was in this capture (0..1)
+    bool longPress_ = false;     // a long press came during this squeeze
+    Character character_;
+    uint32_t giggleN_ = 0;
     SceneRenderer sceneRenderer_;
     std::vector<uint16_t> frame_;
     std::vector<int16_t> capture_;

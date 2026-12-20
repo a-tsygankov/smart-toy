@@ -107,6 +107,12 @@ enum class InputKind : uint8_t {
     MuteOff,
     ShutterClosed,  // physical camera shutter
     ShutterOpen,
+    // Touch and motion gestures (a touch screen or IMU; the front link sends
+    // them). Appended so the numbers above stay the same for the web page.
+    Tap,        // a short touch; the toy giggles (character.hpp)
+    LongPress,  // held without talking: the status page
+    Shake,      // the toy gets dizzy
+    PickedUp,   // the toy is startled
 };
 
 struct InputEvent {

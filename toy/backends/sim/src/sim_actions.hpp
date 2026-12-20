@@ -17,11 +17,11 @@ enum class ActionKind { Do, View, Toggle, Step };
 enum class Need { None, Brain, Link, Voices, Feedback, Device, Llm, Cloud };
 
 enum class ActionId {
-    Squeeze, Type, Stop, Mute, Shutter, StartOver, Band,
+    Squeeze, Type, Stop, Tap, Hold, Shake, Mute, Shutter, StartOver, Band,
     Memory, MemoryScroll, MarkLast, Marks, CloudSync, Conversation,
     NextVoice, VoiceList, Studio, VoicesPage, Pitch,
     Temperature, Battery, Charger, RoundScreen, Preset, Zoom, Screenshot,
-    Face, EyePanel, Mood, Character, Material, Quality, AutoRotate, Movement, Turn,
+    Face, EyePanel, Mood, Bit, Lively, Character, Material, Quality, AutoRotate, Movement, Turn,
     LaptopSpeaker, Llm,
     Help, Quit,
 };

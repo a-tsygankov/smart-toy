@@ -22,11 +22,11 @@ namespace {
 constexpr const char* kTurnsKey = "core.turns";
 constexpr float kEarRest = 45.0f;
 constexpr float kEarPerk = 120.0f;
-constexpr uint32_t kBlinkMs = 140;
 constexpr uint32_t kMutedFlashMs = 1200;
 }  // namespace
 
-ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain) : b_(board), cfg_(config), brain_(brain) {
+ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain)
+    : b_(board), cfg_(config), brain_(brain), character_(config.character) {
     status_.face = cfg_.face;
     eye_.setScale(cfg_.eyeRenderScale);
 }
@@ -100,7 +100,9 @@ void ToyCore::tick() {
     if (status_.mode == Mode::Listening) pumpMic(now);
     if (status_.mode == Mode::Speaking) pumpSpeaker(now);
 
-    if (status_.mode == Mode::Idle && !status_.dimmed && now - lastActivityMs_ >= cfg_.dimAfterMs) {
+    // A very tired toy dozes off sooner.
+    const uint32_t dimAfter = character_.sleepy() ? cfg_.dimAfterMs / 2 : cfg_.dimAfterMs;
+    if (status_.mode == Mode::Idle && !status_.dimmed && now - lastActivityMs_ >= dimAfter) {
         status_.dimmed = true;
         b_.eyes.setBrightness(cfg_.dimPercent);
     }
@@ -142,6 +144,8 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
         case hal::InputKind::ShutterClosed: status_.shutterClosed = true; break;
         case hal::InputKind::ShutterOpen: status_.shutterClosed = false; break;
         case hal::InputKind::SqueezeDown:
+            longPress_ = false;
+            character_.squeezed(now);
             if (status_.mode == Mode::Resting) break;
             if (status_.muted) {
                 mutedFlashUntilMs_ = now + kMutedFlashMs;
@@ -158,6 +162,25 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
         case hal::InputKind::SqueezeUp:
             if (status_.mode == Mode::Listening) finishListening(now);
             break;
+        case hal::InputKind::Tap:
+            // The front sends squeeze down/up first; that short squeeze is ignored
+            // (minCaptureMs), so the toy is idle again here unless it was busy.
+            ++status_.taps;
+            if (status_.mode == Mode::Resting || status_.mode == Mode::Listening) break;
+            if (character_.tapped(now) == Bit::Giggle && status_.mode == Mode::Idle && cfg_.giggleSound) giggle(now);
+            break;
+        case hal::InputKind::LongPress:
+            // Held without talking: a grown-up asking for the status page. While
+            // listening, decide at release (the child may be talking).
+            longPress_ = true;
+            if (status_.mode != Mode::Listening) showPanel(FacePanel::Info, cfg_.statusPageMs);
+            break;
+        case hal::InputKind::Shake:
+            if (status_.mode != Mode::Resting) character_.shaken(now);
+            break;
+        case hal::InputKind::PickedUp:
+            if (status_.mode != Mode::Resting) character_.pickedUp(now);
+            break;
     }
 }
 
@@ -171,6 +194,7 @@ void ToyCore::startListening(uint64_t now) {
     }
     status_.mode = Mode::Listening;
     hearLevel_ = 0.0f;
+    capturePeak_ = 0.0f;
     showPanel(FacePanel::Face);  // the child wants the eye, not a panel
     (void)now;
 }
@@ -190,6 +214,7 @@ bool ToyCore::collectMic() {
         for (size_t i = 0; i < got; ++i) peak = std::max(peak, std::abs(static_cast<int>(chunk[i])));
         const float lvl = std::min(1.0f, peak / 9000.0f);
         hearLevel_ = lvl > hearLevel_ ? lvl : hearLevel_ * 0.8f + lvl * 0.2f;
+        capturePeak_ = std::max(capturePeak_, lvl);
         capture_.insert(capture_.end(), chunk, chunk + got);
     }
     status_.capturedSamples = static_cast<uint32_t>(capture_.size());
@@ -205,6 +230,14 @@ void ToyCore::finishListening(uint64_t now) {
         status_.mode = Mode::Idle;
         return;
     }
+    if (longPress_ && capturePeak_ < cfg_.quietLevel) {
+        // A long, silent hold is the status-page gesture, not a turn.
+        capture_.clear();
+        status_.mode = Mode::Idle;
+        showPanel(FacePanel::Info, cfg_.statusPageMs);
+        return;
+    }
+    character_.turnDone(now);
     ++status_.turns;
     const uint32_t t = status_.turns;
     b_.storage.put(kTurnsKey, {static_cast<uint8_t>(t), static_cast<uint8_t>(t >> 8), static_cast<uint8_t>(t >> 16),
@@ -253,6 +286,8 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     }
     mood_ = reply.mood;
     status_.mood = reply.mood;
+    character_.replied(reply.mood, now);
+    status_.giggling = false;
     moodUntilMs_ = now + cfg_.moodLingerMs;  // extended again when the speech ends
     wake(now);
     // The child is talking or the toy is resting: show the scene, skip the speech.
@@ -262,6 +297,17 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     answerDeadlineMs_ = now + cfg_.answerTimeoutMs;
     playback_ = std::move(reply.pcm);
     startSpeaking(now);
+}
+
+void ToyCore::giggle(uint64_t now) {
+    synthGiggle(playback_, sampleRate_, 0x9E3779B9u * ++giggleN_, 1.0f + 0.07f * (character_.tapsInSeries() - 1));
+    status_.giggling = true;
+    const bool waiting = status_.awaitingAnswer;
+    const uint64_t deadline = answerDeadlineMs_;
+    startSpeaking(now);
+    // A giggle is not a reply: a question still waits for its answer.
+    status_.awaitingAnswer = waiting;
+    answerDeadlineMs_ = deadline;
 }
 
 void ToyCore::startSpeaking(uint64_t now) {
@@ -306,12 +352,17 @@ void ToyCore::pumpSpeaker(uint64_t now) {
         speechLevel_ = 0.0f;
         speechHiss_ = 0.0f;
         lastActivityMs_ = now;
-        moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
-        answerDeadlineMs_ = now + cfg_.answerTimeoutMs;  // the question is over; start waiting
+        if (status_.giggling) {
+            status_.giggling = false;  // a giggle keeps the question's deadline and mood as they were
+        } else {
+            moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
+            answerDeadlineMs_ = now + cfg_.answerTimeoutMs;  // the question is over; start waiting
+        }
     }
 }
 
 void ToyCore::silenceAll() {
+    status_.giggling = false;
     b_.mic.stop();
     b_.speaker.stop();
     capture_.clear();
@@ -378,8 +429,9 @@ void ToyCore::drawEyes(uint64_t now) {
     if (status_.mode == Mode::Idle) {
         if (now >= nextBlinkMs_) {
             const uint64_t into = now - nextBlinkMs_;
-            if (into < kBlinkMs) {
-                pose.blink = 1.0f - std::fabs(2.0f * into / kBlinkMs - 1.0f);
+            const uint32_t blinkMs = character_.blinkMs();  // slower when tired
+            if (into < blinkMs) {
+                pose.blink = 1.0f - std::fabs(2.0f * into / blinkMs - 1.0f);
             } else {
                 nextBlinkMs_ = now + 2500 + (now * 7919) % 3000;
             }
@@ -413,9 +465,38 @@ void ToyCore::drawEyes(uint64_t now) {
     if (status_.mode == Mode::Speaking || now < moodUntilMs_) moodLevel = 1.0f;
     else if (now < moodUntilMs_ + 800) moodLevel = 1.0f - static_cast<float>(now - moodUntilMs_) / 800.0f;
     if (status_.mode == Mode::Listening || status_.mode == Mode::Thinking) moodLevel *= 0.3f;
+    status_.moodLevel = moodLevel;
+    // The character: its idle mood and bits, blended with the reply's mood.
+    Situation sit;
+    sit.idle = status_.mode == Mode::Idle;
+    sit.listening = status_.mode == Mode::Listening;
+    sit.speaking = status_.mode == Mode::Speaking;
+    sit.thinking = status_.mode == Mode::Thinking;
+    sit.resting = status_.mode == Mode::Resting;
+    sit.dimmed = status_.dimmed;
+    sit.awaitingAnswer = status_.awaitingAnswer;
+    sit.replyMood = moodLevel > 0.0f && !status_.giggling;
+    sit.hearLevel = hearLevel_;
+    character_.update(now, sit);
+    const CharacterLook cl = resting ? CharacterLook{} : character_.look(now);
     pose.mood = mood_;
     pose.moodLevel = moodLevel;
-    status_.moodLevel = moodLevel;
+    if (status_.giggling || cl.reaction || cl.moodLevel > moodLevel) {
+        pose.mood = cl.mood;
+        pose.moodLevel = cl.moodLevel;
+    }
+    if (cl.hasLook) {
+        pose.lookX = cl.lookX;
+        pose.lookY = cl.lookY;
+    }
+    pose.blink = std::max(pose.blink, cl.blink);
+    status_.faceMood = pose.mood;
+    status_.faceMoodLevel = pose.moodLevel;
+    status_.hasLook = cl.hasLook;
+    status_.lookX = cl.lookX;
+    status_.lookY = cl.lookY;
+    status_.bit = cl.bit;
+    status_.drives = character_.drives();
     pose.nowMs = now;
     // The mouth follows the voice: opens fast, closes a little slower.
     const float target = status_.mode == Mode::Speaking ? speechLevel_ : 0.0f;
@@ -461,6 +542,11 @@ void ToyCore::fillInfo(EyePose& pose, uint64_t now) {
                   static_cast<unsigned long long>(s % 60), static_cast<unsigned>(status_.turns));
     l.push_back(up);
     if (status_.muted) l.push_back("mic off");
+    if (character_.config().lively) {
+        const Drives& d = character_.drives();
+        const char* feel = d.energy < 0.35f ? "sleepy" : d.joy > 0.25f ? "happy" : d.joy < -0.25f ? "sad" : d.boredom > 0.6f ? "bored" : "fine";
+        l.push_back(std::string("feels ") + feel + "  energy " + std::to_string(static_cast<int>(std::lround(d.energy * 100))) + "%");
+    }
     for (const auto& extra : infoLines_) l.push_back(extra);
     pose.panelGauge = p.batteryPercent / 100.0f;
 }

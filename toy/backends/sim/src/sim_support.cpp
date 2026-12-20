@@ -40,6 +40,7 @@ void printUsage(const char* prog) {
         "  --scale N                window zoom (default 2)\n"
         "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
+        "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --face-gallery FILE      write a PNG of the face in every mood and mouth shape\n"
         "                           (at the --preset / --size panel) and exit\n"
         "Audio\n"
@@ -182,6 +183,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.device = true;
         } else if (a == "--no-device") {
             o.noDevice = true;
+        } else if (a == "--calm") {
+            o.calm = true;
         } else if (a == "--no-discovery") {
             o.deviceDiscovery = false;
         } else if (a == "--keep-display") {
@@ -461,6 +464,10 @@ bool applyCommand(SimBoard& sim, const std::string& c, const std::string& arg, s
     else if (c == "mute_off") sim.press(K::MuteOff);
     else if (c == "shutter_close") sim.press(K::ShutterClosed);
     else if (c == "shutter_open") sim.press(K::ShutterOpen);
+    else if (c == "tap") sim.press(K::Tap);
+    else if (c == "long_press") sim.press(K::LongPress);
+    else if (c == "shake") sim.press(K::Shake);
+    else if (c == "pickup") sim.press(K::PickedUp);
     else if (c == "battery") p.batteryPercent = static_cast<uint8_t>(std::clamp(std::atoi(arg.c_str()), 0, 100));
     else if (c == "temp") p.temperatureC = static_cast<float>(std::atof(arg.c_str()));
     else if (c == "charging") p.charging = arg == "1" || arg == "on" || arg == "true";

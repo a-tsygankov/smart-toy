@@ -161,6 +161,7 @@ private:
     int companionAction_=0;
     uint64_t companionActionStart_=0;
     int moodPreview_ = 0;  // F7
+    int bitPreview_ = 0;   // J
     std::string micLabel_;
     bool memoryView_ = false;  // F3: what the toy remembers instead of the device panel
     int memoryScroll_ = 0;
@@ -513,6 +514,10 @@ void Window::handle(const SDL_Event& e) {
                         apply("squeeze_down");
                         break;
                     case SDLK_s: runAction(A::Stop); break;
+                    case SDLK_t: runAction(A::Tap); break;
+                    case SDLK_h: runAction(A::Hold); break;
+                    case SDLK_k: runAction(A::Shake); break;
+                    case SDLK_j: runAction(shift ? A::Lively : A::Bit); break;
                     case SDLK_m: runAction(A::Mute); break;
                     case SDLK_c: runAction(A::Shutter); break;
                     case SDLK_UP: runAction(A::Temperature, 1); break;
@@ -595,6 +600,25 @@ void Window::runAction(ActionId id, int arg) {
             }
             break;
         case A::Stop: apply("stop"); break;
+        case A::Tap:
+            // As the round screen sends it: a short squeeze, then the tap.
+            apply("squeeze_down");
+            apply("squeeze_up");
+            apply("tap");
+            break;
+        case A::Hold: apply("long_press"); break;
+        case A::Shake: apply("shake"); break;
+        case A::Bit: {
+            bitPreview_ = bitPreview_ % (core::kBitCount - 1) + 1;  // skip None
+            const auto b = static_cast<core::Bit>(bitPreview_);
+            app_.core.playBit(b);
+            note(std::string("bit: ") + core::toString(b));
+            break;
+        }
+        case A::Lively:
+            app_.core.setLively(!app_.core.character().config().lively);
+            note(app_.core.character().config().lively ? "lively character on" : "lively character off");
+            break;
         case A::Mute: apply(sim_.muteSwitch ? "mute_off" : "mute_on"); break;
         case A::Shutter: apply(sim_.shutterSwitch ? "shutter_open" : "shutter_close"); break;
         case A::StartOver:
@@ -1264,8 +1288,13 @@ void Window::drawPanel(int x, int y) {
     text(x + 90, y, core::toString(st.mode), kText);
     y += lh;
     text(x, y, "Eyes", kDim);
-    std::snprintf(tmp, sizeof tmp, "%s  mood %s%s", core::toString(st.expression), core::toString(st.mood),
-                  st.moodLevel > 0.01f ? "" : " (faded)");
+    std::snprintf(tmp, sizeof tmp, "%s  mood %s%s  %s", core::toString(st.expression), core::toString(st.faceMood),
+                  st.faceMoodLevel > 0.01f ? "" : " (faded)", st.bit == core::Bit::None ? "" : core::toString(st.bit));
+    text(x + 90, y, tmp, kText);
+    y += lh;
+    text(x, y, "Feels", kDim);
+    std::snprintf(tmp, sizeof tmp, "energy %d%%  joy %+d  bored %d%%", static_cast<int>(st.drives.energy * 100.0f + 0.5f),
+                  static_cast<int>(std::lround(st.drives.joy * 100.0f)), static_cast<int>(st.drives.boredom * 100.0f + 0.5f));
     text(x + 90, y, tmp, kText);
     y += lh + 6;
 
@@ -1966,6 +1995,7 @@ std::string Window::menuState(const ActionInfo& a) const {
     switch (a.id) {
         case A::Mute: return box(sim_.muteSwitch);
         case A::Shutter: return box(sim_.shutterSwitch);
+        case A::Lively: return box(app_.core.character().config().lively);
         case A::Charger: return box(sim_.power.state().charging);
         case A::RoundScreen: return box(sim_.eyes.info().shape == hal::DisplayShape::Round);
         case A::AutoRotate: return box(autoRotate_);
@@ -2228,7 +2258,7 @@ void Window::render() {
         state.character=companionId_; state.action=companionAction_; state.material=materialId_; state.quality=qualityId_;
         state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
-        state.mouth=st.mouthOpen; state.mood=st.moodLevel; state.emotion=static_cast<int>(st.mood);
+        state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
         state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
         companion_.build(state);
