@@ -339,3 +339,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** Phase 3: the animal word chain, «Города» / cities, «назови три» / name three and «я беру в поход» / I'm going on a picnic, on three new engines with Russian and English content. Twenty questions and the hidden-rule game are deferred: offline the toy cannot answer the child's free questions. Architecture handoff revision 36.
 - **Tested.** New `list games` test in `llm_tests` (requests, the chain's letter and repeats, "не знаю" in the chain, cities in English, name three with partial answers and word forms, the picnic list with a forgotten thing and its end at 5–6, offers by band, prompt rule). All 25 ctest tests pass on Linux.
 - **Pending.** Andrey reviews the word lists; phase 4 (quiz from checked facts, maths, first sound, spelling, odd one out).
+
+## December 20, 2026 · odd one out, quiz, words on a sound and maths
+
+- **Asked.** Andrey: continue implementing the games plan without supervision.
+- **Built.** Phase 4: «что лишнее» / odd one out, «викторина» / quiz from 20 checked facts per language, «слово на звук» / words on a sound and «посчитаем» / maths (sums made up for each band, shown on the screen). Spelling is deferred: spoken single letters are not recognised reliably. Architecture handoff revision 37.
+- **Tested.** New `fact games` test in `llm_tests` (requests, odd one out, number answers in the quiz, the letter alone refused on sounds, maths hints and "будет", sums by band in both languages, "which number is missing" at 5–6). All 25 ctest tests pass on Linux.
+- **Pending.** Andrey reviews the facts and word lists; phase 5 (movement games with the song player, camera games) waits for the sing-along work.

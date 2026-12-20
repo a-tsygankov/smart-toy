@@ -1137,12 +1137,14 @@ void testWordGames() {
 
     // Every game has items with answers in Russian, and in English except «назови ласково».
     for (const auto& g : brain::wordGames()) {
-        CHECK(!brain::wordItems(g, Lang::Ru).empty());
-        CHECK(std::string(g.id) == "diminutive" || !brain::wordItems(g, Lang::En).empty());
+        CHECK(!brain::wordItems(g, Lang::Ru).empty() || g.engine == brain::WordEngine::Maths);
+        CHECK(std::string(g.id) == "diminutive" || g.engine == brain::WordEngine::Maths ||
+              !brain::wordItems(g, Lang::En).empty());
         for (Lang l : {Lang::Ru, Lang::En})
             for (const auto& it : brain::wordItems(g, l)) {
                 CHECK(it.prompt && *it.prompt && it.answer && *it.answer);
-                const bool answers = g.engine == brain::WordEngine::Gap || g.engine == brain::WordEngine::Transform ||
+                const bool answers = g.engine == brain::WordEngine::Gap ||
+                                     (g.engine == brain::WordEngine::Transform && std::string(g.id) != "quiz") ||
                                      g.engine == brain::WordEngine::Colour;
                 if (g.engine == brain::WordEngine::Three) CHECK(it.steps.size() >= 6);
                 if (answers) CHECK(!it.stems.empty());
@@ -1479,6 +1481,100 @@ void testListGames() {
     CHECK(contains(brain::systemPrompt(), "When game.kind is chain or cities"));
 }
 
+void testFactGames() {
+    using brain::Activity;
+    using brain::activityRequest;
+    CHECK(activityRequest("давай поиграем в что лишнее") == Activity::Odd);
+    CHECK(activityRequest("odd one out") == Activity::Odd);
+    CHECK(activityRequest("давай викторину") == Activity::Quiz);
+    CHECK(activityRequest("let's do a quiz") == Activity::Quiz);
+    CHECK(activityRequest("давай слово на звук") == Activity::Sounds);
+    CHECK(activityRequest("давай посчитаем") == Activity::Maths);
+    CHECK(activityRequest("let's do some sums") == Activity::Maths);
+
+    // Odd one out at 5-6.
+    brain::Companion o(3);
+    o.setBand(brain::AgeBand::FiveSix);
+    auto r = o.turn("давай поиграем в что лишнее", nullptr, Lang::Ru, "");
+    const brain::WordItem* it = currentWordItem(o, Lang::Ru);
+    CHECK(r && it && o.state().kind == "odd");
+    if (it) {
+        r = o.turn(std::string("лишнее ") + it->answer, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Правильно!"));
+    }
+
+    // Quiz at 7-8: a number answer is compared as a number.
+    brain::Companion q(4);
+    q.setBand(brain::AgeBand::SevenEight);
+    r = q.turn("давай викторину", nullptr, Lang::Ru, "");
+    CHECK(r && q.state().kind == "quiz");
+    for (int i = 0; i < 6 && q.playing(); ++i) {
+        it = currentWordItem(q, Lang::Ru);
+        if (!it) break;
+        if (it->stems.empty()) {
+            r = q.turn("сто", nullptr, Lang::Ru, "");  // wrong number: think again
+            CHECK(r && contains(r->say, "Подумай ещё"));
+            r = q.turn(std::string("наверное ") + it->answer, nullptr, Lang::Ru, "");
+            CHECK(r && contains(r->say, "Правильно!"));
+            break;
+        }
+        q.turn("не знаю", nullptr, Lang::Ru, "");
+    }
+
+    // A word on a sound: the letter alone does not count, a word does.
+    brain::Companion w(6);
+    w.setBand(brain::AgeBand::FiveSix);
+    r = w.turn("давай слово на звук", nullptr, Lang::Ru, "");
+    it = currentWordItem(w, Lang::Ru);
+    CHECK(r && it && w.state().kind == "sounds");
+    if (it) {
+        const std::string letter = it->answer;
+        r = w.turn(letter, nullptr, Lang::Ru, "");
+        CHECK(r && contains(r->say, "Попробуй ещё"));
+        // A word from the animal list on that letter.
+        std::string word;
+        for (const auto& a : brain::findWordGame("chain")->ru)
+            if (word.empty() && std::string(a.prompt).rfind(letter, 0) == 0) word = a.prompt;
+        if (!word.empty()) {
+            r = w.turn(word, nullptr, Lang::Ru, "");
+            CHECK(r && contains(r->say, "Да, правильно!"));
+        }
+    }
+
+    // Maths: sums for the band, "a bit more", the answer after "будет".
+    brain::Companion m(9);
+    m.setBand(brain::AgeBand::SevenEight);
+    r = m.turn("давай посчитаем", nullptr, Lang::Ru, "Маша");
+    CHECK(r && m.state().kind == "maths" && contains(r->say, "Сколько будет") && contains(r->caption, "= ?"));
+    int target = std::stoi(m.state().answer);
+    r = m.turn(std::to_string(target - 1), nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Чуть больше!"));
+    r = m.turn("это будет " + std::to_string(target), nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Правильно, " + std::to_string(target)));
+    // Nine and up get times tables or bigger sums; English works too.
+    brain::Companion e(2);
+    e.setBand(brain::AgeBand::NinePlus);
+    r = e.turn("let's do some sums", nullptr, Lang::En, "Sam");
+    CHECK(r && contains(r->say, "What is"));
+    for (int i = 0; i < 8 && e.playing(); ++i) {
+        target = std::stoi(e.state().answer);
+        CHECK(target >= 0 && target <= 99);
+        r = e.turn(std::to_string(target), nullptr, Lang::En, "Sam");
+    }
+    CHECK(r && contains(r->say, "Shall we play again?") && contains(r->say, "Well done, Sam!"));
+    // Five-six also get "which number is missing".
+    brain::Companion f(1);
+    f.setBand(brain::AgeBand::FiveSix);
+    bool missing = false;
+    r = f.turn("давай посчитаем", nullptr, Lang::Ru, "");
+    for (int i = 0; i < 6 && f.playing(); ++i) {
+        if (contains(f.state().question, "пропало")) missing = true;
+        CHECK(std::stoi(f.state().answer) <= 10);
+        f.turn(f.state().answer, nullptr, Lang::Ru, "");
+    }
+    CHECK(missing);
+}
+
 void testCompanionBands() {
     using brain::AgeBand;
     // A two-year-old: numbers to three, "who says…" riddles, one clue.
@@ -1615,6 +1711,7 @@ int main() {
         {"word games", testWordGames},
         {"talk games", testTalkGames},
         {"list games", testListGames},
+        {"fact games", testFactGames},
         {"scenario marks", testScenarioMarks},
     };
     for (const auto& t : tests) {
