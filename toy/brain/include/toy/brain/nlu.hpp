@@ -19,11 +19,23 @@ enum class YesNo : uint8_t { Unclear, Yes, No };
 
 YesNo parseYesNo(const std::string& utterance);
 
-// "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam". Empty if none.
+// Names said with who they belong to, from the phrase around each one:
+// "Меня зовут Андрюша, а тебя зовут Киса?" -> child "Андрюша", toy "Киса";
+// "Андрюша меня зовут" -> child "Андрюша"; "давай звать тебя Пушок" -> toy "Пушок".
+// The first claim of each kind counts; empty where none was said.
+struct NameClaims {
+    std::string child;
+    std::string toy;
+};
+NameClaims parseNameClaims(const std::string& utterance);
+
+// "Меня зовут Маша" -> "Маша"; "my name is sam" -> "Sam". Empty if none, and
+// empty when the sentence only names the toy ("а тебя зовут Киса?").
 std::string parseName(const std::string& utterance);
 // "Я назову тебя Пушок" -> "Пушок"; "let's call you Mister Fluffy" -> "Mister Fluffy".
 std::string parseNickname(const std::string& utterance);
-// "мне пять лет", "five and a half", "5" -> 5.
+// "мне пять лет", "five and a half", "5" -> 5; "почти шесть", "шестой год",
+// "almost six" -> 5 (the age now).
 std::optional<int> parseAge(const std::string& utterance);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);

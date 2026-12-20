@@ -100,7 +100,58 @@ void testNames() {
     CHECK_EQ(brain::parseNickname("Bobo"), std::string("Bobo"));
 }
 
+// Names with their owners, from the board on December 20 and similar.
+void testNameClaims() {
+    auto c = brain::parseNameClaims("Меня зовут Андрюша, а тебя зовут Киса?");
+    CHECK_EQ(c.child, std::string("Андрюша"));
+    CHECK_EQ(c.toy, std::string("Киса"));
+    c = brain::parseNameClaims("Тебя зовут Киса, а меня зовут Андрюша.");
+    CHECK_EQ(c.child, std::string("Андрюша"));
+    CHECK_EQ(c.toy, std::string("Киса"));
+    c = brain::parseNameClaims("Меня зовут Андрюша, а тебя Киса");
+    CHECK_EQ(c.toy, std::string("Киса"));
+    c = brain::parseNameClaims("Андрюша меня зовут.");
+    CHECK_EQ(c.child, std::string("Андрюша"));
+    CHECK(c.toy.empty());
+    c = brain::parseNameClaims("А тебя зовут Киса?");
+    CHECK(c.child.empty());
+    CHECK_EQ(c.toy, std::string("Киса"));
+    c = brain::parseNameClaims("давай звать тебя Пушок");
+    CHECK_EQ(c.toy, std::string("Пушок"));
+    c = brain::parseNameClaims("my name is Sam and you're Bobo");
+    CHECK_EQ(c.child, std::string("Sam"));
+    CHECK_EQ(c.toy, std::string("Bobo"));
+    c = brain::parseNameClaims("а тебя как зовут?");
+    CHECK(c.toy.empty());
+    c = brain::parseNameClaims("а ты кто?");
+    CHECK(c.toy.empty());
+
+    // The child's name, not the toy's, and the other way round.
+    CHECK_EQ(brain::parseName("Меня зовут Андрюша, а тебя зовут Киса?"), std::string("Андрюша"));
+    CHECK(brain::parseName("А тебя зовут Киса?").empty());
+    CHECK_EQ(brain::parseName("Андрюша меня зовут"), std::string("Андрюша"));
+    CHECK_EQ(brain::parseName("Меня зовут Маша, правильно"), std::string("Маша"));
+    CHECK(brain::parseName("Ку-ку, ты меня слышишь?").empty());
+    CHECK_EQ(brain::parseNickname("Тебя зовут Киса, а меня зовут Андрюша."), std::string("Киса"));
+    CHECK(brain::parseNickname("Андрюша меня зовут.").empty());
+}
+
 void testYesNoAgeColour() {
+    // More ways to agree or disagree.
+    for (const char* yes : {"угу", "ага-ага", "да-да", "конечно", "именно", "это я", "всё так", "так и есть", "хорошо",
+                            "ладно", "mm-hmm", "that's me", "exactly"})
+        CHECK(brain::parseYesNo(yes) == brain::YesNo::Yes);
+    for (const char* no : {"неа", "не-а", "не так", "ты ошибся", "перепутала", "да нет", "неправда"})
+        CHECK(brain::parseYesNo(no) == brain::YesNo::No);
+    // Ages said the way children say them.
+    CHECK(brain::parseAge("почти шесть") == 5);
+    CHECK(brain::parseAge("мне скоро шесть") == 5);
+    CHECK(brain::parseAge("шестой год") == 5);
+    CHECK(brain::parseAge("пошёл шестой") == 5);
+    CHECK(brain::parseAge("almost six") == 5);
+    CHECK(brain::parseAge("мне пять, а тебе?") == 5);
+    CHECK(brain::parseAge("5лет") == 5);
+
     CHECK(brain::parseYesNo("да") == brain::YesNo::Yes);
     CHECK(brain::parseYesNo("ага, правильно") == brain::YesNo::Yes);
     CHECK(brain::parseYesNo("нет") == brain::YesNo::No);
@@ -232,6 +283,67 @@ void testScenarioRussian() {
     r = tomorrow.answer("давай заново");
     CHECK(tomorrow.step() == Step::AskName);
     CHECK(tomorrow.profile().childName.empty());
+}
+
+// The introduction as it went on the board (December 20, 2026), with the fixes.
+void testScenarioNamesBothWays() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    brain::Reply r = s.answer("Ку-ку, ты меня слышишь?");  // not a name
+    CHECK(s.step() == Step::AskName);
+    r = s.answer("Меня зовут Андрюша, а тебя зовут Киса?");
+    CHECK(s.step() == Step::ConfirmName);
+    CHECK_EQ(r.scene.text, std::string("Андрюша"));
+    r = s.answer("ага");  // the toy's name was kept for after
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    CHECK(s.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "Меня зовут Киса"));
+    r = s.answer("угу");
+    CHECK_EQ(s.profile().toyName, std::string("Киса"));
+    CHECK(s.step() == Step::AskAge);
+    r = s.answer("почти шесть");
+    CHECK_EQ(s.profile().age, 5);
+
+    // Confirming the child's name and naming the toy in one go.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario s2(store2, Lang::Ru);
+    s2.start();
+    s2.answer("Андрюша");
+    CHECK(s2.step() == Step::ConfirmName);
+    r = s2.answer("А тебя зовут Киса?");
+    CHECK_EQ(s2.profile().childName, std::string("Андрюша"));
+    CHECK(s2.step() == Step::ConfirmToyName);
+    r = s2.answer("это я, а ты Киса, да");
+    CHECK_EQ(s2.profile().toyName, std::string("Киса"));
+
+    // A wrong name gets corrected later: "меня зовут ..." while naming the toy.
+    brain::MemoryProfileStore store3;
+    brain::IntroductionScenario s3(store3, Lang::Ru);
+    s3.start();
+    s3.answer("Киса");
+    s3.answer("да");
+    CHECK(s3.step() == Step::AskToyName);
+    r = s3.answer("Тебя зовут Киса, а меня зовут Андрюша.");
+    CHECK_EQ(s3.profile().childName, std::string("Андрюша"));
+    CHECK(s3.step() == Step::ConfirmToyName);
+    CHECK(contains(r.say, "Тебя зовут Андрюша"));
+    CHECK(contains(r.say, "Меня зовут Киса"));
+    r = s3.answer("Андрюша меня зовут.");  // no new toy name: it asks again
+    CHECK(s3.step() == Step::ConfirmToyName);
+    r = s3.answer("правильно");
+    CHECK_EQ(s3.profile().toyName, std::string("Киса"));
+
+    // Even after the introduction: "Моё имя Андрюша" fixes a wrong name.
+    brain::MemoryProfileStore store4;
+    brain::IntroductionScenario s4(store4, Lang::Ru);
+    s4.start();
+    for (const char* a : {"Киса", "да", "Пушок", "да", "пять", "синий", "коты"}) s4.answer(a);
+    CHECK(s4.step() == Step::Done);
+    CHECK_EQ(s4.profile().childName, std::string("Киса"));
+    r = s4.answer("Моё имя Андрюша.");
+    CHECK_EQ(s4.profile().childName, std::string("Андрюша"));
+    CHECK(contains(r.say, "Тебя зовут Андрюша"));
 }
 
 void testScenarioEnglishAndSwitching() {
@@ -436,9 +548,11 @@ int main() {
         {"text", testText},
         {"guess mood", testGuessMood},
         {"names", testNames},
+        {"names with their owners", testNameClaims},
         {"yes/no, age, colour", testYesNoAgeColour},
         {"profile round trip", testProfileRoundTrip},
         {"scenario ru", testScenarioRussian},
+        {"scenario: names both ways, corrections", testScenarioNamesBothWays},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
         {"scenario through the core", testThroughCore},
         {"text rendering", testTextRendering},

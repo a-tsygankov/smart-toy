@@ -18,11 +18,25 @@ const std::initializer_list<const char*> kFillers = {
     "ну", "а", "э", "эм", "ммм", "мм", "вот", "так", "ой", "привет", "здравствуй", "um", "uh", "er", "erm", "well",
     "so", "oh", "hi", "hello", "hey", "ok", "okay", "ладно", "хорошо"};
 
-const std::initializer_list<const char*> kYes = {"да", "ага", "угу", "конечно", "правильно", "верно", "точно", "yes",
-                                                  "yeah", "yep", "yup", "sure", "right", "correct", "true", "ок",
-                                                  "okay", "ok", "правда", "даа", "дааа"};
-const std::initializer_list<const char*> kNo = {"нет", "неа", "не", "неправильно", "неверно", "no", "nope", "nah",
-                                                 "wrong", "not", "нееет", "неет"};
+const std::initializer_list<const char*> kYes = {
+    "да",        "ага",       "угу",        "конечно",   "правильно", "верно",      "точно",    "yes",
+    "yeah",      "yep",       "yup",        "sure",      "right",     "correct",    "true",     "ок",
+    "okay",      "ok",        "правда",     "даа",       "дааа",      "да-да",      "ага-ага",  "угу-угу",
+    "мгм",       "угум",      "именно",     "абсолютно", "разумеется", "естественно", "конечно-конечно",
+    "правильно-правильно",    "ясно",       "yes-yes",   "mhm",       "mm-hmm",     "uh-huh",   "exactly",
+    "absolutely", "definitely", "totally",  "indeed",    "yess",      "yea"};
+const std::initializer_list<const char*> kNo = {
+    "нет",       "неа",       "не",         "неправильно", "неверно", "no",        "nope",      "nah",
+    "wrong",     "not",       "нееет",      "неет",        "не-а",    "нет-нет",   "неправда",  "ошибся",
+    "ошиблась",  "ошибаешься", "перепутал", "перепутала",  "incorrect", "no-no",   "nooo"};
+// Words that are never a name ("Ку-ку, ты меня слышишь?" is a question, not "Ку-ку").
+const std::initializer_list<const char*> kNotNames = {
+    "я",    "ты",   "меня", "тебя", "мне",  "тебе", "мной", "тобой", "он",   "она",  "мы",    "вы",   "это",
+    "кто",  "как",  "что",  "где",  "почему", "зачем", "слышишь", "слышу", "знаю", "можно", "хочу", "будешь",
+    "буду", "зовут", "звать", "имя", "i",   "you",  "me",   "what", "who",  "how",  "where", "why",  "is",
+    "are",  "can",  "hear", "know", "name", "your", "my"};
+// Words that end a clause: "меня зовут Андрюша, а тебя зовут Киса".
+const std::initializer_list<const char*> kClauseBreaks = {"а", "и", "но", "and", "but", "или", "or", "тогда", "then"};
 
 Words dropFillers(Words w) {
     while (!w.empty() && in(w.front(), kFillers)) w.erase(w.begin());
@@ -68,19 +82,136 @@ std::string join(const Words& w, size_t maxWords) {
 bool plausibleName(const Words& w) {
     if (w.empty()) return false;
     for (const auto& x : w) {
-        if (isNumberish(x) || in(x, kYes) || in(x, kNo)) return false;
+        if (isNumberish(x) || in(x, kYes) || in(x, kNo) || in(x, kNotNames)) return false;
         if (toU32(x).size() > 20) return false;
     }
     return true;
 }
 
+// Up to the first clause break ("Маша и мне пять" -> "Маша").
+Words clause(const Words& w) {
+    Words out;
+    for (const auto& x : w) {
+        if (in(x, kClauseBreaks)) break;
+        out.push_back(x);
+    }
+    return out;
+}
+
+bool matchesAt(const Words& w, size_t at, const std::vector<const char*>& p) {
+    if (at + p.size() > w.size()) return false;
+    for (size_t k = 0; k < p.size(); ++k)
+        if (w[at + k] != p[k]) return false;
+    return true;
+}
+
+// Who a name belongs to, by the words around it.
+enum class Owner { Child, Toy };
+struct Marker {
+    std::vector<const char*> words;
+    Owner owner;
+};
+// Longer phrases first: at one position the longest match wins.
+const std::vector<Marker>& nameMarkers() {
+    static const std::vector<Marker> k = {
+        {{"давай", "будем", "называть", "тебя"}, Owner::Toy}, {{"давай", "назовем", "тебя"}, Owner::Toy},
+        {{"давай", "звать", "тебя"}, Owner::Toy},  {{"давай", "тебя", "звать"}, Owner::Toy},
+        {{"давай", "тебя", "назовем"}, Owner::Toy}, {{"тебя", "будут", "звать"}, Owner::Toy},
+        {{"тебя", "будет", "звать"}, Owner::Toy},  {{"будут", "звать", "тебя"}, Owner::Toy},
+        {{"i", "will", "call", "you"}, Owner::Toy}, {{"let's", "call", "you"}, Owner::Toy},
+        {{"lets", "call", "you"}, Owner::Toy},     {{"i'll", "call", "you"}, Owner::Toy},
+        {{"your", "name", "is"}, Owner::Toy},      {{"my", "name", "is"}, Owner::Child},
+        {{"называть", "тебя"}, Owner::Toy},        {{"назову", "тебя"}, Owner::Toy},
+        {{"назовем", "тебя"}, Owner::Toy},         {{"тебя", "зовут"}, Owner::Toy},
+        {{"зовут", "тебя"}, Owner::Toy},           {{"тебя", "звать"}, Owner::Toy},
+        {{"твое", "имя"}, Owner::Toy},             {{"ты", "будешь"}, Owner::Toy},
+        {{"your", "name's"}, Owner::Toy},          {{"call", "you"}, Owner::Toy},
+        {{"меня", "зовут"}, Owner::Child},         {{"зовут", "меня"}, Owner::Child},
+        {{"меня", "звать"}, Owner::Child},         {{"мое", "имя"}, Owner::Child},
+        {{"my", "name's"}, Owner::Child},          {{"call", "me"}, Owner::Child},
+        {{"i", "am"}, Owner::Child},               {{"i'm"}, Owner::Child},
+        // "..., а тебя Киса": the verb is left out the second time.
+        {{"а", "тебя"}, Owner::Toy},               {{"а", "меня"}, Owner::Child},
+        {{"а", "ты"}, Owner::Toy},
+        {{"and", "you're"}, Owner::Toy},           {{"and", "i'm"}, Owner::Child},
+    };
+    return k;
+}
+
+Words trimName(Words w) {
+    w = dropFillers(w);
+    // "а тебя зовут Киса" after the marker "а тебя".
+    while (!w.empty() && in(w.front(), {"зовут", "звать", "будут", "будет", "будешь", "is", "are", "called", "name"}))
+        w.erase(w.begin());
+    w = dropFillers(w);
+    // "Андрюша, правильно?" / "Киса, да?"
+    while (!w.empty() && (in(w.back(), kYes) || in(w.back(), kNo))) w.pop_back();
+    return dropFillers(w);
+}
+
 }  // namespace
 
+NameClaims parseNameClaims(const std::string& u) {
+    const Words w = words(u);
+    struct Hit {
+        size_t start, end;
+        Owner owner;
+    };
+    std::vector<Hit> hits;
+    for (size_t i = 0; i < w.size();) {
+        const Marker* best = nullptr;
+        for (const auto& m : nameMarkers())
+            if (matchesAt(w, i, m.words) && (!best || m.words.size() > best->words.size())) best = &m;
+        if (!best) {
+            ++i;
+            continue;
+        }
+        hits.push_back({i, i + best->words.size(), best->owner});
+        i += best->words.size();
+    }
+    NameClaims out;
+    for (size_t h = 0; h < hits.size(); ++h) {
+        // The name after the phrase, up to the next phrase or clause break.
+        const size_t stop = h + 1 < hits.size() ? hits[h + 1].start : w.size();
+        Words after = trimName(clause(Words(w.begin() + static_cast<long>(hits[h].end), w.begin() + static_cast<long>(stop))));
+        // "Андрюша меня зовут": the name before the phrase.
+        if (after.empty() && hits[h].start > 0) {
+            const size_t from = h > 0 ? hits[h - 1].end : 0;
+            Words before;
+            for (size_t k = from; k < hits[h].start; ++k) {
+                if (in(w[k], kClauseBreaks)) before.clear();  // only this clause
+                else before.push_back(w[k]);
+            }
+            before = trimName(before);
+            if (!before.empty()) after = Words(before.end() - 1, before.end());
+        }
+        if (!plausibleName(after)) continue;
+        std::string& slot = hits[h].owner == Owner::Child ? out.child : out.toy;
+        if (!slot.empty()) continue;  // the first claim counts
+        if (hits[h].owner == Owner::Child) slot = capitalizeWords(after.front());
+        else slot = capitalizeWords(join(after, 3));
+    }
+    return out;
+}
+
 YesNo parseYesNo(const std::string& u) {
-    const Words w = dropFillers(words(u));
-    if (w.empty()) return YesNo::Unclear;
+    const Words raw = words(u);
+    const Words w = dropFillers(raw);
+    if (w.empty()) {
+        // "хорошо" / "ладно" / "ok" on their own agree.
+        for (const auto& x : raw)
+            if (in(x, {"хорошо", "ладно", "ok", "okay"})) return YesNo::Yes;
+        return YesNo::Unclear;
+    }
     // "не знаю" / "don't know" is not a no.
     if (w.size() >= 2 && ((w[0] == "не" && w[1] == "знаю") || w[0] == "don't" || w[0] == "dont")) return YesNo::Unclear;
+    // "да нет" is a no.
+    if (w.size() >= 2 && w[0] == "да" && w[1] == "нет") return YesNo::No;
+    // "это я", "всё так", "так и есть", "that's me", "it's me".
+    const std::string all = " " + join(raw, 8) + " ";  // with fillers: "так" counts here
+    for (const char* p : {" это я ", " да это я ", " все так ", " так и есть ", " все верно ", " it's me ", " that's me ",
+                          " that is me ", " it is me ", " that's it ", " это оно "})
+        if (all.find(p) != std::string::npos) return YesNo::Yes;
     if (in(w[0], kNo)) return YesNo::No;
     if (in(w[0], kYes)) return YesNo::Yes;
     for (const auto& x : w) {
@@ -91,33 +222,45 @@ YesNo parseYesNo(const std::string& u) {
 }
 
 std::string parseName(const std::string& u) {
+    // "Меня зовут Андрюша, а тебя зовут Киса": Андрюша. A sentence only about
+    // the toy's name ("А тебя зовут Киса?") names nobody here.
+    const NameClaims claims = parseNameClaims(u);
+    if (!claims.child.empty()) return claims.child;
+    if (!claims.toy.empty()) return "";
     Words w = dropFillers(words(u));
     // A leading "нет"/"no" is a correction: "нет, Даша".
     while (!w.empty() && in(w.front(), kNo)) w.erase(w.begin());
     w = dropFillers(w);
     Words rest;
     static const std::vector<std::vector<const char*>> phrases = {
-        {"меня", "зовут"}, {"зовут"}, {"мое", "имя"}, {"моё", "имя"}, {"имя"}, {"я"}, {"это", "я"}, {"это"},
-        {"my", "name", "is"}, {"my", "name's"}, {"name's"}, {"i'm"}, {"im"}, {"i", "am"}, {"call", "me"},
+        {"зовут"}, {"имя"}, {"я"}, {"это", "я"}, {"это"}, {"name's"}, {"im"},
         {"it's"}, {"it", "is"}, {"this", "is"}, {"me"}};
-    if (afterPhrase(w, phrases, rest)) w = dropFillers(rest);
+    const bool lead = afterPhrase(w, phrases, rest);
+    if (lead) w = trimName(clause(rest));
+    else w = trimName(w);
+    // A bare answer is a name or two, not a sentence ("Ку-ку, ты меня слышишь?").
+    if (!lead && w.size() > 2) return "";
     if (!plausibleName(w)) return "";
     // One given name; keep a double name joined by a hyphen ("Анна-Мария").
     return capitalizeWords(w.front());
 }
 
 std::string parseNickname(const std::string& u) {
+    // "Тебя зовут Киса, а меня зовут Андрюша": Киса. A sentence only about the
+    // child's own name names no toy.
+    const NameClaims claims = parseNameClaims(u);
+    if (!claims.toy.empty()) return claims.toy;
+    if (!claims.child.empty()) return "";
     Words w = dropFillers(words(u));
     while (!w.empty() && in(w.front(), kNo)) w.erase(w.begin());
     w = dropFillers(w);
     Words rest;
     static const std::vector<std::vector<const char*>> phrases = {
-        {"тебя", "будут", "звать"}, {"тебя", "будет", "звать"}, {"тебя", "зовут"}, {"будешь"}, {"назову", "тебя"},
-        {"назову"}, {"назовем", "тебя"}, {"назовём", "тебя"}, {"пусть", "будет"}, {"давай"}, {"ты"},
-        {"твое", "имя"}, {"твоё", "имя"}, {"зовут"}, {"your", "name", "is"}, {"your", "name's"}, {"i'll", "call", "you"},
-        {"i", "will", "call", "you"}, {"let's", "call", "you"}, {"lets", "call", "you"}, {"call", "you"},
+        {"будешь"}, {"назову"}, {"пусть", "будет"}, {"давай"}, {"ты"}, {"зовут"},
         {"you're"}, {"you", "are"}, {"how", "about"}, {"it's"}, {"name", "you"}};
-    if (afterPhrase(w, phrases, rest)) w = dropFillers(rest);
+    const bool lead = afterPhrase(w, phrases, rest);
+    w = trimName(lead ? clause(rest) : w);
+    if (!lead && w.size() > 3) return "";
     if (!plausibleName(w)) return "";
     if (w.size() > 3) w.resize(3);
     return capitalizeWords(join(w, 3));
@@ -140,7 +283,40 @@ const NumberWord kNumbers[] = {
     {"fifteen", 15},    {"sixteen", 16},    {"seventeen", 17}, {"eighteen", 18},   {"nineteen", 19}};
 }  // namespace
 
+namespace {
+std::optional<int> parseAgeNumber(const std::string& u);
+
+// "шестой год", "пошёл шестой": in the sixth year, so five.
+std::optional<int> ordinalAge(const std::vector<std::string>& all) {
+    static const std::pair<const char*, int> kOrdinals[] = {
+        {"второй", 2},    {"третий", 3},       {"четвертый", 4}, {"пятый", 5},   {"шестой", 6},
+        {"седьмой", 7},   {"восьмой", 8},      {"девятый", 9},   {"десятый", 10}, {"одиннадцатый", 11},
+        {"двенадцатый", 12}, {"тринадцатый", 13}, {"четырнадцатый", 14}, {"пятнадцатый", 15}};
+    for (size_t i = 0; i < all.size(); ++i)
+        for (const auto& [word, n] : kOrdinals) {
+            if (all[i] != word) continue;
+            const bool year = i + 1 < all.size() && in(all[i + 1], {"год", "годик", "годок"});
+            const bool going = i > 0 && in(all[i - 1], {"пошел", "идет", "пошла"});
+            if (year || going) return n - 1;
+        }
+    return std::nullopt;
+}
+}  // namespace
+
 std::optional<int> parseAge(const std::string& u) {
+    const Words all = words(u);
+    if (auto o = ordinalAge(all)) return o;
+    auto n = parseAgeNumber(u);
+    if (!n) return n;
+    // "почти шесть", "скоро шесть", "almost six": not yet, so five. ("Шесть
+    // с половиной" stays six.)
+    for (size_t i = 0; i + 1 < all.size(); ++i)
+        if (in(all[i], {"почти", "скоро", "almost", "nearly"})) return *n > 1 ? *n - 1 : *n;
+    return n;
+}
+
+namespace {
+std::optional<int> parseAgeNumber(const std::string& u) {
     // Tens first, so "сорок семь" is 47 (too old: asked again), not 7.
     static const std::pair<const char*, int> kTens[] = {
         {"двадцать", 20}, {"тридцать", 30}, {"сорок", 40}, {"пятьдесят", 50}, {"шестьдесят", 60},
@@ -172,6 +348,7 @@ std::optional<int> parseAge(const std::string& u) {
     }
     return std::nullopt;
 }
+}  // namespace
 
 std::string parseFreeAnswer(const std::string& u) {
     Words w = dropFillers(words(u));
