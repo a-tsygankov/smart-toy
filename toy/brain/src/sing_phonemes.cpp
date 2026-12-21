@@ -4,6 +4,7 @@
 #include <cstring>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace toy::brain {
 
@@ -288,6 +289,34 @@ std::string lettersOnly(const std::string& word) {
 
 bool cyrillic(const std::string& w) { return countScripts(w).cyrillic > 0; }
 
+// Consonant letters after the last vowel of a Russian word part ("звёз" 1,
+// "день" 1, "сто" 0). 0 for a part in Latin letters: English is left as the
+// word list splits it.
+size_t codaLetters(const std::string& part) {
+    const std::u32string u = toU32(lettersOnly(part));
+    size_t n = 0;
+    for (char32_t c : u) {
+        if (ruVowel(c)) n = 0;
+        else if (c >= U'а' && c <= U'я' && c != U'ь' && c != U'ъ') ++n;
+        else if (c != U'ь' && c != U'ъ') return 0;
+    }
+    return n;
+}
+
+bool startsWithConsonant(const std::string& part) {
+    const std::u32string u = toU32(lettersOnly(part));
+    return !u.empty() && !ruVowel(u.front()) && u.front() != U'ь' && u.front() != U'ъ';
+}
+
+// Short words said without stress, leaning on the next or the last word:
+// prepositions, conjunctions and particles ("над рекой" -> nAd, "где же" -> zhY).
+bool ruClitic(const std::string& w) {
+    static const std::unordered_set<std::string> c = {"на", "над", "за", "под", "по", "до", "про", "от", "из",
+                                                      "без", "об", "со", "во", "ко", "не", "ни", "же", "ли",
+                                                      "бы", "но"};
+    return c.count(w) > 0;
+}
+
 }  // namespace
 
 int russianStress(const std::string& word) {
@@ -334,7 +363,7 @@ std::vector<std::string> wordPhonemes(const std::string& word, Lang lang) {
             for (char32_t c : toU32(w)) vowels += ruVowel(c) ? 1 : 0;
             // A word with no vowel (в, с, к) is said with the next one: its
             // voicing follows that word, not the end of a word.
-            raw = ruWord(toU32(w), russianStress(w), vowels > 0);
+            raw = ruWord(toU32(w), ruClitic(w) ? -2 : russianStress(w), vowels > 0);
         }
     } else {
         std::string key = w;
@@ -362,7 +391,8 @@ std::vector<SungNote> sungNotes(const std::vector<Note>& notes, const std::vecto
     // Words: their text and the notes they are sung on.
     struct Word {
         std::string text;
-        std::vector<size_t> notes;  // indices into out
+        std::vector<size_t> notes;        // indices into out
+        std::vector<std::string> chunks;  // the word's part on each of those notes
     };
     std::vector<Word> ws;
     bool open = false;  // the last word goes on into the next note
@@ -379,17 +409,34 @@ std::vector<SungNote> sungNotes(const std::vector<Note>& notes, const std::vecto
             if (p == 0 && open && !ws.empty()) {
                 ws.back().text += parts[p];
                 ws.back().notes.push_back(k);
+                ws.back().chunks.push_back(parts[p]);
             } else {
-                ws.push_back({parts[p], {k}});
+                ws.push_back({parts[p], {k}, {parts[p]}});
             }
         }
         open = !n.wordEnd;
     }
     // Phonemes of each word onto its notes.
+    std::vector<std::vector<std::string>> phs;
+    phs.reserve(ws.size());
+    for (const Word& w : ws) phs.push_back(wordPhonemes(w.text, lang));
     std::vector<std::string> carry;  // consonants of a vowel-less word, for the next one
     for (size_t wi = 0; wi < ws.size(); ++wi) {
         Word& w = ws[wi];
-        std::vector<std::string> ph = wordPhonemes(w.text, lang);
+        std::vector<std::string> ph = phs[wi];
+        // Voicing runs on into a short word that leans on its neighbour or
+        // one sung on the same note ("над домом", "вот же"); between words
+        // on notes of their own each keeps its own ending ("фонарик | голубой").
+        const bool joined = wi + 1 < ws.size() &&
+                            (ruClitic(lettersOnly(w.text)) || ruClitic(lettersOnly(ws[wi + 1].text)) ||
+                             ws[wi + 1].notes.front() == w.notes.back());
+        if (joined && !ph.empty() && !phs[wi + 1].empty()) {
+            std::string& last = ph.back();
+            const std::string& next = phs[wi + 1].front();
+            if (last.rfind("ru/", 0) == 0 && next.rfind("ru/", 0) == 0 && voicesBefore(next.substr(3)) &&
+                !voiced(last.substr(3)).empty())
+                last = "ru/" + voiced(last.substr(3));
+        }
         if (!carry.empty()) {
             // Voicing of a preposition follows the word it goes with ("с днём" -> z).
             if (!ph.empty()) {
@@ -424,6 +471,20 @@ std::vector<SungNote> sungNotes(const std::vector<Note>& notes, const std::vecto
                 continue;
             }
             const size_t slot = std::min(v, w.notes.size() - 1);
+            // A Russian song splits words where they are sung ("звёз-да",
+            // "рож-де-нья"): consonants the song writes at the end of a
+            // note's part end that note, but the next note keeps at least
+            // one when its part starts with a consonant.
+            if (slot > 0 && slot == v && !pending.empty()) {
+                const size_t coda = codaLetters(w.chunks[slot - 1]);
+                const size_t keep = startsWithConsonant(w.chunks[slot]) ? 1 : 0;
+                const size_t move = pending.size() > keep ? std::min(coda, pending.size() - keep) : 0;
+                if (move > 0) {
+                    auto& prev = out[w.notes[slot - 1]].phonemes;
+                    prev.insert(prev.end(), pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(move));
+                    pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(move));
+                }
+            }
             auto& dst = out[w.notes[slot]].phonemes;
             dst.insert(dst.end(), pending.begin(), pending.end());
             pending.clear();

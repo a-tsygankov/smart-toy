@@ -435,6 +435,15 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New core groups (voice detector: sung, spoken, silent, noise, the toy's ringing ignored; hands-free gap: nobody sings → `noAnswer` 1.5 s after the mic opens, the child sings → a turn marked sang, squeeze, stop and off), `hands-free songs` in `toy_songs_tests`, and two headless runs (`sim_songs_hands_free_silent_ru`, `sim_songs_hands_free_sung_ru`). `cmake -S toy -B build -DTOY_SIM_TINYVOCA=OFF`, `cmake --build build`, `ctest --test-dir build`: all 31 pass on Linux with GCC, and with Clang and `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DTOY_SIM_WINDOW=OFF`.
 - **Pending.** Andrey tries it on the PC (`toy-sim`, a finish-the-line song, sing or stay quiet) and on the board; the detector's thresholds are set from synthetic tones and need a real room and a real child's voice. Steps 2 (duck and join with echo cancellation) and 3 wait.
 
+## December 21, 2026 · Russian singing, second pass
+
+- **Asked.** Andrey: the Russian songs and pronunciation still need improvements.
+- **Found.** Phonemes of every Russian song line checked by hand, and the songs scored with Whisper large-v3-turbo against their lyrics. Our errors: words split in the wrong place («рож-де-нья» sung «ро-ждень-я»), «над домом» stressed and devoiced (heard «наступал»). The voicebank's own: З and Ж come out unvoiced (heard «Сайка», «сеста»), soft Т leans to Ч.
+- **Built.** Song syllable splits kept, unstressed short words (на, над, по, же, ли…), voicing across them and across words on one note; tests for each.
+- **Tried and dropped.** Less breathiness on voiced consonants: voices З (measured, and Whisper heard «сидит», «звезда») but over three renders per setting made other lines worse on average (letter errors 0.20 → 0.21–0.23).
+- **Tested.** `toy_songs_tests` (new checks for the splits, «над домом», «фонарик | голубой», «же») and all 29 ctest tests pass on Linux. New samples in project files, `singing-games/diffsinger-v2-*.wav`.
+- **Pending.** Andrey says which words still sound wrong; a voicebank from a native Russian singer if the accent is the problem.
+
 ## December 21, 2026 · feedback report
 
 - **Analysed.** 3 reviewer comments: 2 confirmed, 1 partly confirmed, 0 rejected. Report: [2026-12-21](feedback-reports/2026-12-21.md).

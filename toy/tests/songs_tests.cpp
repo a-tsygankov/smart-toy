@@ -254,7 +254,9 @@ void testSingPhonemes() {
     auto sung = brain::sungNotes(line, idx, Lang::Ru, birthday.bpm, birthday.transpose);
     CHECK_EQ(sung.size(), idx.size());
     CHECK_EQ(joinPh(sung[0].phonemes), "ru/z ru/d ru/nj ru/o ru/m");
-    CHECK_EQ(joinPh(sung[1].phonemes), "ru/r ru/A");
+    CHECK_EQ(joinPh(sung[1].phonemes), "ru/r ru/A ru/zh");  // split as the song writes it: рож-день-я
+    CHECK_EQ(joinPh(sung[2].phonemes), "ru/dj ru/e ru/nj");
+    CHECK_EQ(joinPh(sung[3].phonemes), "ru/j ru/A");
     CHECK_EQ(joinPh(sung[4].phonemes), "ru/m ru/a");
     CHECK_EQ(joinPh(sung[5].phonemes), "ru/sh ru/A");
     CHECK(std::fabs(sung[0].midi - (67 - 5)) < 0.01f);
@@ -264,8 +266,22 @@ void testSingPhonemes() {
     line = brain::songLine(lullaby, 2);
     idx = brain::phrases(line).front();
     sung = brain::sungNotes(line, idx, Lang::Ru, lullaby.bpm, 0);
-    CHECK_EQ(joinPh(sung[5].phonemes), "ru/v ru/A");
-    CHECK_EQ(joinPh(sung[6].phonemes), "ru/k ru/n ru/o");
+    CHECK_EQ(joinPh(sung[5].phonemes), "ru/v ru/A ru/k");
+    CHECK_EQ(joinPh(sung[6].phonemes), "ru/n ru/o");
+    // Little words without stress, voicing on into them: "над домом", "вот же".
+    const auto& star = brain::songs(Lang::Ru)[0];
+    line = brain::songLine(star, 2);
+    sung = brain::sungNotes(line, brain::phrases(line).front(), Lang::Ru, star.bpm, 0);
+    CHECK_EQ(joinPh(sung[1].phonemes), "ru/n ru/A ru/d");
+    CHECK_EQ(joinPh(sung[4].phonemes), "ru/n ru/A ru/t");
+    line = brain::songLine(star, 3);  // "фонарик | голубой": each word keeps its own ending
+    sung = brain::sungNotes(line, brain::phrases(line).front(), Lang::Ru, star.bpm, 0);
+    CHECK_EQ(joinPh(sung[3].phonemes), "ru/rj ru/E ru/k");
+    line = brain::songLine(star, 0);  // звёз-да
+    sung = brain::sungNotes(line, brain::phrases(line).front(), Lang::Ru, star.bpm, 0);
+    CHECK_EQ(joinPh(sung[5].phonemes), "ru/z ru/vj ru/E ru/z");
+    CHECK_EQ(joinPh(sung[6].phonemes), "ru/d ru/a");
+    CHECK_EQ(joinPh(brain::wordPhonemes("же", Lang::Ru)), "ru/zh ru/Y");
     // Fewer vowels than notes: the held vowel carries on, its end on the vowel's note.
     std::vector<brain::Note> held = brain::parseNotes("Moon:C4:1 _:D4:1");
     held[0].wordEnd = false;
