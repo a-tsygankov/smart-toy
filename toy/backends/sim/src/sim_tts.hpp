@@ -69,7 +69,8 @@ private:
 };
 
 // Band-limited resampling (windowed sinc) and conversion to 16-bit PCM,
-// normalised so every voice plays at about the same loudness.
-std::vector<int16_t> toPcm16(const std::vector<float>& samples, int fromRate, uint32_t toRate);
+// normalised so every voice plays at about the same loudness (unless not
+// `normalise`: a song's phrases keep their own levels).
+std::vector<int16_t> toPcm16(const std::vector<float>& samples, int fromRate, uint32_t toRate, bool normalise = true);
 
 }  // namespace toy::sim

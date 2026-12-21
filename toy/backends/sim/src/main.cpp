@@ -13,6 +13,7 @@
 #include "sim_llm.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
+#include "sim_sing.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -238,6 +239,20 @@ int main(int argc, char** argv) {
     }
     brain::SilentVoice silent;
     brain::Voice* voiceOrSilence = opt.voice == "none" ? static_cast<brain::Voice*>(&silent) : &voices;
+    // The singing voice (sim_sing.hpp): a DiffSinger voicebank if downloaded.
+    std::unique_ptr<sim::DiffSinger> singer;
+    if (opt.singer == "auto" && opt.voice != "none" && opt.say.empty() && !opt.listVoices) {
+        const char* argv0 = argc > 0 ? argv[0] : nullptr;
+        const std::string dir = sim::findSingDir(opt.singDir, argv0);
+        const std::string ortDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+        sim::DiffSingerOptions so;
+        so.gender = opt.singGender;
+        std::string err;
+        singer = sim::DiffSinger::open(dir, ortDir, (std::filesystem::path(dir).parent_path() / "cache").string(), so,
+                                       err);
+        if (singer) std::printf("toy-sim: singer: %s (%s)\n", singer->name(), dir.c_str());
+        else if (!opt.singDir.empty() || !opt.sing.empty()) std::printf("toy-sim: singer: none, %s\n", err.c_str());
+    }
     if (!opt.say.empty()) {
         // Audition one line: how long the voice takes and what it sounds like.
         const auto t0 = std::chrono::steady_clock::now();
@@ -277,13 +292,17 @@ int main(int argc, char** argv) {
         }
         notes = brain::fillSlot(notes, lang == brain::Lang::Ru ? "Маша" : "Sasha");
         brain::Performer performer(*voiceOrSilence);
+        performer.setSinger(singer.get());
         const auto t0 = std::chrono::steady_clock::now();
         performer.start({brain::singPart(notes, song.bpm, song.transpose)}, lang, opt.sampleRate);
         std::vector<int16_t> pcm;
         while (!performer.poll(pcm)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const std::string singerError = singer ? singer->lastError() : "";
+        if (!singerError.empty()) std::fprintf(stderr, "toy-sim: singer: %s\n", singerError.c_str());
         std::printf("toy-sim: sing \"%s\" voice=%s lang=%s audio=%.2f s synthesis=%.0f ms\n", song.title,
-                    voiceOrSilence->name(), brain::toString(lang), pcm.size() / static_cast<double>(opt.sampleRate), ms);
+                    singer && singerError.empty() ? singer->name() : voiceOrSilence->name(), brain::toString(lang),
+                    pcm.size() / static_cast<double>(opt.sampleRate), ms);
         speakerWav.write(pcm.data(), pcm.size());
         return 0;
     }
@@ -329,6 +348,11 @@ int main(int argc, char** argv) {
                                 });
 
     link.setAsyncRecognition(!opt.headless);
+    if (singer) {
+        link.setSinger(singer.get());
+        // The songs are sung ahead of time (kept on disk after the first run).
+        if (withBrain) sim::prerenderSongs(*singer);
+    }
 
     // LLM understanding: the providers whose keys are present, in order, then
     // the offline rules. Keys are never printed.

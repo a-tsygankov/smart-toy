@@ -1,6 +1,9 @@
 #include "toy/brain/music.hpp"
 
+#include "toy/brain/sing_phonemes.hpp"
+
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstddef>
 #include <sstream>
@@ -594,6 +597,8 @@ void Performer::start(const Performance& p, Lang lang, uint32_t rate) {
     // Keep the store small: a few songs' worth.
     if (syllables_.size() > 400) syllables_.erase(syllables_.begin(), syllables_.begin() + 100);
     if (phrases_.size() > 120) phrases_.erase(phrases_.begin(), phrases_.begin() + 30);
+    if (rate != rate_) sung_.clear();
+    if (sung_.size() > 120) sung_.erase(sung_.begin(), sung_.begin() + 30);
     rate_ = rate;
     cacheVoice_ = voice_.name();
     jobs_.clear();
@@ -601,13 +606,23 @@ void Performer::start(const Performance& p, Lang lang, uint32_t rate) {
     for (size_t i = 0; i < perf_.size(); ++i) {
         const SongPart& part = perf_[i];
         if (part.kind == SongPart::Kind::Speak) {
-            if (!part.text.empty()) jobs_.push_back({Job::Kind::Speech, part.text, i, "", {}});
+            if (!part.text.empty()) jobs_.push_back({Job::Kind::Speech, part.text, i, "", {}, {}, ""});
             continue;
         }
         if (part.kind != SongPart::Kind::Sing) continue;
         for (const auto& idx : phrases(part.notes)) {
             std::string text;
             const std::string k = phraseKey(part.notes, idx, &text);
+            if (useSinger()) {
+                Job j{Job::Kind::Sung, text, 0, "", {}, sungNotes(part.notes, idx, lang_, part.bpm, part.transpose), k};
+                for (size_t n : idx) j.says.push_back(part.notes[n].say);
+                j.key = sungKey(j.sung);
+                if (sungPhrase(j.key)) continue;
+                bool queued = false;
+                for (const Job& q : jobs_) queued = queued || (q.kind == Job::Kind::Sung && q.key == j.key);
+                if (!queued) jobs_.push_back(std::move(j));
+                continue;
+            }
             if (phrase(k)) continue;
             bool all = true;
             std::vector<std::string> says;
@@ -618,7 +633,7 @@ void Performer::start(const Performance& p, Lang lang, uint32_t rate) {
             if (all) continue;
             bool queued = false;
             for (const Job& j : jobs_) queued = queued || (j.kind == Job::Kind::Phrase && j.key == k);
-            if (!queued) jobs_.push_back({Job::Kind::Phrase, text, 0, k, says});
+            if (!queued) jobs_.push_back({Job::Kind::Phrase, text, 0, k, says, {}, ""});
         }
     }
     active_ = true;
@@ -626,17 +641,48 @@ void Performer::start(const Performance& p, Lang lang, uint32_t rate) {
     next();
 }
 
+bool Performer::useSinger() const { return singer_ && singer_->sings(lang_); }
+
+std::string Performer::sungKey(const std::vector<SungNote>& notes) const {
+    std::string k = singer_ ? singer_->name() : "";
+    char buf[48];
+    for (const SungNote& n : notes) {
+        k += '|';
+        for (const auto& p : n.phonemes) k += p + ' ';
+        std::snprintf(buf, sizeof buf, "%.2f:%.0f", n.midi, n.ms);
+        k += buf;
+    }
+    return k;
+}
+
+const Performer::Sung* Performer::sungPhrase(const std::string& key) const {
+    for (const Sung& s : sung_)
+        if (s.key == key) return &s;
+    return nullptr;
+}
+
 void Performer::next() {
     if (jobs_.empty()) {
         asked_ = false;
         return;
     }
-    voice_.start(jobs_.front().text, lang_, rate_);
+    const Job& j = jobs_.front();
+    singing_ = j.kind == Job::Kind::Sung;
+    if (singing_) singer_->start(j.sung, rate_);
+    else voice_.start(j.text, lang_, rate_);
     asked_ = true;
 }
 
-void Performer::take(const Job& job, std::vector<int16_t> pcm) {
+void Performer::take(const Job& job, std::vector<int16_t> pcm, size_t lead) {
     switch (job.kind) {
+        case Job::Kind::Sung:
+            if (!pcm.empty()) {
+                sung_.push_back({job.key, std::move(pcm), lead});
+            } else if (!phrase(job.phraseKey)) {
+                // The singer failed: the speaking voice sings it.
+                jobs_.push_back({Job::Kind::Phrase, job.text, 0, job.phraseKey, job.says, {}, ""});
+            }
+            break;
         case Job::Kind::Speech: speech_[job.index] = std::move(pcm); break;
         case Job::Kind::Syllable: syllables_.emplace_back(key(job.text), std::move(pcm)); break;
         case Job::Kind::Phrase: {
@@ -650,7 +696,7 @@ void Performer::take(const Job& job, std::vector<int16_t> pcm) {
                     if (syllable(s)) continue;
                     bool queued = false;
                     for (const Job& j : jobs_) queued = queued || (j.kind == Job::Kind::Syllable && j.text == s);
-                    if (!queued) jobs_.push_back({Job::Kind::Syllable, s, 0, "", {}});
+                    if (!queued) jobs_.push_back({Job::Kind::Syllable, s, 0, "", {}, {}, ""});
                 }
             }
             break;
@@ -662,10 +708,11 @@ bool Performer::poll(std::vector<int16_t>& pcm) {
     if (!active_) return false;
     while (asked_) {
         std::vector<int16_t> one;
-        if (!voice_.poll(one)) return false;
+        size_t lead = 0;
+        if (singing_ ? !singer_->poll(one, lead) : !voice_.poll(one)) return false;
         const Job job = jobs_.front();
         jobs_.erase(jobs_.begin());
-        take(job, std::move(one));
+        take(job, std::move(one), lead);
         next();
     }
     pcm = assemble();
@@ -675,6 +722,7 @@ bool Performer::poll(std::vector<int16_t>& pcm) {
 
 void Performer::cancel() {
     voice_.cancel();
+    if (singer_) singer_->cancel();
     active_ = false;
     asked_ = false;
     jobs_.clear();
@@ -697,15 +745,38 @@ std::vector<int16_t> Performer::assemble() {
                                              hum ? 0.32f : (part.accompany ? 0.07f : 0.0f));
         if (!hum) {
             const double spb = secondsPerBeat(part.bpm);
+            // The singer's phrases, if it sang them.
+            const auto parts = phrases(part.notes);
+            std::vector<const Sung*> sungParts(parts.size(), nullptr);
             // The first consonants may start before the first beat: leave room.
-            const size_t lead = rate_ * 150 / 1000;
+            size_t lead = rate_ * 150 / 1000;
+            if (useSinger())
+                for (size_t k = 0; k < parts.size(); ++k) {
+                    sungParts[k] = sungPhrase(sungKey(sungNotes(part.notes, parts[k], lang_, part.bpm, part.transpose)));
+                    if (k == 0 && sungParts[k]) lead = std::max(lead, sungParts[k]->lead);
+                }
             std::vector<float> voice(line.size() + lead + rate_ / 2, 0.0f);
             // Where each note's syllable comes from: its phrase, else on its own.
             std::vector<const std::vector<int16_t>*> src(part.notes.size(), nullptr);
-            for (const auto& idx : phrases(part.notes)) {
+            // Beat time of each note.
+            std::vector<double> at0(part.notes.size() + 1, 0.0);
+            for (size_t ni = 0; ni < part.notes.size(); ++ni) at0[ni + 1] = at0[ni] + part.notes[ni].beats * spb;
+            for (size_t k = 0; k < parts.size(); ++k) {
+                const auto& idx = parts[k];
+                if (const Sung* sg = sungParts[k]) {
+                    {
+                        const long start = static_cast<long>(lead) + static_cast<long>(at0[idx.front()] * rate_) -
+                                           static_cast<long>(sg->lead);
+                        const size_t skip = start < 0 ? static_cast<size_t>(-start) : 0;
+                        const size_t st = start < 0 ? 0 : static_cast<size_t>(start);
+                        if (st + sg->pcm.size() > voice.size()) voice.resize(st + sg->pcm.size(), 0.0f);
+                        for (size_t i = skip; i < sg->pcm.size(); ++i) voice[st + i - skip] += sg->pcm[i] / 32768.0f;
+                        continue;
+                    }
+                }
                 const auto* ph = phrase(phraseKey(part.notes, idx, nullptr));
-                for (size_t k = 0; k < idx.size(); ++k)
-                    src[idx[k]] = ph ? &(*ph)[k] : syllable(part.notes[idx[k]].say);
+                for (size_t j = 0; j < idx.size(); ++j)
+                    src[idx[j]] = ph ? &(*ph)[j] : syllable(part.notes[idx[j]].say);
             }
             double t0 = 0.0;
             for (size_t ni = 0; ni < part.notes.size(); ++ni) {

@@ -5,10 +5,11 @@
 #   neural voices:      Supertonic 3, Piper Irina/Denis/Dmitri/Ruslan,
 #                       eSpeak NG for Piper's phonemes                (get-tts.ps1, ~420 MB)
 #   local LLM:          Gemma 3 4B for llama.cpp or Ollama          (get-llm.ps1, ~2.5 GB)
+#   singing voice:      CHiAKi DiffSinger voicebank (RU + EN)       (get-sing.ps1, ~450 MB; needs get-stt for ONNX Runtime)
 #   Windows voices:     checked only; Russian ones are added in Windows Settings
 # Both download scripts skip what is already there, so running this again is cheap.
 # Usage, from anywhere:
-#   powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1 [-Check] [-NoStt] [-NoTts] [-NoLlm] [-Gpu cpu|vulkan|cuda]
+#   powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1 [-Check] [-NoStt] [-NoTts] [-NoLlm] [-NoSing] [-Gpu cpu|vulkan|cuda]
 #   -Check  only report what is present and what is missing; download nothing
 #   -Gpu    which llama.cpp build get-llm.ps1 fetches (default cpu; vulkan for most graphics cards)
 param(
@@ -16,6 +17,7 @@ param(
     [switch]$NoStt,
     [switch]$NoTts,
     [switch]$NoLlm,
+    [switch]$NoSing,
     [ValidateSet("cpu", "vulkan", "cuda")][string]$Gpu = "cpu"
 )
 $ErrorActionPreference = "Stop"
@@ -26,6 +28,7 @@ if (-not $Check) {
     if (-not $NoStt) { & (Join-Path $PSScriptRoot "get-stt.ps1") }
     if (-not $NoTts) { & (Join-Path $PSScriptRoot "get-tts.ps1") }
     if (-not $NoLlm) { & (Join-Path $PSScriptRoot "get-llm.ps1") -Gpu $Gpu }
+    if (-not $NoSing) { & (Join-Path $PSScriptRoot "get-sing.ps1") }
 }
 
 $missing = 0
@@ -42,6 +45,7 @@ Write-Host ""
 Write-Host "Models in $Root\.toy-sim:"
 Report "sherpa-onnx runtime"           ".toy-sim\stt\lib\sherpa-onnx-c-api.dll"              "get-stt.ps1"
 Report "Parakeet v3 (recognition)"     ".toy-sim\stt\model\tokens.txt"                       "get-stt.ps1"
+Report "CHiAKi singing voice (DiffSinger)" ".toy-sim\sing\Chiaki\dsconfig.yaml"     "get-sing.ps1"
 Report "Supertonic 3 (10 voices)"      ".toy-sim\tts\supertonic-3\voice.bin"                 "get-tts.ps1"
 foreach ($v in "irina", "denis", "dmitri", "ruslan") {
     Report "Piper $v"                  ".toy-sim\tts\piper-ru_RU-$v-medium\tokens.txt"       "get-tts.ps1"
