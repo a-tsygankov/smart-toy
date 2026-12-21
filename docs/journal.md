@@ -410,3 +410,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** «Покажи носик» / show me your nose (2–4), «повторяй за мной» / copy me (3–8, the «пожалуйста» trick from 5) and «замри» / freeze (3–6, a sung line of a song, then "Замри!"), in Russian and English. The toy cannot see, so moves are taken on trust and silence counts as doing it. Architecture handoff revision 44.
 - **Tested.** New `move games` test in `llm_tests` (requests, silence goes on and ends after the band's rounds, no «пожалуйста» at 3–4, the trick from 5, a sung line then "Замри!" and "Отомри!" next). All 28 ctest tests pass on Linux.
 - **Pending.** Andrey tries them with a child; camera games wait for P03's shutter rules.
+
+## December 21, 2026 · feedback report
+
+- **Analysed.** 3 reviewer comments: 2 confirmed, 1 partly confirmed, 0 rejected. Report: [2026-12-21](feedback-reports/2026-12-21.md).
