@@ -1,6 +1,6 @@
 # ADR 0009 · Singing together: the toy listens while it sings
 
-- **Status:** Proposed (December 21, 2026). Nothing here is built; the owner picks an option first.
+- **Status:** Accepted (December 21, 2026): the owner chose "in steps, turns first" (the Decision below). Step 1 built the same day (see Outcome); steps 2 and 3 not started.
 - **Deciders:** project owner
 - **Related:** [Sing-along research](../research/sing-along.md) §2 and §8 (together mode, HAL needs), [singing games](../research/singing-games.md) (games 2, 3, 14, 15), [singing voice](../research/singing-voice.md) (DiffSinger in `toy-sim`), [ADR 0001 HAL](0001-hardware-abstraction-layer.md), [ADR 0005 device front end](0005-device-front-end.md) and [front link v1](../protocols/front-link-v1.md), `toy/brain/src/companion_songs.cpp`, `toy/brain/include/toy/brain/music.hpp` (`Performer`), `toy/core/src/toy_core.cpp`, `toy/backends/esp32/main/board.cpp`
 
@@ -136,6 +136,16 @@ Why: step 1 gives most of what the child notices (no squeeze, a quick prompt whe
 - **Front link v1.1** for together mode on the board: two streams, a timing map message, a vocal-gain reflex on the board, "child singing" events. Old firmware keeps gap mode.
 - **Testing without children's recordings.** Scripted runs in `toy-sim` with a WAV as the "child" (adult volunteers singing, pausing on purpose), played into the mic path, and checks on when the toy joined; the board's echo reduction measured with a song played and a fixed voice recording from a second speaker. No child audio is collected (journal rule).
 - **CPU:** YIN and the gate are negligible; ESP-SR AEC about a quarter of one ESP32-S3 core by Espressif's figures; on a PC well under 5 % of a core.
+
+## Outcome: step 1 built (December 21, 2026)
+
+The owner's other open questions (below) were not answered, so the recommended defaults were taken: listen without a squeeze only inside a song, the toy leads the tempo, and singing counts whatever the words.
+
+- **`toy/core/voice_detector.hpp`** (`VoiceDetector`, portable C++17): per 20 ms frame, loudness against a running noise floor and YIN pitch; voice = loud enough and periodic; "started" after 100 ms of voice in a row; held notes (pitch within 0.7 semitone for 140 ms) adding up to 280 ms mean *sang*, otherwise *spoke*. The first 120 ms after the toy stops are ignored (its last note still rings).
+- **`ToyCore`**: `BrainReply` gains `handsFree` and `handsFreeStartMs`. When such a reply (with `expectAnswer`) ends, the mic opens by itself (the eye shows listening). No voice by `handsFreeStartMs`: `noAnswer()` at once instead of after the 5 to 7 s answer wait. A voice that started and then is quiet for 700 ms ends the turn. A squeeze in the window turns it into a normal held turn; stop and mute close it at once. `BrainLink::turn` gains a `TurnInfo` overload (`handsFree`, `sang`, `voiceMs`). `CoreConfig::handsFree` (default on) and `CoreStatus::handsFree`, `heard`, `handsFreeWindows`, `handsFreeSilent`.
+- **Brain**: `Companion::setHandsFree` (through `IntroductionScenario::setHandsFreeSongs`) marks finish-the-line and echo gaps hands-free, with a start wait of two beats plus 0.3 s (0.8 s at 3–4, 1.5 s at 2), clamped to 1.2–4 s, and drops "squeeze my paw when you sing". `setHeardSinging` (from `TurnInfo::sang`, through `LocalBrainLink`) makes a sung turn fill the gap even when the recogniser caught no words or other words. A turn with no words inside a song no longer gets "Ой, не слышно!": the toy sings the words and goes on.
+- **Where:** `toy-sim` with the PC's mic and with the round board (its mic opens the same way through the front link). `--hands-free on|off` (default on, off headless). The hosted simulator keeps the squeeze, because it gets words from the browser's recogniser, not audio.
+- Not built (later steps): stems and a timing map from `Performer`, waiting for a late child at line starts, echo cancellation, duck and join.
 
 ## Open questions for the owner
 

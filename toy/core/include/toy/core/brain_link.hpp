@@ -6,7 +6,7 @@
 // talk to an in-process brain today and to a brain over WebSocket later:
 //
 //   begin()     -> hello            (the toy woke up and is ready to talk)
-//   turn()      -> turn.begin / audio frames / turn.end
+//   turn()      -> turn.begin / audio frames / turn.end (+ hands_free, sang)
 //   noAnswer()  -> event "no_answer" (the child did not answer a question)
 //   stopped()   -> stop             (physical stop: drop pending replies)
 //   poll()      <- reply.start / reply.audio / reply.end (+ display scene)
@@ -57,6 +57,19 @@ struct BrainReply {
     uint32_t accentRgb = 0;
     Mood mood = Mood::Neutral;  // the face while this reply is said
     uint32_t answerTimeoutMs = 0;  // with expectAnswer: how long to wait (0: CoreConfig::answerTimeoutMs)
+    // With expectAnswer: open the mic by itself when the reply ends, no squeeze
+    // (a song's gap, ADR 0009). If no voice starts within handsFreeStartMs the
+    // toy tells the brain nobody answered at once. Cores that cannot listen
+    // hands-free ignore it and wait for a squeeze as usual.
+    bool handsFree = false;
+    uint32_t handsFreeStartMs = 0;  // 0: CoreConfig::handsFreeStartMs
+};
+
+// What the core noticed about a turn's audio besides the samples.
+struct TurnInfo {
+    bool handsFree = false;  // heard without a squeeze, in a hands-free window
+    bool sang = false;       // the voice held notes: singing, not speech (voice_detector.hpp)
+    uint32_t voiceMs = 0;    // how much of the capture was voice
 };
 
 class BrainLink {
@@ -65,6 +78,11 @@ public:
     virtual const char* name() const = 0;
     virtual void begin() = 0;
     virtual void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) = 0;
+    // The same turn with what the core noticed; by default the info is dropped.
+    virtual void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const TurnInfo& info) {
+        (void)info;
+        turn(pcm, sampleRate);
+    }
     virtual void noAnswer() = 0;
     virtual void stopped() = 0;
     virtual bool poll(BrainReply& out) = 0;

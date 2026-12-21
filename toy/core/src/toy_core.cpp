@@ -26,7 +26,7 @@ constexpr uint32_t kMutedFlashMs = 1200;
 }  // namespace
 
 ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain)
-    : b_(board), cfg_(config), brain_(brain), character_(config.character) {
+    : b_(board), cfg_(config), brain_(brain), character_(config.character), detector_(16000, config.voice) {
     status_.face = cfg_.face;
     eye_.setScale(cfg_.eyeRenderScale);
 }
@@ -69,6 +69,7 @@ uint32_t ToyCore::msToSamples(uint32_t ms) const {
 void ToyCore::begin() {
     const uint64_t now = b_.clock.nowMs();
     sampleRate_ = b_.mic.format().sampleRate;
+    detector_ = VoiceDetector(sampleRate_, cfg_.voice);
     std::vector<uint8_t> raw;
     if (b_.storage.get(kTurnsKey, raw) && raw.size() == 4) {
         status_.turns = raw[0] | (raw[1] << 8) | (raw[2] << 16) | (static_cast<uint32_t>(raw[3]) << 24);
@@ -138,6 +139,7 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
                 capture_.clear();
                 status_.capturedSamples = 0;
                 status_.mode = Mode::Idle;
+                handsFree_ = status_.handsFree = false;
             }
             break;
         case hal::InputKind::MuteOff: status_.muted = false; break;
@@ -157,6 +159,12 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
             }
             if (status_.mode == Mode::Speaking) silenceAll();  // a squeeze interrupts the toy
             status_.awaitingAnswer = false;
+            if (handsFree_ && status_.mode == Mode::Listening) {
+                // Already listening without a squeeze: keep what was heard, the
+                // release ends the turn as usual.
+                handsFree_ = status_.handsFree = false;
+                break;
+            }
             startListening(now);
             break;
         case hal::InputKind::SqueezeUp:
@@ -195,12 +203,50 @@ void ToyCore::startListening(uint64_t now) {
     status_.mode = Mode::Listening;
     hearLevel_ = 0.0f;
     capturePeak_ = 0.0f;
+    detector_.reset();
     showPanel(FacePanel::Face);  // the child wants the eye, not a panel
     (void)now;
 }
 
 void ToyCore::pumpMic(uint64_t now) {
-    if (collectMic()) finishListening(now);
+    if (collectMic()) {
+        finishListening(now);
+        return;
+    }
+    if (!handsFree_) return;
+    // Hands-free: the child's voice starts and ends the turn, not a squeeze.
+    if (!detector_.started()) {
+        if (now - handsFreeSinceMs_ >= handsFreeStartMs_) endHandsFreeSilent(now);
+    } else if (detector_.quietMs() >= cfg_.handsFreeEndQuietMs) {
+        finishListening(now);
+    }
+}
+
+void ToyCore::startHandsFree(uint64_t now) {
+    startListening(now);
+    if (status_.mode != Mode::Listening) return;
+    handsFree_ = status_.handsFree = true;
+    handsFreeSinceMs_ = now;
+    ++status_.handsFreeWindows;
+}
+
+void ToyCore::endHandsFreeSilent(uint64_t now) {
+    b_.mic.stop();
+    capture_.clear();
+    status_.capturedSamples = 0;
+    handsFree_ = status_.handsFree = false;
+    status_.heard = VoiceKind::Silent;
+    status_.awaitingAnswer = false;
+    ++status_.handsFreeSilent;
+    lastActivityMs_ = now;
+    if (!brain_) {
+        status_.mode = Mode::Idle;
+        return;
+    }
+    // Nobody sang: say so now, not after the long answer wait.
+    brain_->noAnswer();
+    status_.mode = Mode::Thinking;
+    thinkingSinceMs_ = now;
 }
 
 bool ToyCore::collectMic() {
@@ -215,6 +261,7 @@ bool ToyCore::collectMic() {
         const float lvl = std::min(1.0f, peak / 9000.0f);
         hearLevel_ = lvl > hearLevel_ ? lvl : hearLevel_ * 0.8f + lvl * 0.2f;
         capturePeak_ = std::max(capturePeak_, lvl);
+        detector_.feed(chunk, got);
         capture_.insert(capture_.end(), chunk, chunk + got);
     }
     status_.capturedSamples = static_cast<uint32_t>(capture_.size());
@@ -225,6 +272,13 @@ void ToyCore::finishListening(uint64_t now) {
     collectMic();  // collect the tail
     b_.mic.stop();
     status_.capturedSamples = static_cast<uint32_t>(capture_.size());
+    TurnInfo info;
+    info.handsFree = handsFree_;
+    info.sang = detector_.kind() == VoiceKind::Sang;
+    info.voiceMs = detector_.heardMs();
+    status_.heard = detector_.kind();
+    if (handsFree_) status_.awaitingAnswer = false;  // this is the answer
+    handsFree_ = status_.handsFree = false;
     if (capture_.size() < msToSamples(cfg_.minCaptureMs)) {
         capture_.clear();
         status_.mode = Mode::Idle;
@@ -244,7 +298,7 @@ void ToyCore::finishListening(uint64_t now) {
                                static_cast<uint8_t>(t >> 24)});
     if (brain_) {
         // P01 turn.begin / PCM frames / turn.end.
-        brain_->turn(capture_, sampleRate_);
+        brain_->turn(capture_, sampleRate_, info);
         capture_.clear();
         status_.mode = Mode::Thinking;
         thinkingSinceMs_ = now;
@@ -294,6 +348,8 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     if (status_.mode == Mode::Listening || status_.mode == Mode::Resting) return;
     if (status_.mode == Mode::Speaking) silenceAll();
     status_.awaitingAnswer = reply.expectAnswer;
+    handsFreeNext_ = reply.expectAnswer && reply.handsFree && cfg_.handsFree;
+    handsFreeStartMs_ = reply.handsFreeStartMs ? reply.handsFreeStartMs : cfg_.handsFreeStartMs;
     answerWaitMs_ = reply.answerTimeoutMs ? reply.answerTimeoutMs : cfg_.answerTimeoutMs;
     answerDeadlineMs_ = now + answerWaitMs_;
     playback_ = std::move(reply.pcm);
@@ -358,12 +414,17 @@ void ToyCore::pumpSpeaker(uint64_t now) {
         } else {
             moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
             answerDeadlineMs_ = now + answerWaitMs_;  // the question is over; start waiting
+            // A song's gap: listen at once, the child should not have to squeeze.
+            if (handsFreeNext_ && status_.awaitingAnswer && !status_.muted) startHandsFree(now);
+            handsFreeNext_ = false;
         }
     }
 }
 
 void ToyCore::silenceAll() {
     status_.giggling = false;
+    handsFree_ = status_.handsFree = false;
+    handsFreeNext_ = false;
     b_.mic.stop();
     b_.speaker.stop();
     capture_.clear();

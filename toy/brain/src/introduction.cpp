@@ -83,6 +83,7 @@ bool IntroductionScenario::setBandOverride(const std::string& band) {
 }
 
 void IntroductionScenario::syncCompanion() {
+    companion_.setHandsFree(handsFreeSongs_);
     companion_.setBand(band());
     companion_.setBlocked(feedback_ ? feedback_->blockedItems(profile_.childName) : std::set<std::string>{});
 }
@@ -205,6 +206,8 @@ Reply IntroductionScenario::fromCompanion(const CompanionReply& c) const {
     r.source = c.source.empty() ? "script" : c.source;
     r.perform = c.perform;
     r.answerWaitMs = c.answerWaitMs;
+    r.handsFree = c.handsFree;
+    r.handsFreeStartMs = c.handsFreeStartMs;
     return r;
 }
 
@@ -379,7 +382,10 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
 
 Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
     syncCompanion();
+    companion_.setHeardSinging(heardSinging_);
     Reply r = answerTurn(raw, u);
+    companion_.setHeardSinging(false);
+    heardSinging_ = false;
     // A model's words in the reply: a mark on it is about the model.
     if (r.source == "script" && u && !u->reaction.empty() && r.say.find(u->reaction) != std::string::npos)
         r.source = "llm:" + u->source;
@@ -444,6 +450,10 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         profile_.lang = *heard;
         save();
     }
+    // No words caught in a song: the song goes on (sung counts as the gap
+    // filled, anything else the toy sings the words itself), never "не слышно".
+    if (words(text).empty() && step_ == Step::Done && companion_.singing())
+        if (auto c = companion_.turn(text, u, profile_.lang, profile_.childName)) return fromCompanion(*c);
     if (words(text).empty()) return step_ == Step::Done ? reply(t("Ой, не слышно!", "Oops, I couldn't hear you!"), false)
                                                         : askAgain("Ой, не слышно. Повтори, пожалуйста! ",
                                                                    "Oops, I couldn't hear you. Say it again, please! ");
