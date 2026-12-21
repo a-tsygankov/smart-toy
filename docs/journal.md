@@ -419,3 +419,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Defaults taken.** CHiAKi as recorded (gender 0); variance 20 diffusion steps instead of the recommended 40 (half the time, no difference heard); acoustic 20, pitch 10.
 - **Tested.** New `sing phonemes` and `performer with singer` groups in `toy_songs_tests` and a `sim_sing_missing` ctest run (no voicebank: the toy says how to get it and sings with the voice); all ctest tests pass on Linux. Real renders on the cloud machine: Russian «Звёздочка» median 19 cents off the note (13 of 14 notes within 50 cents); Parakeet transcribes the English birthday song word for word; a 29 s song takes 16 s the first time and 0.5 s cached. Samples in project files, `singing-games/diffsinger-*.wav`.
 - **Pending.** Andrey listens; whether to use the boy voice (`--sing-gender -0.42`); the CHiAKi credit in the parent app; notify voice@chiaki.ch if the toy is ever sold; web and the board still sing with PSOLA.
+
+## December 21, 2026 · Russian singing, second pass
+
+- **Asked.** Andrey: the Russian songs and pronunciation still need improvements.
+- **Found.** Phonemes of every Russian song line checked by hand, and the songs scored with Whisper large-v3-turbo against their lyrics. Our errors: words split in the wrong place («рож-де-нья» sung «ро-ждень-я»), «над домом» stressed and devoiced (heard «наступал»). The voicebank's own: З and Ж come out unvoiced (heard «Сайка», «сеста»), soft Т leans to Ч.
+- **Built.** Song syllable splits kept, unstressed short words (на, над, по, же, ли…), voicing across them and across words on one note; tests for each.
+- **Tried and dropped.** Less breathiness on voiced consonants: voices З (measured, and Whisper heard «сидит», «звезда») but over three renders per setting made other lines worse on average (letter errors 0.20 → 0.21–0.23).
+- **Tested.** `toy_songs_tests` (new checks for the splits, «над домом», «фонарик | голубой», «же») and all 29 ctest tests pass on Linux. New samples in project files, `singing-games/diffsinger-v2-*.wav`.
+- **Pending.** Andrey says which words still sound wrong; a voicebank from a native Russian singer if the accent is the problem.
