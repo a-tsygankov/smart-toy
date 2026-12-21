@@ -160,6 +160,10 @@ struct CompanionReply {
     Performance perform;
     // How long to wait for the child after this reply (0: the toy's default).
     uint32_t answerWaitMs = 0;
+    // A song's gap (ADR 0009): the toy listens without a squeeze, and if no
+    // voice starts within handsFreeStartMs it sings the words itself at once.
+    bool handsFree = false;
+    uint32_t handsFreeStartMs = 0;
 };
 
 // The game in progress, for the LLM ("toy asked a riddle, answer: ёлка").
@@ -187,6 +191,13 @@ public:
     void setBand(AgeBand band) { band_ = band; }
     AgeBand band() const { return band_; }
     void setBlocked(std::set<std::string> ids) { blocked_ = std::move(ids); }
+    // The toy can listen without a squeeze in a song's gaps (a real mic on the
+    // core, ADR 0009). Off: the child squeezes to sing, as before.
+    void setHandsFree(bool on) { handsFree_ = on; }
+    // The core heard singing (held notes) in the turn about to be handled:
+    // it counts as filling a gap even when the words were not recognised.
+    void setHeardSinging(bool sang) { heardSinging_ = sang; }
+    bool singing() const { return game_ == Game::Song; }
 
     // A guessing game is running (a riddle, a number or an animal).
     bool playing() const {
@@ -275,6 +286,7 @@ private:
     CompanionReply songDone(Lang lang, Performance perf, const std::string& lead);
     SongPart sing(const Song& s, std::vector<Note> notes, float gain = 1.0f) const;
     uint32_t gapWaitMs() const;
+    uint32_t gapStartMs(const Song& s) const;
     uint32_t next(uint32_t n);
     size_t pick(size_t count, std::vector<size_t>& used);
 
@@ -296,6 +308,8 @@ private:
     size_t song_ = 0;         // index in songs(lang_)
     size_t line_ = 0;         // the line waiting for the child
     int songSilences_ = 0;    // gaps nobody sang, in a row
+    bool handsFree_ = false;     // setHandsFree
+    bool heardSinging_ = false;  // setHeardSinging
     std::vector<size_t> usedSongs_;
     std::set<std::string> blocked_;
     std::string source_ = "script";  // the item being played or told

@@ -71,6 +71,10 @@ struct Options {
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
     bool calm = false;           // --calm: the character has no idle life (character.hpp)
+    // --hands-free on|off: songs listen without a squeeze in their gaps (ADR 0009).
+    // Default on in the window, off headless (scripts squeeze for every answer).
+    bool handsFree = true;
+    bool handsFreeSet = false;
     bool noDevice = false;       // --no-device: a window does not offer itself to devices
     uint16_t devicePort = 8765;
     std::string deviceToken;     // pairing token the device must send in hello
