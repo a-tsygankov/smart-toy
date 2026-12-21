@@ -385,6 +385,8 @@ int main(int argc, char** argv) {
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);
     coreCfg.character.lively = !opt.calm;
+    coreCfg.handsFree = opt.handsFree;
+    scenario.setHandsFreeSongs(opt.handsFree);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
     // What the goggle eye's info panel adds to the core's own status.

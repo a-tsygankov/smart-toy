@@ -420,6 +420,21 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `sing phonemes` and `performer with singer` groups in `toy_songs_tests` and a `sim_sing_missing` ctest run (no voicebank: the toy says how to get it and sings with the voice); all ctest tests pass on Linux. Real renders on the cloud machine: Russian «Звёздочка» median 19 cents off the note (13 of 14 notes within 50 cents); Parakeet transcribes the English birthday song word for word; a 29 s song takes 16 s the first time and 0.5 s cached. Samples in project files, `singing-games/diffsinger-*.wav`.
 - **Pending.** Andrey listens; whether to use the boy voice (`--sing-gender -0.42`); the CHiAKi credit in the parent app; notify voice@chiaki.ch if the toy is ever sold; web and the board still sing with PSOLA.
 
+## December 21, 2026 · singing together: options for a toy that listens while it sings
+
+- **Asked.** Andrey: an interactive "singing together" where the toy (or both) start singing, the toy listens to the child and reacts: joins when the child pauses or forgets the words, sings the chorus with them. Any ways to implement it?
+- **Found.** Recognising words in a child's singing is too slow and inaccurate to drive it (online lyric alignment is about 0.8 s off even for adult singers), so the toy should keep the song's clock and only ask "is the child singing now?". The round board's ES7210 has a playback-reference path for echo cancellation (Waveshare hardware reference), and Espressif's AFE runs AEC with one mic plus reference at about a quarter of one ESP32-S3 core. Windows 11 (build 22621+) lets an app pick the echo reference; webrtc-audio-processing 2.1 is BSD but tested on Linux only.
+- **Proposed.** [ADR 0009](adr/0009-singing-together.md): the vocal always plays as its own stem and joining is a volume change; options A (listen only in the child's parts), B (echo gate), C (real echo cancellation), D (follow the child). Recommended A first, then C with B as the fallback. Architecture handoff revision 46. Nothing built.
+- **Pending.** Andrey picks an option and answers the open questions (listening without a squeeze during a song, first target, Windows version, who leads the tempo, how the toy rejoins).
+
+## December 21, 2026 · singing together, step 1: song gaps heard without a squeeze
+
+- **Asked.** Andrey chose "in steps, turns first" for [ADR 0009](adr/0009-singing-together.md).
+- **Built.** A voice detector in the core (loudness over the noise floor plus YIN pitch; held notes mean singing). After a finish-the-line or echo line the toy opens the mic by itself; if no voice starts within about two beats (longer for 2 and 3–4) it sings the words itself at once, instead of waiting 5 to 7 s for a squeeze; when the child sang and went quiet for 0.7 s it goes on. Singing counts as filling the gap even when the recogniser catches no words or other words; a wordless turn in a song no longer gets "не слышно". The intro no longer says "squeeze my paw when you sing". `toy-sim --hands-free on|off` (default on; off headless). Architecture handoff revision 47.
+- **Defaults taken** for the unanswered questions: listen without a squeeze only inside a song; the toy leads the tempo; words never judged.
+- **Tested.** New core groups (voice detector: sung, spoken, silent, noise, the toy's ringing ignored; hands-free gap: nobody sings → `noAnswer` 1.5 s after the mic opens, the child sings → a turn marked sang, squeeze, stop and off), `hands-free songs` in `toy_songs_tests`, and two headless runs (`sim_songs_hands_free_silent_ru`, `sim_songs_hands_free_sung_ru`). `cmake -S toy -B build -DTOY_SIM_TINYVOCA=OFF`, `cmake --build build`, `ctest --test-dir build`: all 31 pass on Linux with GCC, and with Clang and `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DTOY_SIM_WINDOW=OFF`.
+- **Pending.** Andrey tries it on the PC (`toy-sim`, a finish-the-line song, sing or stay quiet) and on the board; the detector's thresholds are set from synthetic tones and need a real room and a real child's voice. Steps 2 (duck and join with echo cancellation) and 3 wait.
+
 ## December 21, 2026 · Russian singing, second pass
 
 - **Asked.** Andrey: the Russian songs and pronunciation still need improvements.

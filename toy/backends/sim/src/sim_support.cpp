@@ -41,6 +41,8 @@ void printUsage(const char* prog) {
         "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
+        "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
+        "                           a forgotten word quickly (default on; off headless)\n"
         "  --face-gallery FILE      write a PNG of the face in every mood and mouth shape\n"
         "                           (at the --preset / --size panel) and exit\n"
         "Audio\n"
@@ -199,6 +201,11 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.noDevice = true;
         } else if (a == "--calm") {
             o.calm = true;
+        } else if (a == "--hands-free" && i + 1 < argc) {
+            const std::string v = argv[++i];
+            if (v != "on" && v != "off") return fail("--hands-free takes on or off");
+            o.handsFree = v == "on";
+            o.handsFreeSet = true;
         } else if (a == "--no-discovery") {
             o.deviceDiscovery = false;
         } else if (a == "--keep-display") {
@@ -360,6 +367,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
+    if (o.headless && !o.handsFreeSet) o.handsFree = false;
     if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
     return o;
 }

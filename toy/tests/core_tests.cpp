@@ -238,6 +238,7 @@ public:
     explicit MoodBrain(core::Mood m) : mood_(m) {}
     const char* name() const override { return "mood"; }
     void begin() override { ready_ = true; }
+    using core::BrainLink::turn;
     void turn(const std::vector<int16_t>&, uint32_t) override {}
     void noAnswer() override {}
     void stopped() override {}
@@ -551,6 +552,212 @@ void testGiggleSound() {
     CHECK(peak > 3000 && peak < 32001);
 }
 
+// ------------------------------------------------- singing together (ADR 0009)
+std::vector<int16_t> tone(float hz, uint32_t ms, float amp = 6000.0f, float glideOctaves = 0.0f) {
+    const uint32_t n = 16 * ms;
+    std::vector<int16_t> out(n);
+    double phase = 0.0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const double f = hz * std::pow(2.0, glideOctaves * i / n);
+        phase += 2.0 * 3.14159265358979 * f / 16000.0;
+        // A few harmonics, like a voice.
+        out[i] = static_cast<int16_t>(amp * (0.7 * std::sin(phase) + 0.2 * std::sin(2 * phase) + 0.1 * std::sin(3 * phase)));
+    }
+    return out;
+}
+
+void testVoiceDetector() {
+    core::VoiceDetector d(16000);
+    const std::vector<int16_t> quiet(16 * 600, 0);
+    d.feed(quiet.data(), quiet.size());
+    CHECK(!d.started());
+    CHECK(d.kind() == core::VoiceKind::Silent);
+    CHECK(d.quietMs() >= 580);
+
+    // Held notes: sung.
+    d.reset();
+    for (float hz : {262.0f, 294.0f, 330.0f}) {
+        const auto n = tone(hz, 300);
+        d.feed(n.data(), n.size());
+    }
+    CHECK(d.started());
+    CHECK(d.kind() == core::VoiceKind::Sang);
+    CHECK(std::fabs(d.lastHz() - 330.0f) < 10.0f);
+    CHECK(d.quietMs() == 0);
+    d.feed(quiet.data(), 16 * 300);
+    CHECK(d.quietMs() >= 280);
+
+    // A voice that keeps gliding, like speech: heard, but not sung.
+    d.reset();
+    for (int i = 0; i < 3; ++i) {
+        const auto g = tone(180.0f, 300, 6000.0f, i % 2 ? -1.0f : 1.0f);
+        d.feed(g.data(), g.size());
+    }
+    CHECK(d.started());
+    CHECK(d.kind() == core::VoiceKind::Spoke);
+
+    // Noise is not a voice, however loud.
+    d.reset();
+    std::vector<int16_t> noise(16 * 800);
+    uint32_t x = 12345;
+    for (auto& v : noise) {
+        x = x * 1664525u + 1013904223u;
+        v = static_cast<int16_t>(static_cast<int32_t>(x >> 16) - 32768) / 4;
+    }
+    d.feed(noise.data(), noise.size());
+    CHECK(!d.started());
+
+    // The toy's own last note still ringing at the start is ignored.
+    d.reset();
+    const auto ring = tone(440.0f, 100);
+    d.feed(ring.data(), ring.size());
+    CHECK(!d.started());
+}
+
+// A brain whose every reply is a song line with a gap: listen hands-free.
+class GapBrain : public core::BrainLink {
+public:
+    const char* name() const override { return "gap"; }
+    void begin() override { ready_ = true; }
+    void turn(const std::vector<int16_t>&, uint32_t) override { ++turns; }
+    void turn(const std::vector<int16_t>& pcm, uint32_t rate, const core::TurnInfo& info) override {
+        turn(pcm, rate);
+        last = info;
+    }
+    void noAnswer() override { ++silences; }
+    void stopped() override {}
+    bool poll(core::BrainReply& out) override {
+        if (!ready_) return false;
+        ready_ = false;
+        out.pcm = tone(330.0f, 500);
+        out.expectAnswer = true;
+        out.answerTimeoutMs = 6000;
+        out.handsFree = handsFree;
+        out.handsFreeStartMs = 1500;
+        return true;
+    }
+    void again() { ready_ = true; }
+    bool handsFree = true;
+    int turns = 0;
+    int silences = 0;
+    core::TurnInfo last;
+
+private:
+    bool ready_ = false;
+};
+
+struct GapRig {
+    sim::SimBoard sim{Rig::makeCfg({240, 240, hal::DisplayShape::Round})};
+    GapBrain brain;
+    core::ToyCore core;
+    std::vector<int16_t> child;  // what the child does once the mic opens
+    size_t childPos = 0;
+    uint64_t micOpenedAt = 0;
+
+    explicit GapRig(core::CoreConfig cfg = {}) : core(sim.board(), cfg, &brain) { core.begin(); }
+    void run(uint64_t ms) {
+        int16_t buf[128];
+        for (uint64_t t = 0; t < ms; t += 5) {
+            if (sim.mic.started()) {
+                if (!micOpenedAt) micOpenedAt = sim.clock.nowMs();
+                int16_t in[80] = {};
+                for (int i = 0; i < 80 && childPos < child.size(); ++i) in[i] = child[childPos++];
+                sim.mic.feed(in, 80);
+            }
+            core.tick();
+            sim.speaker.drain(buf, 80);
+            sim.clock.advance(5);
+        }
+    }
+};
+
+void testHandsFreeSilence() {
+    GapRig r;
+    r.run(450);
+    CHECK(r.core.status().mode == core::Mode::Speaking);
+    CHECK(!r.sim.mic.started());  // half duplex: never while the toy sings
+    r.run(200);                   // the line ends: the mic opens by itself
+    CHECK(r.core.status().mode == core::Mode::Listening);
+    CHECK(r.core.status().handsFree);
+    CHECK(r.sim.mic.started());
+    const uint64_t opened = r.micOpenedAt;
+    // Nobody sings: the brain hears so after handsFreeStartMs, not after 6 s.
+    for (int i = 0; i < 400 && r.brain.silences == 0; ++i) r.run(5);
+    CHECK(r.brain.silences == 1);
+    CHECK(r.brain.turns == 0);
+    const uint64_t waited = r.sim.clock.nowMs() - opened;
+    CHECK(waited >= 1500 && waited <= 1600);
+    CHECK(!r.sim.mic.started());
+    CHECK(r.core.status().handsFreeWindows == 1 && r.core.status().handsFreeSilent == 1);
+}
+
+void testHandsFreeSinging() {
+    GapRig r;
+    // The child comes in after 400 ms, sings 900 ms, then stops.
+    r.child.assign(16 * 400, 0);
+    for (float hz : {294.0f, 330.0f, 262.0f}) {
+        const auto n = tone(hz, 300);
+        r.child.insert(r.child.end(), n.begin(), n.end());
+    }
+    r.run(650);
+    CHECK(r.core.status().handsFree);
+    r.run(2200);  // 400 ms quiet, sings 900 ms, then 700 ms of quiet ends the turn
+    CHECK(r.brain.turns == 1);
+    CHECK(r.brain.silences == 0);
+    CHECK(r.brain.last.handsFree);
+    CHECK(r.brain.last.sang);
+    CHECK(r.brain.last.voiceMs >= 600);
+    CHECK(r.core.status().heard == core::VoiceKind::Sang);
+    CHECK(r.core.status().mode == core::Mode::Thinking);
+    CHECK(!r.core.status().awaitingAnswer);
+    CHECK(!r.sim.mic.started());
+}
+
+void testHandsFreeSqueezeAndOff() {
+    {
+        // A squeeze in the window keeps listening; the release ends the turn.
+        GapRig r;
+        r.run(650);
+        CHECK(r.core.status().handsFree);
+        r.sim.press(hal::InputKind::SqueezeDown);
+        r.run(2500);  // longer than handsFreeStartMs: no "nobody answered" while held
+        CHECK(r.brain.silences == 0);
+        CHECK(r.core.status().mode == core::Mode::Listening && !r.core.status().handsFree);
+        r.sim.press(hal::InputKind::SqueezeUp);
+        r.run(20);
+        CHECK(r.brain.turns == 1 && !r.brain.last.handsFree);
+    }
+    {
+        // Stop in the window closes the mic at once.
+        GapRig r;
+        r.run(650);
+        r.sim.press(hal::InputKind::StopPressed);
+        r.run(20);
+        CHECK(!r.sim.mic.started() && !r.core.status().handsFree);
+        r.run(3000);
+        CHECK(r.brain.silences == 0 && r.brain.turns == 0);
+    }
+    {
+        // A core told not to listen hands-free waits for a squeeze as before.
+        core::CoreConfig cfg;
+        cfg.handsFree = false;
+        GapRig r(cfg);
+        r.run(3000);
+        CHECK(!r.sim.mic.started());
+        CHECK(r.core.status().mode == core::Mode::Idle && r.core.status().awaitingAnswer);
+        CHECK(r.brain.silences == 0);
+        r.run(4000);  // the reply's 6 s answer wait
+        CHECK(r.brain.silences == 1);
+    }
+    {
+        // A reply that does not ask for it: no hands-free window.
+        GapRig r;
+        r.brain.handsFree = false;
+        r.run(3000);
+        CHECK(!r.sim.mic.started() && r.core.status().handsFreeWindows == 0);
+    }
+}
+
 }  // namespace
 
 // The goggle eye: draws on any panel, moods change it, blinks close it, and
@@ -663,6 +870,10 @@ int main() {
         {"idle life: bits, boredom, calm", testIdleLife},
         {"character drives and looks", testCharacterDrives},
         {"giggle sound", testGiggleSound},
+        {"voice detector: sung, spoken, silent", testVoiceDetector},
+        {"hands-free gap: nobody sings", testHandsFreeSilence},
+        {"hands-free gap: the child sings", testHandsFreeSinging},
+        {"hands-free gap: squeeze, stop, off", testHandsFreeSqueezeAndOff},
     };
     for (const auto& t : tests) {
         const int before = failures;

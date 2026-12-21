@@ -1,0 +1,13 @@
+# Singing together, step 1 (ADR 0009): after the introduction the child asks
+# for a song and never squeezes again. Run with --hands-free on and
+# --mic silence (nobody sings: the toy fills each gap quickly and finishes the
+# song) or --mic tone (a held tone: sung, so "Да!" and the next line).
+idle+600   child Привет! Меня зовут Маша
+idle+500   child да
+idle+700   child я назову тебя Пушок
+idle+500   child ага
+idle+800   child мне четыре года
+idle+600   child синий
+idle+900   child котики
+idle+900   child спой песенку про зайку
+idle+900   child хватит

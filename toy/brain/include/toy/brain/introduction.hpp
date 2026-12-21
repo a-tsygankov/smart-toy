@@ -46,6 +46,9 @@ struct Reply {
     Performance perform;
     // How long the toy waits for an answer (0: its default).
     uint32_t answerWaitMs = 0;
+    // Listen without a squeeze (a song's gap, ADR 0009); see CompanionReply.
+    bool handsFree = false;
+    uint32_t handsFreeStartMs = 0;
 };
 
 enum class Step : uint8_t {
@@ -93,7 +96,17 @@ public:
     // The band the toy talks in now (age.hpp).
     AgeBand band() const { return bandFor(profile_, today_); }
     // Seeds the choice of jokes, riddles and numbers (tests keep the default).
-    void setSeed(uint32_t seed) { companion_ = Companion(seed); }
+    void setSeed(uint32_t seed) {
+        companion_ = Companion(seed);
+        syncCompanion();
+    }
+    // Songs listen without a squeeze in their gaps (the host has a real mic).
+    void setHandsFreeSongs(bool on) {
+        handsFreeSongs_ = on;
+        companion_.setHandsFree(on);
+    }
+    // The core heard singing in the turn about to be answered (TurnInfo::sang).
+    void setHeardSinging(bool sang) { heardSinging_ = sang; }
     const Companion& companion() const { return companion_; }
     // The child did not answer the last question.
     Reply noAnswer();
@@ -136,6 +149,8 @@ private:
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
     std::string today_;
     Companion companion_;
+    bool handsFreeSongs_ = false;
+    bool heardSinging_ = false;
     const FeedbackBook* feedback_ = nullptr;
     void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };

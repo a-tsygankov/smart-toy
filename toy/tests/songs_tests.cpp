@@ -564,6 +564,56 @@ void testSongGamesEnglish() {
     CHECK(contains(r.source, "song.en."));
 }
 
+// ADR 0009 step 1: the toy listens without a squeeze in a gap, and singing the
+// core heard counts as filling it even when no words were recognised.
+void testHandsFreeSongs() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.setHandsFreeSongs(true);
+    introduce(s);
+    brain::Reply r = s.answer("спой песенку про зайку");
+    CHECK(r.expectAnswer);
+    CHECK(r.handsFree);
+    CHECK(r.handsFreeStartMs >= 1200 && r.handsFreeStartMs <= 4000);
+    CHECK(r.answerWaitMs >= 5000);  // a core without a real mic still waits for a squeeze
+    CHECK(!contains(r.say, "Сожми лапку"));
+    const uint32_t fourStart = r.handsFreeStartMs;
+    // Sung with no words caught: still a filled gap, and the song goes on.
+    s.setHeardSinging(true);
+    r = s.answer("");
+    CHECK(contains(r.say, "Да!"));
+    CHECK(contains(r.say, "И ушами"));
+    CHECK(r.handsFree);
+    // Sung other words: not judged, "Да!" again.
+    s.setHeardSinging(true);
+    r = s.answer("ля ля ля");
+    CHECK(contains(r.say, "Да!"));
+    // The singing hint lasts one turn: a noise with no words is not singing,
+    // so the toy sings the words itself and goes on (never "не слышно").
+    r = s.answer("");
+    CHECK(!contains(r.say, "Да!"));
+    CHECK(!contains(r.say, "слышно"));
+    CHECK(contains(r.say, "шевелит"));
+
+    // Younger children get longer to come in.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario two(store2, Lang::Ru);
+    two.setHandsFreeSongs(true);
+    two.start();
+    for (const char* a : {"Меня зовут Маша", "да", "я назову тебя Пушок", "да", "мне два года", "синий", "котики"})
+        two.answer(a);
+    const brain::Reply y = two.answer("спой песенку про зайку");
+    CHECK(y.handsFree && y.handsFreeStartMs > fourStart);
+
+    // Off (the hosted simulator has no real mic): as before.
+    brain::MemoryProfileStore store3;
+    brain::IntroductionScenario off(store3, Lang::Ru);
+    introduce(off);
+    const brain::Reply o = off.answer("спой песенку про зайку");
+    CHECK(!o.handsFree && o.handsFreeStartMs == 0);
+    CHECK(contains(o.say, "Сожми лапку"));
+}
+
 }  // namespace
 
 int main() {
@@ -582,6 +632,7 @@ int main() {
         {"song requests", testRequests},
         {"song games ru", testSongGames},
         {"song games en", testSongGamesEnglish},
+        {"hands-free songs", testHandsFreeSongs},
     };
     for (const auto& t : tests) {
         const int before = failures;
