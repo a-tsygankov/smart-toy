@@ -48,6 +48,14 @@ ONNX Runtime is not built or downloaded separately: `toy-sim` loads the copy tha
 - Words, by Parakeet v3: the English birthday song is transcribed word for word; Russian lines partly (Parakeet is weak on Russian singing; by ear they are clear). Samples are in the project files, `singing-games/diffsinger-*.wav`.
 - Synthesis time on 4 cores: Russian birthday 13 s for 14 s of audio, lullaby 24 s for 30 s, English «Twinkle» 17 s for 29 s; cached 0.5 s.
 
+## 4a. Russian pronunciation, second pass (December 21, 2026)
+
+Andrey: the Russian songs still need work. Every Russian song line was checked by its phonemes and the sung songs were scored with Whisper large-v3-turbo (word and letter error rate against the lyrics; three renders per setting, since each render differs a little).
+
+- **Fixed in the words.** Words are split where the song splits them («звёз-да», «рож-день-я», «Глаз-ки»): consonants written at the end of a note's syllable now end that note instead of all going to the next one (one consonant is always left to start the next syllable). Short words that lean on a neighbour are sung without stress: на, над, за, под, по, до, про, от, из, без, об, со, во, ко, не, ни, же, ли, бы, но («над рекой» nAt, «вот же ты» zhY). Voicing runs on across such words and across words sung on one note («над домом», «вот же»), but not between words on notes of their own («фонарик | голубой»). Whisper now hears «над домом» where it heard «наступал».
+- **The voice itself.** CHiAKi's Russian З and Ж come out unvoiced (measured: almost no energy at the voice's pitch during the consonant, against a clear voice bar for Д), so «зайка» is heard as «сайка» and «звезда» as «сеста». The same happens with the English, French, Polish and Italian z of the same voicebank. Lowering breathiness on those consonants brings the voicing back (Whisper heard «сидит», «звезда»), but over three renders per setting it blurred other sounds just as often (the lullaby got worse), so it is not used. Soft Т tends towards Ч («светишь» heard as «свечишь»). These are the voicebank's accent, not the words we give it.
+- **What would fix the rest:** a DiffSinger voicebank recorded by a native Russian singer. None free with Russian and English was found ([hhskt_ru_phonemizer](https://github.com/Megageorgio/hhskt_ru_phonemizer) is a Russian phonemizer for OpenUtau, not a voice). Training our own voicebank needs a few hours of a singer's recorded songs with labels.
+
 ## 5. Not done, and next
 
 - Web (WASM) and ESP32 keep PSOLA. On the house or an in-toy Linux board the same code runs as in `toy-sim`.
