@@ -42,6 +42,15 @@ const std::vector<Song>& songs(Lang lang);
 // The notes of one line, parsed.
 std::vector<Note> songLine(const Song& s, size_t line);
 
+// Pieces of a line the games sing: the notes before the gap, the gap and
+// what follows it, the first words (a hint). Gap marks are cleared.
+std::vector<Note> beforeGap(const std::vector<Note>& line);
+std::vector<Note> gapOf(const std::vector<Note>& line);
+std::vector<Note> firstWords(const std::vector<Note>& line);
+// Everything the song games may sing of a song apart from a child's name:
+// each line whole and in those pieces (to sing ahead of time).
+std::vector<std::vector<Note>> songPieces(const Song& s);
+
 // What the child asked for.
 enum class SongAsk : uint8_t { None, Any, Lullaby, Birthday, NameSong, Echo, GuessTune, Title };
 struct SongRequest {

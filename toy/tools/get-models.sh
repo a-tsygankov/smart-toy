@@ -7,19 +7,21 @@
 #                       tiny-voca-ru (Russian, in a Python venv)          (get-tts.sh, ~600 MB)
 #   from the repo:      tiny-voca-ru Supertonic F1-F5 (fp32, int8; toy/voices, Git LFS), copied by get-tts.sh
 #   local LLM:          Gemma 3 4B for llama.cpp or Ollama            (get-llm.sh, ~2.5 GB)
+#   singing voice:      CHiAKi DiffSinger voicebank (RU + EN)         (get-sing.sh, ~450 MB; needs get-stt for ONNX Runtime)
 #   system voices:      espeak-ng and libespeak-ng are checked only
 #                       (Linux: apt install espeak-ng libespeak-ng1; macOS: brew install espeak-ng)
 # Both download scripts skip what is already there, so running this again is cheap.
-# Usage, from anywhere: toy/tools/get-models.sh [--check] [--no-stt] [--no-tts] [--no-llm]
+# Usage, from anywhere: toy/tools/get-models.sh [--check] [--no-stt] [--no-tts] [--no-llm] [--no-sing]
 #   --check  only report what is present and what is missing; download nothing
 set -euo pipefail
-CHECK=0; STT=1; TTS=1; LLM=1
+CHECK=0; STT=1; TTS=1; LLM=1; SING=1
 for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;;
     --no-stt) STT=0 ;;
     --no-tts) TTS=0 ;;
     --no-llm) LLM=0 ;;
+    --no-sing) SING=0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -34,6 +36,7 @@ if [ "$CHECK" = 0 ]; then
   [ "$STT" = 1 ] && "$HERE/get-stt.sh"
   [ "$TTS" = 1 ] && "$HERE/get-tts.sh"
   [ "$LLM" = 1 ] && { "$HERE/get-llm.sh" || echo "local LLM not installed (optional); toy-sim uses the online providers"; }
+  [ "$SING" = 1 ] && "$HERE/get-sing.sh"
 fi
 
 missing=0
@@ -45,6 +48,7 @@ echo
 echo "Models in $(pwd)/.toy-sim:"
 report "sherpa-onnx runtime"       .toy-sim/stt/lib/libsherpa-onnx-c-api.$EXT get-stt.sh
 report "Parakeet v3 (recognition)" .toy-sim/stt/model/tokens.txt            get-stt.sh
+report "CHiAKi singing voice (DiffSinger)" .toy-sim/sing/Chiaki/dsconfig.yaml get-sing.sh
 report "Supertonic 3 (10 voices)"  .toy-sim/tts/supertonic-3/voice.bin      get-tts.sh
 for v in irina denis dmitri ruslan; do
   report "Piper $v" ".toy-sim/tts/piper-ru_RU-$v-medium/tokens.txt" get-tts.sh

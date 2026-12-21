@@ -411,6 +411,15 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** New `move games` test in `llm_tests` (requests, silence goes on and ends after the band's rounds, no «пожалуйста» at 3–4, the trick from 5, a sung line then "Замри!" and "Отомри!" next). All 28 ctest tests pass on Linux.
 - **Pending.** Andrey tries them with a child; camera games wait for P03's shutter rules.
 
+## December 21, 2026 · a real singing voice: DiffSinger (CHiAKi)
+
+- **Asked.** Andrey, after listening to the first singing games: "Move to DiffSinger or other alternatives".
+- **Found.** The CHiAKi DiffSinger voicebank v1.8.1 is the only free offline singing voice found trained on both Russian and English; SoulX-Singer has no Russian, commercial singers are cloud or paid. Its models are ONNX, so OpenUtau's pipeline can run in C++ on the ONNX Runtime that sherpa-onnx already brings ([singing voice](research/singing-voice.md)).
+- **Built.** `brain::Singer` and Russian/English singing phonemes in the brain; `Performer` sings through the singer and falls back to the speaking voice; the DiffSinger singer in `toy-sim` (background rendering of every song line, disk cache in `.toy-sim/sing/cache`); `toy/tools/get-sing.ps1` / `get-sing.sh` (pinned v1.8.1 zip, sha256 checked), run by `get-models`; options `--singer`, `--sing-dir`, `--sing-gender`.
+- **Defaults taken.** CHiAKi as recorded (gender 0); variance 20 diffusion steps instead of the recommended 40 (half the time, no difference heard); acoustic 20, pitch 10.
+- **Tested.** New `sing phonemes` and `performer with singer` groups in `toy_songs_tests` and a `sim_sing_missing` ctest run (no voicebank: the toy says how to get it and sings with the voice); all ctest tests pass on Linux. Real renders on the cloud machine: Russian «Звёздочка» median 19 cents off the note (13 of 14 notes within 50 cents); Parakeet transcribes the English birthday song word for word; a 29 s song takes 16 s the first time and 0.5 s cached. Samples in project files, `singing-games/diffsinger-*.wav`.
+- **Pending.** Andrey listens; whether to use the boy voice (`--sing-gender -0.42`); the CHiAKi credit in the parent app; notify voice@chiaki.ch if the toy is ever sold; web and the board still sing with PSOLA.
+
 ## December 21, 2026 · feedback report
 
 - **Analysed.** 3 reviewer comments: 2 confirmed, 1 partly confirmed, 0 rejected. Report: [2026-12-21](feedback-reports/2026-12-21.md).

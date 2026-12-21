@@ -354,7 +354,7 @@ std::vector<std::u32string> EspeakPhonemizer::phonemize(const std::string& text,
 
 // ------------------------------------------------------------------ resample
 
-std::vector<int16_t> toPcm16(const std::vector<float>& in, int fromRate, uint32_t toRate) {
+std::vector<int16_t> toPcm16(const std::vector<float>& in, int fromRate, uint32_t toRate, bool normalise) {
     std::vector<float> x;
     if (fromRate <= 0 || static_cast<uint32_t>(fromRate) == toRate) {
         x = in;
@@ -383,7 +383,7 @@ std::vector<int16_t> toPcm16(const std::vector<float>& in, int fromRate, uint32_
     }
     float peak = 0.0f;
     for (float v : x) peak = std::max(peak, std::fabs(v));
-    const float gain = peak > 1e-4f ? 0.9f / peak : 1.0f;
+    const float gain = normalise && peak > 1e-4f ? 0.9f / peak : 1.0f;
     std::vector<int16_t> out(x.size());
     for (size_t i = 0; i < x.size(); ++i)
         out[i] = static_cast<int16_t>(std::lround(std::clamp(x[i] * gain, -1.0f, 1.0f) * 32767.0f));

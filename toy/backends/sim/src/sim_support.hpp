@@ -41,6 +41,10 @@ struct Options {
     bool listVoices = false;     // print the voices and exit
     std::string say;             // speak this with the chosen voice and exit
     std::string sing;            // sing this song (number in --lang's list, or "list") and exit
+    std::string singer = "auto"; // auto: the DiffSinger voicebank if present | voice: the speaking voice
+    bool singerSet = false;
+    std::string singDir;         // default: .toy-sim/sing/Chiaki (see toy/tools/get-sing.*)
+    float singGender = 0.0f;
     bool pitchSet = false;       // --pitch given
     int pitch = 0;               // semitones for every voice (saved, like the voice)
     bool forgetProfile = false;

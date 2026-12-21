@@ -99,6 +99,12 @@ void printUsage(const char* prog) {
         "  --sing N|list            sing song N of --lang's songs with the chosen voice (the\n"
         "                           name in a birthday song is Маша / Sasha), save it to\n"
         "                           --speaker-wav if given, print the timing and exit\n"
+        "  --singer auto|voice      who sings: auto = the DiffSinger voicebank if get-sing\n"
+        "                           downloaded it (else the speaking voice), voice = always\n"
+        "                           the speaking voice put onto the tune (headless: voice)\n"
+        "  --sing-dir DIR           the DiffSinger voicebank (default .toy-sim/sing/Chiaki)\n"
+        "  --sing-gender G          the voicebank's gender input, -1..1: -0.42 sounds like\n"
+        "                           a boy, 0 as recorded (default)\n"
         "  --forget                 forget the child's profile before starting\n"
         "  --show-memory            print what the toy remembers about the child and the\n"
         "                           grown-up's marks (from --storage) and exit; F3 and F6\n"
@@ -327,6 +333,17 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.say = v;
         } else if (a == "--sing") {
             o.sing = v;
+        } else if (a == "--singer") {
+            if (v != "auto" && v != "voice") return fail("--singer must be auto or voice");
+            o.singer = v;
+            o.singerSet = true;
+        } else if (a == "--sing-dir") {
+            o.singDir = v;
+        } else if (a == "--sing-gender") {
+            char* end = nullptr;
+            const float g = std::strtof(v.c_str(), &end);
+            if (end == v.c_str() || *end || g < -1.0f || g > 1.0f) return fail("--sing-gender must be from -1 to 1");
+            o.singGender = g;
         } else if (a == "--pitch") {
             char* end = nullptr;
             const long p = std::strtol(v.c_str(), &end, 10);
@@ -338,6 +355,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         }
     }
     if (o.headless && o.voice == "auto" && o.say.empty() && o.sing.empty()) o.voice = "babble";
+    // Headless runs (tests, CI) stay repeatable and quick: no singer unless asked.
+    if (o.headless && !o.singerSet && o.sing.empty()) o.singer = "voice";
     if (o.headless && o.stt == "auto") o.stt = "typed";
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;

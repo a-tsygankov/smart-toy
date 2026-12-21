@@ -99,6 +99,8 @@ Andrey asked to go ahead without supervision, so the recommended defaults below 
 
 **Defaults taken:** (1) the recommended first set; (2) clapping: yes in the plan, not built in this step, so squeezes and speech only for now; (3) copy my tune: kept for 6 and up in the plan, not built yet; (4) birthday date: none stored; the birthday song plays when asked.
 
+**Singing voice, December 21, 2026.** Andrey asked to move to DiffSinger or another real singing voice. The songs are now sung by the CHiAKi DiffSinger voicebank in `toy-sim` (Russian and English, offline), with the old singing as the fallback; see [singing voice](singing-voice.md).
+
 ## 7. Decisions for the owner
 
 The four open decisions of [sing-along §10](sing-along.md#10-decisions-for-the-owner) still stand (singing voice route, catalogue policy, together mode hardware, family songbook). New ones:

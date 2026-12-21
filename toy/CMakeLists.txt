@@ -61,6 +61,7 @@ add_library(toy_brain STATIC
   brain/src/facts_games.cpp
   brain/src/companion_songs.cpp
   brain/src/music.cpp
+  brain/src/sing_phonemes.cpp
   brain/src/songs.cpp
   brain/src/held_games.cpp
   brain/src/move_games.cpp
@@ -155,6 +156,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_speech.cpp
     backends/sim/src/sim_tts.cpp
     backends/sim/src/sim_stt.cpp
+    backends/sim/src/sim_sing.cpp
     backends/sim/src/sim_llm.cpp
     backends/sim/src/sim_device.cpp
     backends/sim/src/sim_link_sim.cpp
@@ -367,6 +369,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_stt_missing
     COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
   set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
+  # No voicebank: the toy says how to get one and sings with its speaking voice.
+  add_test(NAME sim_sing_missing
+    COMMAND toy-sim --headless --storage "" --voice babble --sing 2 --sing-dir ${CMAKE_CURRENT_BINARY_DIR}/no-sing)
+  set_tests_properties(sim_sing_missing PROPERTIES
+    PASS_REGULAR_EXPRESSION "run toy/tools/get-sing.*sing .*voice=babble")
 
   # An unknown voice id fails cleanly; babble is always there.
   add_test(NAME sim_voice_unknown
