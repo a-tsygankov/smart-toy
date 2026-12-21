@@ -30,42 +30,8 @@ std::string textOf(const Performance& perf) {
     return s;
 }
 
-std::vector<Note> beforeGap(const std::vector<Note>& line) {
-    std::vector<Note> out;
-    for (const Note& n : line) {
-        if (n.gap) break;
-        out.push_back(n);
-    }
-    return out;
-}
-
-std::vector<Note> gapOf(const std::vector<Note>& line) {
-    std::vector<Note> out;
-    bool in = false;
-    for (const Note& n : line) {
-        in = in || n.gap;
-        if (in) out.push_back(n);
-    }
-    for (Note& n : out) n.gap = false;
-    return out;
-}
-
 bool hasGap(const std::vector<Note>& line) {
     return std::any_of(line.begin(), line.end(), [](const Note& n) { return n.gap; });
-}
-
-// The first words of a line, about half of it, ending at a word: a hint.
-std::vector<Note> firstWords(const std::vector<Note>& line) {
-    std::vector<Note> out;
-    size_t sung = 0;
-    for (const Note& n : line)
-        if (n.midi >= 0) ++sung;
-    for (const Note& n : line) {
-        out.push_back(n);
-        if (n.midi >= 0 && n.wordEnd && out.size() * 2 >= sung) break;
-    }
-    for (Note& n : out) n.gap = false;
-    return out;
 }
 
 std::vector<Note> allNotes(const Song& s, const std::string& slot) {

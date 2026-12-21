@@ -146,6 +146,57 @@ const std::vector<Song>& songs(Lang lang) {
     return lang == Lang::Ru ? ru : en;
 }
 
+std::vector<Note> beforeGap(const std::vector<Note>& line) {
+    std::vector<Note> out;
+    for (const Note& n : line) {
+        if (n.gap) break;
+        out.push_back(n);
+    }
+    return out;
+}
+
+std::vector<Note> gapOf(const std::vector<Note>& line) {
+    std::vector<Note> out;
+    bool in = false;
+    for (const Note& n : line) {
+        in = in || n.gap;
+        if (in) out.push_back(n);
+    }
+    for (Note& n : out) n.gap = false;
+    return out;
+}
+
+// The first words of a line, about half of it, ending at a word: a hint.
+std::vector<Note> firstWords(const std::vector<Note>& line) {
+    std::vector<Note> out;
+    size_t sung = 0;
+    for (const Note& n : line)
+        if (n.midi >= 0) ++sung;
+    for (const Note& n : line) {
+        out.push_back(n);
+        if (n.midi >= 0 && n.wordEnd && out.size() * 2 >= sung) break;
+    }
+    for (Note& n : out) n.gap = false;
+    return out;
+}
+
+std::vector<std::vector<Note>> songPieces(const Song& s) {
+    std::vector<std::vector<Note>> out;
+    for (size_t i = 0; i < s.lines.size(); ++i) {
+        std::vector<Note> line = songLine(s, i);
+        if (std::any_of(line.begin(), line.end(), [](const Note& n) { return n.slot; })) continue;
+        std::vector<Note> whole = line;
+        for (Note& n : whole) n.gap = false;
+        out.push_back(whole);
+        if (std::any_of(line.begin(), line.end(), [](const Note& n) { return n.gap; })) {
+            out.push_back(beforeGap(line));
+            out.push_back(gapOf(line));
+        }
+        out.push_back(firstWords(line));
+    }
+    return out;
+}
+
 std::vector<Note> songLine(const Song& s, size_t line) {
     if (line >= s.lines.size()) return {};
     std::vector<Note> notes = parseNotes(s.lines[line]);

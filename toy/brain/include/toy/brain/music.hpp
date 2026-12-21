@@ -92,6 +92,31 @@ std::vector<std::vector<int16_t>> cutSyllables(const std::vector<int16_t>& pcm, 
 // word after 10 syllables if longer. Indices into notes.
 std::vector<std::vector<size_t>> phrases(const std::vector<Note>& notes);
 
+// One note for a singing synthesizer (sing_phonemes.hpp makes them): its
+// phonemes (consonants before the vowel are sung just before the beat, the
+// ones after it before the next note), none for a note that carries on the
+// vowel before it, and its pitch.
+struct SungNote {
+    std::vector<std::string> phonemes;
+    float midi = 60.0f;
+    float ms = 500.0f;
+};
+
+// A singing synthesizer (DiffSinger in the simulator): sings a phrase of
+// sung notes (sing_phonemes.hpp) in its own voice. Works like a Voice:
+// start, then poll until ready.
+class Singer {
+public:
+    virtual ~Singer() = default;
+    virtual const char* name() const = 0;
+    virtual bool sings(Lang lang) const = 0;
+    virtual void start(const std::vector<SungNote>& notes, uint32_t sampleRate) = 0;
+    // True once done. pcm empty on failure; lead: samples before the first
+    // note's beat (consonants sung ahead of it).
+    virtual bool poll(std::vector<int16_t>& pcm, size_t& lead) = 0;
+    virtual void cancel() = 0;
+};
+
 // Renders a Performance with a Voice: speech parts as they are, sung parts
 // a phrase at a time: the voice says the phrase's words naturally ("Ты
 // гори, гори, звезда"), the speech is cut into syllables (cutSyllables) and
@@ -99,10 +124,13 @@ std::vector<std::vector<size_t>> phrases(const std::vector<Note>& notes);
 // as for one syllable, and joined words sound more natural. If the cut
 // fails, the phrase's syllables are asked for one at a time. Phrases and
 // syllables are kept for the next performances while the voice stays the
-// same, so a song's next round comes quicker. Works like a Voice: start, then poll until ready.
+// same, so a song's next round comes quicker. With a Singer that sings the
+// language, sung phrases come from the Singer instead (the speaking voice
+// is the fallback if it fails). Works like a Voice: start, then poll until ready.
 class Performer {
 public:
     explicit Performer(Voice& voice) : voice_(voice) {}
+    void setSinger(Singer* singer) { singer_ = singer; }
     void start(const Performance& p, Lang lang, uint32_t rate);
     bool poll(std::vector<int16_t>& pcm);
     void cancel();
@@ -110,18 +138,27 @@ public:
 
 private:
     struct Job {
-        enum class Kind : uint8_t { Speech, Phrase, Syllable } kind;
+        enum class Kind : uint8_t { Speech, Phrase, Syllable, Sung } kind;
         std::string text;
         size_t index = 0;  // Speech: which speech part
         std::string key;   // Phrase: its store key
         std::vector<std::string> says;  // Phrase: its syllables, for one at a time
+        std::vector<SungNote> sung;     // Sung: what the singer sings
+        std::string phraseKey;          // Sung: the phrase, for the speaking voice if the singer fails
+    };
+    struct Sung {
+        std::string key;
+        std::vector<int16_t> pcm;
+        size_t lead = 0;
     };
     void next();
-    void take(const Job& job, std::vector<int16_t> pcm);
+    void take(const Job& job, std::vector<int16_t> pcm, size_t lead = 0);
     std::string key(const std::string& syl) const;
     std::vector<int16_t> assemble();
 
     Voice& voice_;
+    Singer* singer_ = nullptr;
+    bool singing_ = false;  // asked_ is for the singer, not the voice
     Performance perf_;
     Lang lang_ = Lang::Ru;
     uint32_t rate_ = 16000;
@@ -135,6 +172,10 @@ private:
     const std::vector<int16_t>* syllable(const std::string& syl) const;
     const std::vector<std::vector<int16_t>>* phrase(const std::string& key) const;
     std::string phraseKey(const std::vector<Note>& notes, const std::vector<size_t>& idx, std::string* text) const;
+    std::vector<Sung> sung_;  // sung phrases, by key (the singer's name and the notes)
+    std::string sungKey(const std::vector<SungNote>& notes) const;
+    const Sung* sungPhrase(const std::string& key) const;
+    bool useSinger() const;
 };
 
 }  // namespace toy::brain

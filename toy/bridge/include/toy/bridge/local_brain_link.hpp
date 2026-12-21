@@ -87,6 +87,8 @@ public:
     // thinking or about to speak.
     bool preview(const std::string& text, brain::Lang lang);
     ~LocalBrainLink() override;
+    // Sung replies come from this singer when it sings the language (else the voice).
+    void setSinger(brain::Singer* singer) { performer_.setSinger(singer); }
 
 private:
     void speak(const brain::Reply& r, const brain::Understanding* u = nullptr);

@@ -8,6 +8,7 @@
 
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/music.hpp"
+#include "toy/brain/sing_phonemes.hpp"
 #include "toy/brain/songs.hpp"
 #include "toy/brain/speech.hpp"
 
@@ -213,6 +214,154 @@ void testPerformer() {
     CHECK_EQ(again.size(), pcm.size());
 }
 
+std::string joinPh(const std::vector<std::string>& ph) {
+    std::string s;
+    for (const auto& p : ph) s += (s.empty() ? "" : " ") + p;
+    return s;
+}
+
+void testSingPhonemes() {
+    // Stress: the word list, ё, and the guess for names.
+    CHECK_EQ(brain::russianStress("звезда"), 1);
+    CHECK_EQ(brain::russianStress("Маша"), 0);
+    CHECK_EQ(brain::russianStress("Алёна"), 1);
+    CHECK_EQ(brain::russianStress("Андрей"), 1);
+    CHECK_EQ(brain::russianStress("Злата"), 0);
+    CHECK_EQ(brain::russianStress("Аркадий"), 2);  // not listed: ends in й, the last vowel
+    CHECK_EQ(brain::russianStress("Аделина"), 2);  // not listed: ends in a vowel, the one before last
+    CHECK_EQ(brain::russianStress("в"), -1);
+    // Spelling rules: reduction, soft consonants, iotation, voicing.
+    CHECK_EQ(joinPh(brain::wordPhonemes("звезда", Lang::Ru)), "ru/z ru/vj ru/E ru/z ru/d ru/a");
+    CHECK_EQ(joinPh(brain::wordPhonemes("голубой", Lang::Ru)), "ru/g ru/A ru/l ru/u ru/b ru/o ru/j");
+    CHECK_EQ(joinPh(brain::wordPhonemes("рожденья", Lang::Ru)), "ru/r ru/A ru/zh ru/dj ru/e ru/nj ru/j ru/A");
+    CHECK_EQ(joinPh(brain::wordPhonemes("глазки", Lang::Ru)), "ru/g ru/l ru/a ru/s ru/kj ru/E");
+    CHECK_EQ(joinPh(brain::wordPhonemes("шевелит", Lang::Ru)), "ru/sh ru/Y ru/vj ru/E ru/lj ru/i ru/t");
+    CHECK_EQ(joinPh(brain::wordPhonemes("дождь", Lang::Ru)), "ru/d ru/o ru/sh ru/tj");
+    CHECK_EQ(joinPh(brain::wordPhonemes("что", Lang::Ru)), "ru/sh ru/t ru/o");
+    // English: the word list, then spelling rules; h is the shared "hh".
+    CHECK_EQ(joinPh(brain::wordPhonemes("Twinkle", Lang::En)), "en/t en/w en/ih en/ng en/k en/ax en/l");
+    CHECK_EQ(joinPh(brain::wordPhonemes("high", Lang::En)), "hh en/ay");
+    CHECK_EQ(joinPh(brain::wordPhonemes("Jane", Lang::En)), "en/jh en/ey en/n");
+    CHECK_EQ(joinPh(brain::wordPhonemes("Bob", Lang::En)), "en/b en/aa en/b");
+    // The script decides: a Latin name in a Russian song is read the English way.
+    CHECK_EQ(joinPh(brain::wordPhonemes("Sasha", Lang::Ru)), "en/s en/aa en/sh en/ax");
+
+    // Notes: each vowel on its note, consonants before the beat, a preposition
+    // joined to its word with its voicing ("С днём" -> z), a name in a slot.
+    const auto& birthday = brain::songs(Lang::Ru)[1];
+    auto line = brain::fillSlot(brain::songLine(birthday, 2), "Маша");
+    auto idx = brain::phrases(line).front();
+    auto sung = brain::sungNotes(line, idx, Lang::Ru, birthday.bpm, birthday.transpose);
+    CHECK_EQ(sung.size(), idx.size());
+    CHECK_EQ(joinPh(sung[0].phonemes), "ru/z ru/d ru/nj ru/o ru/m");
+    CHECK_EQ(joinPh(sung[1].phonemes), "ru/r ru/A");
+    CHECK_EQ(joinPh(sung[4].phonemes), "ru/m ru/a");
+    CHECK_EQ(joinPh(sung[5].phonemes), "ru/sh ru/A");
+    CHECK(std::fabs(sung[0].midi - (67 - 5)) < 0.01f);
+    CHECK(std::fabs(sung[0].ms - 0.75f * 60000.0f / birthday.bpm) < 1.0f);
+    // "в ок-но": the preposition goes with the word on two notes.
+    const auto& lullaby = brain::songs(Lang::Ru)[6];
+    line = brain::songLine(lullaby, 2);
+    idx = brain::phrases(line).front();
+    sung = brain::sungNotes(line, idx, Lang::Ru, lullaby.bpm, 0);
+    CHECK_EQ(joinPh(sung[5].phonemes), "ru/v ru/A");
+    CHECK_EQ(joinPh(sung[6].phonemes), "ru/k ru/n ru/o");
+    // Fewer vowels than notes: the held vowel carries on, its end on the vowel's note.
+    std::vector<brain::Note> held = brain::parseNotes("Moon:C4:1 _:D4:1");
+    held[0].wordEnd = false;
+    held[1].syl = held[1].say = "";
+    sung = brain::sungNotes(held, {0, 1}, Lang::En, 100.0f, 0);
+    CHECK_EQ(joinPh(sung[0].phonemes), "en/m en/uw en/n");
+    CHECK(sung[1].phonemes.empty());
+    // Every song's words are in the word lists or read by the rules without a gap.
+    for (Lang l : {Lang::Ru, Lang::En})
+        for (const auto& song : brain::songs(l))
+            for (const auto& piece : brain::songPieces(song))
+                for (const auto& ix : brain::phrases(piece)) {
+                    const auto notes = brain::sungNotes(piece, ix, l, song.bpm, song.transpose);
+                    CHECK(!notes.empty() && !notes.front().phonemes.empty());
+                }
+}
+
+// A singer that answers at once with a tone per note (or fails when told).
+class FakeSinger : public brain::Singer {
+public:
+    bool fail = false;
+    int started = 0;
+    const char* name() const override { return "fake-singer"; }
+    bool sings(Lang) const override { return true; }
+    void start(const std::vector<brain::SungNote>& notes, uint32_t rate) override {
+        ++started;
+        pcm_.clear();
+        lead_ = rate / 5;  // 200 ms of consonants before the beat
+        pcm_.assign(lead_, 0);
+        if (fail) return;
+        double phase = 0.0;
+        for (const auto& n : notes) {
+            const size_t len = static_cast<size_t>(n.ms * rate / 1000.0);
+            for (size_t i = 0; i < len; ++i) {
+                phase += 2 * kPi * brain::midiHz(n.midi) / rate;
+                pcm_.push_back(static_cast<int16_t>(8000 * std::sin(phase)));
+            }
+        }
+    }
+    bool poll(std::vector<int16_t>& pcm, size_t& lead) override {
+        pcm = fail ? std::vector<int16_t>{} : pcm_;
+        lead = lead_;
+        return true;
+    }
+    void cancel() override {}
+
+private:
+    std::vector<int16_t> pcm_;
+    size_t lead_ = 0;
+};
+
+void testPerformerWithSinger() {
+    brain::BabbleVoice voice;
+    brain::Performer p(voice);
+    FakeSinger singer;
+    p.setSinger(&singer);
+    const auto& s = brain::songs(Lang::Ru)[0];
+    std::vector<brain::Note> notes;
+    for (size_t i = 0; i < 2; ++i) {
+        auto l = brain::songLine(s, i);
+        notes.insert(notes.end(), l.begin(), l.end());
+    }
+    p.start({brain::singPart(notes, s.bpm)}, Lang::Ru, kRate);
+    std::vector<int16_t> pcm;
+    while (!p.poll(pcm)) {
+    }
+    CHECK_EQ(singer.started, 2);  // one phrase a line
+    // The first note is on its beat: the 200 ms the singer put before it fit in.
+    std::vector<float> x(pcm.size());
+    for (size_t i = 0; i < pcm.size(); ++i) x[i] = pcm[i] / 32768.0f;
+    const size_t lead = kRate / 5;
+    const double first = pitchOf(x, lead + kRate / 10, kRate / 10);
+    CHECK(std::fabs(first - brain::midiHz(60)) < 0.03 * brain::midiHz(60));
+    // The third note (G4) where the beats put it.
+    const size_t third = lead + static_cast<size_t>(2 * 60.0 / s.bpm * kRate) + kRate / 10;
+    CHECK(std::fabs(pitchOf(x, third, kRate / 10) - brain::midiHz(67)) < 0.03 * brain::midiHz(67));
+    // Sung again: kept, not asked for again.
+    p.start({brain::singPart(notes, s.bpm)}, Lang::Ru, kRate);
+    while (!p.poll(pcm)) {
+    }
+    CHECK_EQ(singer.started, 2);
+    // A singer that fails: the speaking voice sings instead.
+    brain::Performer q(voice);
+    FakeSinger broken;
+    broken.fail = true;
+    q.setSinger(&broken);
+    q.start({brain::singPart(brain::songLine(s, 0), s.bpm)}, Lang::Ru, kRate);
+    std::vector<int16_t> fallback;
+    int polls = 0;
+    while (!q.poll(fallback) && ++polls < 1000) {
+    }
+    int peak = 0;
+    for (int16_t v : fallback) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    CHECK(broken.started == 1 && peak > 3000);
+}
+
 void testCatalogue() {
     for (Lang lang : {Lang::Ru, Lang::En}) {
         const auto& list = brain::songs(lang);
@@ -411,6 +560,8 @@ int main() {
         {"singing voice", testSingingVoice},
         {"cutting a phrase into syllables", testCutSyllables},
         {"performer", testPerformer},
+        {"singing phonemes", testSingPhonemes},
+        {"performer with a singer", testPerformerWithSinger},
         {"catalogue", testCatalogue},
         {"song requests", testRequests},
         {"song games ru", testSongGames},
