@@ -80,11 +80,18 @@ const SaidRecord* LocalBrainLink::said(uint32_t id) const {
 
 void LocalBrainLink::begin() { speak(scenario_.start()); }
 
-void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) {
+void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) {
+    startTurn(pcm, sampleRate, info.sang);
+}
+
+void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) { startTurn(pcm, sampleRate, false); }
+
+void LocalBrainLink::startTurn(const std::vector<int16_t>& pcm, uint32_t sampleRate, bool sang) {
     voice_.cancel();
     performer_.cancel();
     pending_ = false;
     abandonThinking();
+    sang_ = sang;
     if (async_ && recognizer_.slow()) {
         // Keep the core's loop (eyes, stop button) running while the model works.
         const brain::Lang hint = scenario_.lang();
@@ -104,7 +111,9 @@ LocalBrainLink::~LocalBrainLink() {
 
 void LocalBrainLink::heard(std::string text) {
     lastHeard_ = std::move(text);
-    if (log_) log_("child", lastHeard_.empty() ? std::string("(not understood)") : lastHeard_);
+    if (log_)
+        log_("child", lastHeard_.empty() ? std::string(sang_ ? "(sang, no words caught)" : "(not understood)")
+                                         : lastHeard_ + (sang_ ? " (sang)" : ""));
     if (!understander_ || brain::words(lastHeard_).empty()) {
         answer(lastHeard_, std::nullopt);
         return;
@@ -147,6 +156,8 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
             log_("llm", facts + " [" + u->source + "]");
         }
     }
+    scenario_.setHeardSinging(sang_);
+    sang_ = false;
     const brain::Reply r = scenario_.answer(text, u ? &*u : nullptr);
     if (r.concern && log_) log_("llm", "(concern flagged for a grown-up)");
     speak(r, u ? &*u : nullptr);
@@ -201,6 +212,8 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.accentRgb = reply_.accentRgb;
     out.mood = toCoreMood(mood_);
     out.answerTimeoutMs = reply_.answerWaitMs;
+    out.handsFree = reply_.handsFree;
+    out.handsFreeStartMs = reply_.handsFreeStartMs;
     return true;
 }
 

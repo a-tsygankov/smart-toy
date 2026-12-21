@@ -54,6 +54,17 @@ uint32_t Companion::gapWaitMs() const {
     }
 }
 
+// Hands-free (ADR 0009): how long the toy listens for a voice to start before
+// it sings the gap itself. The gap's words are due on the next beat; a child
+// gets about one more beat to come in, younger ones a little longer.
+uint32_t Companion::gapStartMs(const Song& s) const {
+    const uint32_t beat = 60000u / std::max<uint32_t>(40, static_cast<uint32_t>(s.bpm));
+    uint32_t extra = 300;
+    if (band_ == AgeBand::Two) extra = 1500;
+    else if (band_ == AgeBand::ThreeFour) extra = 800;
+    return std::clamp<uint32_t>(2 * beat + extra, 1200, 4000);
+}
+
 SongPart Companion::sing(const Song& s, std::vector<Note> notes, float gain) const {
     return singPart(std::move(notes), s.bpm, s.transpose, gain);
 }
@@ -104,6 +115,8 @@ CompanionReply Companion::continueSong(Lang lang, size_t from, Performance perf)
             r.perform = std::move(perf);
             r.expectAnswer = true;
             r.answerWaitMs = gapWaitMs();
+            r.handsFree = handsFree_;
+            r.handsFreeStartMs = handsFree_ ? gapStartMs(s) : 0;
             r.show = CompanionReply::Show::Caption;
             r.caption = s.title;
             return r;
@@ -177,7 +190,7 @@ CompanionReply Companion::startSong(const SongRequest& req, Lang lang, const std
                           std::string("Let's sing ") + s.title + "! I sing a bit, you sing it back!")
                       : t(lang, std::string("Споём ") + s.title + "! Я пою, а ты допевай слово в конце строчки.",
                           std::string("Let's sing ") + s.title + "! I sing, you finish the line.")) +
-        (band_ == AgeBand::Two ? "" : t(lang, " Сожми лапку, когда поёшь.", " Squeeze my paw when you sing."))));
+        (band_ == AgeBand::Two || handsFree_ ? "" : t(lang, " Сожми лапку, когда поёшь.", " Squeeze my paw when you sing."))));
     CompanionReply r = continueSong(lang, 0, std::move(perf));
     r.source = source_;
     return r;
@@ -193,7 +206,8 @@ std::optional<CompanionReply> Companion::songTurn(const std::string& utterance, 
     } else {
         const std::vector<Note> line = songLine(s, line_);
         (void)u;  // sung words are judged by the rules: the model is not asked about gaps
-        const bool sang = sangGap(utterance, line);
+        // The words, or the core heard singing: never judged further (ADR 0009).
+        const bool sang = sangGap(utterance, line) || heardSinging_;
         if (sang) perf.push_back(speakPart(t(lang, "Да!", "Yes!")));
         else perf.push_back(sing(s, gapOf(line)));
     }

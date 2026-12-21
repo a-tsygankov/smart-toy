@@ -2,7 +2,7 @@
 
 December 17, 2026. Design and research only; nothing here is built. Facts about models and licences were checked on the linked pages on this date; anything marked *to verify* was not.
 
-See also [Singing games](singing-games.md) (December 20, 2026): the wider set of singing and music games by age band and a revised build order.
+See also [ADR 0009, singing together](../adr/0009-singing-together.md) (December 21, 2026): options for listening while the toy sings and a recommended order. And [Singing games](singing-games.md) (December 20, 2026): the wider set of singing and music games by age band and a revised build order.
 
 ## Summary
 

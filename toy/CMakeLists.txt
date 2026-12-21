@@ -36,7 +36,8 @@ add_library(toy_core STATIC
   core/src/plush_face.cpp
   core/src/goggle_eye.cpp
   core/src/scene_renderer.cpp
-  core/src/text.cpp)
+  core/src/text.cpp
+  core/src/voice_detector.cpp)
 target_include_directories(toy_core PUBLIC core/include)
 target_link_libraries(toy_core PUBLIC toy_hal)
 target_compile_options(toy_core PRIVATE ${TOY_WARNINGS})
@@ -404,6 +405,19 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_ru.txt)
   set_tests_properties(sim_songs_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Споём «Зайка серенький».*toy +Да! И ушами.*toy +Спою тебе колыбельную.*Сладких снов.*toy +Слушай мелодию!.*toy +Споём песенку маме!"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Singing together, step 1 (ADR 0009): gaps heard without a squeeze.
+  add_test(NAME sim_songs_hands_free_silent_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --hands-free on --mic silence
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_hands_free_ru.txt)
+  set_tests_properties(sim_songs_hands_free_silent_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +Споём «Зайка серенький»! Я пою, а ты допевай слово в конце строчки. Зайка серенький\n[^\n]*toy +сидит И ушами\n[^\n]*toy +шевелит Вот так"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:|Сожми лапку, когда поёшь")
+  add_test(NAME sim_songs_hands_free_sung_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --hands-free on --mic tone
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_hands_free_ru.txt)
+  set_tests_properties(sim_songs_hands_free_sung_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "child +\\(sang, no words caught\\)\n[^\n]*toy +Да! И ушами"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru

@@ -17,6 +17,7 @@
 #include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/scene_renderer.hpp"
+#include "toy/core/voice_detector.hpp"
 #include "toy/hal/hal.hpp"
 
 namespace toy::core {
@@ -44,6 +45,11 @@ struct CoreConfig {
     bool giggleSound = true;             // a tap giggles out loud, not only on the face
     uint32_t statusPageMs = 8000;        // a long press shows the status page this long
     float quietLevel = 0.12f;            // a long press with the voice below this is not a turn
+    // Hands-free listening in a song's gap (ADR 0009 step 1): no squeeze needed.
+    bool handsFree = true;               // false: wait for a squeeze as before (no real mic)
+    uint32_t handsFreeStartMs = 2000;    // no voice by then: nobody answered
+    uint32_t handsFreeEndQuietMs = 700;  // the child went quiet this long: the turn is over
+    VoiceDetectorConfig voice;           // what counts as voice and as singing
 };
 
 struct CoreStatus {
@@ -78,6 +84,10 @@ struct CoreStatus {
     Drives drives;                 // energy, boredom, joy, excitement
     bool giggling = false;         // the speaker plays a giggle, not a reply
     uint32_t taps = 0;             // taps the toy has felt
+    bool handsFree = false;        // listening without a squeeze (a song's gap)
+    VoiceKind heard = VoiceKind::Silent;  // the last capture: silent, sang or spoke
+    uint32_t handsFreeWindows = 0;  // hands-free windows opened
+    uint32_t handsFreeSilent = 0;   // of them, ended with nobody singing
 };
 
 class ToyCore {
@@ -117,6 +127,8 @@ private:
     void handleInput(const hal::InputEvent& ev, uint64_t now);
     void giggle(uint64_t now);
     void startListening(uint64_t now);
+    void startHandsFree(uint64_t now);
+    void endHandsFreeSilent(uint64_t now);
     void finishListening(uint64_t now);
     void startSpeaking(uint64_t now);
     void applyReply(BrainReply& reply, uint64_t now);
@@ -177,6 +189,11 @@ private:
     float mouthTeeth_ = 0.0f;
     float mouthOpen_ = 0.0f;
     bool begun_ = false;
+    VoiceDetector detector_;
+    bool handsFree_ = false;        // the open mic is a hands-free window
+    bool handsFreeNext_ = false;    // open one when the reply being said ends
+    uint32_t handsFreeStartMs_ = 0;
+    uint64_t handsFreeSinceMs_ = 0;
 };
 
 }  // namespace toy::core

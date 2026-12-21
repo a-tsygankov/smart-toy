@@ -58,6 +58,8 @@ public:
     const char* name() const override { return "introduction"; }
     void begin() override;
     void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) override;
+    // With what the core noticed: singing counts as filling a song's gap.
+    void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) override;
     void noAnswer() override;
     void stopped() override;
     bool poll(core::BrainReply& out) override;
@@ -91,6 +93,7 @@ public:
     void setSinger(brain::Singer* singer) { performer_.setSinger(singer); }
 
 private:
+    void startTurn(const std::vector<int16_t>& pcm, uint32_t sampleRate, bool sang);
     void speak(const brain::Reply& r, const brain::Understanding* u = nullptr);
     void heard(std::string text);
     // asked: whether the understander was asked (false when the rules were sure).
@@ -104,6 +107,7 @@ private:
     Log log_;
     brain::Performer performer_;  // sung replies (music.hpp), through voice_
     bool performing_ = false;     // reply_ is rendered by performer_
+    bool sang_ = false;           // the core heard singing in the turn being answered
     bool pending_ = false;
     bool async_ = true;
     std::future<std::string> hearing_;  // a slow recognizer at work
