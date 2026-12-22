@@ -5,6 +5,7 @@
 //
 // Every layer is pushed along the normal and then sideways by: the groom (down),
 // weight, the movement of the body (the tips trail behind), and strokes of a hand.
+// Used by the simulator page (trumbo-fur.js) and by bench/fur-lab.
 window.FurRenderer = class {
   constructor(canvas) {
     const gl = this.gl = canvas.getContext('webgl2', {antialias: true, alpha: false, powerPreference: 'high-performance'});
@@ -86,8 +87,8 @@ window.FurRenderer = class {
         gl.vertexAttribPointer(i, 4, type, norm, 0, 0);
         return b;
       };
-      attribute(0, m.pos, gl.SHORT, false, gl.STATIC_DRAW);
-      attribute(1, m.nor, gl.BYTE, true, gl.STATIC_DRAW);
+      const pos = attribute(0, m.pos, gl.SHORT, false, gl.STATIC_DRAW), nor = attribute(1, m.nor, gl.BYTE, true, gl.STATIC_DRAW);
+      if (index === m.solid) m.skinBuffers = [pos, nor];
       attribute(2, m.tag, gl.UNSIGNED_BYTE, false, gl.STATIC_DRAW);
       if (index === m.coat) m.combBuffer = attribute(3, m.comb, gl.FLOAT, false, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -99,10 +100,21 @@ window.FurRenderer = class {
     m.trail = new Float32Array(m.bones * 12);
     m.ears = new Float32Array(8);
     m.fresh = true;
+    m.combed = false;
     return m;
   }
 
-  // coat: length, density, thickness, taper, clump, curl, lean, tip/root colours, shine, toon
+  // Sends vertices from..from+count of the skin again, after pos and nor changed.
+  reshape(m, from, count) {
+    const gl = this.gl;
+    [m.pos, m.nor].forEach((data, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.skinBuffers[i]);
+      gl.bufferSubData(gl.ARRAY_BUFFER, from * 4 * data.BYTES_PER_ELEMENT, data, from * 4, count * 4);
+    });
+  }
+
+  // coat: length, density, thickness, taper, clump, curl, lean, tip/root colours, shine, toon,
+  // soft (0..1: less contrast between roots and tips, for short hair)
   // state: rotation, tilt, puff, droop, ripple, tremble, time, dt
   draw(model, coat, state) {
     const gl = this.gl, m = this.load(model), {width, height} = this.canvas;
@@ -150,10 +162,14 @@ window.FurRenderer = class {
       gl.uniform4f(u.uFlow, coat.clump, coat.curl, coat.lean, coat.layers);
       gl.uniform4f(u.uMood, state.puff, state.droop, state.ripple, state.tremble);
       gl.uniform4f(u.uLook, coat.shine, coat.toon || 0, state.time, coat.glow);
+      gl.uniform1f(u.uSoft, coat.soft || 0);
       gl.bindVertexArray(m.vao[pass]);
       if (pass) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.combBuffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.comb);
+        if (m.combed) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.combBuffer);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.comb);
+          m.combed = false;
+        }
         gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.drawElementsInstanced(gl.TRIANGLES, m.coat.length, gl.UNSIGNED_SHORT, 0, coat.layers);
       } else gl.drawElements(gl.TRIANGLES, m.solid.length, gl.UNSIGNED_SHORT, 0);
@@ -166,7 +182,7 @@ window.FurRenderer = class {
     return {scale: [2 * s / width, 2 * s / height], pixels: s};
   }
 
-  // Where the skin is under a point of the canvas (0..1), or null.
+  // The skin under a point of the canvas (0..1): {at, bone}, or null.
   pick(m, x, y, state) {
     const {pixels} = this.view(), px = (x - .5) * this.canvas.width / pixels, py = (.5 - y) * this.canvas.height / pixels;
     const skin = this.skin(m), ca = Math.cos(state.rotation), sa = Math.sin(state.rotation), ct = Math.cos(state.tilt), st = Math.sin(state.tilt);
@@ -182,7 +198,7 @@ window.FurRenderer = class {
       const u = bx * cy - by * cx, v = cx * ay - cy * ax, w = ax * by - ay * bx;
       if (u < 0 || v < 0 || w < 0 || u + v + w < 1e-9) continue;
       const n = 1 / (u + v + w), z = (seen[a + 2] * u + seen[b + 2] * v + seen[c + 2] * w) * n;
-      if (z > best) { best = z; hit = [0, 1, 2].map(i => (skin[a + i] * u + skin[b + i] * v + skin[c + i] * w) * n); }
+      if (z > best) { best = z; hit = {at: [0, 1, 2].map(i => (skin[a + i] * u + skin[b + i] * v + skin[c + i] * w) * n), bone: m.tag[m.solid[t] * 4]}; }
     }
     return hit;
   }
@@ -190,16 +206,34 @@ window.FurRenderer = class {
   skin(m) {
     const out = m.skinned ||= new Float32Array(m.count * 3), M = m.matrices;
     for (let i = 0; i < m.count; ++i) {
-      const b = m.tag[i * 4] * 12, x = m.pos[i * 4] / 16384, y = m.pos[i * 4 + 1] / 16384, z = m.pos[i * 4 + 2] / 16384;
+      const bone = m.tag[i * 4], b = bone * 12, ear = m.earBones ? m.earBones.indexOf(bone) : -1;
+      let x = m.pos[i * 4] / 16384, y = m.pos[i * 4 + 1] / 16384, z = m.pos[i * 4 + 2] / 16384;
+      if (ear >= 0) [x, y, z] = this.bend(m.ears, ear > 1 ? 4 : 0, x, y, z);
       for (let r = 0; r < 3; ++r) out[i * 3 + r] = M[b + r] * x + M[b + 3 + r] * y + M[b + 6 + r] * z + M[b + 9 + r];
     }
     return out;
+  }
+
+  // bend() of the shader, for picking: e is where this ear starts in ears.
+  bend(ears, e, x, y, z) {
+    const arc = (c, d, from, length, degrees) => {
+      if (c <= from || Math.abs(degrees) < .05) return [c, d];
+      const k = degrees * Math.PI / 180 / length, u = Math.min(c - from, length * 1.15), rest = c - from - u, s = Math.sin(k * u), q = Math.cos(k * u);
+      return [from + s / k + rest * q - d * s, (1 - q) / k + rest * s + d * q];
+    };
+    const side = e ? -1 : 1, curl = ears[e], fold = ears[e + 1], flop = ears[e + 2], reach = ears[e + 3];
+    let out = -y * 126 * (1 + reach), up = z * 126, front = -side * x * 126, down;
+    [up, front] = arc(up, front, 4, 46, flop);
+    [down, front] = arc(-up, front, 2, 44, -fold);
+    [out, front] = arc(out, front, 8 + 52 * reach, 68 - 40 * reach, curl);
+    return [-side * front / 100, -out / 100, -down / 100];
   }
 
   // A hand moves over the coat at a point: the hair there lies along the stroke
   // and is pressed down.
   stroke(m, at, along, radius) {
     const skin = this.skin(m);
+    m.combed = m.ruffled = true;
     for (let i = 0; i < m.count; ++i) {
       if (!m.tag[i * 4 + 2]) continue;
       const d = Math.hypot(skin[i * 3] - at[0], skin[i * 3 + 1] - at[1], skin[i * 3 + 2] - at[2]) / radius;
@@ -211,8 +245,15 @@ window.FurRenderer = class {
   }
   // Pressed hair rises within a second; the direction of a stroke stays longer.
   relax(m, dt, seconds) {
+    if (!m.ruffled) return;
     const a = Math.exp(-dt / seconds), b = Math.exp(-dt / .7), c = m.comb;
-    for (let i = 0; i < c.length; i += 4) { c[i] *= a; c[i + 1] *= a; c[i + 2] *= a; c[i + 3] *= b; }
+    let most = 0;
+    for (let i = 0; i < c.length; i += 4) {
+      c[i] *= a; c[i + 1] *= a; c[i + 2] *= a; c[i + 3] *= b;
+      most = Math.max(most, Math.abs(c[i]), Math.abs(c[i + 1]), Math.abs(c[i + 2]), c[i + 3]);
+    }
+    if (most < .01) { c.fill(0); m.ruffled = false; }
+    m.combed = true;
   }
 };
 
@@ -292,22 +333,24 @@ void main(){
 }`;
 const SHELL_FS = `
 in vec3 vRest,vN,vT;in float vH,vOpen,vLong;flat in vec3 vRoot,vTip;out vec4 o;
-uniform sampler3D uStrands,uClumps;uniform vec4 uShape,uFlow,uMood,uLook;
+uniform sampler3D uStrands,uClumps;uniform vec4 uShape,uFlow,uMood,uLook;uniform float uSoft;
 void main(){
  vec3 q=vRest;vec4 lock=texture(uClumps,q/16./2.);
  q+=(lock.xyz-.5)*2.*2.*uFlow.x*vH*vH;
  float a=vH*9.+lock.w*12.;q+=uFlow.y*(.3+vH)*vec3(sin(a),cos(a),sin(a+2.));
  vec2 s=texture(uStrands,q/16.).xy;
+ // Hairs too fine for the picture blend into an even coat instead of glittering.
+ float far=.85*smoothstep(.45,1.2,length(fwidth(vRest)));s.y=mix(s.y,.5,far);
  float height=mix(.55,1.,s.y)*mix(1.,.7+.6*lock.w,min(1.,uFlow.x*1.5));
  float left=1.-vH/height;if(left<=0.)discard;
  float r=uShape.z*pow(left,uShape.w),w=max(fwidth(s.x),.03);
- float cover=smoothstep(w,-w,s.x-r);if(cover<.06)discard;
+ float cover=mix(smoothstep(w,-w,s.x-r),min(1.,r*r*2.6),far);if(cover<.06)discard;
  vec3 t=normalize(vT),n=normalize(vN),l=normalize(vec3(-.45,.75,.8)),e=vec3(0,0,1);
  float tl=dot(t,l),te=dot(t,e),around=sqrt(max(0.,1.-tl*tl));
  float d=max(0.,dot(n,l)*.55+.45);
  float open=min(1.,.42+.62*vOpen);
- float deep=mix(.36,1.,smoothstep(0.,.8,vH));                  // roots sit in the shade of the coat
- vec3 c=mix(vRoot,vTip,smoothstep(.35,1.,vH))*(.82+.36*s.y);
+ float deep=mix(.36+.5*uSoft,1.,smoothstep(0.,.8,vH));                  // roots sit in the shade of the coat
+ vec3 c=mix(vRoot,vTip,smoothstep(.35,1.,vH)*(1.-.55*uSoft))*(.82+.36*mix(s.y,.5,uSoft));
  float light=(.36+.74*d*mix(1.,around,.4))*deep*open;
  if(uLook.y>0.)light=mix(light,(d>.5?.95:.68)*mix(.62,1.,step(.4,vH))*open,uLook.y);
  c*=light*1.12;
