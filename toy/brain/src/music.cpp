@@ -319,6 +319,12 @@ SongPart singPart(std::vector<Note> notes, float bpm, int transpose, float gain)
     return p;
 }
 
+SongPart togetherPart(std::vector<Note> notes, float bpm, int transpose) {
+    SongPart p = singPart(std::move(notes), bpm, transpose, 1.0f);
+    p.together = true;
+    return p;
+}
+
 SongPart humPart(std::vector<Note> notes, float bpm, int transpose, float gain) {
     SongPart p = singPart(std::move(notes), bpm, transpose, gain);
     p.kind = SongPart::Kind::Hum;
@@ -730,10 +736,13 @@ void Performer::cancel() {
 
 std::vector<int16_t> Performer::assemble() {
     std::vector<float> mix;
+    std::vector<float> vocal;  // the together parts' voice (ADR 0009)
+    together_ = Together{};
     spans_.clear();
     const size_t partGap = rate_ * 150 / 1000;
     for (const SongPart& part : perf_) {
         if (!mix.empty()) mix.resize(mix.size() + partGap, 0.0f);
+        if (vocal.size() < mix.size()) vocal.resize(mix.size(), 0.0f);
         const size_t at = mix.size();
         if (part.kind == SongPart::Kind::Speak) {
             const auto& s = speech_[static_cast<size_t>(&part - perf_.data())];
@@ -742,9 +751,11 @@ std::vector<int16_t> Performer::assemble() {
             continue;
         }
         const bool hum = part.kind == SongPart::Kind::Hum;
+        const bool with = part.together && !hum;
+        // Together: the tune leads the child when the toy's voice is down.
         size_t firstBeat = at;
         std::vector<float> line = toneMelody(part.notes, part.bpm, part.transpose, rate_,
-                                             hum ? 0.32f : (part.accompany ? 0.07f : 0.0f));
+                                             hum ? 0.32f : with ? 0.16f : (part.accompany ? 0.07f : 0.0f));
         if (!hum) {
             const double spb = secondsPerBeat(part.bpm);
             // The singer's phrases, if it sang them.
@@ -799,6 +810,36 @@ std::vector<int16_t> Performer::assemble() {
                 }
                 t0 += dur;
             }
+            if (with) {
+                // The voice on its own track, the tune on the main one, and
+                // where each note is sung.
+                if (vocal.size() < at + voice.size()) vocal.resize(at + voice.size(), 0.0f);
+                for (size_t i = 0; i < voice.size(); ++i) vocal[at + i] += voice[i] * part.gain;
+                together_.beatMs = static_cast<uint32_t>(spb * 1000.0);
+                bool lineStart = true;
+                for (size_t ni = 0; ni < part.notes.size(); ++ni) {
+                    const Note& n = part.notes[ni];
+                    if (n.midi >= 0) {
+                        SungWindow w;
+                        w.start = static_cast<uint32_t>(at + lead + static_cast<size_t>(at0[ni] * rate_));
+                        w.end = static_cast<uint32_t>(at + lead + static_cast<size_t>(at0[ni + 1] * rate_));
+                        w.midi = n.midi + part.transpose;
+                        w.lineStart = lineStart;
+                        together_.notes.push_back(w);
+                        lineStart = false;
+                    }
+                    if (n.lineEnd) lineStart = true;
+                }
+                std::vector<float> tune(line.size() + lead, 0.0f);
+                for (size_t i = 0; i < line.size(); ++i) tune[lead + i] = line[i];
+                line = std::move(tune);
+                while (!line.empty() && std::fabs(line.back()) < 1e-4f) line.pop_back();
+                if (mix.size() < at + line.size()) mix.resize(at + line.size(), 0.0f);
+                for (size_t i = 0; i < line.size(); ++i) mix[at + i] += line[i] * part.gain;
+                // Room for the voice's tail on the main track too.
+                if (mix.size() < at + voice.size()) mix.resize(at + voice.size(), 0.0f);
+                continue;
+            }
             // Line up the tone with the voice's beats.
             std::vector<float> both(std::max(voice.size(), line.size() + lead), 0.0f);
             for (size_t i = 0; i < voice.size(); ++i) both[i] = voice[i];
@@ -815,6 +856,12 @@ std::vector<int16_t> Performer::assemble() {
     std::vector<int16_t> out(mix.size());
     for (size_t i = 0; i < mix.size(); ++i)
         out[i] = static_cast<int16_t>(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
+    if (!together_.notes.empty()) {
+        vocal.resize(mix.size(), 0.0f);
+        together_.vocal.resize(vocal.size());
+        for (size_t i = 0; i < vocal.size(); ++i)
+            together_.vocal[i] = static_cast<int16_t>(std::clamp(vocal[i], -1.0f, 1.0f) * 32767.0f);
+    }
     return out;
 }
 

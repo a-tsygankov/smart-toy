@@ -138,7 +138,7 @@ CompanionReply Companion::startSong(const SongRequest& req, Lang lang, const std
         case SongAsk::NameSong: idx = pickSong(lang, kSongName); break;
         case SongAsk::Echo: idx = pickSong(lang, kSongEcho); break;
         case SongAsk::Title: idx = req.song; break;
-        default: idx = pickSong(lang, kSongGaps | kSongEcho); break;
+        default: idx = pickSong(lang, req.together && handsFree_ ? kSongGaps : kSongGaps | kSongEcho); break;
     }
     if (idx < 0 || static_cast<size_t>(idx) >= songs(lang).size()) {
         game_ = Game::None;
@@ -181,6 +181,19 @@ CompanionReply Companion::startSong(const SongRequest& req, Lang lang, const std
                                              : t(lang, "Это была песенка про тебя, " + who + "! ",
                                                  "That was your song, " + who + "! "));
         r.caption = who;
+        r.source = source_;
+        return r;
+    }
+    if (req.together && handsFree_ && togetherWorks_) {
+        // ADR 0009 step 2: the whole song at once; the toy turns its voice
+        // down while the child sings and comes back in when they stop.
+        perf.push_back(speakPart(lead + t(lang, std::string("Давай споём вместе ") + s.title +
+                                                    "! Я начну, а ты подпевай. Забудешь слова — я помогу.",
+                                          std::string("Let's sing ") + s.title +
+                                              " together! I'll start, you sing along. If you forget the words, I'll help.")));
+        std::vector<Note> all = allNotes(s, "");
+        perf.push_back(togetherPart(std::move(all), s.bpm, s.transpose));
+        CompanionReply r = songDone(lang, std::move(perf), t(lang, "Как здорово мы спели вместе! ", "We sang it together, hooray! "));
         r.source = source_;
         return r;
     }

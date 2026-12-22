@@ -84,6 +84,7 @@ bool IntroductionScenario::setBandOverride(const std::string& band) {
 
 void IntroductionScenario::syncCompanion() {
     companion_.setHandsFree(handsFreeSongs_);
+    companion_.setTogetherHeard(togetherWorks_);
     companion_.setBand(band());
     companion_.setBlocked(feedback_ ? feedback_->blockedItems(profile_.childName) : std::set<std::string>{});
 }

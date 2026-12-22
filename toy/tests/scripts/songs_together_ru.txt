@@ -1,0 +1,12 @@
+# Singing together, step 2 (ADR 0009): the whole song at once, the toy
+# listening while it sings. With --mic tone a held tone plays the child: the
+# toy turns its voice down for it and reports it.
+idle+600   child Привет! Меня зовут Маша
+idle+500   child да
+idle+700   child я назову тебя Пушок
+idle+500   child ага
+idle+800   child мне четыре года
+idle+600   child синий
+idle+900   child котики
+idle+900   child давай споём вместе про зайку
+idle+900   child хватит

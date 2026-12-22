@@ -39,6 +39,11 @@ public:
 
     void reset();
     void feed(const int16_t* samples, size_t n);
+    // While the toy plays: frames must also be this loud (dBFS) to be voice,
+    // the predicted echo of the toy's own sound plus a margin (ADR 0009).
+    // Very low (the default) turns it off.
+    void setEchoFloorDb(float db) { echoFloorDb_ = db; }
+    uint32_t runMs() const { return run_ * kFrameMs; }  // voice frames in a row now
 
     bool started() const { return started_; }
     // Since the last voice frame (or since reset when none came).
@@ -78,6 +83,7 @@ private:
     uint32_t noteFrames_ = 0;
     bool started_ = false;
     float lastHz_ = 0.0f;
+    float echoFloorDb_ = -200.0f;
 };
 
 }  // namespace toy::core

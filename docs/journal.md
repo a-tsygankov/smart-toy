@@ -457,14 +457,21 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 
 - **Asked.** Andrey: research new ways to show fur and furry characters, without supervision, showing results along the way.
 - **Found.** Film-grade strands need a large graphics card; layered fur (shells) with locks and curls suits phones and a Pi. A robot-skin study (Hu and Hoffman 2019) found that raised texture reads as emotion: goosebumps as positive, spikes as negative, speed as arousal ([fur](research/fur.md)).
-- **Built, as prototypes only** in `bench/fur-lab`: a WebGL2 page with Trumbo and a new test monster, Puff, five coats, moods shown by the coat, and fur that can be stroked; a painted coat for a round screen without a graphics chip, combed by a finger; a patch with thicker hairs for the simulator's CPU view. The toy and the simulator are unchanged. Architecture handoff revision 50.
+- **Built, as prototypes only** in `bench/fur-lab`: a WebGL2 page with Trumbo and a new test monster, Puff, five coats, moods shown by the coat, and fur that can be stroked; a painted coat for a round screen without a graphics chip, combed by a finger; a patch with thicker hairs for the simulator's CPU view. The toy and the simulator are unchanged. Architecture handoff revision 51.
 - **Measured** on the cloud machine: the painted coat takes 1.0–1.2 ms a frame at 466 px against 5.7–6.4 ms for the face it lies under; the simulator patch costs about the same as today's hairs (31–41 ms against 28–30 ms for long fur, 24–28 ms against 24–25 ms for short). `companion3d_tests` passes with the patch.
 - **Pending.** Frame rate of the page on Andrey's phone and PC; the painted coat on the ESP32-S3; Andrey's choice of what to build and how it fits with the WebGL pilot in PR 59.
+
+## December 22, 2026 · singing together, step 2: the toy turns its voice down for the child
+
+- **Asked.** Andrey: work the next hours without supervision. The next step of [ADR 0009](adr/0009-singing-together.md); his Windows version is still unknown, so nothing depends on the system's echo canceller.
+- **Built.** "Давай споём вместе" / "sing together": the toy sings the whole song with its voice on a separate track, listens while it sings, turns its voice down to about −14 dB while the child sings and comes back in (softly, then full) when the child stops for a beat during the song. At the start it measures how much of its own sound the mic hears and only counts a voice clearly louder than that echo; if the mic hears nothing while the toy plays, it sings alone. The result goes back to the brain, which uses turns next time if listening failed. Architecture handoff revision 51.
+- **Tested.** New core groups (its own echo at −6 dB never turns it down; a child singing over it turns it down to 0.2 and it comes back in after; no mic, off and stop), `together performance` and `together requests` in `toy_songs_tests`, headless `sim_songs_together_ru`. `cmake --build build && ctest --test-dir build`: 32/32 on Linux with GCC, and with Clang and `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DTOY_SIM_WINDOW=OFF`.
+- **Pending.** Andrey tries "давай споём вместе" in `toy-sim` on the PC (speakers, not headphones) and with the board's mic; the thresholds come from synthetic signals. Next: chorus marks, the board ducking locally (front link v1.1), a sample-exact echo canceller.
 
 ## December 22, 2026 · thicker hair for Trumbo in the simulator
 
 - **Asked.** Follows the fur research, which Andrey asked to be done without supervision; the first and smallest of its three proposals.
-- **Built.** Long and short fur in the 3D view are now tapered hairs in locks instead of thin even ones; UI 0.2.7. The patch in `bench/fur-lab` is gone because it is applied. Architecture handoff revision 51.
+- **Built.** Long and short fur in the 3D view are now tapered hairs in locks instead of thin even ones; UI 0.2.7. The patch in `bench/fur-lab` is gone because it is applied. Architecture handoff revision 52.
 - **Found on the way.** The prototype tied the locks to the moving body, so they would have swum as he moved; they are now tied to the unmoved parts.
 - **Tested.** `cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTOY_SIM_TINYVOCA=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON`, `ctest -j4`: all 31 pass on Linux. Looked at from four sides and in happy, sad, sleeping and excited moods. Frame times are about the same as before ([fur](research/fur.md)).
 - **Pending.** Andrey looks at him in the browser and on the PC.
