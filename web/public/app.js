@@ -173,7 +173,8 @@ const threeIds=["trumbo","piko","momo"];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); $("companionControls").hidden=!threeIds.includes(character);canvas.classList.toggle("companion3d",threeIds.includes(character)); }
-const savedMaterial=pref("material","6");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"6";$("material").onchange=()=>persist("material",$("material").value);
+// "coat", not the older "material": everyone starts on long fur once.
+const savedMaterial=pref("coat","1");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"1";$("material").onchange=()=>persist("coat",$("material").value);
 $("quality").selectedIndex=pref("quality","0")==="1"?1:0;$("quality").onchange=()=>persist("quality",$("quality").selectedIndex);
 $("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rotation",$("rotation").value);
 $("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);

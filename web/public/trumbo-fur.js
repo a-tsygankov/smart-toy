@@ -6,10 +6,12 @@
   // By the number of the page's material choice. Smooth skin has no coat.
   const COATS = {
     0: {length: .055, density: 66, thickness: .7, taper: .45, clump: .1, curl: .25, lean: .45, layers: 22, shine: .03, glow: .3, soft: .85},
-    1: {length: .15, density: 55, thickness: .62, taper: .7, clump: .6, curl: 0, lean: .9, layers: 40, shine: .2, glow: .35, soft: 0},
+    1: {length: .17, density: 70, thickness: .62, taper: .7, clump: .6, curl: 0, lean: .9, layers: 44, shine: .2, glow: .35, soft: 0},
     4: {length: .022, density: 130, thickness: .7, taper: .4, clump: .1, curl: 0, lean: .8, layers: 10, shine: .15, glow: .6, soft: .8},
     6: {length: .06, density: 60, thickness: .62, taper: .65, clump: .5, curl: 0, lean: 1.1, layers: 22, shine: .12, glow: .35, soft: .6},
   };
+  // Long fur keeps the colours it has in the fur lab (bench/fur-lab, "Long", teal).
+  const LAB = {root: [.196, .584, .631], tip: [.498, .792, .761], belly: [.902, .835, .659]};
   const SIZES = [720, 1080];  // by the page's quality choice
   // A slow device first loses layers, then pixels: [share of layers, of pixels].
   const STEPS = [[1, 1], [.75, 1], [.75, .75], [.55, .75], [.55, .6], [.4, .45]];
@@ -36,7 +38,7 @@
   }
 
   // Colours of the roots and tips of the coat, from the toy's ten.
-  function colours(ten) {
+  function colours(ten, material) {
     const root = new Float32Array(36), tip = new Float32Array(36);
     root.set(ten);
     root.set([.1, .07, .06], 30);                               // inside the trunk
@@ -46,6 +48,11 @@
       const v = ten[c * 3 + i];
       root[c * 3 + i] = v;
       tip[c * 3 + i] = Math.min(1, v * 1.15) * .84 + .16;
+    }
+    if (material === 1) {
+      const {root: r, tip: t, belly} = LAB, shade = (c, k) => c.map(v => v * k);
+      root.set(r, 0); root.set(belly, 3); root.set(shade(r, .62), 24); root.set(shade(r, .8), 27); root.set(shade(r, .4), 33);
+      tip.set(t, 0); tip.set(belly, 3); tip.set(shade(t, .8), 27);
     }
     return {root, tip};
   }
@@ -104,7 +111,7 @@
       m.matrices.set(f.subarray(0, i));
       m.ears.set(f.subarray(i, i += 8));
       [s.puff, s.droop, s.ripple, s.tremble] = f.subarray(i, i += 4);
-      this.colours = colours(f.subarray(i, i + 30));
+      this.colours = colours(f.subarray(i, i + 30), view.material);
       const {from, count, pos, nor} = this.fold, buffer = M.HEAPU8.buffer;
       m.pos.set(new Int16Array(buffer, pos + from * 8, count * 4), from * 4);
       m.nor.set(new Int8Array(buffer, nor + from * 4, count * 4), from * 4);

@@ -28,6 +28,15 @@ test('every furry material of the page has a coat, smooth skin has none',()=>{
  for(const [,value,name] of material.matchAll(/value="(\d)">([^<]+)/g))assert.equal(has(Number(value)),name!=='Smooth skin',name);
  for(const coat of Object.values(COATS))for(const [name,value] of Object.entries(coat))assert.ok(Number.isFinite(value),name);
 });
+test('long fur is the default and wears the fur lab colours',()=>{
+ const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.match(app,/pref\("coat","1"\)/);
+ const lab=readFileSync(new URL('../../bench/fur-lab/page/lab.js',import.meta.url),'utf8');
+ const long=lab.match(/Long: \{(.*?)\}/)[1];
+ for(const [,name,value] of long.matchAll(/(\w+): ([\d.]+)/g))assert.equal(COATS[1][name],Number(value),name);
+ const {root,tip}=colours(new Float32Array(30).fill(.5),1);
+ assert.ok(Math.abs(root[0]-0x32/255)<.01&&Math.abs(tip[2]-0xC2/255)<.01);
+});
 test('tips are lighter than roots and every colour stays in range',()=>{
  const {root,tip}=colours(Float32Array.from({length:30},(_,i)=>i/29));
  assert.equal(root.length,36);assert.equal(tip.length,36);
