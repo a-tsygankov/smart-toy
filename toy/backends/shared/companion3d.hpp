@@ -43,6 +43,7 @@ public:
  std::vector<Fiber> fibers;
  void build(State s){
   faces.clear();faces.reserve(8000);fibers.clear();fibers.reserve(14000);state=s;state.character=std::clamp(s.character,0,2);state.material=validMaterial(s.material);
+  viewCos=std::cos(s.rotation);viewSin=std::sin(s.rotation);
   const float t=s.reduced?0:s.time; const bool bird=state.character==1, momo=state.character==2;
   const float bob=.025f*std::sin(t*2), headY=bird?.68f:.46f;
   Color body=bird?Color{.88f,.79f,.62f}:momo?Color{.48f,.74f,.53f}:Color{.29f,.65f,.66f};
@@ -85,10 +86,11 @@ public:
   std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});
  }
 private:
- State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1;
- V orient(V p){p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
- V transform(V p){p=orient(p)+origin;p={p.x*fit,(p.y+.95f)*fit-.95f,p.z*fit};p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
- V normal(V n){n=yaw(orient(n),state.rotation);return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
+ State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1,viewCos=1,viewSin=0;
+ V view(V a)const{return{a.x*viewCos+a.z*viewSin,a.y,a.z*viewCos-a.x*viewSin};}
+ V orient(V p){if(headAngle==0&&headTilt==0&&headPitch==0)return p;p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
+ V transform(V p){p=orient(p)+origin;p={p.x*fit,(p.y+.95f)*fit-.95f,p.z*fit};p=view(p);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
+ V normal(V n){n=view(orient(n));return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
  Color shade(Color col,V n,V p,bool textured){
   const V light=unit({-.48f,.72f,1.f});
   float diffuse=.42f+.58f*std::max(0.f,dot(n,light));
@@ -495,7 +497,7 @@ private:
   std::copy(m,m+9,f.r);return f*rest;
  }
  // Fur roots of one part: spread evenly by area, the same on every frame.
- struct Root{V at,n;};
+ struct Root{V at,n;float open;};
  static const std::vector<Root>& roots(int mesh){
   using namespace trumbo_rig;
   static std::array<std::vector<Root>,std::size(parts)> cache;
@@ -503,6 +505,7 @@ private:
   const Part& part=parts[mesh];std::vector<float> sum;float total=0;
   auto at=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[0]*.01f,v[1]*.01f,v[2]*.01f};};
   auto nn=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[3]*.01f,v[4]*.01f,v[5]*.01f};};
+  auto open=[&](int c){return vertices[part.vertex+corners[(part.triangle)*3+c]][6]*.01f;};
   for(int i=0;i<part.count;++i){V n=cross(at(i*3+1)-at(i*3),at(i*3+2)-at(i*3));total+=.5f*std::sqrt(dot(n,n));sum.push_back(total);}
   int count=std::max(8,int(total*.24f));
   for(int k=0;k<count;++k){
@@ -510,7 +513,7 @@ private:
    float where=part1(.5+k*.6180339887)*total,u=part1(.5+k*.7548776662),v=part1(.5+k*.5698402910);
    int i=int(std::lower_bound(sum.begin(),sum.end(),where)-sum.begin());i=std::min(i,part.count-1);
    if(u+v>1){u=1-u;v=1-v;}
-   out.push_back({at(i*3)*(1-u-v)+at(i*3+1)*u+at(i*3+2)*v,unit(nn(i*3)*(1-u-v)+nn(i*3+1)*u+nn(i*3+2)*v)});
+   out.push_back({at(i*3)*(1-u-v)+at(i*3+1)*u+at(i*3+2)*v,unit(nn(i*3)*(1-u-v)+nn(i*3+1)*u+nn(i*3+2)*v),open(i*3)*(1-u-v)+open(i*3+1)*u+open(i*3+2)*v});
   }
   return out;
  }
@@ -529,6 +532,9 @@ private:
    const V grain=a*.01f;bend(a,n);
    partAt[i]=transform(place(f(a)));
    partColour[i]=shade(c,normal(turn(f.turn(n))),grain,cloth);
+   // Creases and the undersides are darker, and a little warmer, than open skin.
+   const bool eye=bones[bone].colour>=5&&bones[bone].colour<=7;
+   const float open=eye?.6f+.004f*v[6]:v[6]*.01f,dim=std::min(1.f,.46f+.64f*open);Color& k=partColour[i];k={k.r*dim,k.g*dim*(.96f+.04f*open),k.b*dim*(.94f+.06f*open)};
   }
   const float texture=cloth?float(state.material+1):0.f;
   for(int i=0;i<q.count;++i){
@@ -542,7 +548,7 @@ private:
   for(size_t k=0;k<count;++k){
    V a=all[k].at,n=all[k].n;if(bone==b_tip&&inBore(a,n))continue;
    bend(a,n);n=turn(f.turn(n));if(normal(n).z<-.35f)continue; // hidden behind him
-   groom(place(f(a)),n,col,uint32_t(k+1)*2654435761u);
+   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u);
   }
  }
  void trunk(Color body,float t,bool bird,bool momo){
@@ -607,7 +613,9 @@ public:
   }}
   pixels=background;
   float scale=size*.35f,cy=size*.53f,cx=size*.5f;
-  for(const auto& t:mesh.faces){
+  // Nearest first: hidden pixels then stop at the depth test.
+  for(auto face=mesh.faces.rbegin();face!=mesh.faces.rend();++face){
+   const auto& t=*face;
    float ax=cx+t.x1*scale,ay=cy-t.y1*scale,bx=cx+t.x2*scale,by=cy-t.y2*scale,cx2=cx+t.x3*scale,cy2=cy-t.y3*scale;
    float den=(by-cy2)*(ax-cx2)+(cx2-bx)*(ay-cy2);
    if(std::abs(den)<.00001f)continue;
