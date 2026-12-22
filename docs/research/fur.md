@@ -1,6 +1,6 @@
 # Fur for furry characters
 
-December 22, 2026. Andrey: "Research new ways to show fur and furry characters." Working prototypes are in [`bench/fur-lab`](../../bench/fur-lab/README.md); the interactive page is [Fur lab](https://claude.ai/artifact/3jSBejg6eRz1tD3P2GRZHK) (private to Andrey). The simulator's 3D view has the thicker hairs of section 2; nothing else in the toy or the simulator has changed.
+December 22, 2026. Andrey: "Research new ways to show fur and furry characters." Working prototypes are in [`bench/fur-lab`](../../bench/fur-lab/README.md); the interactive page is [Fur lab](https://claude.ai/artifact/3jSBejg6eRz1tD3P2GRZHK) (private to Andrey). Nothing in the toy or the simulator has changed.
 
 ## Recommendation
 
@@ -9,7 +9,7 @@ One look, three ways to draw it, chosen by what the screen has:
 | Where | Use | State |
 | --- | --- | --- |
 | Browser, PC, phone, Pi 4/5: a graphics chip | **Layered fur** (shell texturing) with locks, trailing and combing | Prototype in WebGL2; frame rate on real devices not measured |
-| The simulator's 3D view as it is, on the CPU | **Thicker tapered hairs in locks** in place of today's thin ones | In the simulator, about the same cost as before |
+| The simulator's 3D view as it is, on the CPU | **Thicker tapered hairs in locks** in place of today's thin ones | [Patch](../../bench/fur-lab/simulator/thicker-hair.patch) ready, about the same cost |
 | Round screen on an ESP32-S3: no graphics chip | **Painted coat** bent each frame, re-painted where a finger combs it | Prototype in portable C++; not run on the board |
 
 And use the coat for more than looks: it can **show feelings** and **answer a stroke**. That is the new part for a toy.
@@ -46,16 +46,14 @@ Fur that shows feelings has some evidence behind it. [Hu and Hoffman](https://hr
 
 ## 2. The simulator's 3D view on the CPU
 
-The first hairs were about a pixel wide and evenly spread, which read as stubble. The new ones are a quarter fewer, about one and a half times as long and tapered, leaning together in locks, dark at the root. Locks are tied to the unmoved body, so they do not swim when he moves. Build and draw, the medians of two runs of 40 frames on the cloud machine:
+Today's hairs are about a pixel wide and evenly spread, which reads as stubble. The patch draws a quarter fewer, about one and a half times as long and tapered, leaning together in locks, dark at the root. In two runs at 480 px on the cloud machine:
 
-| | Before | Now |
+| | Today | Patch |
 | --- | --- | --- |
-| Long fur, 480 px | 26 and 36 ms | 27 and 33 ms |
-| Short fur, 480 px | 30 and 30 ms | 21 and 28 ms |
-| Long fur, 360 px | 19 and 14 ms | 13 and 14 ms |
-| Short fur, 360 px | 16 and 16 ms | 12 and 18 ms |
+| Long fur, build and draw | 28–30 ms | 31–41 ms |
+| Short fur, build and draw | 24–25 ms | 24–28 ms |
 
-The runs differ by more than the two versions do, so the cost is about the same. Layered fur was not tried on the CPU: 24 to 44 layers would multiply the pixels to fill.
+`companion3d_tests` passes with the patch. Layered fur was not tried on the CPU: 24 to 44 layers would multiply the pixels to fill.
 
 ## 3. The round screen without a graphics chip
 
@@ -89,7 +87,7 @@ Times are from the cloud machine, so only the ratio means something: the coat ad
 ## Next steps, in order
 
 1. Read the frame rate of the Fur lab page on Andrey's phone and PC.
-2. Done: the thicker hairs in the simulator.
+2. Apply the simulator patch: small, and visible at once.
 3. Move the hosted simulator's 3D view to the graphics chip with layered fur, keeping the CPU view as the fallback. This overlaps with Andrey's own WebGL pilot (PR 59), so agree on one of the two first.
 4. Put the painted coat into `PlushFaceRenderer`, time it on the round board, and pass drags from the touch screen to the core.
 5. Let the core drive the coat: moods, and "being stroked" as a new input beside tap and long press ([ADR 0007](../adr/0007-character-behaviour.md)).
