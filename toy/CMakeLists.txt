@@ -419,6 +419,12 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_songs_hands_free_sung_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "child +\\(sang, no words caught\\)\n[^\n]*toy +Да! И ушами"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  add_test(NAME sim_songs_together_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --hands-free on --mic tone
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_together_ru.txt)
+  set_tests_properties(sim_songs_together_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +Давай споём вместе «Зайка серенький»![^\n]*Как здорово мы спели вместе![^\n]*\n[^\n]*child +\\(sang together: listening, echo [^,]+ dB, child [0-9.]+ s, down [1-9]"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/marks_ru.txt)

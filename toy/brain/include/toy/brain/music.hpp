@@ -65,11 +65,16 @@ struct SongPart {
     int transpose = 0;        // semitones
     float gain = 1.0f;        // 0.6 for a lullaby
     bool accompany = true;    // Sing: the melody's tone softly underneath
+    // Sing: sung together with the child (ADR 0009 step 2). The voice goes to
+    // its own track (Together::vocal) so the toy can turn it down while the
+    // child sings; the tune plays louder in the main track to keep time.
+    bool together = false;
 };
 using Performance = std::vector<SongPart>;
 
 SongPart speakPart(std::string text);
 SongPart singPart(std::vector<Note> notes, float bpm, int transpose = 0, float gain = 1.0f);
+SongPart togetherPart(std::vector<Note> notes, float bpm, int transpose = 0);
 SongPart humPart(std::vector<Note> notes, float bpm, int transpose = 0, float gain = 1.0f);
 
 // The melody as a soft tone (sine with a few harmonics, quick attack, gentle
@@ -91,6 +96,24 @@ std::vector<std::vector<int16_t>> cutSyllables(const std::vector<int16_t>& pcm, 
 // Groups a part's sung notes into phrases: a song's line each, cut at a
 // word after 10 syllables if longer. Indices into notes.
 std::vector<std::vector<size_t>> phrases(const std::vector<Note>& notes);
+
+// Where the toy's voice sings in a performance with a together part: one
+// window per sung note, in samples of the performance's audio.
+struct SungWindow {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    int midi = -1;           // the note, transposed
+    bool lineStart = false;  // the first note of a song's line
+};
+
+// The voice of the together parts, apart from the rest (ADR 0009): the core
+// mixes it in with a gain it changes while the song plays.
+struct Together {
+    std::vector<int16_t> vocal;  // same length as the performance audio; empty: no together part
+    std::vector<SungWindow> notes;
+    uint32_t beatMs = 600;
+    bool empty() const { return vocal.empty(); }
+};
 
 // One note for a singing synthesizer (sing_phonemes.hpp makes them): its
 // phonemes (consonants before the vowel are sung just before the beat, the
@@ -133,6 +156,9 @@ public:
     void setSinger(Singer* singer) { singer_ = singer; }
     void start(const Performance& p, Lang lang, uint32_t rate);
     bool poll(std::vector<int16_t>& pcm);
+    // After poll returned true: the voice of the together parts, if any
+    // (then the pcm from poll holds everything else).
+    const Together& together() const { return together_; }
     void cancel();
     bool busy() const { return active_; }
     // Where the finished audio is sung or hummed; beat 0 of each line is at startMs.
@@ -162,6 +188,7 @@ private:
     void take(const Job& job, std::vector<int16_t> pcm, size_t lead = 0);
     std::string key(const std::string& syl) const;
     std::vector<int16_t> assemble();
+    Together together_;
     std::vector<Span> spans_;
 
     Voice& voice_;

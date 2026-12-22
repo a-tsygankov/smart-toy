@@ -386,6 +386,7 @@ int main(int argc, char** argv) {
     core::parseFaceStyle(opt.face, coreCfg.face);
     coreCfg.character.lively = !opt.calm;
     coreCfg.handsFree = opt.handsFree;
+    coreCfg.together = opt.handsFree;
     scenario.setHandsFreeSongs(opt.handsFree);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 

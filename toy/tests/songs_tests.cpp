@@ -619,6 +619,89 @@ void testHandsFreeSongs() {
     CHECK(contains(o.say, "Сожми лапку"));
 }
 
+// ADR 0009 step 2: a song sung together keeps the toy's voice on its own track.
+void testTogetherPerformance() {
+    brain::BabbleVoice voice;
+    brain::Performer p(voice);
+    const auto& s = brain::songs(Lang::Ru)[0];
+    std::vector<brain::Note> notes = brain::songLine(s, 0);
+    const auto second = brain::songLine(s, 1);
+    notes.insert(notes.end(), second.begin(), second.end());
+    for (auto& n : notes) n.gap = false;
+    size_t sungNotes = 0, lines = 0;
+    for (const auto& n : notes) {
+        if (n.midi >= 0) ++sungNotes;
+        if (n.lineEnd) ++lines;
+    }
+    p.start({brain::speakPart("Споём вместе!"), brain::togetherPart(notes, s.bpm)}, Lang::Ru, kRate);
+    std::vector<int16_t> pcm;
+    while (!p.poll(pcm)) {
+    }
+    const brain::Together& tg = p.together();
+    CHECK(!tg.empty());
+    CHECK_EQ(tg.vocal.size(), pcm.size());
+    CHECK_EQ(tg.notes.size(), sungNotes);
+    CHECK_EQ(tg.beatMs, static_cast<uint32_t>(60000.0 / s.bpm));
+    size_t starts = 0;
+    for (size_t i = 0; i < tg.notes.size(); ++i) {
+        CHECK(tg.notes[i].start < tg.notes[i].end && tg.notes[i].end <= pcm.size());
+        if (i) CHECK(tg.notes[i].start >= tg.notes[i - 1].start);
+        if (tg.notes[i].lineStart) ++starts;
+    }
+    CHECK(starts >= lines && starts <= lines + 1);
+    // The voice sits in the note windows; the main track keeps the talk and a tune.
+    auto energy = [](const std::vector<int16_t>& v, size_t a, size_t b) {
+        double e = 0;
+        for (size_t i = a; i < b && i < v.size(); ++i) e += static_cast<double>(v[i]) * v[i];
+        return e / std::max<size_t>(1, b - a);
+    };
+    const size_t first = tg.notes.front().start;
+    CHECK(energy(tg.vocal, 0, first / 2) < 1.0);  // no voice during the talk
+    CHECK(energy(pcm, 0, first / 2) > 1e5);       // the talk is on the main track
+    CHECK(energy(tg.vocal, first, tg.notes.back().end) > 1e5);
+    CHECK(energy(pcm, first, tg.notes.back().end) > 1e4);  // the tune
+    // A plain performance has no separate voice.
+    p.start({brain::singPart(notes, s.bpm)}, Lang::Ru, kRate);
+    while (!p.poll(pcm)) {
+    }
+    CHECK(p.together().empty());
+}
+
+void testTogetherRequests() {
+    CHECK(brain::songRequest("давай споём вместе", Lang::Ru).together);
+    CHECK(brain::songRequest("спой со мной про зайку", Lang::Ru).together);
+    CHECK(brain::songRequest("let's sing together", Lang::En).together);
+    CHECK(brain::songRequest("sing with me", Lang::En).together);
+    CHECK(!brain::songRequest("спой песенку", Lang::Ru).together);
+
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.setHandsFreeSongs(true);
+    introduce(s);
+    brain::Reply r = s.answer("давай споём вместе про зайку");
+    bool together = false;
+    for (const auto& part : r.perform) together = together || part.together;
+    CHECK(together);
+    CHECK(contains(r.say, "вместе"));
+    CHECK(contains(r.say, "Зайка серенький сидит И ушами шевелит"));  // the whole song, no gaps
+    // The core could not listen while it sang: next time, turns instead.
+    s.togetherHeard(false);
+    r = s.answer("давай споём вместе про зайку");
+    together = false;
+    for (const auto& part : r.perform) together = together || part.together;
+    CHECK(!together);
+    CHECK(r.expectAnswer && r.handsFree);  // finish the line, heard without a squeeze
+
+    // Without a real mic (the hosted simulator): finish the line, as before.
+    brain::MemoryProfileStore store2;
+    brain::IntroductionScenario off(store2, Lang::Ru);
+    introduce(off);
+    r = off.answer("давай споём вместе про зайку");
+    together = false;
+    for (const auto& part : r.perform) together = together || part.together;
+    CHECK(!together && r.expectAnswer);
+}
+
 }  // namespace
 
 int main() {
@@ -638,6 +721,8 @@ int main() {
         {"song games ru", testSongGames},
         {"song games en", testSongGamesEnglish},
         {"hands-free songs", testHandsFreeSongs},
+        {"together performance", testTogetherPerformance},
+        {"together requests", testTogetherRequests},
     };
     for (const auto& t : tests) {
         const int before = failures;

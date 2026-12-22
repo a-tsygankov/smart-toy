@@ -61,6 +61,7 @@ public:
     // With what the core noticed: singing counts as filling a song's gap.
     void turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) override;
     void noAnswer() override;
+    void together(const core::TogetherReport& report) override;
     void stopped() override;
     bool poll(core::BrainReply& out) override;
 
