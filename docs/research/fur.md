@@ -1,6 +1,8 @@
 # Fur for furry characters
 
-December 22, 2026. Andrey: "Research new ways to show fur and furry characters." Working prototypes are in [`bench/fur-lab`](../../bench/fur-lab/README.md); the interactive page is [Fur lab](https://claude.ai/artifact/3jSBejg6eRz1tD3P2GRZHK) (private to Andrey). Nothing in the toy or the simulator has changed.
+December 22, 2026. Andrey: "Research new ways to show fur and furry characters." Working prototypes are in [`bench/fur-lab`](../../bench/fur-lab/README.md); the interactive page is [Fur lab](https://claude.ai/artifact/3jSBejg6eRz1tD3P2GRZHK) (private to Andrey). Since then the hosted simulator draws Trumbo with the layered fur of section 1; the other two are still prototypes.
+
+![Trumbo in the hosted simulator: speaking in short fur, excited and surprised in long fur, sad plush, singing velvet, long fur being stroked](fur/simulator.jpg)
 
 ## Recommendation
 
@@ -8,7 +10,7 @@ One look, three ways to draw it, chosen by what the screen has:
 
 | Where | Use | State |
 | --- | --- | --- |
-| Browser, PC, phone, Pi 4/5: a graphics chip | **Layered fur** (shell texturing) with locks, trailing and combing | Prototype in WebGL2; frame rate on real devices not measured |
+| Browser, PC, phone, Pi 4/5: a graphics chip | **Layered fur** (shell texturing) with locks, trailing and combing | In the hosted simulator; frame rate on real devices not measured |
 | The simulator's 3D view as it is, on the CPU | **Thicker tapered hairs in locks** in place of today's thin ones | [Patch](../../bench/fur-lab/simulator/thicker-hair.patch) ready, about the same cost |
 | Round screen on an ESP32-S3: no graphics chip | **Painted coat** bent each frame, re-painted where a finger combs it | Prototype in portable C++; not run on the board |
 
@@ -86,8 +88,8 @@ Times are from the cloud machine, so only the ratio means something: the coat ad
 
 ## Next steps, in order
 
-1. Read the frame rate of the Fur lab page on Andrey's phone and PC.
-2. Apply the simulator patch: small, and visible at once.
-3. Move the hosted simulator's 3D view to the graphics chip with layered fur, keeping the CPU view as the fallback. This overlaps with Andrey's own WebGL pilot (PR 59), so agree on one of the two first.
+1. Read the frame rate on Andrey's phone and PC: the simulator shows it under the controls.
+2. Not chosen for now: the simulator patch.
+3. Done, Andrey's choice: the hosted simulator draws Trumbo on the graphics chip, with the CPU view as the fallback. It overlaps with his own WebGL pilot (PR 59), which is unchanged.
 4. Put the painted coat into `PlushFaceRenderer`, time it on the round board, and pass drags from the touch screen to the core.
-5. Let the core drive the coat: moods, and "being stroked" as a new input beside tap and long press ([ADR 0007](../adr/0007-character-behaviour.md)).
+5. Moods drive the coat in the simulator already. Let the core know about being stroked, a new input beside tap and long press ([ADR 0007](../adr/0007-character-behaviour.md)).

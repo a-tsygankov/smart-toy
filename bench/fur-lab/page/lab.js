@@ -69,7 +69,7 @@ let drag = null, stroked = -9;
 const place = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
 canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId);
-  const [x, y] = place(e), at = renderer?.pick(model(), x, y, state);
+  const [x, y] = place(e), at = renderer?.pick(model(), x, y, state)?.at;
   drag = {x, y, at};
   $('hint').style.opacity = 0;
 };
@@ -78,7 +78,7 @@ canvas.onpointermove = e => {
   const [x, y] = place(e);
   if (!drag) return;
   if (!drag.at) { state.rotation += (x - drag.x) * 5; state.tilt = Math.max(-.3, Math.min(.8, state.tilt + (y - drag.y) * 2)); drag.x = x; drag.y = y; return; }
-  const at = renderer.pick(model(), x, y, state);
+  const at = renderer.pick(model(), x, y, state)?.at;
   if (at) {
     const d = at.map((v, i) => v - drag.at[i]), n = Math.hypot(...d);
     if (n > .012) { renderer.stroke(model(), at, d.map(v => v / n), .24); drag.at = at; stroked = state.time; }

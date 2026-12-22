@@ -19,8 +19,9 @@ struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,t
 struct Fiber{V root,mid,tip;Color color;};
 // bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
 // hearing: how loud the child is now, 0..1; beat: beats into the song being sung, -1 without one.
+// petted: a hand strokes his fur, 0..1.
 // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
-struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0;float beat=-1;};
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0,petted=0;float beat=-1;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
@@ -89,7 +90,11 @@ public:
  // How open the child's voice holds his ears (0..1), and when he last nodded to it.
  float hearingNow()const{return heard;}
  float noddedAt()const{return nodAt;}
+ // Moves Trumbo without drawing him, for a renderer that keeps his mesh on a
+ // graphics chip (trumbo_rig.hpp).
+ void pose(State s){faces.clear();fibers.clear();state=s;state.character=0;state.material=validMaterial(s.material);posing=true;trumbo({},s.reduced?0:s.time,0);posing=false;}
 private:
+ friend class TrumboRig;
  State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1,viewCos=1,viewSin=0;
  V view(V a)const{return{a.x*viewCos+a.z*viewSin,a.y,a.z*viewCos-a.x*viewSin};}
  V orient(V p){if(headAngle==0&&headTilt==0&&headPitch==0)return p;p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
@@ -207,6 +212,7 @@ private:
    case 6:want[mSleep]=mood;break;
    case 7:want[mCaring]=mood;break;
   }
+  if(!state.resting&&!state.listening&&!state.thinking)want[mCaring]=std::max(want[mCaring],.75f*std::clamp(state.petted,0.f,1.f));
   if(state.speaking)want[mSpeak]=1;
   else if(state.awaiting&&!state.listening&&!state.resting)want[mListen]=std::max(want[mListen],.55f); // your turn: an ear is already out
   // A picked movement repeats every six seconds with a rest in between.
@@ -376,25 +382,33 @@ private:
   const float rise=.23f*stand,wide=1+compression*.3f,tall=1-compression*.55f,shift=-.10f*stand;
   auto place=[&](V m){return V{m.x*.01f*wide,(m.z*.01f*tall+rise)-.95f+hop,-m.y*.01f*wide+shift};};
   auto turn=[](V m){return V{m.x,m.z,-m.y};};
-  std::array<Frame,boneCount> world;
+  auto& world=posed.world;
   for(int i=0;i<boneCount;++i){
    const Bone& b=bones[i];Frame local;
    for(int k=0;k<9;++k)local.r[k]=b.r[k];
    if(b.joint>=0)local=spin({b.axis[0],b.axis[1],b.axis[2]},p[b.joint]*pi/180,local);
    local.at={b.at[0],b.at[1],b.at[2]};
    world[i]=b.parent<0?local:world[b.parent]*local;
-   if(b.mesh>=0)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
+   if(b.mesh>=0&&!posing)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
     if(i==b_ear_r||i==b_ear_pad_r)bendEar(a,n,ear[0],1);else if(i==b_ear_l||i==b_ear_pad_l)bendEar(a,n,ear[1],-1);});
   }
+  posed.ear={ear[0],ear[1]};posed.wide=wide;posed.tall=tall;posed.rise=rise;posed.shift=shift;posed.hop=hop;posed.stand=stand;posed.smile=smile;
+  std::copy(std::begin(palette),std::end(palette),posed.palette.begin());
+  { // The coat shows the mood too (docs/research/fur.md).
+   const float joy=std::max(w[mHappy],w[mDance]),e=bit.kind?bit.shape():0,glad=bit.kind==Bit::giggle||bit.kind==Bit::wiggle?e:0,fright=bit.kind==Bit::startle?e:0;
+   posed.puff=std::clamp(w[mSurprise]+.15f*joy+fright,0.f,1.f);
+   posed.droop=1.3f*w[mSad]+.35f*w[mSleep]+(bit.kind==Bit::sigh?.7f*e:0);
+   posed.ripple=still?0:std::min(1.f,.8f*std::max(joy,glad)+.15f*w[mSleep]+.25f*w[mCaring]+.5f*w[mSong]);
+   posed.tremble=still?0:.8f*std::max(w[mSurprise],fright);
+  }
+  if(posing)return;
   // A soft fold from each corner of the mouth over the cheek.
   for(int side:{-1,1}){
    constexpr int N=9;V edge[2][N+1],out[N+1];
    for(int i=0;i<=N;++i){
-    const float u=float(i)/N,x=25+21*u,from=17.5f-4.5f*smile,lift=1.5f+13.5f*smile,z=from+lift*u*u;
-    const float wide=(.75f+.5f*std::abs(smile))*std::pow(std::sin(pi*(.12f+.86f*u)),.7f);
-    const float slope=std::atan2(2*lift*u,21.f),cx=-std::sin(slope)*wide,cz=std::cos(slope)*wide;
-    for(int k=0;k<2;++k){const float px=x+(k?cx:-cx),pz=z+(k?cz:-cz);edge[k][i]=place(world[b_head]({side*px,cheek(px,pz)-.9f,pz}));}
-    const float d=1.5f;out[i]=unit(turn(world[b_head].turn({side*(cheek(x+d,z)-cheek(x-d,z))/(2*d),-1.f,(cheek(x,z+d)-cheek(x,z-d))/(2*d)})));
+    const FoldPoint f=foldPoint(smile,float(i)/N,side);
+    for(int k=0;k<2;++k)edge[k][i]=place(world[b_head](f.edge[k]));
+    out[i]=unit(turn(world[b_head].turn(f.out)));
    }
    const Color fold=shadeOf(body,.52f);
    for(int i=0;i<N;++i){V a=edge[0][i],b=edge[0][i+1],c=edge[1][i+1],d=edge[1][i];
@@ -411,6 +425,18 @@ private:
    ball(foot,{.165f,.145f,.19f},body);
    for(int k=-1;k<=1;++k)ball(foot+V{k*.098f,-.055f+(k?0:.008f),.165f+(k?0:.022f)},{.062f,.07f,.078f},cream,false,14);
   }
+ }
+ // One point along the fold of the mouth, u from the corner (0) to the cheek
+ // (1), in the head's own axes: both edges and the way out of the skin.
+ struct FoldPoint{V edge[2],out;};
+ static FoldPoint foldPoint(float smile,float u,int side){
+  const float x=25+21*u,from=17.5f-4.5f*smile,lift=1.5f+13.5f*smile,z=from+lift*u*u;
+  const float wide=(.75f+.5f*std::abs(smile))*std::pow(std::sin(pi*(.12f+.86f*u)),.7f);
+  const float slope=std::atan2(2*lift*u,21.f),cx=-std::sin(slope)*wide,cz=std::cos(slope)*wide,d=1.5f;
+  FoldPoint f;
+  for(int k=0;k<2;++k){const float px=x+(k?cx:-cx),pz=z+(k?cz:-cz);f.edge[k]={side*px,cheek(px,pz)-.9f,pz};}
+  f.out={side*(cheek(x+d,z)-cheek(x-d,z))/(2*d),-1.f,(cheek(x,z+d)-cheek(x,z-d))/(2*d)};
+  return f;
  }
  // The character's bits (toy/core character.hpp), acted out by the whole body.
  struct Bit{
@@ -549,6 +575,13 @@ private:
   V operator()(V v)const{return turn(v)+at;}
   Frame operator*(const Frame& b)const{Frame o;for(int i=0;i<3;++i)for(int j=0;j<3;++j)o.r[i*3+j]=r[i*3]*b.r[j]+r[i*3+1]*b.r[3+j]+r[i*3+2]*b.r[6+j];o.at=(*this)(b.at);return o;}
  };
+ // How he stands now: everything a renderer needs besides his mesh.
+ struct Posed{
+  std::array<Frame,trumbo_rig::boneCount> world;std::array<EarPose,2> ear;std::array<Color,10> palette;
+  float wide=1,tall=1,rise=0,shift=0,hop=0,stand=0,smile=0; // body, feet and mouth
+  float puff=0,droop=0,ripple=0,tremble=0;                  // coat: stands up, hangs, waves, shivers
+ } posed;
+ bool posing=false;
  static Frame spin(V a,float angle,const Frame& rest){
   float c=std::cos(angle),s=std::sin(angle),d=1-c;Frame f;
   const float m[]={c+a.x*a.x*d,a.x*a.y*d-a.z*s,a.x*a.z*d+a.y*s,a.y*a.x*d+a.z*s,c+a.y*a.y*d,a.y*a.z*d-a.x*s,a.z*a.x*d-a.y*s,a.z*a.y*d+a.x*s,c+a.z*a.z*d};

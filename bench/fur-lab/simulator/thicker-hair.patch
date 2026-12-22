@@ -1,6 +1,8 @@
+diff --git a/toy/backends/shared/companion3d.hpp b/toy/backends/shared/companion3d.hpp
+index 80e6396..e8ea197 100644
 --- a/toy/backends/shared/companion3d.hpp
 +++ b/toy/backends/shared/companion3d.hpp
-@@ -16,7 +16,7 @@
+@@ -16,7 +16,7 @@ inline V unit(V a){return a*(1.f/std::max(.00001f,std::sqrt(dot(a,a))));}
  inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::cos(t)-a.x*std::sin(t)};}
  struct Color{float r,g,b;};
  struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
@@ -8,8 +10,14 @@
 +struct Fiber{V root,mid,tip;Color color;float width,dark;};
  // bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
  // hearing: how loud the child is now, 0..1; beat: beats into the song being sung, -1 without one.
- // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
-@@ -123,15 +123,17 @@
+ // petted: a hand strokes his fur, 0..1.
+@@ -124,19 +124,22 @@ private:
+  void tri(V a,V b,V c,Color col,float=0){V n=unit(cross(b-a,c-a));smooth(a,b,c,n,n,n,col,false);}
+  // Deterministic surface-attached guides, sampled independently of mesh LOD.
+  // Curved, tapered fibers stay attached during rotation and articulation.
+- void groom(V p,V n,Color col,uint32_t seed){
++ // rest: where the root is on the unmoved part, so that locks do not swim as he moves.
++ void groom(V p,V n,Color col,uint32_t seed,V rest){
    if(state.character!=0||(state.material!=1&&state.material!=6))return;
    seed^=seed>>13;seed*=1274126177u;seed^=seed>>16;
    float random=float(seed&65535u)/65535.f;
@@ -18,7 +26,7 @@
    V down={0,-1,0};V tangent=down-n*dot(down,n);
 -  tangent=unit(tangent+V{(random-.5f)*.35f,0,.05f});
 +  // Hairs of a lock lean the same way, so the coat reads as tufts, not stubble.
-+  const float lock=std::sin(p.x*31+p.y*17)*std::cos(p.z*29-p.y*23);
++  const float lock=std::sin(rest.x*31+rest.y*17)*std::cos(rest.z*29-rest.y*23);
 +  tangent=unit(tangent+V{lock*.55f+(random-.5f)*.3f,0,.05f});
    V mid=p+n*(len*.52f)+tangent*(len*.24f);
    V tip=p+n*(len*.67f)+tangent*(len*.76f);
@@ -31,7 +39,25 @@
   }
   void ball(V p,V r,Color color,bool textured=true,int detail=0){
    int N=detail?detail:(state.quality?28:20),M=N/2;
-@@ -565,7 +567,7 @@
+@@ -149,7 +152,7 @@ private:
+   if(textured&&state.character==0&&(state.material==1||state.material==6)){
+    float area=12.56f*(r.x*r.y+r.y*r.z+r.x*r.z)/3.f;
+    int count=std::clamp(int(area*(state.quality?1700:1050)),12,2400);
+-   for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u);}
++   for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u,v-p);}
+   }
+  }
+  void limb(V a,V b,float radius,Color color){
+@@ -158,7 +161,7 @@ private:
+   constexpr int N=14,M=8;
+   auto point=[&](int i,int j){float theta=pi*i/M,phi=2*pi*j/N;V radial=u*std::cos(phi)+v*std::sin(phi);return mix(a,b,.5f)+d*(std::cos(theta)*(len*.5f+radius*.50f))+radial*(std::sin(theta)*radius);};
+   auto norm=[&](V p){V q=p-mix(a,b,.5f);float along=dot(q,d);V radial=q-d*along;float h=len*.5f+radius*.50f;return unit(d*(along/(h*h))+radial*(1/(radius*radius)));};
+-  for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u);}
++  for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u,norm(A)*radius);}
+  }
+  // Trumbo: a jointed mesh (trumbo_mesh.hpp) moved by a blend of motions.
+  // Every motion is a set of joint offsets in degrees from the rest pose, so
+@@ -598,7 +601,7 @@ private:
    auto nn=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[3]*.01f,v[4]*.01f,v[5]*.01f};};
    auto open=[&](int c){return vertices[part.vertex+corners[(part.triangle)*3+c]][6]*.01f;};
    for(int i=0;i<part.count;++i){V n=cross(at(i*3+1)-at(i*3),at(i*3+2)-at(i*3));total+=.5f*std::sqrt(dot(n,n));sum.push_back(total);}
@@ -40,7 +66,16 @@
    for(int k=0;k<count;++k){
     auto part1=[](double x){return float(x-std::floor(x));};
     float where=part1(.5+k*.6180339887)*total,u=part1(.5+k*.7548776662),v=part1(.5+k*.5698402910);
-@@ -671,7 +673,7 @@
+@@ -657,7 +660,7 @@ private:
+   for(size_t k=0;k<count;++k){
+    V a=all[k].at,n=all[k].n;if(bone==b_tip&&inBore(a,n))continue;
+    bend(a,n);n=turn(f.turn(n));if(normal(n).z<-.35f)continue; // hidden behind him
+-   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u);
++   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u,all[k].at*.01f);
+   }
+  }
+  void trunk(Color body,float t,bool bird,bool momo){
+@@ -704,7 +707,7 @@ public:
   std::vector<float> depth;
   std::vector<float> surface;
   std::vector<uint8_t> basePixels;std::vector<int16_t> luma;
@@ -49,7 +84,7 @@
   std::vector<uint8_t> background;
   int cachedSize=0;
   // Softens the stairs along edges (after FXAA): a pixel next to an edge takes
-@@ -792,24 +794,30 @@
+@@ -825,24 +828,30 @@ public:
    }
    // Draw the surface-attached groom after opaque geometry. Each guide is
    // two short depth-tested tapered segments; no simulated strand physics.
