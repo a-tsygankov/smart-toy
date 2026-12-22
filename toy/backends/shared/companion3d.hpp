@@ -16,7 +16,7 @@ inline V unit(V a){return a*(1.f/std::max(.00001f,std::sqrt(dot(a,a))));}
 inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::cos(t)-a.x*std::sin(t)};}
 struct Color{float r,g,b;};
 struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
-struct Fiber{V root,mid,tip;Color color;};
+struct Fiber{V root,mid,tip;Color color;float width,dark;};
 // bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
 // hearing: how loud the child is now, 0..1; beat: beats into the song being sung, -1 without one.
 // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
@@ -119,19 +119,22 @@ private:
  void tri(V a,V b,V c,Color col,float=0){V n=unit(cross(b-a,c-a));smooth(a,b,c,n,n,n,col,false);}
  // Deterministic surface-attached guides, sampled independently of mesh LOD.
  // Curved, tapered fibers stay attached during rotation and articulation.
- void groom(V p,V n,Color col,uint32_t seed){
+ // rest: where the root is on the unmoved part, so that locks do not swim as he moves.
+ void groom(V p,V n,Color col,uint32_t seed,V rest){
   if(state.character!=0||(state.material!=1&&state.material!=6))return;
   seed^=seed>>13;seed*=1274126177u;seed^=seed>>16;
   float random=float(seed&65535u)/65535.f;
-  float len=(state.material==1?.065f:.024f)*(.65f+.7f*random);
+  const bool shaggy=state.material==1;float len=(shaggy?.105f:.036f)*(.65f+.7f*random);
   V down={0,-1,0};V tangent=down-n*dot(down,n);
-  tangent=unit(tangent+V{(random-.5f)*.35f,0,.05f});
+  // Hairs of a lock lean the same way, so the coat reads as tufts, not stubble.
+  const float lock=std::sin(rest.x*31+rest.y*17)*std::cos(rest.z*29-rest.y*23);
+  tangent=unit(tangent+V{lock*.55f+(random-.5f)*.3f,0,.05f});
   V mid=p+n*(len*.52f)+tangent*(len*.24f);
   V tip=p+n*(len*.67f)+tangent*(len*.76f);
   Color c=shade(col,normal(n),p,true);
-  float variation=.77f+.46f*random;
+  float variation=(.74f+.42f*random)*(1+.10f*lock);
   c={std::min(1.f,c.r*variation+.045f),std::min(1.f,c.g*variation+.045f),std::min(1.f,c.b*variation+.045f)};
-  fibers.push_back({transform(p),transform(mid),transform(tip),c});
+  fibers.push_back({transform(p),transform(mid),transform(tip),c,shaggy?.0125f:.0085f,shaggy?.58f:.86f});
  }
  void ball(V p,V r,Color color,bool textured=true,int detail=0){
   int N=detail?detail:(state.quality?28:20),M=N/2;
@@ -144,7 +147,7 @@ private:
   if(textured&&state.character==0&&(state.material==1||state.material==6)){
    float area=12.56f*(r.x*r.y+r.y*r.z+r.x*r.z)/3.f;
    int count=std::clamp(int(area*(state.quality?1700:1050)),12,2400);
-   for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u);}
+   for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u,v-p);}
   }
  }
  void limb(V a,V b,float radius,Color color){
@@ -153,7 +156,7 @@ private:
   constexpr int N=14,M=8;
   auto point=[&](int i,int j){float theta=pi*i/M,phi=2*pi*j/N;V radial=u*std::cos(phi)+v*std::sin(phi);return mix(a,b,.5f)+d*(std::cos(theta)*(len*.5f+radius*.50f))+radial*(std::sin(theta)*radius);};
   auto norm=[&](V p){V q=p-mix(a,b,.5f);float along=dot(q,d);V radial=q-d*along;float h=len*.5f+radius*.50f;return unit(d*(along/(h*h))+radial*(1/(radius*radius)));};
-  for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u);}
+  for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u,norm(A)*radius);}
  }
  // Trumbo: a jointed mesh (trumbo_mesh.hpp) moved by a blend of motions.
  // Every motion is a set of joint offsets in degrees from the rest pose, so
@@ -565,7 +568,7 @@ private:
   auto nn=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[3]*.01f,v[4]*.01f,v[5]*.01f};};
   auto open=[&](int c){return vertices[part.vertex+corners[(part.triangle)*3+c]][6]*.01f;};
   for(int i=0;i<part.count;++i){V n=cross(at(i*3+1)-at(i*3),at(i*3+2)-at(i*3));total+=.5f*std::sqrt(dot(n,n));sum.push_back(total);}
-  int count=std::max(8,int(total*.24f));
+  int count=std::max(8,int(total*.17f));
   for(int k=0;k<count;++k){
    auto part1=[](double x){return float(x-std::floor(x));};
    float where=part1(.5+k*.6180339887)*total,u=part1(.5+k*.7548776662),v=part1(.5+k*.5698402910);
@@ -624,7 +627,7 @@ private:
   for(size_t k=0;k<count;++k){
    V a=all[k].at,n=all[k].n;if(bone==b_tip&&inBore(a,n))continue;
    bend(a,n);n=turn(f.turn(n));if(normal(n).z<-.35f)continue; // hidden behind him
-   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u);
+   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u,all[k].at*.01f);
   }
  }
  void trunk(Color body,float t,bool bird,bool momo){
@@ -671,7 +674,7 @@ public:
  std::vector<float> depth;
  std::vector<float> surface;
  std::vector<uint8_t> basePixels;std::vector<int16_t> luma;
- std::vector<float> furDepth;
+ std::vector<float> furDepth;std::vector<uint32_t> order;
  std::vector<uint8_t> background;
  int cachedSize=0;
  // Softens the stairs along edges (after FXAA): a pixel next to an edge takes
@@ -792,24 +795,30 @@ public:
   }
   // Draw the surface-attached groom after opaque geometry. Each guide is
   // two short depth-tested tapered segments; no simulated strand physics.
-  for(const auto& hair:mesh.fibers){
-   auto segment=[&](V a,V b,float start,float finish){
-    float ax=size*.5f+a.x*scale,ay=cy-a.y*scale,bx=size*.5f+b.x*scale,by=cy-b.y*scale;
-    int steps=std::max(1,int(std::ceil(std::max(std::abs(bx-ax),std::abs(by-ay)))));
-    for(int i=0;i<=steps;++i){float u=float(i)/steps,x=ax+(bx-ax)*u,y=ay+(by-ay)*u,z=a.z+(b.z-a.z)*u;
-     int ix=int(std::floor(x)),iy=int(std::floor(y));
-     for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){int xx=ix+dx,yy=iy+dy;if(xx<0||yy<0||xx>=size||yy>=size)continue;int k=yy*size+xx;
-      if(z<depth[k]-.003f||z<furDepth[k]-.012f)continue;
-      if(surface[k]==0&&depth[k]>-1e8f)continue;
-      float coverage=(1-std::abs(x-xx))*(1-std::abs(y-yy));float alpha=std::clamp(coverage*(start+(finish-start)*u),0.f,1.f);
-      if(alpha<.025f)continue;
-      const float rgb[]={hair.color.r,hair.color.g,hair.color.b};
-      for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(pixels[4*k+c]*(1-alpha)+255*rgb[c]*alpha);
-      furDepth[k]=std::max(furDepth[k],z);
-     }
+  // Far hairs first; each one is a tapered blade, dark at the root where the
+  // coat shades it and light at the tip.
+  order.resize(mesh.fibers.size());for(size_t i=0;i<order.size();++i)order[i]=uint32_t(i);
+  std::sort(order.begin(),order.end(),[&](uint32_t a,uint32_t b){return mesh.fibers[a].root.z<mesh.fibers[b].root.z;});
+  for(uint32_t id:order){
+   const Fiber& hair=mesh.fibers[id];
+   const V a=hair.root,b=hair.mid,c=hair.tip;
+   const float ax=size*.5f+a.x*scale,ay=cy-a.y*scale,bx=size*.5f+b.x*scale,by=cy-b.y*scale,ex=size*.5f+c.x*scale,ey=cy-c.y*scale;
+   const float dx=ex-ax,dy=ey-ay;const bool tall=std::abs(dy)>std::abs(dx);
+   const int steps=std::max(2,int(std::max(std::abs(dx),std::abs(dy)))+1);
+   for(int i=0;i<=steps;++i){
+    const float u=float(i)/steps,v=1-u;
+    const float x=ax*v*v+2*bx*u*v+ex*u*u,y=ay*v*v+2*by*u*v+ey*u*u,z=a.z*v*v+2*b.z*u*v+c.z*u*u;
+    const float half=std::max(.35f,hair.width*scale*.5f*(1-u*u)),lit=hair.dark+(1.32f-hair.dark)*u;
+    const float across=tall?x:y;const int along=int(tall?y:x);
+    for(int q=int(across-half);q<=int(across+half);++q){
+     const int px=tall?q:along,py=tall?along:q;if(px<0||py<0||px>=size||py>=size)continue;
+     const int k=py*size+px;if(z<depth[k]-.004f)continue;
+     if(surface[k]==0&&depth[k]>-1e8f)continue;
+     const float alpha=std::clamp(half+.5f-std::abs(q+.5f-across),0.f,1.f)*(1-.35f*u);if(alpha<.03f)continue;
+     const int m=int(alpha*256);const float rgb[]={hair.color.r,hair.color.g,hair.color.b};
+     for(int n=0;n<3;++n){const int want=std::min(255,int(rgb[n]*lit*255));pixels[4*k+n]=uint8_t(pixels[4*k+n]+((want-pixels[4*k+n])*m>>8));}
     }
-   };
-   segment(hair.root,hair.mid,.72f,.64f);segment(hair.mid,hair.tip,.64f,.13f);
+   }
   }
  }
 };

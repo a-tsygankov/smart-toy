@@ -460,3 +460,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built, as prototypes only** in `bench/fur-lab`: a WebGL2 page with Trumbo and a new test monster, Puff, five coats, moods shown by the coat, and fur that can be stroked; a painted coat for a round screen without a graphics chip, combed by a finger; a patch with thicker hairs for the simulator's CPU view. The toy and the simulator are unchanged. Architecture handoff revision 50.
 - **Measured** on the cloud machine: the painted coat takes 1.0–1.2 ms a frame at 466 px against 5.7–6.4 ms for the face it lies under; the simulator patch costs about the same as today's hairs (31–41 ms against 28–30 ms for long fur, 24–28 ms against 24–25 ms for short). `companion3d_tests` passes with the patch.
 - **Pending.** Frame rate of the page on Andrey's phone and PC; the painted coat on the ESP32-S3; Andrey's choice of what to build and how it fits with the WebGL pilot in PR 59.
+
+## December 22, 2026 · thicker hair for Trumbo in the simulator
+
+- **Asked.** Follows the fur research, which Andrey asked to be done without supervision; the first and smallest of its three proposals.
+- **Built.** Long and short fur in the 3D view are now tapered hairs in locks instead of thin even ones; UI 0.2.7. The patch in `bench/fur-lab` is gone because it is applied. Architecture handoff revision 51.
+- **Found on the way.** The prototype tied the locks to the moving body, so they would have swum as he moved; they are now tied to the unmoved parts.
+- **Tested.** `cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTOY_SIM_TINYVOCA=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON`, `ctest -j4`: all 31 pass on Linux. Looked at from four sides and in happy, sad, sleeping and excited moods. Frame times are about the same as before ([fur](research/fur.md)).
+- **Pending.** Andrey looks at him in the browser and on the PC.
