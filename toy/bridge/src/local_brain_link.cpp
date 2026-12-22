@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 
 namespace toy::bridge {
 
@@ -178,6 +179,16 @@ bool LocalBrainLink::preview(const std::string& text, brain::Lang lang) {
     return true;
 }
 
+void LocalBrainLink::together(const core::TogetherReport& r) {
+    scenario_.togetherHeard(r.listened);
+    if (!log_) return;
+    char line[200];
+    std::snprintf(line, sizeof(line), "(sang together: %s, echo %s%.0f dB, child %.1f s, down %u, back in %u%s)",
+                  r.listened ? "listening" : "not listening", r.echoMeasured ? "" : "~", r.echoDb,
+                  r.childSangMs / 1000.0, r.ducks, r.joins, r.finished ? "" : ", stopped");
+    log_("child", line);
+}
+
 void LocalBrainLink::noAnswer() {
     speak(scenario_.noAnswer());  // may be empty: the core then just goes idle
 }
@@ -214,6 +225,14 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.answerTimeoutMs = reply_.answerWaitMs;
     out.handsFree = reply_.handsFree;
     out.handsFreeStartMs = reply_.handsFreeStartMs;
+    if (performing_ && !performer_.together().empty()) {
+        // A song sung together: the toy's voice on its own track (ADR 0009).
+        const brain::Together& tg = performer_.together();
+        out.vocal = tg.vocal;
+        out.beatMs = tg.beatMs;
+        out.sung.reserve(tg.notes.size());
+        for (const brain::SungWindow& w : tg.notes) out.sung.push_back({w.start, w.end, w.lineStart});
+    }
     return true;
 }
 

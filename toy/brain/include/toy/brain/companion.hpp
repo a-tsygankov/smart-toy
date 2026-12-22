@@ -198,6 +198,11 @@ public:
     // it counts as filling a gap even when the words were not recognised.
     void setHeardSinging(bool sang) { heardSinging_ = sang; }
     bool singing() const { return game_ == Game::Song; }
+    // How the last song sung together went (the core's report, ADR 0009): if
+    // the toy could not listen while it sang, later "sing together" requests
+    // become finish-the-line songs, which only need listening in turns.
+    void setTogetherHeard(bool listened) { togetherWorks_ = listened; }
+    bool togetherWorks() const { return togetherWorks_; }
 
     // A guessing game is running (a riddle, a number or an animal).
     bool playing() const {
@@ -310,6 +315,7 @@ private:
     int songSilences_ = 0;    // gaps nobody sang, in a row
     bool handsFree_ = false;     // setHandsFree
     bool heardSinging_ = false;  // setHeardSinging
+    bool togetherWorks_ = true;  // setTogetherHeard
     std::vector<size_t> usedSongs_;
     std::set<std::string> blocked_;
     std::string source_ = "script";  // the item being played or told

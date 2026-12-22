@@ -99,6 +99,7 @@ void ToyCore::tick() {
     updatePower(now);
     if (brain_) pumpBrain(now);
     if (status_.mode == Mode::Listening) pumpMic(now);
+    if (status_.mode == Mode::Speaking && tg_.on) pumpTogether(now);
     if (status_.mode == Mode::Speaking) pumpSpeaker(now);
 
     // A very tired toy dozes off sooner.
@@ -133,6 +134,13 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
             break;
         case hal::InputKind::MuteOn:
             status_.muted = true;
+            if (tg_.on && tg_.listening) {
+                // Mic off: the toy sings on at full voice, hearing nothing.
+                b_.mic.stop();
+                tg_.listening = status_.togetherListening = false;
+                tg_.target = 1.0f;
+                tg_.phase = Together::Phase::Lead;
+            }
             if (status_.mode == Mode::Listening) {
                 // Drop what was captured: the child asked for the mic off.
                 b_.mic.stop();
@@ -353,7 +361,166 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     answerWaitMs_ = reply.answerTimeoutMs ? reply.answerTimeoutMs : cfg_.answerTimeoutMs;
     answerDeadlineMs_ = now + answerWaitMs_;
     playback_ = std::move(reply.pcm);
+    if (!reply.vocal.empty()) startTogether(reply, now);
     startSpeaking(now);
+}
+
+// ------------------------------------------------ singing together (ADR 0009)
+void ToyCore::startTogether(BrainReply& reply, uint64_t now) {
+    std::vector<int16_t>& vocal = reply.vocal;
+    vocal.resize(playback_.size(), 0);
+    if (!cfg_.together || status_.muted) {
+        // Sing at full voice, not listening.
+        for (size_t i = 0; i < playback_.size(); ++i)
+            playback_[i] = static_cast<int16_t>(std::clamp(playback_[i] + static_cast<int>(vocal[i]), -32768, 32767));
+        return;
+    }
+    tg_ = Together{};
+    tg_.on = true;
+    tg_.main = playback_;
+    tg_.vocal = std::move(vocal);
+    tg_.sung = std::move(reply.sung);
+    tg_.beatMs = std::max<uint32_t>(200, reply.beatMs);
+    tg_.startedMs = tg_.lastVoiceMs = tg_.lastTickMs = now;
+    tg_.listening = b_.mic.start();
+    detector_.reset();
+    detector_.setEchoFloorDb(1000.0f);  // nothing counts as the child while the echo is measured
+    status_.together = true;
+    status_.togetherListening = tg_.listening;
+    status_.voiceGain = 1.0f;
+    status_.childSinging = false;
+}
+
+// Loudest 20 ms of what was played around the sample being heard now: the
+// echo can arrive late by an unknown delay, so take the worst case.
+float ToyCore::playedDb(size_t heardPos) const {
+    const size_t frame = std::max<size_t>(1, msToSamples(20));
+    const size_t back = msToSamples(300);
+    const size_t from = heardPos > back ? heardPos - back : 0;
+    const size_t to = std::min(playPos_, heardPos + msToSamples(40));
+    double best = 0.0;
+    for (size_t f = from; f + frame <= to; f += frame) {
+        double e = 0.0;
+        for (size_t i = f; i < f + frame; ++i) e += static_cast<double>(playback_[i]) * playback_[i];
+        best = std::max(best, e / static_cast<double>(frame));
+    }
+    return 10.0f * static_cast<float>(std::log10(best / (32768.0 * 32768.0) + 1e-12));
+}
+
+void ToyCore::pumpTogether(uint64_t now) {
+    const uint32_t dt = static_cast<uint32_t>(now - tg_.lastTickMs);
+    tg_.lastTickMs = now;
+    const size_t heardPos = playPos_ > b_.speaker.pending() ? playPos_ - b_.speaker.pending() : 0;
+    while (tg_.span < tg_.sung.size() && tg_.sung[tg_.span].end <= heardPos) ++tg_.span;
+    const bool inNote = tg_.span < tg_.sung.size() && tg_.sung[tg_.span].start <= heardPos;
+    if (!tg_.listening) return;
+
+    // What the mic heard since the last tick.
+    const size_t frame = std::max<size_t>(1, msToSamples(20));
+    const size_t firstNote = tg_.sung.empty() ? playback_.size() : tg_.sung.front().start;
+    int16_t chunk[512];
+    size_t got;
+    while ((got = b_.mic.read(chunk, sizeof(chunk) / sizeof(chunk[0]))) > 0) {
+        tg_.micSamples += got;
+        int peak = 0;
+        for (size_t i = 0; i < got; ++i) {
+            peak = std::max(peak, std::abs(static_cast<int>(chunk[i])));
+            tg_.frameEnergy += static_cast<double>(chunk[i]) * chunk[i];
+            if (++tg_.frameFill < frame) continue;
+            const float micDb = 10.0f * static_cast<float>(std::log10(
+                                            tg_.frameEnergy / (static_cast<double>(frame) * 32768.0 * 32768.0) + 1e-12));
+            tg_.frameEnergy = 0.0;
+            tg_.frameFill = 0;
+            const float ref = playedDb(heardPos);
+            if (tg_.measuring && ref > -40.0f) tg_.echoDiffs.push_back(micDb - ref);
+        }
+        hearLevel_ = std::min(1.0f, peak / 9000.0f);
+        if (!tg_.measuring) {
+            detector_.setEchoFloorDb(playedDb(heardPos) + tg_.echoDb + cfg_.echoMarginDb);
+            detector_.feed(chunk, got);
+        }
+    }
+    // The backend cannot hear while it plays: sing alone.
+    if (tg_.micSamples == 0 && now - tg_.startedMs >= cfg_.noMicMs) {
+        b_.mic.stop();
+        tg_.listening = status_.togetherListening = false;
+        tg_.target = 1.0f;
+        return;
+    }
+    if (tg_.measuring) {
+        const size_t enough = std::max<size_t>(5, cfg_.echoCheckMs / 20);
+        if (tg_.echoDiffs.size() >= enough || heardPos >= firstNote) {
+            // A high percentile: better to miss a quiet child than to duck for the toy's own echo.
+            if (tg_.echoDiffs.size() >= 5) {
+                std::sort(tg_.echoDiffs.begin(), tg_.echoDiffs.end());
+                tg_.echoDb = tg_.echoDiffs[tg_.echoDiffs.size() * 4 / 5];
+                tg_.report.echoMeasured = true;
+            } else {
+                tg_.echoDb = 0.0f;  // nothing to measure with: assume the mic hears the toy fully
+            }
+            tg_.measuring = false;
+            status_.echoMeasured = tg_.report.echoMeasured;
+            status_.echoDb = tg_.echoDb;
+            detector_.reset();
+            detector_.setEchoFloorDb(playedDb(heardPos) + tg_.echoDb + cfg_.echoMarginDb);
+            tg_.lastVoiceMs = now;
+        }
+        return;
+    }
+
+    // Is the child singing now? A run of voice starts it; 300 ms without ends it.
+    if (detector_.runMs() >= 100) tg_.childOn = true;
+    if (tg_.childOn && detector_.quietMs() >= 300) tg_.childOn = false;
+    if (tg_.childOn) {
+        tg_.lastVoiceMs = now;
+        tg_.report.childSangMs += dt;
+    }
+    status_.childSinging = tg_.childOn;
+
+    using P = Together::Phase;
+    const uint32_t joinQuiet = std::max<uint32_t>(400, tg_.beatMs);
+    switch (tg_.phase) {
+        case P::Lead:
+            if (tg_.childOn) {
+                tg_.phase = P::Ducked;
+                tg_.target = cfg_.duckGain;
+                ++tg_.report.ducks;
+            }
+            break;
+        case P::Ducked:
+            // The child stopped where the song goes on: come back in, softly.
+            if (!tg_.childOn && inNote && now - tg_.lastVoiceMs >= joinQuiet) {
+                tg_.phase = P::Soft;
+                tg_.target = cfg_.softGain;
+                tg_.softSinceMs = now;
+                ++tg_.report.joins;
+            }
+            break;
+        case P::Soft:
+            if (tg_.childOn) {
+                tg_.phase = P::Ducked;
+                tg_.target = cfg_.duckGain;
+            } else if (now - tg_.softSinceMs >= 2u * tg_.beatMs) {
+                tg_.phase = P::Lead;
+                tg_.target = 1.0f;
+            }
+            break;
+    }
+}
+
+void ToyCore::endTogether(bool finished) {
+    if (!tg_.on) return;
+    if (tg_.listening) b_.mic.stop();
+    TogetherReport report = tg_.report;
+    report.listened = tg_.listening;
+    report.echoDb = tg_.echoDb;
+    report.finished = finished;
+    tg_ = Together{};
+    status_.together = status_.togetherListening = status_.childSinging = false;
+    status_.voiceGain = 1.0f;
+    status_.lastTogether = report;
+    ++status_.togetherSongs;
+    if (brain_) brain_->together(report);
 }
 
 void ToyCore::giggle(uint64_t now) {
@@ -379,7 +546,25 @@ void ToyCore::startSpeaking(uint64_t now) {
 }
 
 void ToyCore::pumpSpeaker(uint64_t now) {
-    if (playPos_ < playback_.size()) {
+    if (tg_.on) {
+        // A song sung together: mix the toy's voice in with its gain just
+        // before it is queued, and keep the queue short so a change is heard soon.
+        const size_t ahead = std::max<size_t>(1, msToSamples(cfg_.aheadMs));
+        const float step = 1.0f / std::max<float>(1.0f, static_cast<float>(msToSamples(cfg_.voiceRampMs)));
+        while (playPos_ < playback_.size() && b_.speaker.pending() < ahead) {
+            const size_t n = std::min({ahead - b_.speaker.pending(), playback_.size() - playPos_, static_cast<size_t>(320)});
+            for (size_t k = playPos_; k < playPos_ + n; ++k) {
+                if (tg_.gain < tg_.target) tg_.gain = std::min(tg_.target, tg_.gain + step);
+                else if (tg_.gain > tg_.target) tg_.gain = std::max(tg_.target, tg_.gain - step);
+                const float v = tg_.main[k] + tg_.vocal[k] * tg_.gain;
+                playback_[k] = static_cast<int16_t>(std::clamp(v, -32768.0f, 32767.0f));
+            }
+            const size_t accepted = b_.speaker.write(playback_.data() + playPos_, n);
+            playPos_ += accepted;
+            if (accepted < n) break;
+        }
+        status_.voiceGain = tg_.gain;
+    } else if (playPos_ < playback_.size()) {
         const size_t accepted = b_.speaker.write(playback_.data() + playPos_, playback_.size() - playPos_);
         playPos_ += accepted;
     }
@@ -404,6 +589,7 @@ void ToyCore::pumpSpeaker(uint64_t now) {
         }
     }
     if (playPos_ >= playback_.size() && b_.speaker.pending() == 0) {
+        endTogether(true);
         b_.speaker.stop();
         status_.mode = Mode::Idle;
         speechLevel_ = 0.0f;
@@ -422,6 +608,7 @@ void ToyCore::pumpSpeaker(uint64_t now) {
 }
 
 void ToyCore::silenceAll() {
+    endTogether(false);
     status_.giggling = false;
     handsFree_ = status_.handsFree = false;
     handsFreeNext_ = false;

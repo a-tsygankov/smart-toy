@@ -94,14 +94,15 @@ void VoiceDetector::frame() {
     }
     bool voice = false;
     float hz = 0.0f;
-    if (db >= cfg_.minLevelDb && db >= noiseDb_ + cfg_.overNoiseDb) {
+    const bool overEcho = db >= echoFloorDb_;
+    if (db >= cfg_.minLevelDb && db >= noiseDb_ + cfg_.overNoiseDb && overEcho) {
         float ap = 1.0f;
         hz = yin(ap);
         voice = hz >= cfg_.minHz && hz <= cfg_.maxHz && ap <= cfg_.maxAperiodicity;
     }
     // The floor follows quiet frames down at once and noise up slowly; voice never moves it.
     if (db < noiseDb_) noiseDb_ = db;
-    else if (!voice) noiseDb_ = std::min(db, noiseDb_ + 0.5f);
+    else if (!voice && overEcho) noiseDb_ = std::min(db, noiseDb_ + 0.5f);  // the toy's echo is not room noise
 
     if (!voice) {
         run_ = 0;
