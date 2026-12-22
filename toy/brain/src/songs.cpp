@@ -273,6 +273,8 @@ SongRequest songRequest(const std::string& utterance, Lang lang) {
     if (singWord) {
         r.song = songNamed(utterance, lang);
         r.ask = r.song >= 0 ? SongAsk::Title : SongAsk::Any;
+        r.together = hasStem(ws, {"вмест", "хором", "together"}) ||
+                     hasPhrase(j, {"со мной", "with me", "sing along", "along with"});
         return r;
     }
     (void)lang;

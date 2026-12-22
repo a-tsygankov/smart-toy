@@ -765,6 +765,154 @@ void testHandsFreeSqueezeAndOff() {
     }
 }
 
+// A brain that answers hello with one song sung together (ADR 0009 step 2):
+// 600 ms of talk, then 4 s of the toy's voice on its own track over a soft tune.
+class TogetherBrain : public core::BrainLink {
+public:
+    const char* name() const override { return "together"; }
+    void begin() override { ready_ = true; }
+    using core::BrainLink::turn;
+    void turn(const std::vector<int16_t>&, uint32_t) override {}
+    void noAnswer() override {}
+    void stopped() override {}
+    void together(const core::TogetherReport& r) override {
+        report = r;
+        ++reports;
+    }
+    bool poll(core::BrainReply& out) override {
+        if (!ready_) return false;
+        ready_ = false;
+        out.pcm = tone(180.0f, 600, 6000.0f, 0.5f);  // "Let's sing together!"
+        const auto tune = tone(165.0f, 4200, 1500.0f);
+        out.pcm.insert(out.pcm.end(), tune.begin(), tune.end());
+        out.vocal.assign(out.pcm.size(), 0);
+        const uint32_t noteMs = 400;
+        for (uint32_t k = 0; k < 10; ++k) {
+            const uint32_t start = 16 * (700 + k * noteMs), end = start + 16 * noteMs;
+            const auto n = tone(k % 2 ? 330.0f : 294.0f, noteMs, 5000.0f);
+            for (uint32_t i = 0; i < n.size() && start + i < out.vocal.size(); ++i) out.vocal[start + i] = n[i];
+            out.sung.push_back({start, end, k % 4 == 0});
+        }
+        out.beatMs = noteMs;
+        return true;
+    }
+    core::TogetherReport report;
+    int reports = 0;
+
+private:
+    bool ready_ = false;
+};
+
+struct TogetherRig {
+    sim::SimBoard sim{Rig::makeCfg({240, 240, hal::DisplayShape::Round})};
+    TogetherBrain brain;
+    core::ToyCore core;
+    float echo = 0.5f;          // the toy's sound comes back at -6 dB
+    bool micWorks = true;       // false: the backend hears nothing while it plays
+    uint64_t childFrom = 0, childTo = 0;  // when the child sings (ms since start)
+    std::vector<int16_t> delay = std::vector<int16_t>(16 * 40, 0);  // 40 ms echo path
+    size_t delayPos = 0;
+    double childPhase = 0.0;
+    float minGainWhileChild = 1.0f;
+    float maxGainNoChild = 0.0f;
+
+    explicit TogetherRig(core::CoreConfig cfg = {}) : core(sim.board(), cfg, &brain) { core.begin(); }
+    void run(uint64_t ms) {
+        int16_t out[80];
+        for (uint64_t t = 0; t < ms; t += 5) {
+            const uint64_t now = sim.clock.nowMs();
+            const size_t got = sim.speaker.drain(out, 80);
+            int16_t in[80];
+            for (size_t i = 0; i < 80; ++i) {
+                const int16_t played = i < got ? out[i] : 0;
+                const int16_t back = delay[delayPos];
+                delay[delayPos] = played;
+                delayPos = (delayPos + 1) % delay.size();
+                float v = back * echo;
+                if (now >= childFrom && now < childTo) {
+                    childPhase += 2.0 * 3.14159265358979 * 392.0 / 16000.0;
+                    v += 16000.0f * static_cast<float>(0.7 * std::sin(childPhase) + 0.2 * std::sin(2 * childPhase));
+                }
+                in[i] = static_cast<int16_t>(std::clamp(v, -32768.0f, 32767.0f));
+            }
+            if (sim.mic.started() && micWorks) sim.mic.feed(in, 80);
+            core.tick();
+            const auto& st = core.status();
+            if (st.together && now > 1500) {
+                if (now >= childFrom + 400 && now < childTo) minGainWhileChild = std::min(minGainWhileChild, st.voiceGain);
+                if (childTo == 0) maxGainNoChild = std::max(maxGainNoChild, st.voiceGain);
+            }
+            sim.clock.advance(5);
+        }
+    }
+};
+
+void testTogetherOwnEchoNeverDucks() {
+    TogetherRig r;
+    r.run(300);
+    CHECK(r.core.status().together && r.core.status().togetherListening);
+    CHECK(r.core.status().mode == core::Mode::Speaking);
+    CHECK(r.sim.mic.started());  // listening while it sings
+    r.run(6000);
+    CHECK(r.brain.reports == 1);
+    CHECK(r.brain.report.listened && r.brain.report.finished);
+    CHECK(r.brain.report.echoMeasured);
+    CHECK(r.brain.report.echoDb > -10.0f && r.brain.report.echoDb < -2.0f);  // about -6 dB
+    CHECK(r.brain.report.ducks == 0);  // its own voice coming back is not a child
+    CHECK(r.brain.report.childSangMs == 0);
+    CHECK(!r.sim.mic.started());
+    CHECK(!r.core.status().together && r.core.status().togetherSongs == 1);
+}
+
+void testTogetherDucksAndRejoins() {
+    TogetherRig r;
+    r.childFrom = 1500;  // sings over the toy's notes 1.5 s .. 3.3 s, then stops
+    r.childTo = 3300;
+    r.run(6500);
+    CHECK(r.brain.reports == 1);
+    const core::TogetherReport& rep = r.brain.report;
+    CHECK(rep.listened);
+    CHECK(rep.ducks >= 1);
+    CHECK(rep.joins >= 1);
+    CHECK(rep.childSangMs >= 1200 && rep.childSangMs <= 2100);
+    std::printf("    together: echo %.1f dB, child %u ms, down %u, back in %u, min gain %.2f\n", rep.echoDb, rep.childSangMs,
+                rep.ducks, rep.joins, r.minGainWhileChild);
+    CHECK(r.minGainWhileChild <= 0.25f);  // turned down while the child sang
+    CHECK(r.core.status().voiceGain == 1.0f);
+}
+
+void testTogetherFallbacks() {
+    {
+        // A backend that hears nothing while it plays: the toy sings alone, at full voice.
+        TogetherRig r;
+        r.micWorks = false;
+        r.run(1500);
+        CHECK(r.core.status().together && !r.core.status().togetherListening);
+        CHECK(!r.sim.mic.started());
+        r.run(5000);
+        CHECK(r.brain.reports == 1 && !r.brain.report.listened && r.brain.report.finished);
+        CHECK(r.brain.report.ducks == 0);
+    }
+    {
+        // Told not to listen: the voice is mixed in at once, the mic stays closed.
+        core::CoreConfig cfg;
+        cfg.together = false;
+        TogetherRig r(cfg);
+        r.run(2000);
+        CHECK(!r.core.status().together && !r.sim.mic.started());
+        CHECK(r.brain.reports == 0);
+    }
+    {
+        // Stop in the middle: the mic closes at once and the brain hears it was cut short.
+        TogetherRig r;
+        r.run(2000);
+        r.sim.press(hal::InputKind::StopPressed);
+        r.run(20);
+        CHECK(!r.sim.mic.started() && !r.core.status().together);
+        CHECK(r.brain.reports == 1 && !r.brain.report.finished);
+    }
+}
+
 }  // namespace
 
 // The goggle eye: draws on any panel, moods change it, blinks close it, and
@@ -881,6 +1029,9 @@ int main() {
         {"hands-free gap: nobody sings", testHandsFreeSilence},
         {"hands-free gap: the child sings", testHandsFreeSinging},
         {"hands-free gap: squeeze, stop, off", testHandsFreeSqueezeAndOff},
+        {"together: its own echo never ducks it", testTogetherOwnEchoNeverDucks},
+        {"together: ducks for the child, rejoins after", testTogetherDucksAndRejoins},
+        {"together: no mic, off, stop", testTogetherFallbacks},
     };
     for (const auto& t : tests) {
         const int before = failures;

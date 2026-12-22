@@ -55,6 +55,25 @@ struct SungSpan {
     float bpm = 100.0f;
 };
 
+// Where the toy's voice sings a note in a song sung together (ADR 0009 step
+// 2), in samples of BrainReply::pcm.
+struct SungNoteSpan {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    bool lineStart = false;
+};
+
+// How a song sung together went, for the brain (and the logs).
+struct TogetherReport {
+    bool listened = false;   // the mic heard while the toy played (else it sang alone)
+    float echoDb = 0.0f;     // how loud the toy's own sound came back into the mic, relative
+    bool echoMeasured = false;
+    uint32_t childSangMs = 0;  // how long the child's voice was heard
+    uint32_t ducks = 0;        // times the toy turned its voice down for the child
+    uint32_t joins = 0;        // times it came back in when the child stopped
+    bool finished = true;      // false: stopped early (stop, squeeze, mute)
+};
+
 struct BrainReply {
     std::vector<int16_t> pcm;  // speech at the core's sample rate; may be empty
     std::string caption;       // the words being said (subtitles, logs)
@@ -70,6 +89,12 @@ struct BrainReply {
     // hands-free ignore it and wait for a squeeze as usual.
     bool handsFree = false;
     uint32_t handsFreeStartMs = 0;  // 0: CoreConfig::handsFreeStartMs
+    // A song sung together (ADR 0009 step 2): the toy's voice apart from pcm,
+    // the same length, mixed in by the core with a gain it lowers while the
+    // child sings and raises when the child stops. Empty: none.
+    std::vector<int16_t> vocal;
+    std::vector<SungNoteSpan> sung;  // where vocal has notes
+    uint32_t beatMs = 600;
     std::vector<SungSpan> song;     // where the pcm is sung or hummed, in order: the face keeps time
 };
 
@@ -94,6 +119,8 @@ public:
     virtual void noAnswer() = 0;
     virtual void stopped() = 0;
     virtual bool poll(BrainReply& out) = 0;
+    // A song sung together ended (event "together").
+    virtual void together(const TogetherReport& report) { (void)report; }
 };
 
 }  // namespace toy::core

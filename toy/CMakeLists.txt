@@ -122,8 +122,8 @@ if(EMSCRIPTEN)
     -sMODULARIZE=1
     -sEXPORT_NAME=createToy
     -sENVIRONMENT=web,worker
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_companion_mesh,_toy_companion_count
-    -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAPF32)
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
+    -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
   return()
 endif()
 
@@ -418,6 +418,12 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
             --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_hands_free_ru.txt)
   set_tests_properties(sim_songs_hands_free_sung_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "child +\\(sang, no words caught\\)\n[^\n]*toy +Да! И ушами"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  add_test(NAME sim_songs_together_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --hands-free on --mic tone
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_together_ru.txt)
+  set_tests_properties(sim_songs_together_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "toy +Давай споём вместе «Зайка серенький»![^\n]*Как здорово мы спели вместе![^\n]*\n[^\n]*child +\\(sang together: listening, echo [^,]+ dB, child [0-9.]+ s, down [1-9]"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru

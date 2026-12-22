@@ -173,7 +173,8 @@ const threeIds=["trumbo","piko","momo"];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); $("companionControls").hidden=!threeIds.includes(character);canvas.classList.toggle("companion3d",threeIds.includes(character)); }
-const savedMaterial=pref("material","6");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"6";$("material").onchange=()=>persist("material",$("material").value);
+// "coat", not the older "material": everyone starts on long fur once.
+const savedMaterial=pref("coat","1");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"1";$("material").onchange=()=>persist("coat",$("material").value);
 $("quality").selectedIndex=pref("quality","0")==="1"?1:0;$("quality").onchange=()=>persist("quality",$("quality").selectedIndex);
 $("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rotation",$("rotation").value);
 $("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
@@ -183,18 +184,86 @@ let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
 for(const id of ["movement","preview"])$(id).addEventListener("change",()=>{previewEpoch=performance.now()});
 const companionAngle=now=>Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
 const companionTime=now=>($("movement").selectedIndex||$("preview").selectedIndex?Math.max(0,now-previewEpoch):now)/1000;
-// A click on the toy is a tap; on Trumbo's ear, that ear answers too.
-canvas.addEventListener("click",event=>{
+$("drawing").selectedIndex=pref("drawing","0")==="1"?1:0;
+$("drawing").onchange=()=>{persist("drawing",$("drawing").selectedIndex);furFailures=0;furRetryAt=0;fur?.pace.reset()};
+
+// Trumbo's layered fur on the graphics chip. Without one, after errors, or when
+// it is too slow here, the processor draws him as before.
+let fur=null,furFailures=0,furRetryAt=0,furShown=false;
+function drawFur(now) {
+  const material=Number($("material").value);
+  if(character!=="trumbo"||$("drawing").selectedIndex||!TrumboFur.has(material)||!M._toy_trumbo_pose||furFailures>2||now<furRetryAt)return false;
+  try {
+    fur??=new TrumboFur(M);
+    const picture=fur.draw({material,quality:$("quality").selectedIndex,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:$("preview").selectedIndex,movement:$("movement").selectedIndex},now);
+    if(fur.pace.lost){furFailures=9;console.warn("Fur: too slow on this device's graphics chip");return false}
+    if(canvas.width!==picture.width||canvas.height!==picture.height){canvas.width=picture.width;canvas.height=picture.height}
+    ctx.drawImage(picture,0,0);
+    return true;
+  } catch(error) {
+    ++furFailures;furRetryAt=now+2000;fur=null;
+    console.warn("Fur:",error);
+    return false;
+  }
+}
+function showDrawing() {
+  const text=character!=="trumbo"?"":furShown?`Graphics chip, ${fur.pace.fps||"…"} pictures a second. Stroke his fur; drag beside him to turn him.`:$("drawing").selectedIndex||!TrumboFur.has(Number($("material").value))?"":"The graphics chip cannot draw the fur here, so the processor draws him.";
+  if($("drawingInfo").textContent!==text)$("drawingInfo").textContent=text;
+}
+
+// A short touch is a tap; on Trumbo's ear, that ear answers too. A drag over
+// his fur strokes it, a drag beside him turns him.
+const pointOn=event=>{const box=canvas.getBoundingClientRect();return[(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height]};
+function tap(x,y,hit) {
   if(!M?._toy_press)return;
   M._toy_press(7);
   if(character!=="trumbo"||!M._toy_companion_touch)return;
-  const box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)/box.width-.5,y=(event.clientY-box.top)/box.height,now=performance.now();
-  if(Math.abs(x)>.17&&y<.55)M._toy_companion_touch(Math.sign(x)*(Math.cos(companionAngle(now))<0?-1:1),companionTime(now));
+  const now=performance.now();
+  let side=0;
+  if(furShown)side=fur.ear(hit);
+  else if(Math.abs(x-.5)>.17&&y<.55)side=Math.sign(x-.5)*(Math.cos(companionAngle(now))<0?-1:1);
+  if(side)M._toy_companion_touch(side,companionTime(now));
+}
+let drag=null;
+canvas.addEventListener("pointerdown",event=>{
+  if(!event.isPrimary||event.button)return;
+  const [x,y]=pointOn(event);
+  drag={id:event.pointerId,x,y,startX:event.clientX,startY:event.clientY,moved:false,angle:Number($("rotation").value),hit:furShown?fur.pick(x,y):null};
+  drag.turns=furShown&&!drag.hit;
+  if(furShown)canvas.setPointerCapture(event.pointerId);
 });
+canvas.addEventListener("pointermove",event=>{
+  if(drag?.id!==event.pointerId)return;
+  drag.moved||=Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)>8;
+  if(!drag.moved||!furShown)return;
+  const [x,y]=pointOn(event);
+  if(drag.turns){
+    const slider=$("rotation"),angle=drag.angle+(x-drag.x)*280;
+    slider.value=((angle+180)%360+360)%360-180;
+    persist("rotation",slider.value);
+  } else {
+    const hit=fur.pick(x,y);
+    if(!hit)return;
+    if(drag.hit&&!fur.stroke(drag.hit,hit,performance.now()))return;
+    drag.hit=hit;
+  }
+});
+canvas.addEventListener("pointerup",event=>{
+  if(drag?.id!==event.pointerId)return;
+  if(!drag.moved)tap(drag.x,drag.y,drag.hit);
+  drag=null;
+});
+canvas.addEventListener("pointercancel",()=>{drag=null});
+// A finger on his fur must not scroll the page; beside him it still can.
+canvas.addEventListener("touchstart",event=>{if(furShown&&event.touches.length===1&&fur.pick(...pointOn(event.touches[0])))event.preventDefault()},{passive:false});
 function drawFrame(now=performance.now()) {
   requestAnimationFrame(drawFrame);
-  if(document.hidden||now-lastDraw<32)return;
+  if(document.hidden){fur?.pace.pause();return}
+  if(now-lastDraw<32)return;
   lastDraw=now;
+  furShown=drawFur(now);
+  showDrawing();
+  if(furShown){$("renderWarning").hidden=true;return}
   if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
     try {
     const w=$("quality").selectedIndex?480:360,h=w;
@@ -407,7 +476,13 @@ $("mark").onsubmit = (e) => {
 // its face, the conversation and diagnostics, and the last LLM exchanges.
 function snapshot() {
   // JPEG keeps a 240×240 face near 15 KB, small enough to read back from D1.
-  try { return canvas.toDataURL("image/jpeg", 0.85); } catch { return ""; }
+  try {
+    if (canvas.width <= 480) return canvas.toDataURL("image/jpeg", 0.85);
+    const small = document.createElement("canvas");
+    small.width = 480; small.height = Math.round(480 * canvas.height / canvas.width);
+    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+    return small.toDataURL("image/jpeg", 0.85);
+  } catch { return ""; }
 }
 function toyContext() {
   const status = M ? JSON.parse(takeString(M._toy_status())) : {};
@@ -418,6 +493,7 @@ function toyContext() {
       ...status,
       voiceMode,
       character, material: Number($("material").value), quality: $("quality").selectedIndex,
+      drawing: furShown ? `graphics chip, ${fur.pace.fps} fps, step ${fur.pace.step}` : "processor",
       bandOverride: $("band").value,
       build: buildSha,
       userAgent: navigator.userAgent,

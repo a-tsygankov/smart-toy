@@ -58,6 +58,7 @@ struct SongRequest {
     int song = -1;        // for Title
     std::string forWhom;    // "мама", "Dad": a birthday song for someone else
     std::string forWhomTo;  // the same, said "to" them: "маме", "Mom"
+    bool together = false;  // "споём вместе", "sing with me": the whole song together (ADR 0009)
 };
 SongRequest songRequest(const std::string& utterance, Lang lang);
 

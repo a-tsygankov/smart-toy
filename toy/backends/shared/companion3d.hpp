@@ -19,8 +19,9 @@ struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,t
 struct Fiber{V root,mid,tip;Color color;};
 // bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
 // hearing: how loud the child is now, 0..1; beat: beats into the song being sung, -1 without one.
+// petted: a hand strokes his fur, 0..1.
 // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
-struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0;float beat=-1;};
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0,petted=0;float beat=-1;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
@@ -89,7 +90,11 @@ public:
  // How open the child's voice holds his ears (0..1), and when he last nodded to it.
  float hearingNow()const{return heard;}
  float noddedAt()const{return nodAt;}
+ // Moves Trumbo without drawing him, for a renderer that keeps his mesh on a
+ // graphics chip (trumbo_rig.hpp).
+ void pose(State s){faces.clear();fibers.clear();state=s;state.character=0;state.material=validMaterial(s.material);posing=true;trumbo({},s.reduced?0:s.time,0);posing=false;}
 private:
+ friend class TrumboRig;
  State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1,viewCos=1,viewSin=0;
  V view(V a)const{return{a.x*viewCos+a.z*viewSin,a.y,a.z*viewCos-a.x*viewSin};}
  V orient(V p){if(headAngle==0&&headTilt==0&&headPitch==0)return p;p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
@@ -207,6 +212,7 @@ private:
    case 6:want[mSleep]=mood;break;
    case 7:want[mCaring]=mood;break;
   }
+  if(!state.resting&&!state.listening&&!state.thinking)want[mCaring]=std::max(want[mCaring],.75f*std::clamp(state.petted,0.f,1.f));
   if(state.speaking)want[mSpeak]=1;
   else if(state.awaiting&&!state.listening&&!state.resting)want[mListen]=std::max(want[mListen],.55f); // your turn: an ear is already out
   // A picked movement repeats every six seconds with a rest in between.
@@ -278,12 +284,12 @@ private:
    p[mouth]+=(2+2*wave(.2f))*e;p[tail_wag]*=1-.8f*e;
   }
   if(float e=w[mDance]*(state.action==6?shown:1.f);e>0){
-   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]-=13*e*wave(.9f);p[trunk_lift]+=(-20+6*wave(1.8f))*e;
+   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]*=1-.8f*e;p[trunk_sway]-=5*e*wave(.9f);p[trunk_lift]+=(-22+4*wave(1.8f))*e;
    p[shoulder_r]+=(-50+32*wave(.9f))*e;p[shoulder_l]+=(-50-32*wave(.9f))*e;both(elbow_r,elbow_l,6*e*wave(.9f));
    p[mouth]+=8*e;p[tail_wag]+=13*e*wave(1.8f);both(blink_r,blink_l,-5*e);mirror(frown_r,frown_l,-7*e);
   }
   if(float e=w[mHappy];e>0){
-   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(16-4*wave(1.3f))*e;p[trunk_curl]-=e;
+   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(2.5f-3*wave(1.3f))*e;p[trunk_curl]-=e;
    p[mouth]+=7*e;both(shoulder_r,shoulder_l,-24*e);p[tail_wag]+=13*e*wave(1.6f);both(blink_r,blink_l,-9*e);mirror(frown_r,frown_l,-6*e);
   }
   if(float e=w[mSurprise];e>0){
@@ -300,13 +306,13 @@ private:
   }
   if(float e=w[mSpeak];e>0){
    const float talk=e*(1-w[mSong]);p[head_nod]+=2.5f*talk*wave(.8f);p[shoulder_r]-=(22+14*wave(.45f))*talk;p[shoulder_l]-=(12-10*wave(.37f))*talk;
-   p[trunk_lift]-=(9-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
+   p[trunk_lift]-=(4-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
    float open=std::clamp(state.mouth,0.f,1.f);if(state.speaking&&open<.03f)open=still?.3f:.25f+.23f*std::sin(t*18);
    p[mouth]=p[mouth]*(1-e)+12*open*e;
   }
   if(float e=w[mSong];e>0){ // sways over two beats each way, a small nod on every beat
    const float sway=std::sin(pi*.5f*songBeat),tick=.5f+.5f*std::cos(2*pi*songBeat);
-   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]-=6*e;
+   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]+=2*e;
    p[shoulder_r]-=(16+16*sway)*e;p[shoulder_l]-=(16-16*sway)*e;p[tail_wag]+=13*e*std::sin(pi*songBeat);
   }
   if(float e=w[mEarWave]*shown;e>0){p[head_lean]-=9*e;p[head_turn]+=6*e;p[mouth]+=7*e;p[trunk_lift]-=6*e;p[tail_wag]+=12*e*wave(1.3f);mirror(frown_r,frown_l,-6*e);}
@@ -376,25 +382,33 @@ private:
   const float rise=.23f*stand,wide=1+compression*.3f,tall=1-compression*.55f,shift=-.10f*stand;
   auto place=[&](V m){return V{m.x*.01f*wide,(m.z*.01f*tall+rise)-.95f+hop,-m.y*.01f*wide+shift};};
   auto turn=[](V m){return V{m.x,m.z,-m.y};};
-  std::array<Frame,boneCount> world;
+  auto& world=posed.world;
   for(int i=0;i<boneCount;++i){
    const Bone& b=bones[i];Frame local;
    for(int k=0;k<9;++k)local.r[k]=b.r[k];
    if(b.joint>=0)local=spin({b.axis[0],b.axis[1],b.axis[2]},p[b.joint]*pi/180,local);
    local.at={b.at[0],b.at[1],b.at[2]};
    world[i]=b.parent<0?local:world[b.parent]*local;
-   if(b.mesh>=0)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
+   if(b.mesh>=0&&!posing)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
     if(i==b_ear_r||i==b_ear_pad_r)bendEar(a,n,ear[0],1);else if(i==b_ear_l||i==b_ear_pad_l)bendEar(a,n,ear[1],-1);});
   }
+  posed.ear={ear[0],ear[1]};posed.wide=wide;posed.tall=tall;posed.rise=rise;posed.shift=shift;posed.hop=hop;posed.stand=stand;posed.smile=smile;
+  std::copy(std::begin(palette),std::end(palette),posed.palette.begin());
+  { // The coat shows the mood too (docs/research/fur.md).
+   const float joy=std::max(w[mHappy],w[mDance]),e=bit.kind?bit.shape():0,glad=bit.kind==Bit::giggle||bit.kind==Bit::wiggle?e:0,fright=bit.kind==Bit::startle?e:0;
+   posed.puff=std::clamp(w[mSurprise]+.15f*joy+fright,0.f,1.f);
+   posed.droop=1.3f*w[mSad]+.35f*w[mSleep]+(bit.kind==Bit::sigh?.7f*e:0);
+   posed.ripple=still?0:std::min(1.f,.8f*std::max(joy,glad)+.15f*w[mSleep]+.25f*w[mCaring]+.5f*w[mSong]);
+   posed.tremble=still?0:.8f*std::max(w[mSurprise],fright);
+  }
+  if(posing)return;
   // A soft fold from each corner of the mouth over the cheek.
   for(int side:{-1,1}){
    constexpr int N=9;V edge[2][N+1],out[N+1];
    for(int i=0;i<=N;++i){
-    const float u=float(i)/N,x=25+21*u,from=17.5f-4.5f*smile,lift=1.5f+13.5f*smile,z=from+lift*u*u;
-    const float wide=(.75f+.5f*std::abs(smile))*std::pow(std::sin(pi*(.12f+.86f*u)),.7f);
-    const float slope=std::atan2(2*lift*u,21.f),cx=-std::sin(slope)*wide,cz=std::cos(slope)*wide;
-    for(int k=0;k<2;++k){const float px=x+(k?cx:-cx),pz=z+(k?cz:-cz);edge[k][i]=place(world[b_head]({side*px,cheek(px,pz)-.9f,pz}));}
-    const float d=1.5f;out[i]=unit(turn(world[b_head].turn({side*(cheek(x+d,z)-cheek(x-d,z))/(2*d),-1.f,(cheek(x,z+d)-cheek(x,z-d))/(2*d)})));
+    const FoldPoint f=foldPoint(smile,float(i)/N,side);
+    for(int k=0;k<2;++k)edge[k][i]=place(world[b_head](f.edge[k]));
+    out[i]=unit(turn(world[b_head].turn(f.out)));
    }
    const Color fold=shadeOf(body,.52f);
    for(int i=0;i<N;++i){V a=edge[0][i],b=edge[0][i+1],c=edge[1][i+1],d=edge[1][i];
@@ -411,6 +425,18 @@ private:
    ball(foot,{.165f,.145f,.19f},body);
    for(int k=-1;k<=1;++k)ball(foot+V{k*.098f,-.055f+(k?0:.008f),.165f+(k?0:.022f)},{.062f,.07f,.078f},cream,false,14);
   }
+ }
+ // One point along the fold of the mouth, u from the corner (0) to the cheek
+ // (1), in the head's own axes: both edges and the way out of the skin.
+ struct FoldPoint{V edge[2],out;};
+ static FoldPoint foldPoint(float smile,float u,int side){
+  const float x=25+21*u,from=17.5f-4.5f*smile,lift=1.5f+13.5f*smile,z=from+lift*u*u;
+  const float wide=(.75f+.5f*std::abs(smile))*std::pow(std::sin(pi*(.12f+.86f*u)),.7f);
+  const float slope=std::atan2(2*lift*u,21.f),cx=-std::sin(slope)*wide,cz=std::cos(slope)*wide,d=1.5f;
+  FoldPoint f;
+  for(int k=0;k<2;++k){const float px=x+(k?cx:-cx),pz=z+(k?cz:-cz);f.edge[k]={side*px,cheek(px,pz)-.9f,pz};}
+  f.out={side*(cheek(x+d,z)-cheek(x-d,z))/(2*d),-1.f,(cheek(x,z+d)-cheek(x,z-d))/(2*d)};
+  return f;
  }
  // The character's bits (toy/core character.hpp), acted out by the whole body.
  struct Bit{
@@ -549,6 +575,13 @@ private:
   V operator()(V v)const{return turn(v)+at;}
   Frame operator*(const Frame& b)const{Frame o;for(int i=0;i<3;++i)for(int j=0;j<3;++j)o.r[i*3+j]=r[i*3]*b.r[j]+r[i*3+1]*b.r[3+j]+r[i*3+2]*b.r[6+j];o.at=(*this)(b.at);return o;}
  };
+ // How he stands now: everything a renderer needs besides his mesh.
+ struct Posed{
+  std::array<Frame,trumbo_rig::boneCount> world;std::array<EarPose,2> ear;std::array<Color,10> palette;
+  float wide=1,tall=1,rise=0,shift=0,hop=0,stand=0,smile=0; // body, feet and mouth
+  float puff=0,droop=0,ripple=0,tremble=0;                  // coat: stands up, hangs, waves, shivers
+ } posed;
+ bool posing=false;
  static Frame spin(V a,float angle,const Frame& rest){
   float c=std::cos(angle),s=std::sin(angle),d=1-c;Frame f;
   const float m[]={c+a.x*a.x*d,a.x*a.y*d-a.z*s,a.x*a.z*d+a.y*s,a.y*a.x*d+a.z*s,c+a.y*a.y*d,a.y*a.z*d-a.x*s,a.z*a.x*d-a.y*s,a.z*a.y*d+a.x*s,c+a.z*a.z*d};
@@ -670,10 +703,40 @@ public:
  std::vector<uint8_t> pixels;
  std::vector<float> depth;
  std::vector<float> surface;
- std::vector<uint8_t> basePixels;
+ std::vector<uint8_t> basePixels;std::vector<int16_t> luma;
  std::vector<float> furDepth;
  std::vector<uint8_t> background;
  int cachedSize=0;
+ // Softens the stairs along edges (after FXAA): a pixel next to an edge takes
+ // some of the colour across it, more the closer it is to a step's end.
+ // Reads basePixels, before the grain is added, so textures stay sharp.
+ void smoothEdges(int size){
+  luma.resize(size*size);
+  for(int k=0;k<size*size;++k)luma[k]=int16_t((basePixels[4*k]*77+basePixels[4*k+1]*150+basePixels[4*k+2]*29)>>8);
+  constexpr int reach=8;
+  for(int y=reach+1;y<size-reach-1;++y)for(int x=reach+1;x<size-reach-1;++x){
+   const int k=y*size+x,m=luma[k],n=luma[k-size],s=luma[k+size],w=luma[k-1],e=luma[k+1];
+   const int range=std::max({m,n,s,w,e})-std::min({m,n,s,w,e});
+   if(range<20)continue;
+   const int nw=luma[k-size-1],ne=luma[k-size+1],sw=luma[k+size-1],se=luma[k+size+1];
+   const bool flat=std::abs(nw+sw-2*w)+2*std::abs(n+s-2*m)+std::abs(ne+se-2*e)>=std::abs(nw+ne-2*n)+2*std::abs(w+e-2*m)+std::abs(sw+se-2*s);
+   const int up=flat?-size:-1,along=flat?1:size,before=luma[k+up],after=luma[k-up];
+   const int across=std::abs(before-m)>=std::abs(after-m)?up:-up,step=std::abs(luma[k+across]-m);
+   if(step<12)continue;
+   const int middle=m+luma[k+across]; // twice the brightness of the edge itself
+   int a=1,b=1;
+   auto end=[&](int q){return std::abs(luma[q]+luma[q+across]-middle)*2>=step;};
+   while(a<reach&&!end(k-a*along))++a;
+   while(b<reach&&!end(k+b*along))++b;
+   const int close=a<=b?k-a*along:k+b*along;
+   float mixed=0;
+   // Only the side of the edge that the step bites into changes.
+   if((luma[close]+luma[close+across]<middle)!=(2*m<middle))mixed=.5f-float(std::min(a,b))/float(a+b);
+   const float around=float(2*(n+s+w+e)+nw+ne+sw+se)/12.f,lone=std::min(1.f,std::abs(around-m)/range);
+   mixed=std::max(mixed,ease(lone)*ease(lone)*.6f);
+   for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(basePixels[4*k+c]*(1-mixed)+basePixels[4*(k+across)+c]*mixed+.5f);
+  }
+ }
  void draw(const Mesh& mesh,int size){
   size=std::clamp(size,160,640);
   const int n=size*size;
@@ -714,6 +777,7 @@ public:
   // The seed is tied to the local pixel grid, not wall time, so idle fur
   // does not flicker. This is not object-space groomed fur.
   basePixels=pixels;furDepth=depth;
+  smoothEdges(size);
   for(int y=1;y<size-1;++y)for(int x=1;x<size-1;++x){
    int k=y*size+x,mat=int(surface[k])-1;
    if(mat<0)continue;

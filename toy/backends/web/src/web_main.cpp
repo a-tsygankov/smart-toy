@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "sim_board.hpp"
-#include "../../shared/companion3d.hpp"
+#include "../../shared/trumbo_rig.hpp"
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
@@ -526,7 +526,7 @@ static int companionTouch=0;
 static float companionTouchAt=0;
 // An ear was touched: 1 or -1 for the ear at the model's +x or -x side.
 EMSCRIPTEN_KEEPALIVE void toy_companion_touch(int side,float time) { companionTouch=std::clamp(side,-1,1); companionTouchAt=time; }
-EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview,int action) {
+static companion3d::State companionState(int character,int material,int quality,float time,float rotation,int reduced,int preview,int action) {
     companion3d::State s;
     s.character=character; s.action=std::clamp(action,0,8); s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
     if(gToy) {
@@ -538,9 +538,40 @@ EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,
     }
     if(preview>0) { s.bit=0; s.beat=preview==11?time*1.6f:-1.f; s.hearing=std::max(0.f,std::sin(time*2.2f))*(.6f+.4f*std::sin(time*17)); s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3||preview==11; s.resting=preview==4; s.mouth=preview==11?.2f+.5f*std::abs(std::sin(time*5.f)):s.speaking?.7f:0.f; s.mood=preview>=5&&preview<=10?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
     if(companionTouch&&time-companionTouchAt>=0&&time-companionTouchAt<1.2f) { s.touch=companionTouch; s.touchAge=time-companionTouchAt; }
-    companionMesh.build(s);
+    return s;
+}
+EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview,int action) {
+    companionMesh.build(companionState(character,material,quality,time,rotation,reduced,preview,action));
     companionRaster.draw(companionMesh,quality?480:360);
     return reinterpret_cast<const float*>(companionRaster.pixels.data());
+}
+// Trumbo for the page's graphics chip (public/fur.js). toy_trumbo_rig gives his
+// mesh once: 6 counts, 4 ear bones, then 5 addresses. toy_trumbo_pose gives a
+// frame: 12 numbers a bone, 8 for the ears, 4 for the coat's mood, 10 colours.
+// It also moves the folds of the mouth inside the mesh.
+static companion3d::TrumboRig trumboRig;
+static std::vector<float> trumboFrame;
+EMSCRIPTEN_KEEPALIVE const float* toy_trumbo_pose(int material,float time,float rotation,int reduced,int preview,int action,float petted) {
+    auto s=companionState(0,material,0,time,rotation,reduced,preview,action);
+    s.petted=petted;
+    trumboRig.pose(s);
+    const auto& p=trumboRig.posed();
+    trumboFrame.clear();
+    for(const auto& b:trumboRig.bones) for(auto v:{b.x,b.y,b.z,b.at}) trumboFrame.insert(trumboFrame.end(),{v.x,v.y,v.z});
+    trumboFrame.insert(trumboFrame.end(),trumboRig.ears.begin(),trumboRig.ears.end());
+    trumboFrame.insert(trumboFrame.end(),{p.puff,p.droop,p.ripple,p.tremble});
+    for(const auto& c:p.palette) trumboFrame.insert(trumboFrame.end(),{c.r,c.g,c.b});
+    return trumboFrame.data();
+}
+EMSCRIPTEN_KEEPALIVE const int32_t* toy_trumbo_rig() {
+    using namespace companion3d::trumbo_rig;
+    static std::array<int32_t,15> out;
+    const auto& r=trumboRig;
+    if(r.tag.empty()) toy_trumbo_pose(0,0,0,1,0,0,0);
+    auto address=[](const auto& v){return static_cast<int32_t>(reinterpret_cast<intptr_t>(v.data()));};
+    out={int(r.tag.size()/4),int(r.solid.size()),int(r.coat.size()),r.boneCount,r.foldStart,r.foldCount,
+         b_ear_r,b_ear_pad_r,b_ear_l,b_ear_pad_l,address(r.pos),address(r.nor),address(r.tag),address(r.solid),address(r.coat)};
+    return out.data();
 }
 EMSCRIPTEN_KEEPALIVE int toy_companion_count() { return static_cast<int>(companionMesh.faces.size()); }
 

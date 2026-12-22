@@ -50,6 +50,16 @@ struct CoreConfig {
     uint32_t handsFreeStartMs = 2000;    // no voice by then: nobody answered
     uint32_t handsFreeEndQuietMs = 700;  // the child went quiet this long: the turn is over
     VoiceDetectorConfig voice;           // what counts as voice and as singing
+    // Singing together (ADR 0009 step 2): the toy listens while it sings and
+    // turns its voice down while the child sings, back up when they stop.
+    bool together = true;          // false: a together song is sung at full voice, mic closed
+    float duckGain = 0.2f;         // the toy's voice while the child sings (about -14 dB)
+    float softGain = 0.55f;        // coming back in: softly first
+    uint32_t voiceRampMs = 120;    // how fast the voice turns down or up
+    uint32_t aheadMs = 60;         // audio queued ahead of the speaker in a together song
+    uint32_t echoCheckMs = 400;    // the toy's own sound measured this long before the first note
+    float echoMarginDb = 8.0f;     // the child must be this much louder than the toy's predicted echo
+    uint32_t noMicMs = 700;        // no mic samples this long while playing: sing alone
 };
 
 struct CoreStatus {
@@ -91,6 +101,15 @@ struct CoreStatus {
     VoiceKind heard = VoiceKind::Silent;  // the last capture: silent, sang or spoke
     uint32_t handsFreeWindows = 0;  // hands-free windows opened
     uint32_t handsFreeSilent = 0;   // of them, ended with nobody singing
+    // Singing together (ADR 0009 step 2).
+    bool together = false;          // a together song is playing
+    bool togetherListening = false; // and the mic is open while it plays
+    float voiceGain = 1.0f;         // the toy's singing voice now (0..1)
+    bool childSinging = false;      // the child's voice is heard now
+    bool echoMeasured = false;
+    float echoDb = 0.0f;            // the toy's sound coming back into the mic, relative
+    TogetherReport lastTogether;    // the last together song
+    uint32_t togetherSongs = 0;
 };
 
 class ToyCore {
@@ -132,6 +151,10 @@ private:
     void startListening(uint64_t now);
     void startHandsFree(uint64_t now);
     void endHandsFreeSilent(uint64_t now);
+    void startTogether(BrainReply& reply, uint64_t now);
+    void pumpTogether(uint64_t now);
+    void endTogether(bool finished);
+    float playedDb(size_t heardPos) const;
     void finishListening(uint64_t now);
     void startSpeaking(uint64_t now);
     void applyReply(BrainReply& reply, uint64_t now);
@@ -197,6 +220,31 @@ private:
     bool handsFreeNext_ = false;    // open one when the reply being said ends
     uint32_t handsFreeStartMs_ = 0;
     uint64_t handsFreeSinceMs_ = 0;
+    // Singing together (ADR 0009 step 2).
+    struct Together {
+        bool on = false;
+        bool listening = false;
+        std::vector<int16_t> main;   // the reply's pcm (speech, tune)
+        std::vector<int16_t> vocal;  // the toy's voice, mixed in with gain
+        std::vector<SungNoteSpan> sung;
+        size_t span = 0;             // first span not yet over
+        uint32_t beatMs = 600;
+        enum class Phase : uint8_t { Lead, Ducked, Soft } phase = Phase::Lead;
+        float target = 1.0f;
+        float gain = 1.0f;           // at the write position
+        uint64_t startedMs = 0;
+        uint64_t softSinceMs = 0;
+        uint64_t lastVoiceMs = 0;
+        bool childOn = false;
+        size_t micSamples = 0;
+        double frameEnergy = 0.0;    // the mic frame being collected
+        size_t frameFill = 0;
+        std::vector<float> echoDiffs;  // mic dB minus played dB, while measuring
+        bool measuring = true;
+        float echoDb = 0.0f;
+        uint64_t lastTickMs = 0;
+        TogetherReport report;
+    } tg_;
     std::vector<SungSpan> song_;    // of the reply being said (BrainReply::song)
     float songBeatAt(uint64_t now) const;
 };

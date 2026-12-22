@@ -1,4 +1,4 @@
-#include "../backends/shared/companion3d.hpp"
+#include "../backends/shared/trumbo_rig.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -93,5 +93,33 @@ int main(){
  // A song moves him in time: two beats apart he leans the other way.
  {Mesh left,right;s={};s.speaking=true;s.rotation=0;s.time=20;s.beat=1;left.build(s);s.beat=3;right.build(s);check(spread(left,right)>.05,"sways with the song");
   Mesh held;s.reduced=true;held.build(s);double one=signature(held);s.beat=1;held.build(s);check(one==signature(held),"no sway with reduced motion");}
+ { // Trumbo for a graphics chip: a sound mesh, the same poses, and a coat that shows his mood.
+  TrumboRig rig;s={};s.reduced=true;s.rotation=0;rig.pose(s);
+  const size_t count=rig.tag.size()/4;
+  check(count>10000&&count<65536&&rig.pos.size()==count*4&&rig.nor.size()==count*4,"rig fits 16 bit indices");
+  check(rig.solid.size()%3==0&&rig.coat.size()%3==0&&rig.coat.size()>rig.solid.size()/4&&rig.coat.size()<rig.solid.size(),"rig triangles");
+  for(auto i:rig.solid)check(i<count,"rig index");
+  for(auto i:rig.coat)check(rig.tag[i*4+2]>0,"coat only on furry skin");
+  for(size_t i=0;i<count;++i)check(rig.tag[i*4]<TrumboRig::boneCount&&rig.tag[i*4+1]<12,"rig bone and colour");
+  // The posed skin covers the same picture as the triangles the processor draws (ears aside: a renderer bends them).
+  auto box=[&](const State& now){
+   Mesh drawn;drawn.build(now);rig.pose(now);float a=-9,b=-9;
+   for(const auto& f:drawn.faces)if(std::abs(f.x1)<.45f)a=std::max(a,f.y1);
+   for(size_t i=0;i<count;++i){const int bone=rig.tag[i*4];if(bone==trumbo_rig::b_ear_r||bone==trumbo_rig::b_ear_l||bone==trumbo_rig::b_ear_pad_r||bone==trumbo_rig::b_ear_pad_l)continue;
+    const auto& m=rig.bones[bone];const V v=(m.x*float(rig.pos[i*4])+m.y*float(rig.pos[i*4+1])+m.z*float(rig.pos[i*4+2]))*(1/16384.f)+m.at;
+    check(std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::abs(v.x)<1.5f&&v.y>-1.2f&&v.y<1.6f,"rig stays in the picture");
+    if(std::abs(v.x*.91f)<.45f)b=std::max(b,((v.y+.95f)*.91f-.95f)*.98f-v.z*.91f*.19f);}
+   check(std::abs(a-b)<.03f,"rig stands like the drawn mesh");};
+  for(int action:{0,1,2,3,5,8}){s={};s.reduced=true;s.rotation=0;s.action=action;box(s);}
+  for(int emotion:{1,3,4,5}){s={};s.reduced=true;s.rotation=0;s.mood=1;s.emotion=emotion;box(s);}
+  auto coat=[&](int emotion,bool reduced){TrumboRig one;State now;now.mood=1;now.emotion=emotion;now.reduced=reduced;now.time=3;one.pose(now);return one.posed();};
+  check(coat(4,false).puff>.9f&&coat(4,false).tremble>.5f,"surprised fur stands up and shivers");
+  check(coat(3,false).droop>1&&coat(3,false).puff<.01f,"sad fur hangs");
+  check(coat(1,false).ripple>.5f,"happy fur ripples");
+  check(coat(1,true).ripple==0&&coat(4,true).tremble==0,"still fur with reduced motion");
+  auto fold=[&](int emotion){State now;now.mood=1;now.emotion=emotion;now.reduced=true;rig.pose(now);return rig.pos[(rig.foldStart+2*TrumboRig::foldSteps)*4+2];};
+  check(fold(1)>fold(3)+500,"the mouth smiles and droops");
+  s={};s.reduced=true;rig.pose(s);const float arm=rig.bones[trumbo_rig::b_arm_r].z.z;s.petted=1;rig.pose(s);check(std::abs(arm-rig.bones[trumbo_rig::b_arm_r].z.z)>.05f,"he answers a stroke");
+ }
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

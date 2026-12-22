@@ -107,6 +107,11 @@ public:
     }
     // The core heard singing in the turn about to be answered (TurnInfo::sang).
     void setHeardSinging(bool sang) { heardSinging_ = sang; }
+    // The core's report on a song sung together: whether it could listen.
+    void togetherHeard(bool listened) {
+        togetherWorks_ = listened;
+        companion_.setTogetherHeard(listened);
+    }
     const Companion& companion() const { return companion_; }
     // The child did not answer the last question.
     Reply noAnswer();
@@ -151,6 +156,7 @@ private:
     Companion companion_;
     bool handsFreeSongs_ = false;
     bool heardSinging_ = false;
+    bool togetherWorks_ = true;
     const FeedbackBook* feedback_ = nullptr;
     void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
 };
