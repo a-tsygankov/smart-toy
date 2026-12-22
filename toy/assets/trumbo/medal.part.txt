@@ -1,0 +1,10 @@
+partdown 2
+part "Medal" {
+  material "360 brass"
+  color "#c9994f"
+  made by turn
+  or made by print, material "PLA"
+  sketch half on xy { coin = polygon([[0, 2.6], [3, 2.6], [3, 1], [7.6, 1], [8.6, 0], [8.6, -2], [7.6, -3], [6, -3], [5.2, -2.2], [4, -2.6], [2.4, -4], [0, -4.4]]) }
+  coin = revolve(half, axis: y)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

@@ -1,0 +1,28 @@
+partdown 2
+// One wrinkle ring: a ball at the back, a cup for the next ball at the front.
+part "Ring" {
+  material "PLA"
+  color "#62b9ae"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param r: length = 18 in 5..20 "Ball radius"
+  param rn: length = 16.6 in 4..20 "Next ball radius"
+  param len: length = 14 in 7..40 "Distance between joints"
+  param gap: length = 0.5 in 0.3..0.8 "Joint clearance"
+  let lip = len + 1.5
+  let bend_y = r * 0.36
+  let bend_x = sqrt(r * r - bend_y * bend_y)
+  let rim = rn + 2.6
+  // The ball lets the ring turn, the bulge reads as a soft fold.
+  sketch profile on xy {
+    half = path([0, r], arc([bend_x, -bend_y], through: [r * 0.7071, r * 0.7071]), spline([[(bend_x + rim) / 2 + 0.3, -(bend_y + lip) / 2 + 1], [rim + 0.4, -lip + 2.6], [rim - 0.9, -lip]]), line([0, -lip]))
+  }
+  ring = revolve(profile, axis: y)
+  // Room for the next ball.
+  sketch cup_plan on xy { half = path([0, -len + rn + gap], arc([0, -len - rn - gap], through: [rn + gap, -len])) }
+  cup = cut(cup_plan, axis: y)
+  frame back_x = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+  frame back_z = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+  frame front_x = place(origin: [0, -len, 0], z: [1, 0, 0], x: [0, -1, 0])
+  frame front_z = place(origin: [0, -len, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

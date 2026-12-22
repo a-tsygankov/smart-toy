@@ -1,0 +1,9 @@
+partdown 2
+part "Tongue" {
+  material "TPU"
+  color "#e79f98"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  tongue = sculpt([ball([0, -31, -8.2], d: [34, 21, 7]), cut(limb([[0, -42, -4.6], [0, -20, -4.2]], d: [0.8, 1.6]), blend: 1.2)], blend: 1, detail: 0.4)
+  frame hinge = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+}

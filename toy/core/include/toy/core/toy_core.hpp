@@ -64,6 +64,7 @@ struct CoreStatus {
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
     float mouthOpen = 0.0f;        // 0..1, how open the drawn mouth is
+    float hearLevel = 0.0f;        // 0..1, how loud the child is while the toy listens
     Mood mood = Mood::Neutral;     // the last reply's mood
     float moodLevel = 0.0f;        // how strongly the face shows it now (0..1)
     FaceStyle face = FaceStyle::Plush;
@@ -81,10 +82,12 @@ struct CoreStatus {
     float lookX = 0.0f;
     float lookY = 0.0f;
     Bit bit = Bit::None;           // the character's bit playing now
+    float bitPhase = 0.0f;         // how far through it, 0..1
     Drives drives;                 // energy, boredom, joy, excitement
     bool giggling = false;         // the speaker plays a giggle, not a reply
     uint32_t taps = 0;             // taps the toy has felt
     bool handsFree = false;        // listening without a squeeze (a song's gap)
+    float songBeat = -1.0f;        // beats into the line being sung (goes on in its gap); -1: no song
     VoiceKind heard = VoiceKind::Silent;  // the last capture: silent, sang or spoke
     uint32_t handsFreeWindows = 0;  // hands-free windows opened
     uint32_t handsFreeSilent = 0;   // of them, ended with nobody singing
@@ -194,6 +197,8 @@ private:
     bool handsFreeNext_ = false;    // open one when the reply being said ends
     uint32_t handsFreeStartMs_ = 0;
     uint64_t handsFreeSinceMs_ = 0;
+    std::vector<SungSpan> song_;    // of the reply being said (BrainReply::song)
+    float songBeatAt(uint64_t now) const;
 };
 
 }  // namespace toy::core

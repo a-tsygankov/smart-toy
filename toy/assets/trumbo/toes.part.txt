@@ -1,0 +1,11 @@
+partdown 2
+part "Toes" {
+  material "PLA"
+  color "#efdcb4"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param size: ratio = 1 in 0.6..1.2 "Size"
+  // Three toes in one piece, so there is nothing small to come off.
+  toes = sculpt([ball([-9.5 * size, 0, 0], d: [12 * size, 15 * size, 13 * size]), ball([0, -2 * size, 0.6 * size], d: [12 * size, 15 * size, 14 * size]), ball([9.5 * size, 0, 0], d: [12 * size, 15 * size, 13 * size])], blend: 0.6, detail: 0.35)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

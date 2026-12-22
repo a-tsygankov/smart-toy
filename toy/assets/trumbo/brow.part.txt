@@ -1,0 +1,11 @@
+partdown 2
+part "Brow" {
+  material "PLA"
+  color "#3f8a82"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param side: count = 1 in -1..1
+  // Thick in the middle, thin at the outer end.
+  brow = sculpt([limb([[-15 * side, 1, 0.5], [-5 * side, -1, 3], [6 * side, 0.5, 2.5], [17 * side, 3, -3.5]], d: [6.5, 8, 7.5, 4.5])], blend: 2, detail: 0.35)
+  frame pivot = place(origin: [0, 0, 0], z: [0, -1, 0], x: [1, 0, 0])
+}
