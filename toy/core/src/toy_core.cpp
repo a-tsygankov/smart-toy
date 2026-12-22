@@ -571,6 +571,7 @@ void ToyCore::drawEyes(uint64_t now) {
     mouthTeeth_ += (hiss - mouthTeeth_) * 0.5f;
     pose.mouthTeeth = mouthTeeth_;
     pose.hearLevel = status_.mode == Mode::Listening ? hearLevel_ : 0.0f;
+    status_.hearLevel = pose.hearLevel;
     // Panels (goggle eye): status or text instead of the eye, until they time out.
     if (panelUntilMs_ && now >= panelUntilMs_) showPanel(FacePanel::Face);
     if (!resting && panel_ != FacePanel::Face) {

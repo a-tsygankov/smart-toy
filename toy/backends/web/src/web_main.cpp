@@ -532,11 +532,11 @@ EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,
     if(gToy) {
         const auto& c=gToy->core.status();
         s.mouth=c.mouthOpen; s.mood=c.faceMoodLevel; s.emotion=static_cast<int>(c.faceMood);
-        s.bit=static_cast<int>(c.bit); s.bitPhase=c.bitPhase; s.awaiting=c.awaitingAnswer;
+        s.bit=static_cast<int>(c.bit); s.bitPhase=c.bitPhase; s.awaiting=c.awaitingAnswer; s.hearing=c.hearLevel; s.singing=c.handsFree;
         s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
         s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
     }
-    if(preview>0) { s.bit=0; s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview>=5?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
+    if(preview>0) { s.bit=0; s.singing=false; s.hearing=std::max(0.f,std::sin(time*2.2f))*(.6f+.4f*std::sin(time*17)); s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview>=5?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
     if(companionTouch&&time-companionTouchAt>=0&&time-companionTouchAt<1.2f) { s.touch=companionTouch; s.touchAge=time-companionTouchAt; }
     companionMesh.build(s);
     companionRaster.draw(companionMesh,quality?480:360);

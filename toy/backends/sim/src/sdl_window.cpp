@@ -87,6 +87,16 @@ private:
     // The Menu button: every action as a row, grouped like the help.
     void drawMenuButton(int panelX);
     void drawMenu();
+    // Trumbo's ears are the outer sixths of the picture, above his arms.
+    void touchEar(SDL_Point at) {
+        const float side = static_cast<float>(std::min(disp_.w, disp_.h));
+        const float x = (at.x - disp_.x - disp_.w * .5f) / side, y = (at.y - disp_.y - (disp_.h - side) * .5f) / side;
+        if (companionId_ != 0 || std::abs(x) < .17f || std::abs(x) > .5f || y > .55f) return;
+        const uint64_t now = sim_.clock.nowMs();
+        const float angle = companionAngle_ + (autoRotate_ ? static_cast<float>(now - (companionAction_ ? companionActionStart_ : 0)) * .00035f : 0.f);
+        earTouched_ = (x > 0) == (std::cos(angle) >= 0) ? 1 : -1;
+        earTouchedAt_ = now;
+    }
     void menuClick(int x, int y);
     void menuKey(const SDL_KeyboardEvent& k);
     void menuWheel(int dy);
@@ -158,6 +168,8 @@ private:
     int companionId_ = 0, materialId_ = 6, qualityId_ = 0;
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
+    int earTouched_ = 0;  // the 3D elephant's ear under the last click: 1 or -1
+    uint64_t earTouchedAt_ = 0;
     int companionAction_=0;
     uint64_t companionActionStart_=0;
     int moodPreview_ = 0;  // F7
@@ -353,6 +365,7 @@ void Window::handle(const SDL_Event& e) {
                 SDL_Point pt{e.button.x, e.button.y};
                 if (SDL_PointInRect(&pt, &disp_)) {
                     mouseSqueeze_ = true;
+                    touchEar(pt);
                     apply("squeeze_down");
                 }
             }
@@ -2260,6 +2273,9 @@ void Window::render() {
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
         state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
         state.bit=static_cast<int>(st.bit);state.bitPhase=st.bitPhase;state.awaiting=st.awaitingAnswer;
+        state.hearing=st.hearLevel;state.singing=st.handsFree;
+        const float touched=static_cast<float>(sim_.clock.nowMs()-earTouchedAt_)*.001f;
+        if(earTouched_&&touched<1.2f){state.touch=earTouched_;state.touchAge=touched;}
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
         state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
         companion_.build(state);

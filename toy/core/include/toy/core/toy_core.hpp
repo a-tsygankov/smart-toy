@@ -64,6 +64,7 @@ struct CoreStatus {
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
     float mouthOpen = 0.0f;        // 0..1, how open the drawn mouth is
+    float hearLevel = 0.0f;        // 0..1, how loud the child is while the toy listens
     Mood mood = Mood::Neutral;     // the last reply's mood
     float moodLevel = 0.0f;        // how strongly the face shows it now (0..1)
     FaceStyle face = FaceStyle::Plush;

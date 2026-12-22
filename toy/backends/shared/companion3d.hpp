@@ -18,8 +18,9 @@ struct Color{float r,g,b;};
 struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
 struct Fiber{V root,mid,tip;Color color;};
 // bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
+// hearing: how loud the child is now, 0..1; singing: he listens to a song.
 // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
-struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0;};
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0;bool singing=false;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
@@ -85,6 +86,9 @@ public:
   trunk(body,t,bird,momo);
   std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});
  }
+ // How open the child's voice holds his ears (0..1), and when he last nodded to it.
+ float hearingNow()const{return heard;}
+ float noddedAt()const{return nodAt;}
 private:
  State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1,viewCos=1,viewSin=0;
  V view(V a)const{return{a.x*viewCos+a.z*viewSin,a.y,a.z*viewCos-a.x*viewSin};}
@@ -166,6 +170,18 @@ private:
   for(int i=0;i<motionCount;++i)weights[i]+=(target[i]-weights[i])*k;
   lastTime=state.time;settled=!state.reduced;
  }
+ // The child's voice opens his ears; when a phrase ends he nods: "go on".
+ float heard=0,phrase=0,nodAt=-9;
+ void hear(){
+  const float dt=state.time-lastTime,level=state.listening&&!state.reduced?std::clamp(state.hearing,0.f,1.f):0.f;
+  if(!settled||dt<0||dt>=.25f){heard=phrase=level;nodAt=-9;return;}
+  heard+=(level-heard)*(1-std::exp(-dt*(level>heard?16.f:5.f)));
+  phrase=std::max(heard,phrase-.12f*dt);
+  if(!state.listening)phrase=0;
+  else if(phrase>.32f&&heard<.12f){nodAt=state.time;phrase=0;}
+ }
+ // Down and softly up again, 0..1, over .8 s.
+ float nod(float t)const{const float a=(t-nodAt)/.8f;return a>0&&a<1?(a<.35f?ease(a/.35f):1-ease((a-.35f)/.65f)):0;}
  static float window(float x,float from,float to,float edge){return ease((x-from)/edge)*(1-ease((x-to+edge)/edge));}
  void trumbo(Color body,float t,float){
   using namespace trumbo_rig;
@@ -196,6 +212,7 @@ private:
   if(state.action==6)want[mDance]=1;
   if(state.action==7)want[mEarWave]=1;
   if(state.action==8)want[mPeek]=1;
+  hear();
   blend(want);
   const auto& w=weights;
   auto wave=[&](float hz,float phase=0){return still?0.f:std::sin(2*pi*(hz*t+phase));};
@@ -236,6 +253,8 @@ private:
   if(float e=w[mListen];e>0){ // one ear cupped towards the child, eyes on them
    p[head_lean]+=8*e;
    p[trunk_sway]+=9*e;p[trunk_lift]+=1*e;both(blink_r,blink_l,-7*e);p[frown_r]-=9*e;p[frown_l]+=4*e;p[tail_wag]+=4*e*wave(.44f);
+   p[head_nod]+=(9*nod(t)-3*heard)*e;p[trunk_curl]+=6*nod(t)*e;mirror(frown_r,frown_l,-6*heard*e);
+   if(state.singing){p[head_lean]+=(-8+9*wave(.55f))*e;p[tail_wag]+=10*e*wave(1.1f);both(shoulder_r,shoulder_l,-8*e);} // a song: he sways along
   }
   if(float e=w[mThink];e>0){ // paw to the chin, trunk curled, looking away
    p[head_turn]+=20*e;p[head_nod]-=9*e;p[head_lean]-=5*e;both(look_r,look_l,-14*e);p[trunk_sway]+=(-8+5*wave(.44f))*e;
@@ -399,6 +418,8 @@ private:
   }
   if(float e=w[mListen];e>0){ // wide, lifted and stiff; the near ear cupped like a hand behind it
    float turn=wave(.31f,side>0?0.f:.4f);p.add(e,side>0?EarPose{17,24+5*turn,30,0,0}:EarPose{11,6+7*turn,10,0,0});
+   p.add(e,{13*heard-9*nod(t),12*heard+10*nod(t),8*heard,0,0});
+   if(state.singing)p.add(e,{9*wave(.55f,side>0?.1f:.6f),6*beat(1.1f),0,0,0});
   }
   if(float e=w[mHappy];e>0){ // greeting: raised, bursts of rapid flapping
    float burst=still?.5f:.35f+.65f*window(std::fmod(t,2.6f),0,1.8f,.3f);

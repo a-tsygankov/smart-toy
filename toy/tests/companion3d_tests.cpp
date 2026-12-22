@@ -82,5 +82,13 @@ int main(){
  check(spread(play,before)<.05&&spread(before,sad)>.05,"mood change starts softly");
  for(int k=0;k<60;++k){s.time+=.02f;play.build(s);}
  Mesh direct;direct.build(s);check(spread(play,direct)<.01,"mood change completes");
+ // A loud voice opens the ears; the end of a phrase gets one nod.
+ {Mesh ear,quiet;s={};s.listening=true;s.rotation=0;s.time=20;ear.build(s);quiet.build(s);s.hearing=.8f;
+  for(int k=0;k<20;++k){s.time+=.03f;ear.build(s);}
+  check(ear.hearingNow()>.7f&&ear.noddedAt()<0,"hears the voice, no nod while it goes on");
+  State calm=s;calm.hearing=0;Mesh other;other.build(calm);check(spread(ear,other)>.02,"the voice moves the ears");
+  s.hearing=0;for(int k=0;k<20;++k){s.time+=.03f;ear.build(s);}
+  check(ear.noddedAt()>20,"a phrase that ends gets a nod");const float at=ear.noddedAt();
+  for(int k=0;k<60;++k){s.time+=.03f;ear.build(s);}check(ear.noddedAt()==at,"one nod per phrase");}
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

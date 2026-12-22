@@ -701,7 +701,11 @@ void testHandsFreeSinging() {
     }
     r.run(650);
     CHECK(r.core.status().handsFree);
-    r.run(2200);  // 400 ms quiet, sings 900 ms, then 700 ms of quiet ends the turn
+    CHECK(r.core.status().hearLevel < 0.05f);
+    r.run(600);
+    CHECK(r.core.status().hearLevel > 0.3f);  // the character sees how loud the child is
+    r.run(1600);  // 400 ms quiet, sings 900 ms, then 700 ms of quiet ends the turn
+    CHECK(r.core.status().hearLevel == 0.0f);
     CHECK(r.brain.turns == 1);
     CHECK(r.brain.silences == 0);
     CHECK(r.brain.last.handsFree);
