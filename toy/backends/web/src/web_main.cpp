@@ -524,7 +524,7 @@ static companion3d::Mesh companionMesh;
 static companion3d::Raster companionRaster;
 EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview,int action) {
     companion3d::State s;
-    s.character=character; s.action=std::clamp(action,0,6); s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
+    s.character=character; s.action=std::clamp(action,0,8); s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
     if(gToy) {
         const auto& c=gToy->core.status();
         s.mouth=c.mouthOpen; s.mood=c.moodLevel; s.emotion=static_cast<int>(c.mood);

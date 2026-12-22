@@ -30,6 +30,8 @@ BUDGET = {"body": 900, "belly": 220, "head": 1900, "jaw": 420, "tongue": 120, "c
           "gimbal": 90, "ear_r": 460, "ear_l": 460, "ear_pad_r": 150, "ear_pad_l": 150, "eye_r": 320, "iris_r": 200,
           "pupil_r": 130, "glint_r": 40, "lid_r": 170, "brow_r": 90, "brow_l": 90, "paw_r": 330, "fingers_r": 200,
           "bracelet_r": 130, "rim": 200, "tip": 330, "tail_tip": 220}
+# These bend in the simulator, so their flat areas need short edges too.
+SOFT = {"ear", "ear_pad"}
 COLOUR = {"belly": 1, "fingers": 1, "rim": 2, "bracelet": 2, "medal": 2, "collar": 3, "tongue": 4, "ear_pad": 4,
           "eye": 5, "iris": 6, "pupil": 7, "glint": 5, "lid": 8, "brow": 9, "tail_tip": 9}
 
@@ -65,7 +67,7 @@ def frame(uses, body, name):
     return o, np.stack([x, np.cross(z, x), z], 1)
 
 
-def thin(path, budget, drop=None):
+def thin(path, budget, drop=None, size=0):
     import fast_simplification
     import trimesh
     mesh = trimesh.load_mesh(path)
@@ -76,6 +78,10 @@ def thin(path, budget, drop=None):
     v, f = np.asarray(mesh.vertices), np.asarray(mesh.faces)
     if len(f) > budget:
         v, f = fast_simplification.simplify(v.astype(np.float32), f, target_count=budget)
+    if size:
+        v, f = trimesh.remesh.subdivide_to_size(v, f, size)
+        flat = trimesh.Trimesh(v, f)
+        v, f = np.asarray(flat.vertices), np.asarray(flat.faces)
     n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     area = np.linalg.norm(n, axis=1)
     keep = area > 1e-4
@@ -117,7 +123,7 @@ def main():
             drop = None
             if part == "link":  # the cup is always filled by the next ball
                 drop = lambda c: np.linalg.norm(c + [0, args["len"], 0], axis=1) < args["rn"] + 0.7
-            points, index = thin(stl / f"{body}.stl", BUDGET.get(body, 230), drop)
+            points, index = thin(stl / f"{body}.stl", BUDGET.get(body, 230), drop, 11 if part in SOFT else 0)
             meshes[body] = (len(meshes), len(verts), len(tris) // 3, len(index) // 3)
             verts.extend(points)
             tris.extend(index)
