@@ -278,12 +278,12 @@ private:
    p[mouth]+=(2+2*wave(.2f))*e;p[tail_wag]*=1-.8f*e;
   }
   if(float e=w[mDance]*(state.action==6?shown:1.f);e>0){
-   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]-=13*e*wave(.9f);p[trunk_lift]+=(-20+6*wave(1.8f))*e;
+   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]*=1-.8f*e;p[trunk_sway]-=5*e*wave(.9f);p[trunk_lift]+=(-22+4*wave(1.8f))*e;
    p[shoulder_r]+=(-50+32*wave(.9f))*e;p[shoulder_l]+=(-50-32*wave(.9f))*e;both(elbow_r,elbow_l,6*e*wave(.9f));
    p[mouth]+=8*e;p[tail_wag]+=13*e*wave(1.8f);both(blink_r,blink_l,-5*e);mirror(frown_r,frown_l,-7*e);
   }
   if(float e=w[mHappy];e>0){
-   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(16-4*wave(1.3f))*e;p[trunk_curl]-=e;
+   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(2.5f-3*wave(1.3f))*e;p[trunk_curl]-=e;
    p[mouth]+=7*e;both(shoulder_r,shoulder_l,-24*e);p[tail_wag]+=13*e*wave(1.6f);both(blink_r,blink_l,-9*e);mirror(frown_r,frown_l,-6*e);
   }
   if(float e=w[mSurprise];e>0){
@@ -300,13 +300,13 @@ private:
   }
   if(float e=w[mSpeak];e>0){
    const float talk=e*(1-w[mSong]);p[head_nod]+=2.5f*talk*wave(.8f);p[shoulder_r]-=(22+14*wave(.45f))*talk;p[shoulder_l]-=(12-10*wave(.37f))*talk;
-   p[trunk_lift]-=(9-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
+   p[trunk_lift]-=(4-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
    float open=std::clamp(state.mouth,0.f,1.f);if(state.speaking&&open<.03f)open=still?.3f:.25f+.23f*std::sin(t*18);
    p[mouth]=p[mouth]*(1-e)+12*open*e;
   }
   if(float e=w[mSong];e>0){ // sways over two beats each way, a small nod on every beat
    const float sway=std::sin(pi*.5f*songBeat),tick=.5f+.5f*std::cos(2*pi*songBeat);
-   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]-=6*e;
+   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]+=2*e;
    p[shoulder_r]-=(16+16*sway)*e;p[shoulder_l]-=(16-16*sway)*e;p[tail_wag]+=13*e*std::sin(pi*songBeat);
   }
   if(float e=w[mEarWave]*shown;e>0){p[head_lean]-=9*e;p[head_turn]+=6*e;p[mouth]+=7*e;p[trunk_lift]-=6*e;p[tail_wag]+=12*e*wave(1.3f);mirror(frown_r,frown_l,-6*e);}
