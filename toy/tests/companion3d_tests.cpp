@@ -71,6 +71,11 @@ int main(){
  auto width=[](const Mesh& mesh){float x=0;for(const auto& f:mesh.faces)if(f.y1>.2f)x=std::max(x,std::abs(f.x1));return x;};
  s={};s.reduced=true;s.rotation=0;s.mood=1;s.emotion=4;m.build(s);float high=top(m),wide=width(m);s.emotion=3;m.build(s);check(high>top(m)+.25f,"sad ears hang");
  s={};s.reduced=true;s.rotation=0;s.action=8;m.build(s);check(width(m)<wide-.3f,"peekaboo ears cover the face");
+ // The character's bits and a touched ear move him; reduced motion holds still.
+ s={};s.time=3;m.build(s);raster.draw(m,360);auto calmFrame=raster.pixels;
+ for(int bit=1;bit<=8;++bit){s.bit=bit;s.bitPhase=bit==8?.15f:.3f;Mesh fresh;fresh.build(s);raster.draw(fresh,360);check(distance(calmFrame,raster.pixels)>300,"a bit is visible");}
+ s.bit=0;for(int side:{-1,1}){s.touch=side;s.touchAge=.25f;Mesh fresh;fresh.build(s);raster.draw(fresh,360);check(distance(calmFrame,raster.pixels)>300,"a touched ear answers");}
+ s={};s.reduced=true;m.build(s);double held=signature(m);s.bit=7;s.bitPhase=.4f;s.touch=1;m.build(s);check(held==signature(m),"no bits with reduced motion");
  // Moods fade into each other in play: the first frame moves a little, a second later he is there.
  auto spread=[](const Mesh& a,const Mesh& b){double most=0;auto low=[](const Mesh& mesh){float x=9,y=9,X=-9,Y=-9;for(const auto& f:mesh.faces){x=std::min(x,f.x1);X=std::max(X,f.x1);y=std::min(y,f.y1);Y=std::max(Y,f.y1);}return std::array<float,4>{x,X,y,Y};};auto p=low(a),q=low(b);for(int i=0;i<4;++i)most=std::max(most,double(std::abs(p[i]-q[i])));return most;};
  Mesh play,before,sad;s={};s.time=1;play.build(s);before.build(s);s.emotion=3;s.mood=1;s.time=1.02f;play.build(s);sad.build(s);

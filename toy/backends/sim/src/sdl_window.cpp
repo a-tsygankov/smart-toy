@@ -2259,6 +2259,7 @@ void Window::render() {
         state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
         state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
+        state.bit=static_cast<int>(st.bit);state.bitPhase=st.bitPhase;state.awaiting=st.awaitingAnswer;
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
         state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
         companion_.build(state);

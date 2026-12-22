@@ -28,4 +28,4 @@ From the [Elephant Ethogram](https://www.elephantvoices.org/the-elephant-ethogra
 
 Each ear has five angles (lift, forward, curl along its length, fold of the lower half, flop of the top) and a stretch, and bends like cloth. The tip is where the root was 85 ms ago, and turns of the head drag both ears.
 
-Speech uses the ears as hands. This part is our invention, not elephant behaviour: every 1.7 seconds a phrase picks one of six gestures (to you, on the one side, on the other, a shrug, a secret behind the ear, a small bow) and the mouth level marks the beat. Two more movements are for play: waving an ear and peekaboo behind both ears.
+Speech uses the ears as hands. This part is our invention, not elephant behaviour: every 1.7 seconds a phrase picks one of six gestures (to you, on the one side, on the other, a shrug, a secret behind the ear, a small bow) and the mouth level marks the beat. The character's idle bits use them too: ears go first when he looks around, shake with a giggle, circle when dizzy. Two more movements are for play: waving an ear and peekaboo behind both ears.

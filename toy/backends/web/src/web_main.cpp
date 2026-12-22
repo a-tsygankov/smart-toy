@@ -522,16 +522,22 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
 // Shared simulator-only character mesh, consumed synchronously by Canvas.
 static companion3d::Mesh companionMesh;
 static companion3d::Raster companionRaster;
+static int companionTouch=0;
+static float companionTouchAt=0;
+// An ear was touched: 1 or -1 for the ear at the model's +x or -x side.
+EMSCRIPTEN_KEEPALIVE void toy_companion_touch(int side,float time) { companionTouch=std::clamp(side,-1,1); companionTouchAt=time; }
 EMSCRIPTEN_KEEPALIVE const float* toy_companion_mesh(int character,int material,int quality,float time,float rotation,int reduced,int preview,int action) {
     companion3d::State s;
     s.character=character; s.action=std::clamp(action,0,8); s.material=material; s.quality=quality; s.time=time; s.rotation=rotation; s.reduced=reduced!=0;
     if(gToy) {
         const auto& c=gToy->core.status();
-        s.mouth=c.mouthOpen; s.mood=c.moodLevel; s.emotion=static_cast<int>(c.mood);
+        s.mouth=c.mouthOpen; s.mood=c.faceMoodLevel; s.emotion=static_cast<int>(c.faceMood);
+        s.bit=static_cast<int>(c.bit); s.bitPhase=c.bitPhase; s.awaiting=c.awaitingAnswer;
         s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
         s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
     }
-    if(preview>0) { s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview>=5?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
+    if(preview>0) { s.bit=0; s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3; s.resting=preview==4; s.mouth=s.speaking?.7f:0.f; s.mood=preview>=5?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
+    if(companionTouch&&time-companionTouchAt>=0&&time-companionTouchAt<1.2f) { s.touch=companionTouch; s.touchAge=time-companionTouchAt; }
     companionMesh.build(s);
     companionRaster.draw(companionMesh,quality?480:360);
     return reinterpret_cast<const float*>(companionRaster.pixels.data());

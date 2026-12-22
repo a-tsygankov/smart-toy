@@ -81,6 +81,7 @@ struct CoreStatus {
     float lookX = 0.0f;
     float lookY = 0.0f;
     Bit bit = Bit::None;           // the character's bit playing now
+    float bitPhase = 0.0f;         // how far through it, 0..1
     Drives drives;                 // energy, boredom, joy, excitement
     bool giggling = false;         // the speaker plays a giggle, not a reply
     uint32_t taps = 0;             // taps the toy has felt

@@ -558,6 +558,7 @@ void ToyCore::drawEyes(uint64_t now) {
     status_.lookX = cl.lookX;
     status_.lookY = cl.lookY;
     status_.bit = cl.bit;
+    status_.bitPhase = cl.bitPhase;
     status_.drives = character_.drives();
     pose.nowMs = now;
     // The mouth follows the voice: opens fast, closes a little slower.

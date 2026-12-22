@@ -264,6 +264,7 @@ CharacterLook Character::look(uint64_t now) const {
     if (bit_ == Bit::None) return l;
     const float t = clamp01(static_cast<float>(now - bitStartMs_) / static_cast<float>(duration(bit_)));
     l.bit = bit_;
+    l.bitPhase = t;
     switch (bit_) {
         case Bit::None: break;
         case Bit::Giggle:

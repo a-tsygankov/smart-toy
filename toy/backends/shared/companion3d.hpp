@@ -17,7 +17,9 @@ inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::co
 struct Color{float r,g,b;};
 struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
 struct Fiber{V root,mid,tip;Color color;};
-struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false;};
+// bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
+// touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
@@ -181,6 +183,7 @@ private:
    case 7:want[mCaring]=mood;break;
   }
   if(state.speaking)want[mSpeak]=1;
+  else if(state.awaiting&&!state.listening&&!state.resting)want[mListen]=std::max(want[mListen],.55f); // your turn: an ear is already out
   // A picked movement repeats every six seconds with a rest in between.
   const float cycle=std::fmod(t,6.f);
   float shown=still?1.f:window(cycle,0,5.75f,.85f);
@@ -277,6 +280,21 @@ private:
    float open=peekOpen(cycle,still)*e;p[head_nod]+=5*(e-open)-6*open;p[mouth]+=11*open;p[trunk_lift]+=1*(e-open)-20*open;p[trunk_curl]+=20*(e-open);
    p[tail_wag]+=13*open*wave(1.8f);both(shoulder_r,shoulder_l,-40*open);mirror(frown_r,frown_l,-7*open);both(blink_r,blink_l,80*(e-open)-7*open);
   }
+  const Bit bit=still?Bit{}:Bit{state.bit,state.bitPhase};
+  if(bit.kind){
+   const float e=bit.shape(),b=bit.phase;
+   auto turnBy=[&](float cycles,float phase=0){return std::sin(2*pi*(cycles*b+phase));};
+   switch(bit.kind){
+    case Bit::giggle:p[head_lean]+=5*e*turnBy(3.5f);p[head_nod]-=3*e+2*e*turnBy(7);both(shoulder_r,shoulder_l,-10*e+7*e*turnBy(7));p[mouth]+=6*e;both(blink_r,blink_l,26*e);p[trunk_sway]+=7*e*turnBy(3.5f,.2f);break;
+    case Bit::yawn:p[mouth]+=12*e;p[head_nod]-=10*e;both(blink_r,blink_l,72*e);p[trunk_lift]-=18*e;p[trunk_curl]-=2*e;both(shoulder_r,shoulder_l,-46*e);break;
+    case Bit::look:p[head_turn]+=30*bit.glance(b-.09f);p[trunk_sway]+=10*bit.glance(b-.14f);both(look_r,look_l,16*bit.glance(b-.03f));break;
+    case Bit::wiggle:p[head_lean]+=10*e*turnBy(4);both(shoulder_r,shoulder_l,-34*e);p[shoulder_r]-=22*e*turnBy(4);p[shoulder_l]+=22*e*turnBy(4);p[tail_wag]+=13*e*turnBy(5);p[trunk_lift]-=14*e;p[mouth]+=7*e;break;
+    case Bit::sigh:p[head_nod]+=7*e;both(shoulder_r,shoulder_l,2*e);p[trunk_curl]+=16*e;both(blink_r,blink_l,22*e);break;
+    case Bit::startle:p[head_nod]-=9*e;both(shoulder_r,shoulder_l,-52*e);p[mouth]+=8*e;both(blink_r,blink_l,-8*e);p[trunk_lift]-=20*e;break;
+    case Bit::dizzy:p[head_lean]+=11*e*turnBy(3);p[head_nod]+=6*e*turnBy(3,.25f);p[trunk_sway]-=12*e*turnBy(3,-.1f);both(shoulder_r,shoulder_l,-20*e);both(blink_r,blink_l,14*e);break;
+    case Bit::blink:both(blink_r,blink_l,86*std::max(window(b,0,.3f,.12f),window(b,.45f,.75f,.12f)));break;
+   }
+  }
   both(shoulder_r,shoulder_l,-55*air);both(shoulder_r,shoulder_l,-6*stand);
   if(w[mListen]>.01f){ // the gaze follows the viewer, not the idle drift
    float away=std::remainder(state.rotation+p[head_turn]*pi/180,2*pi),look=std::clamp(-away*180/pi,-16.f,16.f);
@@ -339,6 +357,15 @@ private:
    for(int k=-1;k<=1;++k)ball(foot+V{k*.098f,-.055f+(k?0:.008f),.165f+(k?0:.022f)},{.062f,.07f,.078f},cream,false,14);
   }
  }
+ // The character's bits (toy/core character.hpp), acted out by the whole body.
+ struct Bit{
+  enum Kind{none,giggle,yawn,look,wiggle,sigh,startle,dizzy,blink};
+  int kind=0;float phase=0;
+  static float seconds(int kind){static const float s[]={1,1.1f,2.4f,2.6f,1.4f,1.8f,.9f,2.2f,.6f};return s[std::clamp(kind,0,8)];}
+  float shape()const{return kind==startle?window(phase,0,1,.09f)*(phase<.4f?1.f:1-ease((phase-.4f)/.6f)):window(phase,0,1,kind==yawn||kind==sigh?.4f:.2f);}
+  // Left, right and back again; the ears are first to go, the head follows.
+  static float glance(float b){return -.8f*window(b,0,.36f,.14f)+.8f*window(b,.28f,.8f,.14f);}
+ };
  // Trumbo talks with his ears the way real elephants and Dumbo do:
  // spread and stiff to listen, a rapid flap with raised ears to greet, lifted
  // above the head for someone small, hanging when resting; and like hands when
@@ -408,6 +435,24 @@ private:
    float k=ease(u/.32f);const int far=side>0?0:1;
    p.add(e*(1-k),said[a][far]);p.add(e*k,said[b][far]);
    float voice=still?.3f:std::clamp(state.mouth,0.f,1.f);p.add(e,{7*voice+3*wave(1.2f),5*wave(1.2f,.2f),10*voice,0,0});
+  }
+  if(state.bit&&!still){
+   const Bit bit{state.bit,std::clamp(state.bitPhase-(state.time-t)/Bit::seconds(state.bit),0.f,1.f)};
+   const float e=bit.shape(),b=bit.phase;auto turnBy=[&](float cycles,float phase=0){return std::sin(2*pi*(cycles*b+phase));};
+   switch(bit.kind){
+    case Bit::giggle:p.add(e,{12+3*turnBy(7),4+20*turnBy(7,.04f*s),10,0,0});break; // both ears shake with laughter
+    case Bit::yawn:p.add(e,{16,-24,-12,0,0,.1f});break; // stretched out and back
+    case Bit::look:{float g=bit.glance(b);p.add(std::max(0.f,g*s),{24,26,24,0,0});p.add(std::max(0.f,-g*s),{-8,-10,0,0,16});break;}
+    case Bit::wiggle:p.add(e,{8+24*s*turnBy(4),12*turnBy(8),16*s*turnBy(4,-.12f),0,0});break; // play with me
+    case Bit::sigh:p.add(e,{-34,18,22,16,24});break;
+    case Bit::startle:p.add(e,{34+3*turnBy(9),-20,-26,0,0});break;
+    case Bit::dizzy:p.add(e,{20*turnBy(3,.25f*s),24*turnBy(3),18*turnBy(3,-.12f),0,0});break; // round and round
+    case Bit::blink:p.add(side>0?window(b,.1f,.9f,.2f):0.f,{3,18*turnBy(3),0,0,20*turnBy(3,-.1f)});break; // one ear flicks
+   }
+  }
+  if(state.touch==side&&!still){ // a touched ear ducks away, then shakes itself
+   const float a=std::max(0.f,state.touchAge-(state.time-t)),duck=window(a,0,.5f,.12f),shake=window(a,.4f,1.15f,.2f);
+   p.add(duck,{-16,-10,20,0,62});p.add(shake,{8,22*std::sin(a*42),0,0,16*std::sin(a*42-.8f)});
   }
   return p;
  }
