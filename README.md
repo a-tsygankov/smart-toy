@@ -37,6 +37,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Architecture and thermals handoff](docs/handoffs/architecture.md) | XIAO ESP32S3 Sense toy, Ubuntu house brain, optional Pi house, capsule thermals, charging, checked parts and cost estimate |
 | [Face rendering](docs/research/face-rendering.md) | The plush face with moods, and LVGL/ThorVG, Rive and GPU options for richer faces |
 | [How elephants talk with their ears](docs/research/elephant-ears.md) | Ear gestures of real and animated elephants, and how the simulator's Trumbo uses them |
+| [Fur for furry characters](docs/research/fur.md) | Three ways to draw a coat, by screen; fur that shows moods and can be stroked |
 | [Architecture decisions](docs/adr/README.md) | Hardware abstraction layer so the same toy logic runs on ESP32 or Arm Linux (ADR 0001), and the desktop hardware simulator (ADR 0002) |
 | [Hosted simulator](web/README.md) | The toy in the browser on Cloudflare for grown-up reviewers: sign in, talk or type, mark lines; each reviewer's toy memory is kept online ([ADR 0004](docs/adr/0004-hosted-simulator.md)) |
 | [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker, and the RU/EN introduction scenario (name, toy nickname, age, favourite colour, favourite animal) |
