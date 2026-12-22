@@ -1,0 +1,12 @@
+partdown 2
+part "Neck" {
+  material "PETG"
+  color "#4fa298"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  // Ball for the sideways tilt, on a post that turns in the body.
+  sketch half on xz { ball_and_post = path([0, -30], line([8, -30]), line([8, -16.13]), arc([0, 18], through: [18, 0])) }
+  neck = revolve(half, axis: y)
+  frame turn = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+  frame lean = place(origin: [0, 0, 0], z: [0, 1, 0], x: [1, 0, 0])
+}

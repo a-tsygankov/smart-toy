@@ -1,0 +1,14 @@
+partdown 2
+part "Tail tuft" {
+  material "PLA"
+  color "#3f8a82"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  tuft = sculpt([
+    ball([0, 0, 0], d: 14.6),
+    limb([[0, -5, 0], [0, -14, 0], [0, -26, 2], [0, -34, 7]], d: [9, 17, 13, 3]),
+    limb([[4, -14, 0], [8, -24, -1], [9, -30, 2]], d: [10, 7, 2], pair: true),
+    limb([[0, -14, -4], [0, -24, -7], [0, -30, -6]], d: [10, 7, 2])
+  ], blend: 2, detail: 0.4)
+  frame back_z = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

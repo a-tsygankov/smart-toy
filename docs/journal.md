@@ -443,3 +443,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tried and dropped.** Less breathiness on voiced consonants: voices З (measured, and Whisper heard «сидит», «звезда») but over three renders per setting made other lines worse on average (letter errors 0.20 → 0.21–0.23).
 - **Tested.** `toy_songs_tests` (new checks for the splits, «над домом», «фонарик | голубой», «же») and all 29 ctest tests pass on Linux. New samples in project files, `singing-games/diffsinger-v2-*.wav`.
 - **Pending.** Andrey says which words still sound wrong; a voicebank from a native Russian singer if the accent is the problem.
+
+## December 22, 2026 · Trumbo, a jointed 3D model with new motions
+
+- **Asked.** Andrey: use Claude 3D Builds to improve the Trumbo model and its variations in motion, autonomously, with renders along the way.
+- **Found.** The simulator's Trumbo was a pile of ellipsoids: a frog-like head with small ears, a stiff trunk, moods that switched in one frame.
+- **Built.** A new elephant with big ears, a ringed trunk, lids, brows and jointed arms in 3D Builds with eight motions, then baked into the simulator (`toy/tools/bake-trumbo.py`, `trumbo_mesh.hpp`) and driven by blended motions in `companion3d.hpp`. New movements Trumpet and Dance; UI 0.2.6. Architecture handoff revision 49.
+- **Tested.** `toy_companion3d_tests` gains checks that the new poses differ, that he stays inside the picture in 18 states from 12 angles, and that a mood change starts softly and completes; `cmake -S toy -B build -DTOY_SIM_TINYVOCA=OFF`, `ctest`: all pass on Linux. A frame at 360 px takes about 12 ms on the cloud machine (the old Trumbo took 14 ms).
+- **Pending.** Andrey looks at him in the browser and on the PC; frame rate on a phone is not measured.

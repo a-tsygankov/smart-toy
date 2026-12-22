@@ -59,5 +59,18 @@ int main(){
  s.material=2;m.build(s);check(m.fibers.empty(),"no fur on smooth skin");
  s={};s.reduced=true;m.build(s);raster.draw(m,360);auto sitting=raster.pixels;
  for(int action=1;action<=3;++action){s.action=action;m.build(s);raster.draw(m,360);check(distance(sitting,raster.pixels)>1000,"distinct standing and gesture pose");}
+ for(int action=5;action<=6;++action){s.action=action;m.build(s);raster.draw(m,360);check(distance(sitting,raster.pixels)>1000,"trumpet and dance poses");}
+ // Trumbo stays inside the picture in every motion and from every side.
+ for(int pose=0;pose<18;++pose){
+  s={};s.action=pose<7?pose:0;s.emotion=pose>=7&&pose<14?pose-6:0;s.mood=1;s.listening=pose==14;s.thinking=pose==15;s.speaking=pose==16;s.resting=pose==17;
+  for(int k=0;k<12;++k){Mesh fresh;s.time=.4f+k*.51f;s.rotation=k*.53f;fresh.build(s);
+   for(const auto& f:fresh.faces)check(std::abs(f.x1)<1.42f&&f.y1<1.5f&&f.y1>-1.2f,"motion stays in the picture");}
+ }
+ // Moods fade into each other in play: the first frame moves a little, a second later he is there.
+ auto spread=[](const Mesh& a,const Mesh& b){double most=0;auto low=[](const Mesh& mesh){float x=9,y=9,X=-9,Y=-9;for(const auto& f:mesh.faces){x=std::min(x,f.x1);X=std::max(X,f.x1);y=std::min(y,f.y1);Y=std::max(Y,f.y1);}return std::array<float,4>{x,X,y,Y};};auto p=low(a),q=low(b);for(int i=0;i<4;++i)most=std::max(most,double(std::abs(p[i]-q[i])));return most;};
+ Mesh play,before,sad;s={};s.time=1;play.build(s);before.build(s);s.emotion=3;s.mood=1;s.time=1.02f;play.build(s);sad.build(s);
+ check(spread(play,before)<.05&&spread(before,sad)>.05,"mood change starts softly");
+ for(int k=0;k<60;++k){s.time+=.02f;play.build(s);}
+ Mesh direct;direct.build(s);check(spread(play,direct)<.01,"mood change completes");
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

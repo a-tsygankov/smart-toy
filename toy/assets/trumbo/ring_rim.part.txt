@@ -1,0 +1,12 @@
+partdown 2
+part "Brass ring" {
+  material "360 brass"
+  color "#c9994f"
+  made by turn
+  or made by print, material "PLA"
+  param ring_r: length = 15 in 8..20 "Ring radius"
+  param wire: length = 5 in 2..7 "Thickness"
+  sketch round on xy { bead = circle(d: wire, center: [ring_r, 0]) }
+  ring = revolve(round, axis: y)
+  frame middle = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

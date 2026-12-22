@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "trumbo_mesh.hpp"
 namespace companion3d {
 constexpr float pi=3.14159265359f;
 struct V { float x,y,z; V operator+(V b)const{return{x+b.x,y+b.y,z+b.z};} V operator-(V b)const{return{x-b.x,y-b.y,z-b.z};} V operator*(float s)const{return{x*s,y*s,z*s};} };
@@ -45,6 +46,7 @@ public:
   Color body=bird?Color{.88f,.79f,.62f}:momo?Color{.48f,.74f,.53f}:Color{.29f,.65f,.66f};
 
   Color belly{.91f,.83f,.68f}, dark{.13f,.085f,.065f}, white{.98f,.94f,.84f};
+  fit=state.character==0?.91f:1.f; // his trunk stays in the picture when he turns
   if(state.character==0){trumbo(body,t,bob);std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});return;}
   origin={0,bob,0};headAngle=headTilt=headPitch=0;
   ball({0,-.33f,0},{bird?.36f:.52f,bird?.55f:.42f,.40f},body);
@@ -81,9 +83,9 @@ public:
   std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});
  }
 private:
- State state;V origin{};float headAngle=0,headTilt=0,headPitch=0;
+ State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1;
  V orient(V p){p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
- V transform(V p){p=orient(p)+origin;p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
+ V transform(V p){p=orient(p)+origin;p={p.x*fit,(p.y+.95f)*fit-.95f,p.z*fit};p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
  V normal(V n){n=yaw(orient(n),state.rotation);return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
  Color shade(Color col,V n,V p,bool textured){
   const V light=unit({-.48f,.72f,1.f});
@@ -137,23 +139,6 @@ private:
    for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u);}
   }
  }
- // Rounded swept bead/cord, with a continuous normal field. Used for collar,
- // ornamental edging, brows, smile creases and a curled tail.
- void cord(const std::vector<V>& path,float radius,Color col,int sides=8){
-  if(path.size()<2)return;
-  std::vector<V> rings(path.size()*sides),normals(rings.size());
-  for(size_t i=0;i<path.size();++i){
-   V t=unit(path[std::min(i+1,path.size()-1)]-path[i?i-1:0]);
-   V ref=std::abs(t.y)>.9f?V{1,0,0}:V{0,1,0};
-   V u=unit(cross(ref,t)),v=cross(t,u);
-   for(int j=0;j<sides;++j){float a=2*pi*j/sides;V n=u*std::cos(a)+v*std::sin(a);normals[i*sides+j]=n;rings[i*sides+j]=path[i]+n*radius;}
-  }
-  for(size_t i=0;i+1<path.size();++i)for(int j=0;j<sides;++j){
-   size_t a=i*sides+j,b=i*sides+(j+1)%sides,c=(i+1)*sides+(j+1)%sides,d=(i+1)*sides+j;
-   smooth(rings[a],rings[b],rings[c],normals[a],normals[b],normals[c],col,false);
-   smooth(rings[a],rings[c],rings[d],normals[a],normals[c],normals[d],col,false);
-  }
- }
  void limb(V a,V b,float radius,Color color){
   V axis=b-a;float len=std::sqrt(dot(axis,axis));if(len<.001f)return;
   V d=unit(axis),u=unit(cross(std::abs(d.y)>.9f?V{1,0,0}:V{0,1,0},d)),v=cross(d,u);
@@ -162,27 +147,140 @@ private:
   auto norm=[&](V p){V q=p-mix(a,b,.5f);float along=dot(q,d);V radial=q-d*along;float h=len*.5f+radius*.50f;return unit(d*(along/(h*h))+radial*(1/(radius*radius)));};
   for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u);}
  }
- void trumbo(Color body,float t,float bob){
-  const bool happy=(state.emotion==1||state.emotion==2)&&state.mood>.15f;
-  const bool excited=state.emotion==2&&happy;
-  const bool sad=state.emotion==3&&state.mood>.15f;
-  const bool surprise=state.emotion==4&&state.mood>.15f;
-  const bool sleepy=state.resting||(state.emotion==6&&state.mood>.15f);
-  const bool curious=state.emotion==5&&state.mood>.15f;
-  const bool caring=state.emotion==7&&state.mood>.15f;
-  const bool attentive=state.listening;
-  const bool thinking=state.thinking;
+ // Trumbo: a jointed mesh (trumbo_mesh.hpp) moved by a blend of motions.
+ // Every motion is a set of joint offsets in degrees from the rest pose, so
+ // any mix of them stays inside the joint limits after clamping.
+ enum Motion{mIdle,mWave,mTrumpet,mListen,mThink,mSad,mSleep,mDance,mHappy,mSurprise,mCurious,mCaring,mSpeak,mStand,mBothPaws,motionCount};
+ using Pose=std::array<float,trumbo_rig::jointCount>;
+ std::array<float,motionCount> weights{};float lastTime=0;bool settled=false;
+ // Moods fade into each other during normal play. Tests, scrubbing and
+ // reduced motion jump straight to the pose.
+ void blend(const std::array<float,motionCount>& target){
+  float dt=state.time-lastTime;
+  bool glide=settled&&!state.reduced&&dt>=0&&dt<.25f;
+  float k=glide?1-std::exp(-std::max(dt,.008f)*7.f):1.f;
+  for(int i=0;i<motionCount;++i)weights[i]+=(target[i]-weights[i])*k;
+  lastTime=state.time;settled=!state.reduced;
+ }
+ static float window(float x,float from,float to,float edge){return ease((x-from)/edge)*(1-ease((x-to+edge)/edge));}
+ void trumbo(Color body,float t,float){
+  using namespace trumbo_rig;
   const bool still=state.reduced;
-  const bool active=!attentive&&!thinking&&!sleepy&&!sad;
-  float cycle=std::fmod(t,6.f);
-  float stand=0.f;
-  if(state.action==1||state.action==2||state.action==3)stand=still?1.f:ease(cycle/.85f)*(1-ease((cycle-4.9f)/.85f));
-  else if(active&&state.action==0&&(state.speaking||excited)&&!still)stand=ease((cycle-1.5f)/.65f)*(1-ease((cycle-3.9f)/.7f));
+  const float mood=ease((state.mood-.05f)/.45f);
+  std::array<float,motionCount> want{};
+  if(state.resting)want[mSleep]=1;
+  else if(state.listening)want[mListen]=1;
+  else if(state.thinking)want[mThink]=1;
+  else switch(state.emotion){
+   case 1:want[mHappy]=mood;break;
+   case 2:want[mDance]=mood;want[mHappy]=mood*.35f;break;
+   case 3:want[mSad]=mood;break;
+   case 4:want[mSurprise]=mood;break;
+   case 5:want[mCurious]=mood;break;
+   case 6:want[mSleep]=mood;break;
+   case 7:want[mCaring]=mood;break;
+  }
+  if(state.speaking)want[mSpeak]=1;
+  // A picked movement repeats every six seconds with a rest in between.
+  const float cycle=std::fmod(t,6.f);
+  float shown=still?1.f:window(cycle,0,5.75f,.85f);
+  if(state.action>=1&&state.action<=3)want[mStand]=1;
+  if(state.action==2)want[mWave]=1;
+  if(state.action==3)want[mBothPaws]=1;
+  if(state.action==5)want[mTrumpet]=1;
+  if(state.action==6)want[mDance]=1;
+  blend(want);
+  const auto& w=weights;
+  auto wave=[&](float hz,float phase=0){return still?0.f:std::sin(2*pi*(hz*t+phase));};
+  const float calm=1-std::min(1.f,w[mSleep]+w[mSad]*.7f+w[mListen]*.7f+w[mThink]*.4f);
+  float stand=w[mStand]*shown;
   JumpPose jump;
-  if(!still&&(state.action==4||(happy&&active&&state.action==0)))jump=jumpPose(std::fmod(t,state.action==4?2.8f:excited?4.f:6.f),excited?.28f:.23f);
-  stand*=1-ease(jump.squash*6+jump.height*4);
-  const float hop=jump.height, compression=jump.squash-jump.stretch;
-  bob=sleepy?-.035f+.008f*std::sin(t*.9f):bob*.35f;
+  const float bounce=std::max(w[mHappy],w[mDance]);
+  if(!still&&state.action==4)jump=jumpPose(std::fmod(t,2.8f));
+  else if(!still&&state.action==0&&bounce>.05f&&!state.speaking){
+   jump=jumpPose(std::fmod(t,state.emotion==2?4.f:6.f),state.emotion==2?.26f:.23f);
+   jump.height*=bounce;jump.squash*=bounce;jump.stretch*=bounce;
+  }
+  const float hop=jump.height,compression=jump.squash-jump.stretch,air=ease(hop/.16f);
+
+  Pose p;for(int j=0;j<jointCount;++j)p[j]=limits[j][2];
+  auto both=[&](Joint r,Joint l,float v){p[r]+=v;p[l]+=v;};
+  auto mirror=[&](Joint r,Joint l,float v){p[r]+=v;p[l]-=v;};
+  auto ears=[&](float droop,float flap){both(ear_droop_r,ear_droop_l,droop);mirror(ear_flap_r,ear_flap_l,flap);};
+  { // Breathing underneath everything else, with a rare ear flick.
+   float a=.25f+.75f*calm,beat=std::fmod(t,7.3f),flick=!still&&beat>4.1f&&beat<4.6f?std::sin((beat-4.1f)*50)*(4.6f-beat)*2:0;
+   p[head_nod]+=1.5f*a*wave(.42f);p[head_lean]+=2*a*wave(.19f);p[head_turn]+=8*a*wave(.13f,.9f);
+   p[trunk_sway]+=8*a*wave(.21f);p[trunk_lift]+=a*(-3+3*wave(.42f,.11f));p[trunk_curl]+=2*a*wave(.38f,.25f);
+   mirror(ear_flap_r,ear_flap_l,4*calm*flick);p[tail_wag]+=7*a*wave(.44f);
+   both(look_r,look_l,8*a*wave(.17f));both(shoulder_r,shoulder_l,1.5f*wave(.42f));
+  }
+  if(float e=w[mWave]*shown;e>0){
+   p[shoulder_r]-=(74+8*wave(1.1f))*e;p[elbow_r]+=(6+7*wave(1.1f,.17f))*e;p[head_lean]-=8*e;p[head_turn]+=8*e;
+   p[mouth]+=7*e;ears(-10*e,0);p[trunk_lift]-=7*e;mirror(frown_r,frown_l,-7*e);p[tail_wag]+=13*e*wave(1.3f);
+  }
+  if(float e=w[mBothPaws]*shown;e>0){
+   p[shoulder_r]-=(66+14*wave(.9f))*e;p[shoulder_l]-=(66-14*wave(.9f))*e;mirror(elbow_r,elbow_l,6*e*wave(.9f,.2f));
+   p[mouth]+=8*e;ears(-9*e,5*e*wave(1.8f));p[trunk_lift]-=12*e;p[tail_wag]+=12*e*wave(1.3f);
+  }
+  if(float e=w[mTrumpet]*(still?1.f:window(cycle,.2f,5.2f,.7f));e>0){
+   float h=still?1.f:window(cycle,1.3f,4.7f,.4f),breath=e*(1-h);
+   p[trunk_lift]-=25*e-1.5f*h*wave(2.7f);p[mouth]+=11*h;p[head_nod]+=6*breath-11*h;ears(-13*h,14*h*wave(1.8f));
+   both(shoulder_r,shoulder_l,-70*h);both(blink_r,blink_l,20*breath-6*h);mirror(frown_r,frown_l,-7*h);p[tail_wag]+=10*h*wave(1.1f);
+  }
+  if(float e=w[mListen];e>0){ // one ear cupped towards the child, eyes on them
+   p[head_lean]+=8*e;p[ear_droop_r]-=13*e;p[ear_droop_l]+=(5-4*wave(.67f))*e;p[ear_flap_r]+=(8+6*wave(.67f))*e;p[ear_flap_l]-=6*e;
+   p[trunk_sway]+=9*e;p[trunk_lift]+=1*e;both(blink_r,blink_l,-7*e);p[frown_r]-=9*e;p[frown_l]+=4*e;p[tail_wag]+=4*e*wave(.44f);
+  }
+  if(float e=w[mThink];e>0){ // paw to the chin, trunk curled, looking away
+   p[head_turn]+=20*e;p[head_nod]-=9*e;p[head_lean]-=5*e;both(look_r,look_l,-14*e);p[trunk_sway]+=(-8+5*wave(.44f))*e;
+   p[trunk_lift]-=19*e;p[trunk_curl]+=(20+5*wave(.67f))*e;p[shoulder_r]-=62*e;p[elbow_r]+=(-2+4*wave(.67f))*e;
+   p[frown_r]+=7*e;p[frown_l]+=10*e;p[blink_r]+=10*e;p[blink_l]-=4*e;p[ear_droop_l]+=8*e;
+  }
+  if(float e=w[mSad];e>0){
+   p[head_nod]+=7.5f*e;p[head_turn]+=6*e*wave(.22f);p[trunk_lift]+=1*e;p[trunk_curl]+=(24+2*wave(.44f))*e;ears(25*e,0);
+   both(blink_r,blink_l,(20+3*wave(.44f))*e);mirror(frown_r,frown_l,-18*e);both(shoulder_r,shoulder_l,e);
+  }
+  if(float e=w[mSleep];e>0){
+   p[head_nod]+=6.5f*e;p[head_lean]+=7*e;ears(24*e,0);p[trunk_curl]+=(20+5*wave(.2f))*e;
+   p[mouth]+=(2+2*wave(.2f))*e;p[tail_wag]*=1-.8f*e;
+  }
+  if(float e=w[mDance]*(state.action==6?shown:1.f);e>0){
+   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]-=13*e*wave(.9f);p[trunk_lift]+=(-20+6*wave(1.8f))*e;
+   p[shoulder_r]+=(-50+32*wave(.9f))*e;p[shoulder_l]+=(-50-32*wave(.9f))*e;both(elbow_r,elbow_l,6*e*wave(.9f));
+   ears(-9*e,15*e*wave(1.8f));p[mouth]+=8*e;p[tail_wag]+=13*e*wave(1.8f);both(blink_r,blink_l,-5*e);mirror(frown_r,frown_l,-7*e);
+  }
+  if(float e=w[mHappy];e>0){
+   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(16-4*wave(1.3f))*e;p[trunk_curl]-=e;ears(-9*e,9*e*wave(1.3f));
+   p[mouth]+=7*e;both(shoulder_r,shoulder_l,-24*e);p[tail_wag]+=13*e*wave(1.6f);both(blink_r,blink_l,12*e);mirror(frown_r,frown_l,-6*e);
+  }
+  if(float e=w[mSurprise];e>0){
+   p[head_nod]-=9*e;ears(-14*e,-10*e);p[mouth]+=11*e;p[trunk_lift]-=22*e;p[trunk_curl]-=2*e;both(blink_r,blink_l,-8*e);
+   both(shoulder_r,shoulder_l,-46*e);mirror(frown_r,frown_l,-8*e);
+  }
+  if(float e=w[mCurious];e>0){
+   p[head_lean]-=11*e;p[head_turn]-=(12-5*wave(.22f))*e;p[ear_droop_l]-=13*e;p[ear_droop_r]+=10*e;p[ear_flap_l]-=8*e;
+   p[trunk_sway]-=12*e;p[trunk_lift]-=8*e;p[trunk_curl]-=2*e;p[frown_l]+=15*e;both(look_r,look_l,-5*e);
+  }
+  if(float e=w[mCaring];e>0){ // arms opened for a hug, soft eyes
+   p[head_lean]+=8*e;p[head_nod]+=3*e;both(shoulder_r,shoulder_l,(-44+4*wave(.3f))*e);both(blink_r,blink_l,22*e);
+   mirror(frown_r,frown_l,-12*e);p[mouth]+=5*e;ears(5*e,0);p[trunk_curl]+=14*e;
+  }
+  if(float e=w[mSpeak];e>0){
+   p[head_nod]+=2.5f*e*wave(.8f);p[shoulder_r]-=(22+14*wave(.45f))*e;p[shoulder_l]-=(12-10*wave(.37f))*e;
+   p[trunk_lift]-=(9-3*wave(.6f))*e;ears(-4*e,4*e*wave(.5f));p[tail_wag]+=4*e*wave(.7f);
+   float open=std::clamp(state.mouth,0.f,1.f);if(state.speaking&&open<.03f)open=still?.3f:.25f+.23f*std::sin(t*18);
+   p[mouth]=p[mouth]*(1-e)+12*open*e;
+  }
+  both(shoulder_r,shoulder_l,-55*air);ears(-8*air,0);both(shoulder_r,shoulder_l,-6*stand);
+  if(w[mListen]>.01f){ // the gaze follows the viewer, not the idle drift
+   float away=std::remainder(state.rotation+p[head_turn]*pi/180,2*pi),look=std::clamp(-away*180/pi,-16.f,16.f);
+   p[look_r]+=(look-p[look_r])*w[mListen];p[look_l]+=(look-p[look_l])*w[mListen];
+  }
+  if(w[mSleep]>.01f){float lid=68-86*sleepyLid(t,still);p[blink_r]+=(lid-p[blink_r])*w[mSleep];p[blink_l]+=(lid-p[blink_l])*w[mSleep];}
+  if(!still&&w[mSleep]<.5f){float b=std::fmod(t,state.listening?6.5f:5.3f)-(state.listening?6.26f:5.06f);float shut=b>0?1-std::abs(b-.12f)/.12f:0;shut=ease(shut*1.6f);p[blink_r]+=(66-p[blink_r])*shut;p[blink_l]+=(66-p[blink_l])*shut;}
+  for(int j=0;j<jointCount;++j)p[j]=std::clamp(p[j],limits[j][0],limits[j][1]);
+  p[mouth]*=1.7f; // a drawn jaw may open wider than the built one, to read at 360 px
+
   switch(state.material){
    case 0:body={.34f,.65f,.62f};break;
    case 1:body={.34f,.57f,.52f};break;
@@ -190,105 +288,115 @@ private:
    case 4:body={.39f,.44f,.63f};break;
    case 6:body={.39f,.73f,.68f};break;
   }
-  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.89f,.80f,.64f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
-  Color trim{.76f,.56f,.32f};
-  origin={0,hop,0};headAngle=headTilt=headPitch=0;
-  // Rear feet stay on the ground during a rise, crouch and landing.
-  // Upper body rises above these anchors; joint endpoints are explicitly
-  // connected instead of moving disconnected ellipsoids.
-  V torso{0,-.37f+.23f*stand-compression*.45f,-.08f-.13f*stand};
-  ball(torso,{.53f*(1+compression*.33f),.49f*(1-compression*.4f)+.065f*stand,.47f*(1+compression*.2f)},body);
-  ball(torso+V{0,-.02f,.38f},{.32f,.36f*(1-compression*.35f),.18f},cream);
-  for(int side:{-1,1}){
-   float x=side*.43f;
-   V rearFoot{side*.45f,-.80f,-.02f};
-   V hip=torso+V{side*.39f,-.15f,-.15f};
-   V knee=mix({side*.44f,-.61f,-.25f},{side*.40f,-.47f,-.12f},stand);
-   limb(hip,knee,.235f,body);limb(knee,rearFoot,.18f,body);
-   ball(rearFoot,{.24f,.15f,.28f},body);
-   for(int k=-1;k<=1;++k)ball(rearFoot+V{k*.11f,-.035f,.23f},{.066f,.07f,.085f},cream,false,12);
-   // Front shoulder, elbow and wrist have a continuous silhouette.
-   V shoulder=torso+V{side*.43f,.11f,.30f};
-   float wave=0;
-   if(state.action==2&&side==1)wave=1;
-   if(state.action==3)wave=1;
-   if(state.action==0&&stand>.01f){wave=(excited||side==1)?1.f:.35f;}
-   float gesture=stand*wave;
-   float rhythm=still?0.f:std::sin(t*5.4f+side*.75f);
-   V elbow=mix({x,-.61f,.43f},{side*(.55f+.16f*gesture),torso.y-.20f+.19f*gesture,torso.z+.35f},stand);
-   V wrist=mix({x,-.79f,.49f},{side*(.55f+.22f*gesture),torso.y-.32f+gesture*(.48f+.11f*rhythm),torso.z+.53f+.07f*gesture},stand);
-   if(hop>0){wrist.y+=.12f*ease(hop/.16f);elbow.y+=.055f;}
-   limb(shoulder,elbow,.16f,body);limb(elbow,wrist,.145f,body);
-   ball(wrist,{.21f,.145f,.23f},body);
-   for(int k=-1;k<=1;++k)ball(wrist+V{k*.115f,-.035f+.06f*gesture,.18f},{.072f,.08f,.09f},cream,false,12);
-   std::vector<V> band;for(int k=0;k<=24;++k){float a=2*pi*k/24;band.push_back(wrist+V{.16f*std::cos(a),.09f,.18f*std::sin(a)});}cord(band,.023f,trim);
+  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.91f,.82f,.66f};
+  auto shadeOf=[](Color c,float k){return Color{c.r*k,c.g*k,c.b*k};};
+  // Same order as COLOUR in bake-trumbo.py.
+  const Color palette[]={body,cream,{.79f,.60f,.34f},{.50f,.31f,.18f},{.86f,.56f,.52f},{.99f,.96f,.86f},{.60f,.35f,.13f},{.07f,.05f,.045f},shadeOf(body,.86f),shadeOf(body,.68f)};
+  const bool cloth[]={true,true,false,false,false,false,false,false,true,true};
+
+  origin={0,0,0};headAngle=headTilt=headPitch=0;
+  // Standing lifts the trunk of the body off his feet; crouching and landing
+  // press everything above the floor together.
+  const float rise=.23f*stand,wide=1+compression*.3f,tall=1-compression*.55f,shift=-.10f*stand;
+  auto place=[&](V m){return V{m.x*.01f*wide,(m.z*.01f*tall+rise)-.95f+hop,-m.y*.01f*wide+shift};};
+  auto turn=[](V m){return V{m.x,m.z,-m.y};};
+  std::array<Frame,boneCount> world;
+  for(int i=0;i<boneCount;++i){
+   const Bone& b=bones[i];Frame local;
+   for(int k=0;k<9;++k)local.r[k]=b.r[k];
+   if(b.joint>=0)local=spin({b.axis[0],b.axis[1],b.axis[2]},p[b.joint]*pi/180,local);
+   local.at={b.at[0],b.at[1],b.at[2]};
+   world[i]=b.parent<0?local:world[b.parent]*local;
+   if(b.mesh>=0)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn);
   }
-  std::vector<V> tail;for(int k=0;k<=24;++k){float a=k*.095f;float wag=still?0.f:(happy?.40f*std::sin(t*(excited?15.f:10.f)):(sad||sleepy)?.01f*std::sin(t):.065f*std::sin(t*2));tail.push_back({(-.18f+wag)*std::sin(a),-.50f+(sad||sleepy?.25f:.43f)*(1-std::cos(a)),-.39f-.36f*std::sin(a)});}cord(tail,.10f,body,12);ball(tail.back(),{.095f,.095f,.095f},body);
-  origin=torso+V{0,.37f+hop,.06f};
-  // Scarf follows the upper chest, with a triangular pendant and raised scrolls.
-  std::vector<V> collar;for(int k=0;k<=48;++k){float a=2*pi*k/48;collar.push_back({.43f*std::sin(a),.005f-.12f*std::max(0.f,std::cos(a)),.40f*std::cos(a)-.02f});}cord(collar,.075f,bronze,12);cord(collar,.045f,trim,10);
-  ball({0,-.16f,.405f},{.16f,.15f,.065f},bronze,false,16);ball({0,-.16f,.468f},{.085f,.085f,.035f},trim,false,16);ball({0,-.16f,.501f},{.038f,.038f,.015f},cream,false,12);
-  for(int side:{-1,1})for(int k=0;k<4;++k){float a=side*(.28f+k*.24f);V p{.43f*std::sin(a),-.025f-.12f*std::cos(a),.40f*std::cos(a)+.035f};std::vector<V> spiral;for(int z=0;z<=16;++z){float q=z*.43f,rad=.008f+.0025f*z;spiral.push_back(p+V{rad*std::cos(q),rad*std::sin(q),.012f});}cord(spiral,.009f,trim,6);}
-  origin={0,.40f+bob+hop+.23f*stand-compression*.75f-(sleepy?.09f:sad?.045f:0.f),(attentive?.10f:surprise?-.065f:.02f)-.13f*stand};
-  headTilt=thinking?.16f:curious?-.18f:sad?.08f:still?0.f:happy?.055f*std::sin(t*6):0.f;
-  headPitch=sleepy?.20f:sad?.12f:attentive?.06f:thinking?-.10f:state.speaking&&!still?.055f*std::sin(t*5):0.f;
-  headAngle=attentive?0.f:(still?0:.08f*std::sin(t*1.4f))+(thinking?-.19f:curious?.12f:0);
-  // Camera-facing gaze uses the actual view yaw instead of idle eye drift.
-  float lookYaw=std::remainder(state.rotation+headAngle,2*pi);
-  float gazeX=attentive?std::clamp(-std::sin(lookYaw)*.075f,-.065f,.065f):thinking?.018f:still?0:.020f*std::sin(t*1.3f);
-  float gazeY=thinking?.070f:sad?-.065f:sleepy?-.035f:surprise?.018f:0.f;
-  // Broad frog-elephant head, cheek pads and an integrated muzzle.
-  ball({0,0,0},{.62f,.48f,.46f},body);
-  ball({0,-.19f,.24f},{.51f,.26f,.31f},body);
+  // Haunches and feet belong to the simulator: the feet stay on the ground
+  // while he rises, crouches and lands.
   for(int side:{-1,1}){
-   // Per-ear articulated base and outer lobe. The inner pad moves with it.
-   float ear=attentive?.12f:happy?.07f:sad||sleepy?-.13f:surprise?.15f:.015f;
-   if(!still)ear+=(attentive?.055f:happy?.075f:.014f)*std::sin(t*(attentive?5.f:happy?8.f:2.f)+side*.9f);
-   float spread=attentive?.08f:happy?.04f:sad||sleepy?-.045f:0.f;
-   ball({side*(.55f+spread*.4f),.035f+ear*.3f,-.04f},{.14f,.15f,.12f},body);
-   ball({side*(.62f+spread),.035f+ear,.005f},{.14f,.20f+(attentive?.04f:0),.13f},body);
-   ball({side*(.65f+spread),.035f+ear,.105f},{.078f,.125f,.042f},Color{.64f,.43f,.39f},false,14);
-   float x=side*.285f,blink=sleepy?sleepyLid(t,still):happy&&!excited?.50f:sad?.65f:attentive||surprise?1.15f:1.f;
-   if(!still&&!sleepy&&!surprise&&std::fmod(t,attentive?6.5f:5.3f)>(attentive?6.32f:5.12f))blink=.055f;
-   ball({x,.16f,.31f},{.225f,.24f,.15f},deep);
-   ball({x,.16f,.40f},{.188f,.203f,.10f},trim,false);
-   ball({x,.16f,.45f},{.169f,.181f*blink,.105f},white,false);
-   if(blink>.2f){float gy=std::clamp(gazeY,-.09f*blink,.09f*blink),gx=gazeX;
-    float pupil=surprise?.80f:attentive?1.12f:1.f;
-    ball({x+gx,.155f+gy,.542f},{.082f,.095f*std::min(1.f,blink),.036f},{.48f,.26f,.10f},false);
-    ball({x+gx,.155f+gy,.570f},{.049f*pupil,.066f*std::min(1.f,blink)*pupil,.023f},black,false);
-    ball({x+gx-.021f,.18f+gy,.591f},{.019f,.020f,.011f},white,false,12);
-   }else{std::vector<V> line;for(int k=0;k<=12;++k){float u=(k-6)/6.f;line.push_back({x+u*.14f,.16f-.025f*(1-u*u),.556f});}cord(line,.015f,deep);}
-   std::vector<V> brow;for(int k=0;k<=16;++k){float u=(k-8)/8.f;float raise=thinking?.10f+(side==1?.055f:0.f):surprise?.13f:attentive?.055f:happy?.025f:sleepy?-.065f:0.f;float slant=sad?-.075f*u*side:thinking?.022f*u*side:0; brow.push_back({x+u*.21f,.29f+raise+slant+.095f*(1-u*u),.36f+.035f*(1-u*u)});}cord(brow,.046f,body,10);
+   V hip=place({side*36.f,8,26}),foot{side*.45f,-.80f+hop,.22f-.12f*stand};
+   V haunch=mix(hip,V{side*.40f,-.52f+hop,-.02f},stand*.6f);
+   ball(haunch,{.225f*wide,.25f*tall+.05f*stand,.31f-.07f*stand},body);
+   limb(haunch+V{0,-.10f,.02f},foot,.165f,body);
+   ball(foot,{.165f,.145f,.19f},body);
+   for(int k=-1;k<=1;++k)ball(foot+V{k*.098f,-.055f+(k?0:.008f),.165f+(k?0:.022f)},{.062f,.07f,.078f},cream,false,14);
   }
-  float open=state.speaking?std::clamp(state.mouth,0.f,1.f):surprise?.95f:happy?.54f:attentive?.07f:0.f;if(state.speaking&&open<.03f)open=state.reduced?.3f:.25f+.23f*std::sin(t*18);
-  // Recessed expression with curved smile corners and a lower lip.
-  float smileWidth=surprise?.095f:happy?.29f:sad?.15f:thinking?.13f:.22f;
-  ball({0,-.247f,.489f},{smileWidth,.022f+.085f*open,.037f},black,false);
-  if(open>.13f&&!surprise)ball({0,-.27f-.035f*open,.518f},{.105f,.026f+.017f*open,.019f},{.76f,.32f,.32f},false,16);
-  if(!surprise){std::vector<V> smile;for(int k=0;k<=24;++k){float u=(k-12)/12.f;float curvature=happy?.16f:sad?-.065f:thinking?.015f:caring?.12f:.06f;smile.push_back({u*(happy?.34f:sad?.21f:thinking?.19f:.29f),-.27f+curvature*u*u-.045f*open*(1-u*u),.477f+.065f*(1-u*u)});}cord(smile,.019f,deep,8);}
-  if(happy||caring)for(int side:{-1,1})ball({side*.40f,-.12f,.42f},{.115f,.07f,.045f},{.72f,.38f,.33f},false,14);
-  // Large trumpet-shaped nose is the dominant silhouette.
-  trunk(body,t,false,false);
+ }
+ struct Frame{
+  float r[9]{1,0,0,0,1,0,0,0,1};V at{0,0,0};
+  V turn(V v)const{return{r[0]*v.x+r[1]*v.y+r[2]*v.z,r[3]*v.x+r[4]*v.y+r[5]*v.z,r[6]*v.x+r[7]*v.y+r[8]*v.z};}
+  V operator()(V v)const{return turn(v)+at;}
+  Frame operator*(const Frame& b)const{Frame o;for(int i=0;i<3;++i)for(int j=0;j<3;++j)o.r[i*3+j]=r[i*3]*b.r[j]+r[i*3+1]*b.r[3+j]+r[i*3+2]*b.r[6+j];o.at=(*this)(b.at);return o;}
+ };
+ static Frame spin(V a,float angle,const Frame& rest){
+  float c=std::cos(angle),s=std::sin(angle),d=1-c;Frame f;
+  const float m[]={c+a.x*a.x*d,a.x*a.y*d-a.z*s,a.x*a.z*d+a.y*s,a.y*a.x*d+a.z*s,c+a.y*a.y*d,a.y*a.z*d-a.x*s,a.z*a.x*d-a.y*s,a.z*a.y*d+a.x*s,c+a.z*a.z*d};
+  std::copy(m,m+9,f.r);return f*rest;
+ }
+ // Fur roots of one part: spread evenly by area, the same on every frame.
+ struct Root{V at,n;};
+ static const std::vector<Root>& roots(int mesh){
+  using namespace trumbo_rig;
+  static std::array<std::vector<Root>,std::size(parts)> cache;
+  auto& out=cache[mesh];if(!out.empty())return out;
+  const Part& part=parts[mesh];std::vector<float> sum;float total=0;
+  auto at=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[0]*.01f,v[1]*.01f,v[2]*.01f};};
+  auto nn=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[3]*.01f,v[4]*.01f,v[5]*.01f};};
+  for(int i=0;i<part.count;++i){V n=cross(at(i*3+1)-at(i*3),at(i*3+2)-at(i*3));total+=.5f*std::sqrt(dot(n,n));sum.push_back(total);}
+  int count=std::max(8,int(total*.24f));
+  for(int k=0;k<count;++k){
+   auto part1=[](double x){return float(x-std::floor(x));};
+   float where=part1(.5+k*.6180339887)*total,u=part1(.5+k*.7548776662),v=part1(.5+k*.5698402910);
+   int i=int(std::lower_bound(sum.begin(),sum.end(),where)-sum.begin());i=std::min(i,part.count-1);
+   if(u+v>1){u=1-u;v=1-v;}
+   out.push_back({at(i*3)*(1-u-v)+at(i*3+1)*u+at(i*3+2)*v,unit(nn(i*3)*(1-u-v)+nn(i*3+1)*u+nn(i*3+2)*v)});
+  }
+  return out;
+ }
+ // The bore of the trunk stays dark: its walls face the axis, its floor the front.
+ static bool inBore(V a,V n){return(a.y<-8&&a.x*n.x+a.z*n.z<-1.f)||(n.y<-.5f&&a.x*a.x+a.z*a.z<64.f);}
+ std::vector<V> partAt;std::vector<Color> partColour;
+ template<class P,class T> void part(int bone,const Frame& f,Color col,bool cloth,P place,T turn){
+  using namespace trumbo_rig;
+  const int mesh=bones[bone].mesh;const Part& q=parts[mesh];
+  int used=(mesh+1<int(std::size(parts))?int(parts[mesh+1].vertex):int(std::size(vertices)))-q.vertex;
+  partAt.resize(used);partColour.resize(used);
+  for(int i=0;i<used;++i){
+   auto v=vertices[q.vertex+i];V a{v[0]*.01f,v[1]*.01f,v[2]*.01f},n{v[3]*.01f,v[4]*.01f,v[5]*.01f};
+   partAt[i]=transform(place(f(a)));
+   Color c=col;
+   if(bone==b_tip&&inBore(a,n))c={.12f,.08f,.07f};
+   partColour[i]=shade(c,normal(turn(f.turn(n))),a*.01f,cloth);
+  }
+  const float texture=cloth?float(state.material+1):0.f;
+  for(int i=0;i<q.count;++i){
+   auto c=corners+(q.triangle+i)*3;const V &A=partAt[c[0]],&B=partAt[c[1]],&C=partAt[c[2]];
+   if(cross(B-A,C-A).z<=.00000001f)continue;
+   const Color &a=partColour[c[0]],&b=partColour[c[1]],&d=partColour[c[2]];
+   faces.push_back({A.x,A.y,B.x,B.y,C.x,C.y,(A.z+B.z+C.z)/3,a.r,a.g,a.b,A.z,B.z,C.z,b.r,b.g,b.b,d.r,d.g,d.b,texture});
+  }
+  if(!cloth||(state.material!=1&&state.material!=6)||bones[bone].colour==8)return;
+  const auto& all=roots(mesh);size_t count=state.quality?all.size():all.size()*2/5;
+  for(size_t k=0;k<count;++k){
+   V n=turn(f.turn(all[k].n));if(normal(n).z<-.35f)continue; // hidden behind him
+   if(bone==b_tip&&inBore(all[k].at,all[k].n))continue;
+   groom(place(f(all[k].at)),n,col,uint32_t(k+1)*2654435761u);
+  }
  }
  void trunk(Color body,float t,bool bird,bool momo){
   constexpr int rings=13,N=24;std::array<std::array<V,N>,rings> outer{},inner{},radials{};
-  const bool tr=state.character==0;
-  float length=(tr?.89f:bird?.72f:momo?.64f:.85f)*(1.f+(state.listening?.015f:.10f)*std::sin(t*2.8f)+(state.emotion==4&&state.mood>.15f?.13f:0.f));
+  float length=(bird?.72f:momo?.64f:.85f)*(1.f+(state.listening?.015f:.10f)*std::sin(t*2.8f)+(state.emotion==4&&state.mood>.15f?.13f:0.f));
   float bend=state.resting||(state.emotion==6&&state.mood>.15f)?-.44f:state.listening?.06f:state.thinking?.35f:state.emotion==3&&state.mood>.15f?-.32f:(state.emotion==1||state.emotion==2)&&state.mood>.15f?.42f:.10f;
   bend+=state.reduced?0:(state.listening?.015f:state.speaking?.12f:.10f)*std::sin(t*2.1f);
   float side=state.reduced?0:(state.listening?.018f:state.thinking?.24f:.15f)*std::sin(t*1.7f);
   float flare=1.f+(state.listening?.01f:.12f)*std::sin(t*3)+(state.speaking?.22f:0);
   for(int i=0;i<rings;++i){
    float u=float(i)/(rings-1);
-   V center{side*u*u,-.02f+bend*u*u,(tr?.37f:.30f)+length*u};
+   V center{side*u*u,-.02f+bend*u*u,.30f+length*u};
    V tangent=unit({2*side*u,2*bend*u,length});
    V right=unit(cross({0,1,0},tangent)), up=cross(tangent,right);
-   float radius=(tr?.205f:momo?.19f:.15f)*(1-.24f*std::sin(pi*u*.8f))*(1+(flare-1)*u*u*u);
-   if(tr)radius+=.025f*std::pow(u,6.f);
+   float radius=(momo?.19f:.15f)*(1-.24f*std::sin(pi*u*.8f))*(1+(flare-1)*u*u*u);
    for(int j=0;j<N;++j){float a=2*pi*j/N;V radial=right*std::cos(a)+up*std::sin(a);radials[i][j]=radial;outer[i][j]=center+radial*radius;inner[i][j]=center+radial*(radius*.73f);}
   }
-  Color cavity{.075f,.05f,.038f},rim=tr?Color{.79f,.60f,.36f}:body;
+  Color cavity{.075f,.05f,.038f},rim=body;
   for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j){int k=(j+1)%N;
    // Outer winding must point away from axis; inner winding toward axis.
    smooth(outer[i][j],outer[i][k],outer[i+1][k],radials[i][j],radials[i][k],radials[i+1][k],body);
@@ -305,8 +413,6 @@ private:
    tri(a[j],a[k],b[k],rim);tri(a[j],b[k],b[j],rim);
    tri(center,inner[rings-4][j],inner[rings-4][k],cavity);
   }
-  if(tr&&(state.material==1||state.material==6))for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j)groom(outer[i][j],radials[i][j],body,uint32_t(i*N+j+1)*2654435761u);
-  if(tr){std::vector<V> lip;for(int j=0;j<=N;++j)lip.push_back(outer.back()[j%N]);cord(lip,.025f,rim,10);}
  }
 };
 

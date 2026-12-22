@@ -742,7 +742,7 @@ void Window::runAction(ActionId id, int arg) {
         case A::Quality: qualityId_ = 1 - qualityId_; break;
         case A::AutoRotate: autoRotate_ = !autoRotate_; break;
         case A::Movement:
-            companionAction_ = (companionAction_ + 1) % 5;
+            companionAction_ = (companionAction_ + 1) % 7;
             companionActionStart_ = sim_.clock.nowMs();
             break;
         case A::Turn: companionAngle_ = std::remainder(companionAngle_ + .18f * static_cast<float>(arg), 6.2831853f); break;

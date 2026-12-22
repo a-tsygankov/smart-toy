@@ -1,0 +1,22 @@
+partdown 2
+part "Trunk tip" {
+  material "PLA"
+  color "#62b9ae"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param r: length = 12 in 8..16 "Ball radius"
+  let by = r * 0.36
+  let bx = sqrt(r * r - by * by)
+  // The bell of the trumpet nose.
+  sketch profile on xy {
+    half = path([0, r], arc([bx, -by], through: [r * 0.7071, r * 0.7071]), spline([[11.8, -11], [13.4, -18], [16.5, -24]]), line([0, -24]))
+  }
+  tip = revolve(profile, axis: y)
+  sketch bore_plan on xy { half = path([0, -7], line([5, -7]), spline([[8, -11], [10, -18], [13, -24.5]]), line([0, -24.5])) }
+  bore = cut(bore_plan, axis: y)
+  // Groove for the brass rim.
+  sketch groove_plan on xy { bead = circle(d: 5.1, center: [15, -24]) }
+  groove = cut(groove_plan, axis: y)
+  frame back_x = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+  frame end = place(origin: [0, -24, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

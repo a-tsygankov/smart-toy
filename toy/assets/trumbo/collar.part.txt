@@ -1,0 +1,10 @@
+partdown 2
+part "Collar" {
+  material "Leather"  (density: 0.0009 g/mm3)
+  color "#85532f"
+  made by cut then sew
+  or made by print, material "TPU"
+  band = tube(along: spline([[0, -30, 80], [22, -20, 84], [31.5, 4, 87], [23, 27, 88], [0, 35, 88], [-23, 27, 88], [-31.5, 4, 87], [-22, -20, 84], [0, -30, 80]]), d: 10.6)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+  frame medal = place(origin: [0, -38, 78], z: [0, 0, 1], x: [0, -1, 0])
+}

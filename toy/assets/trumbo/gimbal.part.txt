@@ -1,0 +1,12 @@
+partdown 2
+part "Neck shell" {
+  material "PETG"
+  color "#4fa298"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  // A shell between neck and head: it leans sideways, the head nods on it.
+  sketch half on xz { shell = path([15.51, -10], line([19.6, -10]), arc([0, 22], through: [17, 13.964]), line([0, 18.45]), arc([15.51, -10], through: [15, 10.743])) }
+  shell = revolve(half, axis: y)
+  frame lean = place(origin: [0, 0, 0], z: [0, 1, 0], x: [1, 0, 0])
+  frame nod = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+}
