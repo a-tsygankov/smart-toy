@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "trumbo_mesh.hpp"
 namespace companion3d {
 constexpr float pi=3.14159265359f;
 struct V { float x,y,z; V operator+(V b)const{return{x+b.x,y+b.y,z+b.z};} V operator-(V b)const{return{x-b.x,y-b.y,z-b.z};} V operator*(float s)const{return{x*s,y*s,z*s};} };
@@ -16,7 +17,10 @@ inline V yaw(V a,float t){return{a.x*std::cos(t)+a.z*std::sin(t),a.y,a.z*std::co
 struct Color{float r,g,b;};
 struct Triangle{float x1,y1,x2,y2,x3,y3,depth,r,g,b,z1,z2,z3,r2,g2,b2,r3,g3,b3,texture;};
 struct Fiber{V root,mid,tip;Color color;};
-struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false;};
+// bit: the character's bit (core::Bit), bitPhase how far through it, 0..1.
+// hearing: how loud the child is now, 0..1; beat: beats into the song being sung, -1 without one.
+// touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
+struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0;float beat=-1;};
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}
@@ -40,11 +44,13 @@ public:
  std::vector<Fiber> fibers;
  void build(State s){
   faces.clear();faces.reserve(8000);fibers.clear();fibers.reserve(14000);state=s;state.character=std::clamp(s.character,0,2);state.material=validMaterial(s.material);
+  viewCos=std::cos(s.rotation);viewSin=std::sin(s.rotation);
   const float t=s.reduced?0:s.time; const bool bird=state.character==1, momo=state.character==2;
   const float bob=.025f*std::sin(t*2), headY=bird?.68f:.46f;
   Color body=bird?Color{.88f,.79f,.62f}:momo?Color{.48f,.74f,.53f}:Color{.29f,.65f,.66f};
 
   Color belly{.91f,.83f,.68f}, dark{.13f,.085f,.065f}, white{.98f,.94f,.84f};
+  fit=state.character==0?.91f:1.f; // his trunk stays in the picture when he turns
   if(state.character==0){trumbo(body,t,bob);std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});return;}
   origin={0,bob,0};headAngle=headTilt=headPitch=0;
   ball({0,-.33f,0},{bird?.36f:.52f,bird?.55f:.42f,.40f},body);
@@ -80,11 +86,15 @@ public:
   trunk(body,t,bird,momo);
   std::sort(faces.begin(),faces.end(),[](const Triangle&a,const Triangle&b){return a.depth<b.depth;});
  }
+ // How open the child's voice holds his ears (0..1), and when he last nodded to it.
+ float hearingNow()const{return heard;}
+ float noddedAt()const{return nodAt;}
 private:
- State state;V origin{};float headAngle=0,headTilt=0,headPitch=0;
- V orient(V p){p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
- V transform(V p){p=orient(p)+origin;p=yaw(p,state.rotation);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
- V normal(V n){n=yaw(orient(n),state.rotation);return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
+ State state;V origin{};float headAngle=0,headTilt=0,headPitch=0,fit=1,viewCos=1,viewSin=0;
+ V view(V a)const{return{a.x*viewCos+a.z*viewSin,a.y,a.z*viewCos-a.x*viewSin};}
+ V orient(V p){if(headAngle==0&&headTilt==0&&headPitch==0)return p;p={p.x,p.y*std::cos(headPitch)-p.z*std::sin(headPitch),p.z*std::cos(headPitch)+p.y*std::sin(headPitch)};p={p.x*std::cos(headTilt)-p.y*std::sin(headTilt),p.y*std::cos(headTilt)+p.x*std::sin(headTilt),p.z};return yaw(p,headAngle);}
+ V transform(V p){p=orient(p)+origin;p={p.x*fit,(p.y+.95f)*fit-.95f,p.z*fit};p=view(p);return{p.x,p.y*.98f-p.z*.19f,p.z*.98f+p.y*.19f};}
+ V normal(V n){n=view(orient(n));return unit({n.x,n.y*.98f-n.z*.19f,n.z*.98f+n.y*.19f});}
  Color shade(Color col,V n,V p,bool textured){
   const V light=unit({-.48f,.72f,1.f});
   float diffuse=.42f+.58f*std::max(0.f,dot(n,light));
@@ -137,23 +147,6 @@ private:
    for(int k=0;k<count;++k){float yy=1.f-2.f*(k+.5f)/count,phi=k*2.39996323f;float q=std::sqrt(std::max(0.f,1-yy*yy));V v=p+V{r.x*q*std::cos(phi),r.y*yy,r.z*q*std::sin(phi)};groom(v,n(v),color,uint32_t(k+1)*2654435761u);}
   }
  }
- // Rounded swept bead/cord, with a continuous normal field. Used for collar,
- // ornamental edging, brows, smile creases and a curled tail.
- void cord(const std::vector<V>& path,float radius,Color col,int sides=8){
-  if(path.size()<2)return;
-  std::vector<V> rings(path.size()*sides),normals(rings.size());
-  for(size_t i=0;i<path.size();++i){
-   V t=unit(path[std::min(i+1,path.size()-1)]-path[i?i-1:0]);
-   V ref=std::abs(t.y)>.9f?V{1,0,0}:V{0,1,0};
-   V u=unit(cross(ref,t)),v=cross(t,u);
-   for(int j=0;j<sides;++j){float a=2*pi*j/sides;V n=u*std::cos(a)+v*std::sin(a);normals[i*sides+j]=n;rings[i*sides+j]=path[i]+n*radius;}
-  }
-  for(size_t i=0;i+1<path.size();++i)for(int j=0;j<sides;++j){
-   size_t a=i*sides+j,b=i*sides+(j+1)%sides,c=(i+1)*sides+(j+1)%sides,d=(i+1)*sides+j;
-   smooth(rings[a],rings[b],rings[c],normals[a],normals[b],normals[c],col,false);
-   smooth(rings[a],rings[c],rings[d],normals[a],normals[c],normals[d],col,false);
-  }
- }
  void limb(V a,V b,float radius,Color color){
   V axis=b-a;float len=std::sqrt(dot(axis,axis));if(len<.001f)return;
   V d=unit(axis),u=unit(cross(std::abs(d.y)>.9f?V{1,0,0}:V{0,1,0},d)),v=cross(d,u);
@@ -162,27 +155,208 @@ private:
   auto norm=[&](V p){V q=p-mix(a,b,.5f);float along=dot(q,d);V radial=q-d*along;float h=len*.5f+radius*.50f;return unit(d*(along/(h*h))+radial*(1/(radius*radius)));};
   for(int i=0;i<M;++i)for(int j=0;j<N;++j){V A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);smooth(A,B,C,norm(A),norm(B),norm(C),color);smooth(A,C,D,norm(A),norm(C),norm(D),color);if(state.character==0)groom(A,norm(A),color,uint32_t(i*N+j+1)*2654435761u);}
  }
- void trumbo(Color body,float t,float bob){
-  const bool happy=(state.emotion==1||state.emotion==2)&&state.mood>.15f;
-  const bool excited=state.emotion==2&&happy;
-  const bool sad=state.emotion==3&&state.mood>.15f;
-  const bool surprise=state.emotion==4&&state.mood>.15f;
-  const bool sleepy=state.resting||(state.emotion==6&&state.mood>.15f);
-  const bool curious=state.emotion==5&&state.mood>.15f;
-  const bool caring=state.emotion==7&&state.mood>.15f;
-  const bool attentive=state.listening;
-  const bool thinking=state.thinking;
+ // Trumbo: a jointed mesh (trumbo_mesh.hpp) moved by a blend of motions.
+ // Every motion is a set of joint offsets in degrees from the rest pose, so
+ // any mix of them stays inside the joint limits after clamping.
+ enum Motion{mIdle,mWave,mTrumpet,mListen,mThink,mSad,mSleep,mDance,mHappy,mSurprise,mCurious,mCaring,mSpeak,mStand,mBothPaws,mEarWave,mPeek,mSong,motionCount};
+ using Pose=std::array<float,trumbo_rig::jointCount>;
+ std::array<float,motionCount> weights{};float lastTime=0;bool settled=false;
+ // Moods fade into each other during normal play. Tests, scrubbing and
+ // reduced motion jump straight to the pose.
+ void blend(const std::array<float,motionCount>& target){
+  float dt=state.time-lastTime;
+  bool glide=settled&&!state.reduced&&dt>=0&&dt<.25f;
+  float k=glide?1-std::exp(-std::max(dt,.008f)*7.f):1.f;
+  for(int i=0;i<motionCount;++i)weights[i]+=(target[i]-weights[i])*k;
+  lastTime=state.time;settled=!state.reduced;
+ }
+ // The child's voice opens his ears; when a phrase ends he nods: "go on".
+ float heard=0,phrase=0,nodAt=-9;
+ void hear(){
+  const float dt=state.time-lastTime,level=state.listening&&!state.reduced?std::clamp(state.hearing,0.f,1.f):0.f;
+  if(!settled||dt<0||dt>=.25f){heard=phrase=level;nodAt=-9;return;}
+  heard+=(level-heard)*(1-std::exp(-dt*(level>heard?16.f:5.f)));
+  phrase=std::max(heard,phrase-.12f*dt);
+  if(!state.listening)phrase=0;
+  else if(phrase>.32f&&heard<.12f){nodAt=state.time;phrase=0;}
+ }
+ // The song's beat, eased where one line hands over to the next (period: 4 beats).
+ float songBeat=0;
+ void keepTime(){
+  if(state.beat<0||state.reduced)return;
+  const float dt=state.time-lastTime,off=std::remainder(state.beat-songBeat,4.f);
+  songBeat+=settled&&weights[mSong]>.05f&&dt>=0&&dt<.25f?off*(1-std::exp(-dt*14.f)):off;
+ }
+ // Down and softly up again, 0..1, over .8 s.
+ float nod(float t)const{const float a=(t-nodAt)/.8f;return a>0&&a<1?(a<.35f?ease(a/.35f):1-ease((a-.35f)/.65f)):0;}
+ static float window(float x,float from,float to,float edge){return ease((x-from)/edge)*(1-ease((x-to+edge)/edge));}
+ void trumbo(Color body,float t,float){
+  using namespace trumbo_rig;
   const bool still=state.reduced;
-  const bool active=!attentive&&!thinking&&!sleepy&&!sad;
-  float cycle=std::fmod(t,6.f);
-  float stand=0.f;
-  if(state.action==1||state.action==2||state.action==3)stand=still?1.f:ease(cycle/.85f)*(1-ease((cycle-4.9f)/.85f));
-  else if(active&&state.action==0&&(state.speaking||excited)&&!still)stand=ease((cycle-1.5f)/.65f)*(1-ease((cycle-3.9f)/.7f));
+  const float mood=ease((state.mood-.05f)/.45f);
+  std::array<float,motionCount> want{};
+  if(state.resting)want[mSleep]=1;
+  else if(state.listening)want[mListen]=1;
+  else if(state.thinking)want[mThink]=1;
+  else switch(state.emotion){
+   case 1:want[mHappy]=mood;break;
+   case 2:want[mDance]=mood;want[mHappy]=mood*.35f;break;
+   case 3:want[mSad]=mood;break;
+   case 4:want[mSurprise]=mood;break;
+   case 5:want[mCurious]=mood;break;
+   case 6:want[mSleep]=mood;break;
+   case 7:want[mCaring]=mood;break;
+  }
+  if(state.speaking)want[mSpeak]=1;
+  else if(state.awaiting&&!state.listening&&!state.resting)want[mListen]=std::max(want[mListen],.55f); // your turn: an ear is already out
+  // A picked movement repeats every six seconds with a rest in between.
+  const float cycle=std::fmod(t,6.f);
+  float shown=still?1.f:window(cycle,0,5.75f,.85f);
+  if(state.action>=1&&state.action<=3)want[mStand]=1;
+  if(state.action==2)want[mWave]=1;
+  if(state.action==3)want[mBothPaws]=1;
+  if(state.action==5)want[mTrumpet]=1;
+  if(state.action==6)want[mDance]=1;
+  if(state.action==7)want[mEarWave]=1;
+  if(state.action==8)want[mPeek]=1;
+  if(state.beat>=0&&!still)want[mSong]=1;
+  hear();keepTime();
+  blend(want);
+  const auto& w=weights;
+  auto wave=[&](float hz,float phase=0){return still?0.f:std::sin(2*pi*(hz*t+phase));};
+  const float calm=1-std::min(1.f,w[mSleep]+w[mSad]*.7f+w[mListen]*.7f+w[mThink]*.4f);
+  float stand=w[mStand]*shown;
   JumpPose jump;
-  if(!still&&(state.action==4||(happy&&active&&state.action==0)))jump=jumpPose(std::fmod(t,state.action==4?2.8f:excited?4.f:6.f),excited?.28f:.23f);
-  stand*=1-ease(jump.squash*6+jump.height*4);
-  const float hop=jump.height, compression=jump.squash-jump.stretch;
-  bob=sleepy?-.035f+.008f*std::sin(t*.9f):bob*.35f;
+  const float bounce=std::max(w[mHappy],w[mDance]);
+  if(!still&&state.action==4)jump=jumpPose(std::fmod(t,2.8f));
+  else if(!still&&state.action==0&&bounce>.05f&&!state.speaking){
+   jump=jumpPose(std::fmod(t,state.emotion==2?4.f:6.f),state.emotion==2?.26f:.23f);
+   jump.height*=bounce;jump.squash*=bounce;jump.stretch*=bounce;
+  }
+  const float hop=jump.height,compression=jump.squash-jump.stretch,air=ease(hop/.16f);
+
+  Pose p;for(int j=0;j<jointCount;++j)p[j]=limits[j][2];
+  auto both=[&](Joint r,Joint l,float v){p[r]+=v;p[l]+=v;};
+  auto mirror=[&](Joint r,Joint l,float v){p[r]+=v;p[l]-=v;};
+  { // Breathing underneath everything else.
+   float a=.25f+.75f*calm;
+   p[head_nod]+=1.5f*a*wave(.42f);p[head_lean]+=2*a*wave(.19f);p[head_turn]+=8*a*wave(.13f,.9f);
+   p[trunk_sway]+=8*a*wave(.21f);p[trunk_lift]+=a*(-3+3*wave(.42f,.11f));p[trunk_curl]+=2*a*wave(.38f,.25f);
+   p[tail_wag]+=7*a*wave(.44f);
+   both(look_r,look_l,8*a*wave(.17f));both(shoulder_r,shoulder_l,1.5f*wave(.42f));
+  }
+  if(float e=w[mWave]*shown;e>0){
+   p[shoulder_r]-=(74+8*wave(1.1f))*e;p[elbow_r]+=(6+7*wave(1.1f,.17f))*e;p[head_lean]-=8*e;p[head_turn]+=8*e;
+   p[mouth]+=7*e;p[trunk_lift]-=7*e;mirror(frown_r,frown_l,-7*e);p[tail_wag]+=13*e*wave(1.3f);
+  }
+  if(float e=w[mBothPaws]*shown;e>0){
+   p[shoulder_r]-=(66+14*wave(.9f))*e;p[shoulder_l]-=(66-14*wave(.9f))*e;mirror(elbow_r,elbow_l,6*e*wave(.9f,.2f));
+   p[mouth]+=8*e;p[trunk_lift]-=12*e;p[tail_wag]+=12*e*wave(1.3f);
+  }
+  if(float e=w[mTrumpet]*(still?1.f:window(cycle,.2f,5.2f,.7f));e>0){
+   float h=still?1.f:window(cycle,1.3f,4.7f,.4f),breath=e*(1-h);
+   p[trunk_lift]-=25*e-1.5f*h*wave(2.7f);p[mouth]+=11*h;p[head_nod]+=6*breath-11*h;
+   both(shoulder_r,shoulder_l,-70*h);both(blink_r,blink_l,20*breath-6*h);mirror(frown_r,frown_l,-7*h);p[tail_wag]+=10*h*wave(1.1f);
+  }
+  if(float e=w[mListen];e>0){ // one ear cupped towards the child, eyes on them
+   p[head_lean]+=8*e;
+   p[trunk_sway]+=9*e;p[trunk_lift]+=1*e;both(blink_r,blink_l,-7*e);p[frown_r]-=9*e;p[frown_l]+=4*e;p[tail_wag]+=4*e*wave(.44f);
+   p[head_nod]+=(9*nod(t)-3*heard)*e;p[trunk_curl]+=6*nod(t)*e;mirror(frown_r,frown_l,-6*heard*e);
+   p[head_lean]-=8*e*w[mSong];
+  }
+  if(float e=w[mThink];e>0){ // paw to the chin, trunk curled, looking away
+   p[head_turn]+=20*e;p[head_nod]-=9*e;p[head_lean]-=5*e;both(look_r,look_l,-14*e);p[trunk_sway]+=(-8+5*wave(.44f))*e;
+   p[trunk_lift]-=19*e;p[trunk_curl]+=(20+5*wave(.67f))*e;p[shoulder_r]-=62*e;p[elbow_r]+=(-2+4*wave(.67f))*e;
+   p[frown_r]+=7*e;p[frown_l]+=10*e;p[blink_r]+=10*e;p[blink_l]-=4*e;
+  }
+  if(float e=w[mSad];e>0){
+   p[head_nod]+=7.5f*e;p[head_turn]+=6*e*wave(.22f);p[trunk_lift]+=1*e;p[trunk_curl]+=(24+2*wave(.44f))*e;
+   both(blink_r,blink_l,(20+3*wave(.44f))*e);mirror(frown_r,frown_l,-18*e);both(shoulder_r,shoulder_l,e);
+  }
+  if(float e=w[mSleep];e>0){
+   p[head_nod]+=6.5f*e;p[head_lean]+=7*e;p[trunk_curl]+=(20+5*wave(.2f))*e;
+   p[mouth]+=(2+2*wave(.2f))*e;p[tail_wag]*=1-.8f*e;
+  }
+  if(float e=w[mDance]*(state.action==6?shown:1.f);e>0){
+   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]-=13*e*wave(.9f);p[trunk_lift]+=(-20+6*wave(1.8f))*e;
+   p[shoulder_r]+=(-50+32*wave(.9f))*e;p[shoulder_l]+=(-50-32*wave(.9f))*e;both(elbow_r,elbow_l,6*e*wave(.9f));
+   p[mouth]+=8*e;p[tail_wag]+=13*e*wave(1.8f);both(blink_r,blink_l,-5*e);mirror(frown_r,frown_l,-7*e);
+  }
+  if(float e=w[mHappy];e>0){
+   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(16-4*wave(1.3f))*e;p[trunk_curl]-=e;
+   p[mouth]+=7*e;both(shoulder_r,shoulder_l,-24*e);p[tail_wag]+=13*e*wave(1.6f);both(blink_r,blink_l,-9*e);mirror(frown_r,frown_l,-6*e);
+  }
+  if(float e=w[mSurprise];e>0){
+   p[head_nod]-=9*e;p[mouth]+=11*e;p[trunk_lift]-=22*e;p[trunk_curl]-=2*e;both(blink_r,blink_l,-8*e);
+   both(shoulder_r,shoulder_l,-46*e);mirror(frown_r,frown_l,-8*e);
+  }
+  if(float e=w[mCurious];e>0){
+   p[head_lean]-=11*e;p[head_turn]-=(12-5*wave(.22f))*e;
+   p[trunk_sway]-=12*e;p[trunk_lift]-=8*e;p[trunk_curl]-=2*e;p[frown_l]+=15*e;both(look_r,look_l,-5*e);
+  }
+  if(float e=w[mCaring];e>0){ // arms opened for a hug, soft eyes
+   p[head_lean]+=8*e;p[head_nod]+=3*e;both(shoulder_r,shoulder_l,(-44+4*wave(.3f))*e);both(blink_r,blink_l,8*e);
+   mirror(frown_r,frown_l,-12*e);p[mouth]+=5*e;p[trunk_curl]+=14*e;
+  }
+  if(float e=w[mSpeak];e>0){
+   const float talk=e*(1-w[mSong]);p[head_nod]+=2.5f*talk*wave(.8f);p[shoulder_r]-=(22+14*wave(.45f))*talk;p[shoulder_l]-=(12-10*wave(.37f))*talk;
+   p[trunk_lift]-=(9-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
+   float open=std::clamp(state.mouth,0.f,1.f);if(state.speaking&&open<.03f)open=still?.3f:.25f+.23f*std::sin(t*18);
+   p[mouth]=p[mouth]*(1-e)+12*open*e;
+  }
+  if(float e=w[mSong];e>0){ // sways over two beats each way, a small nod on every beat
+   const float sway=std::sin(pi*.5f*songBeat),tick=.5f+.5f*std::cos(2*pi*songBeat);
+   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]-=6*e;
+   p[shoulder_r]-=(16+16*sway)*e;p[shoulder_l]-=(16-16*sway)*e;p[tail_wag]+=13*e*std::sin(pi*songBeat);
+  }
+  if(float e=w[mEarWave]*shown;e>0){p[head_lean]-=9*e;p[head_turn]+=6*e;p[mouth]+=7*e;p[trunk_lift]-=6*e;p[tail_wag]+=12*e*wave(1.3f);mirror(frown_r,frown_l,-6*e);}
+  if(float e=w[mPeek]*shown;e>0){ // hidden, then "here I am"
+   float open=peekOpen(cycle,still)*e;p[head_nod]+=5*(e-open)-6*open;p[mouth]+=11*open;p[trunk_lift]+=1*(e-open)-20*open;p[trunk_curl]+=20*(e-open);
+   p[tail_wag]+=13*open*wave(1.8f);both(shoulder_r,shoulder_l,-40*open);mirror(frown_r,frown_l,-7*open);both(blink_r,blink_l,80*(e-open)-7*open);
+  }
+  // The corners of the mouth: up in a smile, down when sad.
+  float smile=.3f+.7f*std::min(1.f,w[mHappy]+w[mDance]+w[mSong]*.6f+(w[mEarWave]+w[mWave]+w[mBothPaws])*shown)+.35f*w[mCaring]-1.15f*w[mSad]-.35f*w[mSurprise]-.2f*w[mThink]-.15f*w[mSleep];
+  if(w[mPeek]>0)smile+=.6f*w[mPeek]*shown*peekOpen(cycle,still);
+  const Bit bit=still?Bit{}:Bit{state.bit,state.bitPhase};
+  if(bit.kind==Bit::giggle||bit.kind==Bit::wiggle)smile+=.7f*bit.shape();
+  if(bit.kind==Bit::sigh||bit.kind==Bit::startle)smile-=.6f*bit.shape();
+  smile=std::clamp(smile,-1.f,1.f);
+  if(bit.kind){
+   const float e=bit.shape(),b=bit.phase;
+   auto turnBy=[&](float cycles,float phase=0){return std::sin(2*pi*(cycles*b+phase));};
+   switch(bit.kind){
+    case Bit::giggle:p[head_lean]+=5*e*turnBy(3.5f);p[head_nod]-=3*e+2*e*turnBy(7);both(shoulder_r,shoulder_l,-10*e+7*e*turnBy(7));p[mouth]+=6*e;both(blink_r,blink_l,26*e);p[trunk_sway]+=7*e*turnBy(3.5f,.2f);break;
+    case Bit::yawn:p[mouth]+=12*e;p[head_nod]-=10*e;both(blink_r,blink_l,72*e);p[trunk_lift]-=18*e;p[trunk_curl]-=2*e;both(shoulder_r,shoulder_l,-46*e);break;
+    case Bit::look:p[head_turn]+=30*bit.glance(b-.09f);p[trunk_sway]+=10*bit.glance(b-.14f);both(look_r,look_l,16*bit.glance(b-.03f));break;
+    case Bit::wiggle:p[head_lean]+=10*e*turnBy(4);both(shoulder_r,shoulder_l,-34*e);p[shoulder_r]-=22*e*turnBy(4);p[shoulder_l]+=22*e*turnBy(4);p[tail_wag]+=13*e*turnBy(5);p[trunk_lift]-=14*e;p[mouth]+=7*e;break;
+    case Bit::sigh:p[head_nod]+=7*e;both(shoulder_r,shoulder_l,2*e);p[trunk_curl]+=16*e;both(blink_r,blink_l,22*e);break;
+    case Bit::startle:p[head_nod]-=9*e;both(shoulder_r,shoulder_l,-52*e);p[mouth]+=8*e;both(blink_r,blink_l,-8*e);p[trunk_lift]-=20*e;break;
+    case Bit::dizzy:p[head_lean]+=11*e*turnBy(3);p[head_nod]+=6*e*turnBy(3,.25f);p[trunk_sway]-=12*e*turnBy(3,-.1f);both(shoulder_r,shoulder_l,-20*e);both(blink_r,blink_l,14*e);break;
+    case Bit::blink:both(blink_r,blink_l,86*std::max(window(b,0,.3f,.12f),window(b,.45f,.75f,.12f)));break;
+   }
+  }
+  both(shoulder_r,shoulder_l,-55*air);both(shoulder_r,shoulder_l,-6*stand);
+  if(w[mListen]>.01f){ // the gaze follows the viewer, not the idle drift
+   float away=std::remainder(state.rotation+p[head_turn]*pi/180,2*pi),look=std::clamp(-away*180/pi,-16.f,16.f);
+   p[look_r]+=(look-p[look_r])*w[mListen];p[look_l]+=(look-p[look_l])*w[mListen];
+  }
+  if(w[mSleep]>.01f){float lid=68-86*sleepyLid(t,still);p[blink_r]+=(lid-p[blink_r])*w[mSleep];p[blink_l]+=(lid-p[blink_l])*w[mSleep];}
+  if(!still&&w[mSleep]<.5f){float b=std::fmod(t,state.listening?6.5f:5.3f)-(state.listening?6.26f:5.06f);float shut=b>0?1-std::abs(b-.12f)/.12f:0;shut=ease(shut*1.6f);p[blink_r]+=(66-p[blink_r])*shut;p[blink_l]+=(66-p[blink_l])*shut;}
+  for(int j=0;j<jointCount;++j)p[j]=std::clamp(p[j],limits[j][0],limits[j][1]);
+  p[mouth]*=1.7f; // a drawn jaw may open wider than the built one, to read at 360 px
+
+  // Ears: posed by themselves, and the tips trail behind the roots.
+  EarPose ear[2];
+  headSwing(p[head_turn],p[head_lean]);
+  for(int k=0;k<2;++k){
+   const int side=k?-1:1;EarPose now=earPose(side,t),late=still?now:earPose(side,t-.085f);
+   if(hop>0||jump.squash>0){float before=jumpPose(std::fmod(t,state.action==4?2.8f:state.emotion==2?4.f:6.f)-.07f).height;now.lift-=170*(hop-before)*(state.action==4?1:bounce);}
+   now.curl+=std::clamp((late.fwd-now.fwd)*1.5f,-55.f,55.f)-side*swing[0]*1.6f;
+   now.flop+=std::clamp((late.lift-now.lift)*.7f,-25.f,25.f);now.lift+=side*swing[1]*.6f;
+   now.lift=std::clamp(now.lift,-50.f,48.f);now.fwd=std::clamp(now.fwd,-38.f,78.f);now.curl=std::clamp(now.curl,-60.f,170.f);now.fold=std::clamp(now.fold,-20.f,110.f);now.flop=std::clamp(now.flop,-40.f,120.f);
+   p[k?ear_droop_l:ear_droop_r]=-now.lift;p[k?ear_flap_l:ear_flap_r]=-side*now.fwd;ear[k]=now;
+  }
+
   switch(state.material){
    case 0:body={.34f,.65f,.62f};break;
    case 1:body={.34f,.57f,.52f};break;
@@ -190,105 +364,285 @@ private:
    case 4:body={.39f,.44f,.63f};break;
    case 6:body={.39f,.73f,.68f};break;
   }
-  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.89f,.80f,.64f},bronze{.39f,.22f,.10f},deep{.16f,.28f,.26f},white{.99f,.94f,.79f},black{.055f,.035f,.025f};
-  Color trim{.76f,.56f,.32f};
-  origin={0,hop,0};headAngle=headTilt=headPitch=0;
-  // Rear feet stay on the ground during a rise, crouch and landing.
-  // Upper body rises above these anchors; joint endpoints are explicitly
-  // connected instead of moving disconnected ellipsoids.
-  V torso{0,-.37f+.23f*stand-compression*.45f,-.08f-.13f*stand};
-  ball(torso,{.53f*(1+compression*.33f),.49f*(1-compression*.4f)+.065f*stand,.47f*(1+compression*.2f)},body);
-  ball(torso+V{0,-.02f,.38f},{.32f,.36f*(1-compression*.35f),.18f},cream);
-  for(int side:{-1,1}){
-   float x=side*.43f;
-   V rearFoot{side*.45f,-.80f,-.02f};
-   V hip=torso+V{side*.39f,-.15f,-.15f};
-   V knee=mix({side*.44f,-.61f,-.25f},{side*.40f,-.47f,-.12f},stand);
-   limb(hip,knee,.235f,body);limb(knee,rearFoot,.18f,body);
-   ball(rearFoot,{.24f,.15f,.28f},body);
-   for(int k=-1;k<=1;++k)ball(rearFoot+V{k*.11f,-.035f,.23f},{.066f,.07f,.085f},cream,false,12);
-   // Front shoulder, elbow and wrist have a continuous silhouette.
-   V shoulder=torso+V{side*.43f,.11f,.30f};
-   float wave=0;
-   if(state.action==2&&side==1)wave=1;
-   if(state.action==3)wave=1;
-   if(state.action==0&&stand>.01f){wave=(excited||side==1)?1.f:.35f;}
-   float gesture=stand*wave;
-   float rhythm=still?0.f:std::sin(t*5.4f+side*.75f);
-   V elbow=mix({x,-.61f,.43f},{side*(.55f+.16f*gesture),torso.y-.20f+.19f*gesture,torso.z+.35f},stand);
-   V wrist=mix({x,-.79f,.49f},{side*(.55f+.22f*gesture),torso.y-.32f+gesture*(.48f+.11f*rhythm),torso.z+.53f+.07f*gesture},stand);
-   if(hop>0){wrist.y+=.12f*ease(hop/.16f);elbow.y+=.055f;}
-   limb(shoulder,elbow,.16f,body);limb(elbow,wrist,.145f,body);
-   ball(wrist,{.21f,.145f,.23f},body);
-   for(int k=-1;k<=1;++k)ball(wrist+V{k*.115f,-.035f+.06f*gesture,.18f},{.072f,.08f,.09f},cream,false,12);
-   std::vector<V> band;for(int k=0;k<=24;++k){float a=2*pi*k/24;band.push_back(wrist+V{.16f*std::cos(a),.09f,.18f*std::sin(a)});}cord(band,.023f,trim);
+  const Color cream=state.material==4?Color{.74f,.69f,.84f}:Color{.91f,.82f,.66f};
+  auto shadeOf=[](Color c,float k){return Color{c.r*k,c.g*k,c.b*k};};
+  // Same order as COLOUR in bake-trumbo.py.
+  const Color palette[]={body,cream,{.79f,.60f,.34f},{.50f,.31f,.18f},{.86f,.56f,.52f},{.99f,.96f,.86f},{.60f,.35f,.13f},{.07f,.05f,.045f},shadeOf(body,.86f),shadeOf(body,.68f)};
+  const bool cloth[]={true,true,false,false,false,false,false,false,true,true};
+
+  origin={0,0,0};headAngle=headTilt=headPitch=0;
+  // Standing lifts the trunk of the body off his feet; crouching and landing
+  // press everything above the floor together.
+  const float rise=.23f*stand,wide=1+compression*.3f,tall=1-compression*.55f,shift=-.10f*stand;
+  auto place=[&](V m){return V{m.x*.01f*wide,(m.z*.01f*tall+rise)-.95f+hop,-m.y*.01f*wide+shift};};
+  auto turn=[](V m){return V{m.x,m.z,-m.y};};
+  std::array<Frame,boneCount> world;
+  for(int i=0;i<boneCount;++i){
+   const Bone& b=bones[i];Frame local;
+   for(int k=0;k<9;++k)local.r[k]=b.r[k];
+   if(b.joint>=0)local=spin({b.axis[0],b.axis[1],b.axis[2]},p[b.joint]*pi/180,local);
+   local.at={b.at[0],b.at[1],b.at[2]};
+   world[i]=b.parent<0?local:world[b.parent]*local;
+   if(b.mesh>=0)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
+    if(i==b_ear_r||i==b_ear_pad_r)bendEar(a,n,ear[0],1);else if(i==b_ear_l||i==b_ear_pad_l)bendEar(a,n,ear[1],-1);});
   }
-  std::vector<V> tail;for(int k=0;k<=24;++k){float a=k*.095f;float wag=still?0.f:(happy?.40f*std::sin(t*(excited?15.f:10.f)):(sad||sleepy)?.01f*std::sin(t):.065f*std::sin(t*2));tail.push_back({(-.18f+wag)*std::sin(a),-.50f+(sad||sleepy?.25f:.43f)*(1-std::cos(a)),-.39f-.36f*std::sin(a)});}cord(tail,.10f,body,12);ball(tail.back(),{.095f,.095f,.095f},body);
-  origin=torso+V{0,.37f+hop,.06f};
-  // Scarf follows the upper chest, with a triangular pendant and raised scrolls.
-  std::vector<V> collar;for(int k=0;k<=48;++k){float a=2*pi*k/48;collar.push_back({.43f*std::sin(a),.005f-.12f*std::max(0.f,std::cos(a)),.40f*std::cos(a)-.02f});}cord(collar,.075f,bronze,12);cord(collar,.045f,trim,10);
-  ball({0,-.16f,.405f},{.16f,.15f,.065f},bronze,false,16);ball({0,-.16f,.468f},{.085f,.085f,.035f},trim,false,16);ball({0,-.16f,.501f},{.038f,.038f,.015f},cream,false,12);
-  for(int side:{-1,1})for(int k=0;k<4;++k){float a=side*(.28f+k*.24f);V p{.43f*std::sin(a),-.025f-.12f*std::cos(a),.40f*std::cos(a)+.035f};std::vector<V> spiral;for(int z=0;z<=16;++z){float q=z*.43f,rad=.008f+.0025f*z;spiral.push_back(p+V{rad*std::cos(q),rad*std::sin(q),.012f});}cord(spiral,.009f,trim,6);}
-  origin={0,.40f+bob+hop+.23f*stand-compression*.75f-(sleepy?.09f:sad?.045f:0.f),(attentive?.10f:surprise?-.065f:.02f)-.13f*stand};
-  headTilt=thinking?.16f:curious?-.18f:sad?.08f:still?0.f:happy?.055f*std::sin(t*6):0.f;
-  headPitch=sleepy?.20f:sad?.12f:attentive?.06f:thinking?-.10f:state.speaking&&!still?.055f*std::sin(t*5):0.f;
-  headAngle=attentive?0.f:(still?0:.08f*std::sin(t*1.4f))+(thinking?-.19f:curious?.12f:0);
-  // Camera-facing gaze uses the actual view yaw instead of idle eye drift.
-  float lookYaw=std::remainder(state.rotation+headAngle,2*pi);
-  float gazeX=attentive?std::clamp(-std::sin(lookYaw)*.075f,-.065f,.065f):thinking?.018f:still?0:.020f*std::sin(t*1.3f);
-  float gazeY=thinking?.070f:sad?-.065f:sleepy?-.035f:surprise?.018f:0.f;
-  // Broad frog-elephant head, cheek pads and an integrated muzzle.
-  ball({0,0,0},{.62f,.48f,.46f},body);
-  ball({0,-.19f,.24f},{.51f,.26f,.31f},body);
+  // A soft fold from each corner of the mouth over the cheek.
   for(int side:{-1,1}){
-   // Per-ear articulated base and outer lobe. The inner pad moves with it.
-   float ear=attentive?.12f:happy?.07f:sad||sleepy?-.13f:surprise?.15f:.015f;
-   if(!still)ear+=(attentive?.055f:happy?.075f:.014f)*std::sin(t*(attentive?5.f:happy?8.f:2.f)+side*.9f);
-   float spread=attentive?.08f:happy?.04f:sad||sleepy?-.045f:0.f;
-   ball({side*(.55f+spread*.4f),.035f+ear*.3f,-.04f},{.14f,.15f,.12f},body);
-   ball({side*(.62f+spread),.035f+ear,.005f},{.14f,.20f+(attentive?.04f:0),.13f},body);
-   ball({side*(.65f+spread),.035f+ear,.105f},{.078f,.125f,.042f},Color{.64f,.43f,.39f},false,14);
-   float x=side*.285f,blink=sleepy?sleepyLid(t,still):happy&&!excited?.50f:sad?.65f:attentive||surprise?1.15f:1.f;
-   if(!still&&!sleepy&&!surprise&&std::fmod(t,attentive?6.5f:5.3f)>(attentive?6.32f:5.12f))blink=.055f;
-   ball({x,.16f,.31f},{.225f,.24f,.15f},deep);
-   ball({x,.16f,.40f},{.188f,.203f,.10f},trim,false);
-   ball({x,.16f,.45f},{.169f,.181f*blink,.105f},white,false);
-   if(blink>.2f){float gy=std::clamp(gazeY,-.09f*blink,.09f*blink),gx=gazeX;
-    float pupil=surprise?.80f:attentive?1.12f:1.f;
-    ball({x+gx,.155f+gy,.542f},{.082f,.095f*std::min(1.f,blink),.036f},{.48f,.26f,.10f},false);
-    ball({x+gx,.155f+gy,.570f},{.049f*pupil,.066f*std::min(1.f,blink)*pupil,.023f},black,false);
-    ball({x+gx-.021f,.18f+gy,.591f},{.019f,.020f,.011f},white,false,12);
-   }else{std::vector<V> line;for(int k=0;k<=12;++k){float u=(k-6)/6.f;line.push_back({x+u*.14f,.16f-.025f*(1-u*u),.556f});}cord(line,.015f,deep);}
-   std::vector<V> brow;for(int k=0;k<=16;++k){float u=(k-8)/8.f;float raise=thinking?.10f+(side==1?.055f:0.f):surprise?.13f:attentive?.055f:happy?.025f:sleepy?-.065f:0.f;float slant=sad?-.075f*u*side:thinking?.022f*u*side:0; brow.push_back({x+u*.21f,.29f+raise+slant+.095f*(1-u*u),.36f+.035f*(1-u*u)});}cord(brow,.046f,body,10);
+   constexpr int N=9;V edge[2][N+1],out[N+1];
+   for(int i=0;i<=N;++i){
+    const float u=float(i)/N,x=25+21*u,from=17.5f-4.5f*smile,lift=1.5f+13.5f*smile,z=from+lift*u*u;
+    const float wide=(.75f+.5f*std::abs(smile))*std::pow(std::sin(pi*(.12f+.86f*u)),.7f);
+    const float slope=std::atan2(2*lift*u,21.f),cx=-std::sin(slope)*wide,cz=std::cos(slope)*wide;
+    for(int k=0;k<2;++k){const float px=x+(k?cx:-cx),pz=z+(k?cz:-cz);edge[k][i]=place(world[b_head]({side*px,cheek(px,pz)-.9f,pz}));}
+    const float d=1.5f;out[i]=unit(turn(world[b_head].turn({side*(cheek(x+d,z)-cheek(x-d,z))/(2*d),-1.f,(cheek(x,z+d)-cheek(x,z-d))/(2*d)})));
+   }
+   const Color fold=shadeOf(body,.52f);
+   for(int i=0;i<N;++i){V a=edge[0][i],b=edge[0][i+1],c=edge[1][i+1],d=edge[1][i];
+    if(side>0){smooth(a,b,c,out[i],out[i+1],out[i+1],fold);smooth(a,c,d,out[i],out[i+1],out[i],fold);}
+    else{smooth(a,c,b,out[i],out[i+1],out[i+1],fold);smooth(a,d,c,out[i],out[i],out[i+1],fold);}}
   }
-  float open=state.speaking?std::clamp(state.mouth,0.f,1.f):surprise?.95f:happy?.54f:attentive?.07f:0.f;if(state.speaking&&open<.03f)open=state.reduced?.3f:.25f+.23f*std::sin(t*18);
-  // Recessed expression with curved smile corners and a lower lip.
-  float smileWidth=surprise?.095f:happy?.29f:sad?.15f:thinking?.13f:.22f;
-  ball({0,-.247f,.489f},{smileWidth,.022f+.085f*open,.037f},black,false);
-  if(open>.13f&&!surprise)ball({0,-.27f-.035f*open,.518f},{.105f,.026f+.017f*open,.019f},{.76f,.32f,.32f},false,16);
-  if(!surprise){std::vector<V> smile;for(int k=0;k<=24;++k){float u=(k-12)/12.f;float curvature=happy?.16f:sad?-.065f:thinking?.015f:caring?.12f:.06f;smile.push_back({u*(happy?.34f:sad?.21f:thinking?.19f:.29f),-.27f+curvature*u*u-.045f*open*(1-u*u),.477f+.065f*(1-u*u)});}cord(smile,.019f,deep,8);}
-  if(happy||caring)for(int side:{-1,1})ball({side*.40f,-.12f,.42f},{.115f,.07f,.045f},{.72f,.38f,.33f},false,14);
-  // Large trumpet-shaped nose is the dominant silhouette.
-  trunk(body,t,false,false);
+  // Haunches and feet belong to the simulator: the feet stay on the ground
+  // while he rises, crouches and lands.
+  for(int side:{-1,1}){
+   V hip=place({side*36.f,8,26}),foot{side*.45f,-.80f+hop,.22f-.12f*stand};
+   V haunch=mix(hip,V{side*.40f,-.52f+hop,-.02f},stand*.6f);
+   ball(haunch,{.225f*wide,.25f*tall+.05f*stand,.31f-.07f*stand},body);
+   limb(haunch+V{0,-.10f,.02f},foot,.165f,body);
+   ball(foot,{.165f,.145f,.19f},body);
+   for(int k=-1;k<=1;++k)ball(foot+V{k*.098f,-.055f+(k?0:.008f),.165f+(k?0:.022f)},{.062f,.07f,.078f},cream,false,14);
+  }
+ }
+ // The character's bits (toy/core character.hpp), acted out by the whole body.
+ struct Bit{
+  enum Kind{none,giggle,yawn,look,wiggle,sigh,startle,dizzy,blink};
+  int kind=0;float phase=0;
+  static float seconds(int kind){static const float s[]={1,1.1f,2.4f,2.6f,1.4f,1.8f,.9f,2.2f,.6f};return s[std::clamp(kind,0,8)];}
+  float shape()const{return kind==startle?window(phase,0,1,.09f)*(phase<.4f?1.f:1-ease((phase-.4f)/.6f)):window(phase,0,1,kind==yawn||kind==sigh?.4f:.2f);}
+  // Left, right and back again; the ears are first to go, the head follows.
+  static float glance(float b){return -.8f*window(b,0,.36f,.14f)+.8f*window(b,.28f,.8f,.14f);}
+ };
+ // Trumbo talks with his ears the way real elephants and Dumbo do:
+ // spread and stiff to listen, a rapid flap with raised ears to greet, lifted
+ // above the head for someone small, hanging when resting; and like hands when
+ // he speaks. Sources: docs/research/elephant-ears.md. Degrees throughout.
+ struct EarPose{
+  float lift=0; // whole ear up
+  float fwd=0;  // whole ear forward, towards the face
+  float curl=0; // bend along its length, the tip forward
+  float fold=0; // lower half under and back
+  float flop=0; // top edge over to the front
+  float reach=0; // stretched, as a share of its length
+  void add(float e,EarPose o){lift+=e*o.lift;fwd+=e*o.fwd;curl+=e*o.curl;fold+=e*o.fold;flop+=e*o.flop;reach+=e*o.reach;}
+ };
+ float peekOpen(float cycle,bool still)const{return still?0.f:std::max(window(cycle,2.0f,3.1f,.24f),window(cycle,4.0f,5.75f,.24f));}
+ // Pose of one ear at a moment. A function of time only, so that the same call
+ // a little earlier tells where the tip of the ear still is.
+ EarPose earPose(int side,float t)const{
+  const bool still=state.reduced;const auto& w=weights;const float s=float(side);
+  auto wave=[&](float hz,float phase=0){return still?0.f:std::sin(2*pi*(hz*t+phase));};
+  // One beat: quick forward, slower back.
+  auto beat=[&](float hz,float phase=0){float x=hz*t+phase;x-=std::floor(x);return still?0.f:x<.4f?ease(x/.4f):1-ease((x-.4f)/.6f);};
+  const float cycle=t<0?0:std::fmod(t,6.f),shown=still?1.f:window(cycle,0,5.75f,.85f);
+  const float busy=std::min(1.f,w[mSong]+w[mListen]+w[mSad]+w[mSleep]+w[mSurprise]+w[mPeek]+w[mTrumpet]+w[mCaring]*.6f+w[mThink]*.6f+w[mSpeak]*.6f);
+  EarPose p{3,-6,14,0,0};
+  if(!still){ // cooling flap about eight times a minute, and a flick of one ear
+   float c=std::fmod(std::max(0.f,t)+.12f*side,7.4f),fan=c>2.f&&c<4.4f?window(c,2.f,4.4f,.5f)*std::sin((c-2.f)*2*pi/1.2f):0;
+   float f=std::fmod(std::max(0.f,t)+(side>0?0.f:5.1f),11.3f)-6.f,flick=f>0&&f<.5f?std::sin(f*40)*(1-f*2):0;
+   p.add(1-busy,{2*wave(.21f,.1f*s)+5*fan,16*fan+12*flick,0,4*flick,0});
+  }
+  if(float e=w[mListen];e>0){ // wide, lifted and stiff; the near ear cupped like a hand behind it
+   float turn=wave(.31f,side>0?0.f:.4f);p.add(e,side>0?EarPose{17,24+5*turn,30,0,0}:EarPose{11,6+7*turn,10,0,0});
+   p.add(e,{13*heard-9*nod(t),12*heard+10*nod(t),8*heard,0,0});
+  }
+  if(float e=w[mHappy];e>0){ // greeting: raised, bursts of rapid flapping
+   float burst=still?.5f:.35f+.65f*window(std::fmod(t,2.6f),0,1.8f,.3f);
+   p.add(e,{19,-10+34*burst*beat(2.3f,.04f*s),8,0,0});
+  }
+  if(float e=w[mDance]*(state.action==6?shown:1.f);e>0) // like arms in the air, one after the other
+   p.add(e,{10+30*wave(.9f,side>0?0.f:.5f),8+20*beat(1.8f),22*wave(.9f,side>0?.2f:.7f),0,0});
+  if(float e=w[mSurprise];e>0)p.add(e,{30+1.5f*wave(5),-14,-24,0,0});
+  if(float e=w[mSad];e>0)p.add(e,{-46+2*wave(.22f),24,30,34,24+3*wave(.22f)});
+  if(float e=w[mSleep];e>0)p.add(e,{-33+3*wave(.17f),30+3*wave(.17f),34,8,42});
+  if(float e=w[mCurious];e>0)p.add(e,side<0?EarPose{30,16+8*wave(.45f),8,0,0}:EarPose{-14,8,10,0,64+5*wave(.45f)});
+  if(float e=w[mThink];e>0) // one ear folds over and taps, the other turns slowly like an antenna
+   p.add(e,side>0?EarPose{-8,34+7*beat(1.1f),62+16*beat(1.1f),0,20}:EarPose{22+6*wave(.23f),10+16*wave(.23f,.25f),0,0,0});
+  if(float e=w[mCaring];e>0){float hug=.5f+.5f*wave(.28f);p.add(e,{27-9*hug,18+24*hug,24+44*hug,0,0});}
+  if(float e=w[mTrumpet]*(still?1.f:window(cycle,.2f,5.2f,.7f));e>0){
+   float h=still?1.f:window(cycle,1.3f,4.7f,.4f);p.add(e*(1-h),{-8,-22,0,0,0});p.add(h,{27+2*wave(6.5f),-4+5*wave(6.5f,.2f),-14,0,0});
+  }
+  if(float e=w[mWave]*shown;e>0)p.add(e,side>0?EarPose{10,0,0,0,0}:EarPose{24+13*wave(1.1f),14,20*wave(1.1f,-.2f),0,0});
+  if(float e=w[mBothPaws]*shown;e>0)p.add(e,{18+12*wave(.9f),6,10,0,0});
+  if(float e=w[mStand]*shown;e>0)p.add(e*(1-std::min(1.f,w[mWave]+w[mBothPaws])),{12,14*beat(.8f),0,0,0});
+  if(float e=w[mEarWave]*shown;e>0) // bye-bye: the ear up, its tip bending down and up
+   p.add(e,side>0?EarPose{40+8*wave(1.5f),14,30,0,34-44*wave(1.5f,-.12f),.18f}:EarPose{6,10*beat(.75f),0,0,0});
+  if(float e=w[mPeek]*shown;e>0){float open=peekOpen(cycle,still);p.add(e*(1-open),{-7+1.5f*wave(.5f),78,112,0,0,.5f});p.add(e*open,{26,-12+22*beat(2.3f),0,0,0});}
+  if(float e=w[mSong];e>0){ // conducts: one ear up, then the other, both clap forward on the beat
+   const float up=std::sin(pi*.5f*(songBeat-.12f)),clap=std::pow(.5f+.5f*std::cos(2*pi*(songBeat-.06f)),3.f);
+   p.add(e,{12-17*s*up,2+20*clap,10+10*clap,0,0});
+  }
+  if(float e=w[mSpeak];e>0){
+   // Hands of a storyteller: every phrase picks a gesture, the voice marks the beat.
+   static const EarPose said[6][2]={ // near ear, far ear
+    {{16,30,34,0,0},{16,30,34,0,0}},     // to you
+    {{36,8,0,0,0},{-6,0,10,0,0}},        // on the one side
+    {{-6,0,10,0,0},{36,8,0,0,0}},        // on the other
+    {{26,-24,-26,0,0},{26,-24,-26,0,0}}, // who knows: a shrug
+    {{22,50,78,0,0},{4,6,10,0,0}},       // a secret behind the ear
+    {{30,10,10,0,60},{30,10,10,0,60}}};  // small bow with both tips
+   const float slot=1.7f;int n=still?0:std::max(0,int(t/slot));float u=still?1.f:std::max(0.f,t)/slot-float(n);
+   auto pick=[](int i){uint32_t h=uint32_t(i+7)*2654435761u;h^=h>>15;return int(h%6u);};
+   int a=pick(n-1),b=pick(n);if(b==a)b=(b+1)%6;if(n>0){int before=pick(n-2);if(a==before)a=(a+1)%6;}
+   float k=ease(u/.32f);const int far=side>0?0:1;
+   const float talk=e*(1-.9f*w[mSong]);p.add(talk*(1-k),said[a][far]);p.add(talk*k,said[b][far]);
+   float voice=still?.3f:std::clamp(state.mouth,0.f,1.f);p.add(e,{7*voice+3*wave(1.2f),5*wave(1.2f,.2f),10*voice,0,0});
+  }
+  if(state.bit&&!still){
+   const Bit bit{state.bit,std::clamp(state.bitPhase-(state.time-t)/Bit::seconds(state.bit),0.f,1.f)};
+   const float e=bit.shape(),b=bit.phase;auto turnBy=[&](float cycles,float phase=0){return std::sin(2*pi*(cycles*b+phase));};
+   switch(bit.kind){
+    case Bit::giggle:p.add(e,{12+3*turnBy(7),4+20*turnBy(7,.04f*s),10,0,0});break; // both ears shake with laughter
+    case Bit::yawn:p.add(e,{16,-24,-12,0,0,.1f});break; // stretched out and back
+    case Bit::look:{float g=bit.glance(b);p.add(std::max(0.f,g*s),{24,26,24,0,0});p.add(std::max(0.f,-g*s),{-8,-10,0,0,16});break;}
+    case Bit::wiggle:p.add(e,{8+24*s*turnBy(4),12*turnBy(8),16*s*turnBy(4,-.12f),0,0});break; // play with me
+    case Bit::sigh:p.add(e,{-34,18,22,16,24});break;
+    case Bit::startle:p.add(e,{34+3*turnBy(9),-20,-26,0,0});break;
+    case Bit::dizzy:p.add(e,{20*turnBy(3,.25f*s),24*turnBy(3),18*turnBy(3,-.12f),0,0});break; // round and round
+    case Bit::blink:p.add(side>0?window(b,.1f,.9f,.2f):0.f,{3,18*turnBy(3),0,0,20*turnBy(3,-.1f)});break; // one ear flicks
+   }
+  }
+  if(state.touch==side&&!still){ // a touched ear ducks away, then shakes itself
+   const float a=std::max(0.f,state.touchAge-(state.time-t)),duck=window(a,0,.5f,.12f),shake=window(a,.4f,1.15f,.2f);
+   p.add(duck,{-16,-10,20,0,62});p.add(shake,{8,22*std::sin(a*42),0,0,16*std::sin(a*42-.8f)});
+  }
+  return p;
+ }
+ // Head turns drag the ears: a damped spring, only while the clock runs smoothly.
+ float swing[2]{0,0},swingSpeed[2]{0,0},headWas[2]{0,0},swingTime=0;
+ void headSwing(float turn,float lean){
+  float dt=state.time-swingTime;const float now[]={turn,lean};swingTime=state.time;
+  if(state.reduced||dt<=0||dt>.12f){for(int i=0;i<2;++i)swing[i]=swingSpeed[i]=0,headWas[i]=now[i];return;}
+  for(int i=0;i<2;++i){
+   float push=(now[i]-headWas[i])/dt;headWas[i]=now[i];
+   for(int n=0;n<4;++n){swingSpeed[i]+=((push*.10f-swing[i])*90-swingSpeed[i]*9)*dt/4;swing[i]+=swingSpeed[i]*dt/4;}
+   swing[i]=std::clamp(swing[i],-22.f,22.f);
+  }
+ }
+ // Bends the flat ear like cloth on a wire. c runs along the bend, d is the
+ // depth towards the front; past `from` the sheet follows a circle.
+ static void arc(float& c,float& d,float& nc,float& nd,float from,float length,float degrees){
+  if(c<=from||std::abs(degrees)<.05f)return;
+  const float k=degrees*pi/180/length,u=std::min(c-from,length*1.15f),rest=c-from-u,a=k*u,sn=std::sin(a),cs=std::cos(a);
+  const float depth=d,n1=nc,n2=nd;
+  c=from+sn/k+rest*cs-depth*sn;d=(1-cs)/k+rest*sn+depth*cs;nc=n1*cs-n2*sn;nd=n1*sn+n2*cs;
+ }
+ static void bendEar(V& a,V& n,const EarPose& e,int side){
+  constexpr float big=1.26f; // his ears are his hands: larger than on the built model
+  float out=-a.y*big*(1+e.reach),up=a.z*big,front=-side*a.x*big,no=-n.y,nu=n.z,nf=-side*n.x;
+  arc(up,front,nu,nf,4,46,e.flop);
+  float down=-up,nd=-nu;arc(down,front,nd,nf,2,44,-e.fold);up=-down;nu=-nd;
+  arc(out,front,no,nf,8+52*e.reach,68-40*e.reach,e.curl); // a stretched ear reaches past the eyes first
+  a={-side*front,-out,up};n={-side*nf,-no,nu};
+ }
+ struct Frame{
+  float r[9]{1,0,0,0,1,0,0,0,1};V at{0,0,0};
+  V turn(V v)const{return{r[0]*v.x+r[1]*v.y+r[2]*v.z,r[3]*v.x+r[4]*v.y+r[5]*v.z,r[6]*v.x+r[7]*v.y+r[8]*v.z};}
+  V operator()(V v)const{return turn(v)+at;}
+  Frame operator*(const Frame& b)const{Frame o;for(int i=0;i<3;++i)for(int j=0;j<3;++j)o.r[i*3+j]=r[i*3]*b.r[j]+r[i*3+1]*b.r[3+j]+r[i*3+2]*b.r[6+j];o.at=(*this)(b.at);return o;}
+ };
+ static Frame spin(V a,float angle,const Frame& rest){
+  float c=std::cos(angle),s=std::sin(angle),d=1-c;Frame f;
+  const float m[]={c+a.x*a.x*d,a.x*a.y*d-a.z*s,a.x*a.z*d+a.y*s,a.y*a.x*d+a.z*s,c+a.y*a.y*d,a.y*a.z*d-a.x*s,a.z*a.x*d-a.y*s,a.z*a.y*d+a.x*s,c+a.z*a.z*d};
+  std::copy(m,m+9,f.r);return f*rest;
+ }
+ // Fur roots of one part: spread evenly by area, the same on every frame.
+ struct Root{V at,n;float open;};
+ static const std::vector<Root>& roots(int mesh){
+  using namespace trumbo_rig;
+  static std::array<std::vector<Root>,std::size(parts)> cache;
+  auto& out=cache[mesh];if(!out.empty())return out;
+  const Part& part=parts[mesh];std::vector<float> sum;float total=0;
+  auto at=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[0]*.01f,v[1]*.01f,v[2]*.01f};};
+  auto nn=[&](int c){auto v=vertices[part.vertex+corners[(part.triangle)*3+c]];return V{v[3]*.01f,v[4]*.01f,v[5]*.01f};};
+  auto open=[&](int c){return vertices[part.vertex+corners[(part.triangle)*3+c]][6]*.01f;};
+  for(int i=0;i<part.count;++i){V n=cross(at(i*3+1)-at(i*3),at(i*3+2)-at(i*3));total+=.5f*std::sqrt(dot(n,n));sum.push_back(total);}
+  int count=std::max(8,int(total*.24f));
+  for(int k=0;k<count;++k){
+   auto part1=[](double x){return float(x-std::floor(x));};
+   float where=part1(.5+k*.6180339887)*total,u=part1(.5+k*.7548776662),v=part1(.5+k*.5698402910);
+   int i=int(std::lower_bound(sum.begin(),sum.end(),where)-sum.begin());i=std::min(i,part.count-1);
+   if(u+v>1){u=1-u;v=1-v;}
+   out.push_back({at(i*3)*(1-u-v)+at(i*3+1)*u+at(i*3+2)*v,unit(nn(i*3)*(1-u-v)+nn(i*3+1)*u+nn(i*3+2)*v),open(i*3)*(1-u-v)+open(i*3+1)*u+open(i*3+2)*v});
+  }
+  return out;
+ }
+ // The bore of the trunk stays dark: its walls face the axis, its floor the front.
+ static bool inBore(V a,V n){return(a.y<-8&&a.x*n.x+a.z*n.z<-1.f)||(n.y<-.5f&&a.x*a.x+a.z*a.z<64.f);}
+ std::vector<V> partAt;std::vector<Color> partColour;
+ // How far forward (-y, mm) the cheek is at x, z in the head's own axes.
+ static float cheek(float x,float z){
+  static const auto grid=[]{
+   using namespace trumbo_rig;std::array<std::array<float,34>,34> g;const Part& q=parts[bones[b_head].mesh];
+   auto at=[&](int c){const auto& v=vertices[q.vertex+corners[q.triangle*3+c]];return V{v[0]*.01f,v[1]*.01f,v[2]*.01f};};
+   for(int i=0;i<34;++i)for(int j=0;j<34;++j){
+    const float px=24.f+i,pz=5.f+j;float front=-38;
+    for(int t=0;t<q.count;++t){
+     const V a=at(t*3),b=at(t*3+1),c=at(t*3+2);const float d=(b.x-a.x)*(c.z-a.z)-(c.x-a.x)*(b.z-a.z);if(std::abs(d)<1e-4f)continue;
+     const float u=((px-a.x)*(c.z-a.z)-(c.x-a.x)*(pz-a.z))/d,v=((b.x-a.x)*(pz-a.z)-(px-a.x)*(b.z-a.z))/d;
+     if(u>=0&&v>=0&&u+v<=1)front=std::min(front,a.y+(b.y-a.y)*u+(c.y-a.y)*v);
+    }
+    g[i][j]=front;
+   }
+   return g;}();
+  const float u=std::clamp(x-24,0.f,32.9f),v=std::clamp(z-5,0.f,32.9f);const int i=int(u),j=int(v);const float a=u-i,b=v-j;
+  return (grid[i][j]*(1-a)+grid[i+1][j]*a)*(1-b)+(grid[i][j+1]*(1-a)+grid[i+1][j+1]*a)*b;
+ }
+ template<class P,class T,class W> void part(int bone,const Frame& f,Color col,bool cloth,P place,T turn,W bend){
+  using namespace trumbo_rig;
+  const int mesh=bones[bone].mesh;const Part& q=parts[mesh];
+  int used=(mesh+1<int(std::size(parts))?int(parts[mesh+1].vertex):int(std::size(vertices)))-q.vertex;
+  partAt.resize(used);partColour.resize(used);
+  for(int i=0;i<used;++i){
+   auto v=vertices[q.vertex+i];V a{v[0]*.01f,v[1]*.01f,v[2]*.01f},n{v[3]*.01f,v[4]*.01f,v[5]*.01f};
+   Color c=col;
+   if(bone==b_tip&&inBore(a,n))c={.12f,.08f,.07f};
+   const V grain=a*.01f;bend(a,n);
+   partAt[i]=transform(place(f(a)));
+   partColour[i]=shade(c,normal(turn(f.turn(n))),grain,cloth);
+   // Creases and the undersides are darker, and a little warmer, than open skin.
+   const bool eye=bones[bone].colour>=5&&bones[bone].colour<=7;
+   const float open=eye?.6f+.004f*v[6]:v[6]*.01f,dim=std::min(1.f,.46f+.64f*open);Color& k=partColour[i];if(bone==b_glint_r||bone==b_glint_l)k={1,1,.98f};else k={k.r*dim,k.g*dim*(.96f+.04f*open),k.b*dim*(.94f+.06f*open)};
+  }
+  const float texture=cloth?float(state.material+1):0.f;
+  for(int i=0;i<q.count;++i){
+   auto c=corners+(q.triangle+i)*3;const V &A=partAt[c[0]],&B=partAt[c[1]],&C=partAt[c[2]];
+   if(cross(B-A,C-A).z<=.00000001f)continue;
+   const Color &a=partColour[c[0]],&b=partColour[c[1]],&d=partColour[c[2]];
+   faces.push_back({A.x,A.y,B.x,B.y,C.x,C.y,(A.z+B.z+C.z)/3,a.r,a.g,a.b,A.z,B.z,C.z,b.r,b.g,b.b,d.r,d.g,d.b,texture});
+  }
+  if(!cloth||(state.material!=1&&state.material!=6)||bones[bone].colour==8)return;
+  const auto& all=roots(mesh);size_t count=state.quality?all.size():all.size()*2/5;
+  for(size_t k=0;k<count;++k){
+   V a=all[k].at,n=all[k].n;if(bone==b_tip&&inBore(a,n))continue;
+   bend(a,n);n=turn(f.turn(n));if(normal(n).z<-.35f)continue; // hidden behind him
+   const float dim=std::min(1.f,.5f+.6f*all[k].open);groom(place(f(a)),n,{col.r*dim,col.g*dim,col.b*dim},uint32_t(k+1)*2654435761u);
+  }
  }
  void trunk(Color body,float t,bool bird,bool momo){
   constexpr int rings=13,N=24;std::array<std::array<V,N>,rings> outer{},inner{},radials{};
-  const bool tr=state.character==0;
-  float length=(tr?.89f:bird?.72f:momo?.64f:.85f)*(1.f+(state.listening?.015f:.10f)*std::sin(t*2.8f)+(state.emotion==4&&state.mood>.15f?.13f:0.f));
+  float length=(bird?.72f:momo?.64f:.85f)*(1.f+(state.listening?.015f:.10f)*std::sin(t*2.8f)+(state.emotion==4&&state.mood>.15f?.13f:0.f));
   float bend=state.resting||(state.emotion==6&&state.mood>.15f)?-.44f:state.listening?.06f:state.thinking?.35f:state.emotion==3&&state.mood>.15f?-.32f:(state.emotion==1||state.emotion==2)&&state.mood>.15f?.42f:.10f;
   bend+=state.reduced?0:(state.listening?.015f:state.speaking?.12f:.10f)*std::sin(t*2.1f);
   float side=state.reduced?0:(state.listening?.018f:state.thinking?.24f:.15f)*std::sin(t*1.7f);
   float flare=1.f+(state.listening?.01f:.12f)*std::sin(t*3)+(state.speaking?.22f:0);
   for(int i=0;i<rings;++i){
    float u=float(i)/(rings-1);
-   V center{side*u*u,-.02f+bend*u*u,(tr?.37f:.30f)+length*u};
+   V center{side*u*u,-.02f+bend*u*u,.30f+length*u};
    V tangent=unit({2*side*u,2*bend*u,length});
    V right=unit(cross({0,1,0},tangent)), up=cross(tangent,right);
-   float radius=(tr?.205f:momo?.19f:.15f)*(1-.24f*std::sin(pi*u*.8f))*(1+(flare-1)*u*u*u);
-   if(tr)radius+=.025f*std::pow(u,6.f);
+   float radius=(momo?.19f:.15f)*(1-.24f*std::sin(pi*u*.8f))*(1+(flare-1)*u*u*u);
    for(int j=0;j<N;++j){float a=2*pi*j/N;V radial=right*std::cos(a)+up*std::sin(a);radials[i][j]=radial;outer[i][j]=center+radial*radius;inner[i][j]=center+radial*(radius*.73f);}
   }
-  Color cavity{.075f,.05f,.038f},rim=tr?Color{.79f,.60f,.36f}:body;
+  Color cavity{.075f,.05f,.038f},rim=body;
   for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j){int k=(j+1)%N;
    // Outer winding must point away from axis; inner winding toward axis.
    smooth(outer[i][j],outer[i][k],outer[i+1][k],radials[i][j],radials[i][k],radials[i+1][k],body);
@@ -305,8 +659,6 @@ private:
    tri(a[j],a[k],b[k],rim);tri(a[j],b[k],b[j],rim);
    tri(center,inner[rings-4][j],inner[rings-4][k],cavity);
   }
-  if(tr&&(state.material==1||state.material==6))for(int i=0;i<rings-1;++i)for(int j=0;j<N;++j)groom(outer[i][j],radials[i][j],body,uint32_t(i*N+j+1)*2654435761u);
-  if(tr){std::vector<V> lip;for(int j=0;j<=N;++j)lip.push_back(outer.back()[j%N]);cord(lip,.025f,rim,10);}
  }
 };
 
@@ -337,7 +689,9 @@ public:
   }}
   pixels=background;
   float scale=size*.35f,cy=size*.53f,cx=size*.5f;
-  for(const auto& t:mesh.faces){
+  // Nearest first: hidden pixels then stop at the depth test.
+  for(auto face=mesh.faces.rbegin();face!=mesh.faces.rend();++face){
+   const auto& t=*face;
    float ax=cx+t.x1*scale,ay=cy-t.y1*scale,bx=cx+t.x2*scale,by=cy-t.y2*scale,cx2=cx+t.x3*scale,cy2=cy-t.y3*scale;
    float den=(by-cy2)*(ax-cx2)+(cx2-bx)*(ay-cy2);
    if(std::abs(den)<.00001f)continue;

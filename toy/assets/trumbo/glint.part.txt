@@ -1,0 +1,10 @@
+partdown 2
+part "Glint" {
+  material "PLA"
+  color "#ffffff"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  sketch spot_plan on xz(14.5) { spot = circle(d: 4.5, center: [-2.6, 2.8]) }
+  spot = extrude(spot_plan, 3.75)
+  frame turn = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

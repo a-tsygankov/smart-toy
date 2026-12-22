@@ -1,0 +1,14 @@
+partdown 2
+part "Pupil" {
+  material "PLA"
+  color "#2a2422"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param r: length = 19 in 14..22 "Eye radius"
+  sketch half on xy { cap = path([0, -14.5], line([6.7, -14.5]), line([6.7, -sqrt(r * r - 6.7 * 6.7)]), arc([0, -r], radius: r, way: cw)) }
+  pupil = revolve(half, axis: y)
+  // Seat for the glint.
+  sketch glint_plan on xz(14.5) { spot = circle(d: 4.7, center: [-2.6, 2.8]) }
+  glint_seat = cut(glint_plan)
+  frame turn = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

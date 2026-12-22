@@ -1,0 +1,13 @@
+partdown 2
+part "Ear lining" {
+  material "PLA"
+  color "#e79f98"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param side: count = 1 in -1..1
+  pad = sculpt([
+    limb([[-4.2 * side, -28, 17], [-4.2 * side, -35.5, 0], [-4 * side, -25, -18]], d: [[10.4, 31.4, 31.4], [10.4, 39.4, 33.4], [10.4, 20.4, 21.4]]),
+    cut(limb([[-9.2 * side, -28, 17], [-9.6 * side, -35.5, 0], [-9 * side, -25, -18]], d: [[13, 35, 34], [13, 44, 36], [13, 24, 24]]), blend: 1)
+  ], blend: 2, detail: 0.4)
+  frame hinge = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

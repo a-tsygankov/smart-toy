@@ -1,0 +1,16 @@
+partdown 2
+part "Ear" {
+  material "PLA"
+  color "#62b9ae"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  // 1 is its right ear, -1 its left.
+  param side: count = 1 in -1..1
+  ear = sculpt([
+    ball([0, 0, 0], d: 13.4),
+    limb([[0, -2, 0], [1 * side, -13, 1]], d: [7, 8.5], blend: 0.5),
+    limb([[2 * side, -27, 19], [2 * side, -35, 0], [2 * side, -23, -22]], d: [[13, 48, 46], [13, 58, 48], [12, 34, 32]], blend: 7),
+    cut(limb([[-4.2 * side, -28, 17], [-4.2 * side, -35.5, 0], [-4 * side, -25, -18]], d: [[11, 32, 32], [11, 40, 34], [11, 21, 22]]), blend: 1.5)
+  ], blend: 4, detail: 0.5)
+  frame hinge = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

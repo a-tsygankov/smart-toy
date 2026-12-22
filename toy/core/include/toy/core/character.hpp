@@ -89,6 +89,7 @@ struct CharacterLook {
     float lookY = 0.0f;
     float blink = 0.0f;    // extra lid closing 0..1 (yawn, double blink)
     Bit bit = Bit::None;   // the bit playing now
+    float bitPhase = 0.0f; // how far through it, 0..1
     bool reaction = false; // the bit answers the child (tap, shake): it wins over the reply's mood
 };
 
