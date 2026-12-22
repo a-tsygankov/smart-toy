@@ -87,6 +87,7 @@ struct CoreStatus {
     bool giggling = false;         // the speaker plays a giggle, not a reply
     uint32_t taps = 0;             // taps the toy has felt
     bool handsFree = false;        // listening without a squeeze (a song's gap)
+    float songBeat = -1.0f;        // beats into the line being sung (goes on in its gap); -1: no song
     VoiceKind heard = VoiceKind::Silent;  // the last capture: silent, sang or spoke
     uint32_t handsFreeWindows = 0;  // hands-free windows opened
     uint32_t handsFreeSilent = 0;   // of them, ended with nobody singing
@@ -196,6 +197,8 @@ private:
     bool handsFreeNext_ = false;    // open one when the reply being said ends
     uint32_t handsFreeStartMs_ = 0;
     uint64_t handsFreeSinceMs_ = 0;
+    std::vector<SungSpan> song_;    // of the reply being said (BrainReply::song)
+    float songBeatAt(uint64_t now) const;
 };
 
 }  // namespace toy::core

@@ -203,6 +203,11 @@ void testPerformer() {
     const double secs = pcm.size() / static_cast<double>(kRate);
     const double sungSecs = beats * 60.0 / s.bpm;
     CHECK(secs > 2 * sungSecs && secs < 2 * sungSecs + 4.0);  // speech + sung line + hummed line
+    // The two melodies are reported with their first beats, so the face can keep time.
+    CHECK_EQ(p.spans().size(), size_t(2));
+    CHECK(p.spans()[0].startMs > 150 && p.spans()[0].endMs <= p.spans()[1].startMs);
+    CHECK(std::fabs(p.spans()[1].endMs - p.spans()[1].startMs - sungSecs * 1000) < 700);
+    CHECK(p.spans()[1].endMs <= secs * 1000 + 1 && p.spans()[0].bpm == s.bpm);
     int peak = 0;
     for (int16_t v : pcm) peak = std::max(peak, std::abs(static_cast<int>(v)));
     CHECK(peak > 3000);

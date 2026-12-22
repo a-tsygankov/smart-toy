@@ -90,5 +90,8 @@ int main(){
   s.hearing=0;for(int k=0;k<20;++k){s.time+=.03f;ear.build(s);}
   check(ear.noddedAt()>20,"a phrase that ends gets a nod");const float at=ear.noddedAt();
   for(int k=0;k<60;++k){s.time+=.03f;ear.build(s);}check(ear.noddedAt()==at,"one nod per phrase");}
+ // A song moves him in time: two beats apart he leans the other way.
+ {Mesh left,right;s={};s.speaking=true;s.rotation=0;s.time=20;s.beat=1;left.build(s);s.beat=3;right.build(s);check(spread(left,right)>.05,"sways with the song");
+  Mesh held;s.reduced=true;held.build(s);double one=signature(held);s.beat=1;held.build(s);check(one==signature(held),"no sway with reduced motion");}
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

@@ -2273,7 +2273,7 @@ void Window::render() {
         state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
         state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
         state.bit=static_cast<int>(st.bit);state.bitPhase=st.bitPhase;state.awaiting=st.awaitingAnswer;
-        state.hearing=st.hearLevel;state.singing=st.handsFree;
+        state.hearing=st.hearLevel;state.beat=st.songBeat;
         const float touched=static_cast<float>(sim_.clock.nowMs()-earTouchedAt_)*.001f;
         if(earTouched_&&touched<1.2f){state.touch=earTouched_;state.touchAge=touched;}
         state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;

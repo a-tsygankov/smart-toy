@@ -634,6 +634,7 @@ public:
         out.answerTimeoutMs = 6000;
         out.handsFree = handsFree;
         out.handsFreeStartMs = 1500;
+        out.song = {{100, 500, 120.0f}};  // spoken lead-in, then two beats a second
         return true;
     }
     void again() { ready_ = true; }
@@ -675,10 +676,12 @@ void testHandsFreeSilence() {
     GapRig r;
     r.run(450);
     CHECK(r.core.status().mode == core::Mode::Speaking);
+    CHECK(r.core.status().songBeat > 0.4f && r.core.status().songBeat < 0.9f);
     CHECK(!r.sim.mic.started());  // half duplex: never while the toy sings
     r.run(200);                   // the line ends: the mic opens by itself
     CHECK(r.core.status().mode == core::Mode::Listening);
     CHECK(r.core.status().handsFree);
+    CHECK(r.core.status().songBeat > 0.8f && r.core.status().songBeat < 1.4f);  // the beat goes on in the gap
     CHECK(r.sim.mic.started());
     const uint64_t opened = r.micOpenedAt;
     // Nobody sings: the brain hears so after handsFreeStartMs, not after 6 s.

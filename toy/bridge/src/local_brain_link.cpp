@@ -214,6 +214,9 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.answerTimeoutMs = reply_.answerWaitMs;
     out.handsFree = reply_.handsFree;
     out.handsFreeStartMs = reply_.handsFreeStartMs;
+    out.song.clear();
+    if (performing_)
+        for (const auto& s : performer_.spans()) out.song.push_back({s.startMs, s.endMs, s.bpm});
     return true;
 }
 

@@ -26,10 +26,10 @@ SKIP = {"neck", "toes_r", "toes_l"}
 TWIN = {"toes_l": "toes_r", "fingers_l": "fingers_r", "eye_l": "eye_r", "iris_l": "iris_r", "pupil_l": "pupil_r",
         "glint_l": "glint_r", "lid_l": "lid_r", "ear_root_l": "ear_root_r", "arm_l": "arm_r", "arm2_l": "arm2_r",
         "paw_l": "paw_r", "bracelet_l": "bracelet_r"}
-BUDGET = {"body": 900, "belly": 220, "head": 1900, "jaw": 420, "tongue": 120, "collar": 480, "medal": 130,
+BUDGET = {"body": 1500, "belly": 220, "head": 1900, "jaw": 420, "tongue": 120, "collar": 480, "medal": 130,
           "gimbal": 90, "ear_r": 460, "ear_l": 460, "ear_pad_r": 150, "ear_pad_l": 150, "eye_r": 320, "iris_r": 200,
           "pupil_r": 130, "glint_r": 40, "lid_r": 170, "brow_r": 90, "brow_l": 90, "paw_r": 330, "fingers_r": 200,
-          "bracelet_r": 130, "rim": 200, "tip": 330, "tail_tip": 220}
+          "bracelet_r": 130, "rim": 330, "tip": 330, "tail_tip": 220}
 # These bend in the simulator, so their flat areas need short edges too.
 SOFT = {"ear", "ear_pad"}
 COLOUR = {"belly": 1, "fingers": 1, "rim": 2, "bracelet": 2, "medal": 2, "collar": 3, "tongue": 4, "ear_pad": 4,

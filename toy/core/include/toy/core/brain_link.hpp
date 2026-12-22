@@ -48,6 +48,13 @@ struct DisplayScene {
     uint32_t rgb = 0;  // 0xRRGGBB for Colour
 };
 
+// A sung stretch of a reply's audio: beat 0 is at startMs.
+struct SungSpan {
+    uint32_t startMs = 0;
+    uint32_t endMs = 0;
+    float bpm = 100.0f;
+};
+
 struct BrainReply {
     std::vector<int16_t> pcm;  // speech at the core's sample rate; may be empty
     std::string caption;       // the words being said (subtitles, logs)
@@ -63,6 +70,7 @@ struct BrainReply {
     // hands-free ignore it and wait for a squeeze as usual.
     bool handsFree = false;
     uint32_t handsFreeStartMs = 0;  // 0: CoreConfig::handsFreeStartMs
+    std::vector<SungSpan> song;     // where the pcm is sung or hummed, in order: the face keeps time
 };
 
 // What the core noticed about a turn's audio besides the samples.

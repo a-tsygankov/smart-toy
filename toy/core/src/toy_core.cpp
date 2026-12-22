@@ -353,10 +353,12 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     answerWaitMs_ = reply.answerTimeoutMs ? reply.answerTimeoutMs : cfg_.answerTimeoutMs;
     answerDeadlineMs_ = now + answerWaitMs_;
     playback_ = std::move(reply.pcm);
+    song_ = std::move(reply.song);
     startSpeaking(now);
 }
 
 void ToyCore::giggle(uint64_t now) {
+    song_.clear();
     synthGiggle(playback_, sampleRate_, 0x9E3779B9u * ++giggleN_, 1.0f + 0.07f * (character_.tapsInSeries() - 1));
     status_.giggling = true;
     const bool waiting = status_.awaitingAnswer;
@@ -421,7 +423,22 @@ void ToyCore::pumpSpeaker(uint64_t now) {
     }
 }
 
+float ToyCore::songBeatAt(uint64_t now) const {
+    const bool gap = status_.mode == Mode::Listening && handsFree_;
+    if (song_.empty() || (status_.mode != Mode::Speaking && !gap)) return -1.0f;
+    // In the gap the time goes on from the end of the line.
+    const size_t pending = b_.speaker.pending();
+    const uint64_t ms = gap ? playback_.size() * 1000ull / sampleRate_ + (now - handsFreeSinceMs_)
+                            : (playPos_ > pending ? playPos_ - pending : 0) * 1000ull / sampleRate_;
+    const SungSpan* at = nullptr;
+    for (const SungSpan& s : song_)
+        if (ms >= s.startMs) at = &s;
+    if (!at || (!gap && ms > at->endMs + 700ull)) return -1.0f;  // speech before or after the song
+    return static_cast<float>(ms - at->startMs) / 60000.0f * at->bpm;
+}
+
 void ToyCore::silenceAll() {
+    song_.clear();
     status_.giggling = false;
     handsFree_ = status_.handsFree = false;
     handsFreeNext_ = false;
@@ -572,6 +589,7 @@ void ToyCore::drawEyes(uint64_t now) {
     pose.mouthTeeth = mouthTeeth_;
     pose.hearLevel = status_.mode == Mode::Listening ? hearLevel_ : 0.0f;
     status_.hearLevel = pose.hearLevel;
+    status_.songBeat = songBeatAt(now);
     // Panels (goggle eye): status or text instead of the eye, until they time out.
     if (panelUntilMs_ && now >= panelUntilMs_) showPanel(FacePanel::Face);
     if (!resting && panel_ != FacePanel::Face) {
