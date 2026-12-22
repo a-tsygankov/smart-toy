@@ -278,12 +278,12 @@ private:
    p[mouth]+=(2+2*wave(.2f))*e;p[tail_wag]*=1-.8f*e;
   }
   if(float e=w[mDance]*(state.action==6?shown:1.f);e>0){
-   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]-=13*e*wave(.9f);p[trunk_lift]+=(-20+6*wave(1.8f))*e;
+   p[head_lean]+=11*e*wave(.9f);p[head_nod]-=3*e;p[trunk_sway]*=1-.8f*e;p[trunk_sway]-=5*e*wave(.9f);p[trunk_lift]+=(-22+4*wave(1.8f))*e;
    p[shoulder_r]+=(-50+32*wave(.9f))*e;p[shoulder_l]+=(-50-32*wave(.9f))*e;both(elbow_r,elbow_l,6*e*wave(.9f));
    p[mouth]+=8*e;p[tail_wag]+=13*e*wave(1.8f);both(blink_r,blink_l,-5*e);mirror(frown_r,frown_l,-7*e);
   }
   if(float e=w[mHappy];e>0){
-   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(16-4*wave(1.3f))*e;p[trunk_curl]-=e;
+   p[head_lean]+=4*e*wave(.95f);p[head_nod]-=4*e;p[trunk_lift]-=(2.5f-3*wave(1.3f))*e;p[trunk_curl]-=e;
    p[mouth]+=7*e;both(shoulder_r,shoulder_l,-24*e);p[tail_wag]+=13*e*wave(1.6f);both(blink_r,blink_l,-9*e);mirror(frown_r,frown_l,-6*e);
   }
   if(float e=w[mSurprise];e>0){
@@ -300,13 +300,13 @@ private:
   }
   if(float e=w[mSpeak];e>0){
    const float talk=e*(1-w[mSong]);p[head_nod]+=2.5f*talk*wave(.8f);p[shoulder_r]-=(22+14*wave(.45f))*talk;p[shoulder_l]-=(12-10*wave(.37f))*talk;
-   p[trunk_lift]-=(9-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
+   p[trunk_lift]-=(4-3*wave(.6f))*e;p[tail_wag]+=4*e*wave(.7f);
    float open=std::clamp(state.mouth,0.f,1.f);if(state.speaking&&open<.03f)open=still?.3f:.25f+.23f*std::sin(t*18);
    p[mouth]=p[mouth]*(1-e)+12*open*e;
   }
   if(float e=w[mSong];e>0){ // sways over two beats each way, a small nod on every beat
    const float sway=std::sin(pi*.5f*songBeat),tick=.5f+.5f*std::cos(2*pi*songBeat);
-   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]-=6*e;
+   p[head_lean]+=10*e*sway;p[head_nod]+=(3*tick-2)*e;p[trunk_sway]+=9*e*std::sin(pi*.5f*(songBeat-.35f));p[trunk_lift]+=2*e;
    p[shoulder_r]-=(16+16*sway)*e;p[shoulder_l]-=(16-16*sway)*e;p[tail_wag]+=13*e*std::sin(pi*songBeat);
   }
   if(float e=w[mEarWave]*shown;e>0){p[head_lean]-=9*e;p[head_turn]+=6*e;p[mouth]+=7*e;p[trunk_lift]-=6*e;p[tail_wag]+=12*e*wave(1.3f);mirror(frown_r,frown_l,-6*e);}
@@ -670,10 +670,40 @@ public:
  std::vector<uint8_t> pixels;
  std::vector<float> depth;
  std::vector<float> surface;
- std::vector<uint8_t> basePixels;
+ std::vector<uint8_t> basePixels;std::vector<int16_t> luma;
  std::vector<float> furDepth;
  std::vector<uint8_t> background;
  int cachedSize=0;
+ // Softens the stairs along edges (after FXAA): a pixel next to an edge takes
+ // some of the colour across it, more the closer it is to a step's end.
+ // Reads basePixels, before the grain is added, so textures stay sharp.
+ void smoothEdges(int size){
+  luma.resize(size*size);
+  for(int k=0;k<size*size;++k)luma[k]=int16_t((basePixels[4*k]*77+basePixels[4*k+1]*150+basePixels[4*k+2]*29)>>8);
+  constexpr int reach=8;
+  for(int y=reach+1;y<size-reach-1;++y)for(int x=reach+1;x<size-reach-1;++x){
+   const int k=y*size+x,m=luma[k],n=luma[k-size],s=luma[k+size],w=luma[k-1],e=luma[k+1];
+   const int range=std::max({m,n,s,w,e})-std::min({m,n,s,w,e});
+   if(range<20)continue;
+   const int nw=luma[k-size-1],ne=luma[k-size+1],sw=luma[k+size-1],se=luma[k+size+1];
+   const bool flat=std::abs(nw+sw-2*w)+2*std::abs(n+s-2*m)+std::abs(ne+se-2*e)>=std::abs(nw+ne-2*n)+2*std::abs(w+e-2*m)+std::abs(sw+se-2*s);
+   const int up=flat?-size:-1,along=flat?1:size,before=luma[k+up],after=luma[k-up];
+   const int across=std::abs(before-m)>=std::abs(after-m)?up:-up,step=std::abs(luma[k+across]-m);
+   if(step<12)continue;
+   const int middle=m+luma[k+across]; // twice the brightness of the edge itself
+   int a=1,b=1;
+   auto end=[&](int q){return std::abs(luma[q]+luma[q+across]-middle)*2>=step;};
+   while(a<reach&&!end(k-a*along))++a;
+   while(b<reach&&!end(k+b*along))++b;
+   const int close=a<=b?k-a*along:k+b*along;
+   float mixed=0;
+   // Only the side of the edge that the step bites into changes.
+   if((luma[close]+luma[close+across]<middle)!=(2*m<middle))mixed=.5f-float(std::min(a,b))/float(a+b);
+   const float around=float(2*(n+s+w+e)+nw+ne+sw+se)/12.f,lone=std::min(1.f,std::abs(around-m)/range);
+   mixed=std::max(mixed,ease(lone)*ease(lone)*.6f);
+   for(int c=0;c<3;++c)pixels[4*k+c]=uint8_t(basePixels[4*k+c]*(1-mixed)+basePixels[4*(k+across)+c]*mixed+.5f);
+  }
+ }
  void draw(const Mesh& mesh,int size){
   size=std::clamp(size,160,640);
   const int n=size*size;
@@ -714,6 +744,7 @@ public:
   // The seed is tied to the local pixel grid, not wall time, so idle fur
   // does not flicker. This is not object-space groomed fur.
   basePixels=pixels;furDepth=depth;
+  smoothEdges(size);
   for(int y=1;y<size-1;++y)for(int x=1;x<size-1;++x){
    int k=y*size+x,mat=int(surface[k])-1;
    if(mat<0)continue;
