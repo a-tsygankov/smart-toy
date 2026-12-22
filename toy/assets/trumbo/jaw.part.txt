@@ -1,0 +1,17 @@
+partdown 2
+part "Jaw" {
+  material "PLA"
+  color "#62b9ae"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  // Own origin is the hinge.
+  chin = sculpt([
+    ball([0, -23, -2.5], d: [75, 55, 29]),
+    cut(limb([[0, -72, 50], [0, 48, 50]], d: 108.4), blend: 0.8),
+    cut(ball([0, 8, -14], d: 55), blend: 0.6),
+    cut(limb([[-60, 4, -3], [60, 4, -3]], d: 17), blend: 0.6),
+    cut(ball([0, -31, -8.2], d: [34.6, 21.6, 7.6]), blend: 0.3),
+    cut(ball([0, -31, -3], d: [32, 19, 6]), blend: 1)
+  ], blend: 2, detail: 0.6)
+  frame hinge = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+}

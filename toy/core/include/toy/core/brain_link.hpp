@@ -48,9 +48,16 @@ struct DisplayScene {
     uint32_t rgb = 0;  // 0xRRGGBB for Colour
 };
 
+// A sung stretch of a reply's audio: beat 0 is at startMs.
+struct SungSpan {
+    uint32_t startMs = 0;
+    uint32_t endMs = 0;
+    float bpm = 100.0f;
+};
+
 // Where the toy's voice sings a note in a song sung together (ADR 0009 step
 // 2), in samples of BrainReply::pcm.
-struct SungSpan {
+struct SungNoteSpan {
     uint32_t start = 0;
     uint32_t end = 0;
     bool lineStart = false;
@@ -86,8 +93,9 @@ struct BrainReply {
     // the same length, mixed in by the core with a gain it lowers while the
     // child sings and raises when the child stops. Empty: none.
     std::vector<int16_t> vocal;
-    std::vector<SungSpan> sung;  // where vocal has notes
+    std::vector<SungNoteSpan> sung;  // where vocal has notes
     uint32_t beatMs = 600;
+    std::vector<SungSpan> song;     // where the pcm is sung or hummed, in order: the face keeps time
 };
 
 // What the core noticed about a turn's audio besides the samples.

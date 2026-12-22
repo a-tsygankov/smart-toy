@@ -1,0 +1,9 @@
+partdown 2
+part "Belly" {
+  material "PLA"
+  color "#efdcb4"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  pad = sculpt([ball([0, -24, 43], d: [60, 50, 62])], blend: 1, detail: 0.7)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

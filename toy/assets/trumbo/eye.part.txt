@@ -1,0 +1,15 @@
+partdown 2
+part "Eye" {
+  material "PLA"
+  color "#fdf8ea"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param r: length = 19 in 14..22 "Eye radius"
+  // The front is cut flat for the iris.
+  sketch half on xy { ball = path([0, r], arc([10.6, -sqrt(r * r - 10.6 * 10.6)], through: [r, 0]), line([10.6, -13.5]), line([0, -13.5])) }
+  eye = revolve(half, axis: y)
+  // The eye turns on this pin.
+  sketch pin_plan on xy(-15) { pin = circle(d: 5) }
+  pin = extrude(pin_plan, 11, down: true)
+  frame turn = place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, -1, 0])
+}

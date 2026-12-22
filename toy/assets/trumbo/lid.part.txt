@@ -1,0 +1,15 @@
+partdown 2
+part "Eyelid" {
+  material "PLA"
+  color "#4fa298"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  param inner: length = 19.4 in 15..23 "Inside radius"
+  param wall: length = 1.5 in 1..2 "Thickness"
+  let out = inner + wall
+  // A slice of a hollow ball that rolls over the eye.
+  sketch half on yz { shell = path([0, out], arc([0, -out], through: [out, 0]), line([0, -inner]), arc([0, inner], through: [inner, 0])) }
+  sketch arcs on xy { ring = path([out, 0], arc([-out, 0], through: [0, out]), line([-inner, 0]), arc([inner, 0], through: [0, inner])) }
+  lid = revolve(arcs, axis: x, angle: 150 deg)
+  frame hinge = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+}

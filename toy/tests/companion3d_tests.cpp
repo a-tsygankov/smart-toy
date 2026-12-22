@@ -59,5 +59,39 @@ int main(){
  s.material=2;m.build(s);check(m.fibers.empty(),"no fur on smooth skin");
  s={};s.reduced=true;m.build(s);raster.draw(m,360);auto sitting=raster.pixels;
  for(int action=1;action<=3;++action){s.action=action;m.build(s);raster.draw(m,360);check(distance(sitting,raster.pixels)>1000,"distinct standing and gesture pose");}
+ for(int action=5;action<=8;++action){s.action=action;m.build(s);raster.draw(m,360);check(distance(sitting,raster.pixels)>1000,"trumpet, dance and ear poses");}
+ // Trumbo stays inside the picture in every motion and from every side.
+ for(int pose=0;pose<20;++pose){
+  s={};s.action=pose<9?pose:0;s.emotion=pose>=9&&pose<16?pose-8:0;s.mood=1;s.listening=pose==16;s.thinking=pose==17;s.speaking=pose==18;s.resting=pose==19;
+  for(int k=0;k<12;++k){Mesh fresh;s.time=.4f+k*.51f;s.rotation=k*.53f;fresh.build(s);
+   for(const auto& f:fresh.faces)check(std::abs(f.x1)<1.42f&&f.y1<1.5f&&f.y1>-1.2f,"motion stays in the picture");}
+ }
+ // The ears follow the state: high when surprised, low when sad, over the eyes in peekaboo.
+ auto top=[](const Mesh& mesh){float y=-9;for(const auto& f:mesh.faces)if(std::abs(f.x1)>.62f)y=std::max(y,f.y1);return y;};
+ auto width=[](const Mesh& mesh){float x=0;for(const auto& f:mesh.faces)if(f.y1>.2f)x=std::max(x,std::abs(f.x1));return x;};
+ s={};s.reduced=true;s.rotation=0;s.mood=1;s.emotion=4;m.build(s);float high=top(m),wide=width(m);s.emotion=3;m.build(s);check(high>top(m)+.25f,"sad ears hang");
+ s={};s.reduced=true;s.rotation=0;s.action=8;m.build(s);check(width(m)<wide-.3f,"peekaboo ears cover the face");
+ // The character's bits and a touched ear move him; reduced motion holds still.
+ s={};s.time=3;m.build(s);raster.draw(m,360);auto calmFrame=raster.pixels;
+ for(int bit=1;bit<=8;++bit){s.bit=bit;s.bitPhase=bit==8?.15f:.3f;Mesh fresh;fresh.build(s);raster.draw(fresh,360);check(distance(calmFrame,raster.pixels)>300,"a bit is visible");}
+ s.bit=0;for(int side:{-1,1}){s.touch=side;s.touchAge=.25f;Mesh fresh;fresh.build(s);raster.draw(fresh,360);check(distance(calmFrame,raster.pixels)>300,"a touched ear answers");}
+ s={};s.reduced=true;m.build(s);double held=signature(m);s.bit=7;s.bitPhase=.4f;s.touch=1;m.build(s);check(held==signature(m),"no bits with reduced motion");
+ // Moods fade into each other in play: the first frame moves a little, a second later he is there.
+ auto spread=[](const Mesh& a,const Mesh& b){double most=0;auto low=[](const Mesh& mesh){float x=9,y=9,X=-9,Y=-9;for(const auto& f:mesh.faces){x=std::min(x,f.x1);X=std::max(X,f.x1);y=std::min(y,f.y1);Y=std::max(Y,f.y1);}return std::array<float,4>{x,X,y,Y};};auto p=low(a),q=low(b);for(int i=0;i<4;++i)most=std::max(most,double(std::abs(p[i]-q[i])));return most;};
+ Mesh play,before,sad;s={};s.time=1;play.build(s);before.build(s);s.emotion=3;s.mood=1;s.time=1.02f;play.build(s);sad.build(s);
+ check(spread(play,before)<.05&&spread(before,sad)>.05,"mood change starts softly");
+ for(int k=0;k<60;++k){s.time+=.02f;play.build(s);}
+ Mesh direct;direct.build(s);check(spread(play,direct)<.01,"mood change completes");
+ // A loud voice opens the ears; the end of a phrase gets one nod.
+ {Mesh ear,quiet;s={};s.listening=true;s.rotation=0;s.time=20;ear.build(s);quiet.build(s);s.hearing=.8f;
+  for(int k=0;k<20;++k){s.time+=.03f;ear.build(s);}
+  check(ear.hearingNow()>.7f&&ear.noddedAt()<0,"hears the voice, no nod while it goes on");
+  State calm=s;calm.hearing=0;Mesh other;other.build(calm);check(spread(ear,other)>.02,"the voice moves the ears");
+  s.hearing=0;for(int k=0;k<20;++k){s.time+=.03f;ear.build(s);}
+  check(ear.noddedAt()>20,"a phrase that ends gets a nod");const float at=ear.noddedAt();
+  for(int k=0;k<60;++k){s.time+=.03f;ear.build(s);}check(ear.noddedAt()==at,"one nod per phrase");}
+ // A song moves him in time: two beats apart he leans the other way.
+ {Mesh left,right;s={};s.speaking=true;s.rotation=0;s.time=20;s.beat=1;left.build(s);s.beat=3;right.build(s);check(spread(left,right)>.05,"sways with the song");
+  Mesh held;s.reduced=true;held.build(s);double one=signature(held);s.beat=1;held.build(s);check(one==signature(held),"no sway with reduced motion");}
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

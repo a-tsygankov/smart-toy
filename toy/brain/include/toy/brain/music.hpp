@@ -161,6 +161,13 @@ public:
     const Together& together() const { return together_; }
     void cancel();
     bool busy() const { return active_; }
+    // Where the finished audio is sung or hummed; beat 0 of each line is at startMs.
+    struct Span {
+        uint32_t startMs = 0;
+        uint32_t endMs = 0;
+        float bpm = 100.0f;
+    };
+    const std::vector<Span>& spans() const { return spans_; }
 
 private:
     struct Job {
@@ -182,6 +189,7 @@ private:
     std::string key(const std::string& syl) const;
     std::vector<int16_t> assemble();
     Together together_;
+    std::vector<Span> spans_;
 
     Voice& voice_;
     Singer* singer_ = nullptr;

@@ -1,0 +1,39 @@
+partdown 2
+part "Head" {
+  material "PLA"
+  color "#62b9ae"
+  made by print
+  or made by print(process: "SLS"), material "PA12"
+  // The lower jaw's room, with a lip line that curves up into a smile.
+  let jaw_room = formula(is: group([ball([0, -30, 11], d: [82, 60, 33]), cut(limb([[0, -80, 64], [0, 40, 64]], d: 107))], blend: 0.3))
+  skull = sculpt([
+    ball([0, -2, 43], d: [124, 94, 92]),
+    ball([0, -28, 25], d: [100, 62, 52]),
+    ball([31, -33, 21], d: [42, 38, 34], pair: true, blend: 8),
+    ball([31, -33, 54], d: [50, 40, 50], pair: true, blend: 7),
+    ball([31, -40, 36], d: [36, 22, 11], pair: true, blend: 11),
+    limb([[0, -3, 90], [2, 1, 96], [5, 6, 99]], d: [9, 6, 3], blend: 4),
+    limb([[-5, 0, 89], [-8, 3, 94], [-10, 8, 95]], d: [7, 5, 2.5], blend: 3),
+    cut(ball([31, -38, 54], d: 43), blend: 0.6),
+    cut(ball([-31, -38, 54], d: 43), blend: 0.6),
+    cut(limb([[0, -52, 31], [0, -56, 31], [0, -72, 31]], d: [37, 39.5, 52]), blend: 1.2),
+    cut(limb([[53, 2, 46], [57, 2, 46], [68, 2, 46]], d: [19, 24, 37]), blend: 1.5),
+    cut(limb([[-53, 2, 46], [-57, 2, 46], [-68, 2, 46]], d: [19, 24, 37]), blend: 1.5),
+    cut(jaw_room(), blend: 0.6),
+    cut(ball([0, 0, 0], d: 45), blend: 0.5)
+  ], blend: 10, detail: 0.7)
+  // The eyes stand on pins in these holes.
+  sketch pin_plan on xy(40) { holes = repeat(circle(d: 6), at: [[31, -38], [-31, -38]]) }
+  eye_pins = cut(pin_plan, depth: 13)
+  frame nod = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, -1, 0])
+  frame trunk = place(origin: [0, -52, 31], z: [0, 0, 1], x: [0, -1, 0])
+  frame jaw = place(origin: [0, -8, 14], z: [1, 0, 0], x: [0, -1, 0])
+  frame eye_r = place(origin: [31, -38, 54], z: [0, 0, 1], x: [0, -1, 0])
+  frame eye_l = place(origin: [-31, -38, 54], z: [0, 0, 1], x: [0, -1, 0])
+  frame lid_r = place(origin: [31, -38, 54], z: [1, 0, 0], x: [0, -1, 0])
+  frame lid_l = place(origin: [-31, -38, 54], z: [1, 0, 0], x: [0, -1, 0])
+  frame ear_r = place(origin: [53, 2, 46], z: [0, 1, 0], x: [1, 0, 0])
+  frame ear_l = place(origin: [-53, 2, 46], z: [0, -1, 0], x: [-1, 0, 0])
+  frame brow_r = place(origin: [31, -46, 83], z: [0, -1, 0], x: [1, 0, 0])
+  frame brow_l = place(origin: [-31, -46, 83], z: [0, -1, 0], x: [1, 0, 0])
+}

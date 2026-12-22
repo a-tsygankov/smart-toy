@@ -225,6 +225,9 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.answerTimeoutMs = reply_.answerWaitMs;
     out.handsFree = reply_.handsFree;
     out.handsFreeStartMs = reply_.handsFreeStartMs;
+    out.song.clear();
+    if (performing_)
+        for (const auto& s : performer_.spans()) out.song.push_back({s.startMs, s.endMs, s.bpm});
     if (performing_ && !performer_.together().empty()) {
         // A song sung together: the toy's voice on its own track (ADR 0009).
         const brain::Together& tg = performer_.together();

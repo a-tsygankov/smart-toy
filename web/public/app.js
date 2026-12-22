@@ -181,6 +181,16 @@ labelCharacter();
 $("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
 let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
 for(const id of ["movement","preview"])$(id).addEventListener("change",()=>{previewEpoch=performance.now()});
+const companionAngle=now=>Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
+const companionTime=now=>($("movement").selectedIndex||$("preview").selectedIndex?Math.max(0,now-previewEpoch):now)/1000;
+// A click on the toy is a tap; on Trumbo's ear, that ear answers too.
+canvas.addEventListener("click",event=>{
+  if(!M?._toy_press)return;
+  M._toy_press(7);
+  if(character!=="trumbo"||!M._toy_companion_touch)return;
+  const box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)/box.width-.5,y=(event.clientY-box.top)/box.height,now=performance.now();
+  if(Math.abs(x)>.17&&y<.55)M._toy_companion_touch(Math.sign(x)*(Math.cos(companionAngle(now))<0?-1:1),companionTime(now));
+});
 function drawFrame(now=performance.now()) {
   requestAnimationFrame(drawFrame);
   if(document.hidden||now-lastDraw<32)return;
@@ -189,8 +199,7 @@ function drawFrame(now=performance.now()) {
     try {
     const w=$("quality").selectedIndex?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-    const angle=Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
-    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,($('movement').selectedIndex||$('preview').selectedIndex?Math.max(0,now-previewEpoch):now)/1000,angle,reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
+    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,companionTime(now),companionAngle(now),reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
     const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4).slice();
     ctx.putImageData(new ImageData(data,w,h),0,0);
     $("renderWarning").hidden=true;

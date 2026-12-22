@@ -738,6 +738,7 @@ std::vector<int16_t> Performer::assemble() {
     std::vector<float> mix;
     std::vector<float> vocal;  // the together parts' voice (ADR 0009)
     together_ = Together{};
+    spans_.clear();
     const size_t partGap = rate_ * 150 / 1000;
     for (const SongPart& part : perf_) {
         if (!mix.empty()) mix.resize(mix.size() + partGap, 0.0f);
@@ -752,6 +753,7 @@ std::vector<int16_t> Performer::assemble() {
         const bool hum = part.kind == SongPart::Kind::Hum;
         const bool with = part.together && !hum;
         // Together: the tune leads the child when the toy's voice is down.
+        size_t firstBeat = at;
         std::vector<float> line = toneMelody(part.notes, part.bpm, part.transpose, rate_,
                                              hum ? 0.32f : with ? 0.16f : (part.accompany ? 0.07f : 0.0f));
         if (!hum) {
@@ -766,6 +768,7 @@ std::vector<int16_t> Performer::assemble() {
                     sungParts[k] = sungPhrase(sungKey(sungNotes(part.notes, parts[k], lang_, part.bpm, part.transpose)));
                     if (k == 0 && sungParts[k]) lead = std::max(lead, sungParts[k]->lead);
                 }
+            firstBeat += lead;
             std::vector<float> voice(line.size() + lead + rate_ / 2, 0.0f);
             // Where each note's syllable comes from: its phrase, else on its own.
             std::vector<const std::vector<int16_t>*> src(part.notes.size(), nullptr);
@@ -846,6 +849,8 @@ std::vector<int16_t> Performer::assemble() {
             while (!line.empty() && std::fabs(line.back()) < 1e-4f) line.pop_back();
         }
         mix.resize(at + line.size(), 0.0f);
+        const auto ms = [&](size_t n) { return static_cast<uint32_t>(n * 1000ull / rate_); };
+        spans_.push_back({ms(firstBeat), ms(mix.size()), part.bpm});
         for (size_t i = 0; i < line.size(); ++i) mix[at + i] += line[i] * part.gain;
     }
     std::vector<int16_t> out(mix.size());
