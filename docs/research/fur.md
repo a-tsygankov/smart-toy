@@ -46,7 +46,7 @@ Fur that shows feelings has some evidence behind it. [Hu and Hoffman](https://hr
 
 ## 2. The simulator's 3D view on the CPU
 
-Today's hairs are about a pixel wide and evenly spread, which reads as stubble. The patch draws a quarter fewer, twice as long and tapered, leaning together in locks, dark at the root. In two runs at 480 px on the cloud machine:
+Today's hairs are about a pixel wide and evenly spread, which reads as stubble. The patch draws a quarter fewer, about one and a half times as long and tapered, leaning together in locks, dark at the root. In two runs at 480 px on the cloud machine:
 
 | | Today | Patch |
 | --- | --- | --- |
