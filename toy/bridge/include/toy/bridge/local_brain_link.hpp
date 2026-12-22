@@ -4,6 +4,7 @@
 // and talk to the house instead; the core does not change.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -47,6 +48,30 @@ struct SaidRecord {
     std::string band;         // the age band it was said in ("5-6")
 };
 
+// How one turn went, with the time each part took, for a grown-up's comment
+// and the daily analysis. -1: that part did not run.
+struct TurnTrace {
+    std::string at;            // ISO UTC time the child's turn reached the brain
+    std::string recognizer;
+    int64_t audioMs = 0;       // length of the capture
+    int64_t voiceMs = -1;      // how much of it was voice, when the core measured it
+    float level = 0;           // loudest sample, 0..1; 0 for typed words
+    int64_t recogniseMs = -1;
+    std::string heard;
+    std::string step, game, band;  // where the conversation was
+    std::string llm;           // "answered", "no answer", "not needed", "off", "nothing heard"
+    int64_t llmMs = -1;
+    std::string llmSource;     // "groq/…  640 ms"
+    std::string llmProblem;    // why nobody answered
+    std::string noReaction;    // why the model's answer brought no words
+    std::string understood;    // "intent=chat activity=joke correct"
+    uint32_t saidId = 0;       // the toy's line this led to
+    std::string replySource;
+    int64_t voiceMadeMs = -1;  // making the speech
+    int64_t totalMs = -1;      // from the child's turn to speech ready
+    int64_t speechMs = 0;      // length of the speech
+};
+
 class LocalBrainLink : public core::BrainLink {
 public:
     // who: "toy", "child" or "llm"; for logs and subtitles.
@@ -79,6 +104,10 @@ public:
     // Called for each new line, before it is logged (the web page tags its
     // conversation lines with the id).
     void setOnSaid(std::function<void(const SaidRecord&)> f) { onSaid_ = std::move(f); }
+    // The last turns, oldest first (at most kTurnTraces), and as a JSON array.
+    static constexpr size_t kTurnTraces = 24;
+    const std::deque<TurnTrace>& turns() const { return turns_; }
+    std::string turnsJson() const;
     // Run a slow recognizer on a worker thread (default). Headless runs on a
     // virtual clock turn this off so results do not depend on CPU speed.
     void setAsyncRecognition(bool on) { async_ = on; }
@@ -124,6 +153,13 @@ private:
     std::deque<SaidRecord> said_;
     uint32_t nextSaidId_ = 1;
     std::function<void(const SaidRecord&)> onSaid_;
+    using Clock = std::chrono::steady_clock;
+    TurnTrace* turnNow() { return tracing_ && !turns_.empty() ? &turns_.back() : nullptr; }
+    static int64_t since(Clock::time_point t);
+    std::deque<TurnTrace> turns_;
+    bool tracing_ = false;  // turns_.back() is the turn being answered
+    Clock::time_point turnAt_{}, llmAt_{}, voiceAt_{};
+    int64_t turnVoiceMs_ = -1;
 };
 
 core::DisplayScene toCoreScene(const brain::Scene& s);

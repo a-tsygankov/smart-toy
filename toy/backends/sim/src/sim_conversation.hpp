@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -41,6 +42,25 @@ public:
 
 private:
     std::deque<ConvLine> lines_;
+};
+
+// Everything the run logged (the conversation, the LLM's own lines, warnings)
+// with the time, for a mark's context. Any thread may add.
+class Trail {
+public:
+    static constexpr size_t kMax = 400;
+    void add(const std::string& who, const std::string& text, const std::string& source = "", uint32_t saidId = 0);
+    // JSON array of the lines around the toy's line saidId (30 before, 10
+    // after) and the last 60, oldest first.
+    std::string json(uint32_t saidId) const;
+
+private:
+    struct Line {
+        std::string at, who, text, source;
+        uint32_t saidId = 0;
+    };
+    mutable std::mutex m_;
+    std::deque<Line> lines_;
 };
 
 }  // namespace toy::sim

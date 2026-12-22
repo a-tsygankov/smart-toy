@@ -193,8 +193,8 @@ void testInsertBody() {
     CHECK(contains(v["sql"].str(), "INSERT INTO comments"));
     CHECK(contains(v["sql"].str(), "WHERE NOT EXISTS"));
     const auto& p = v["params"].items();
-    CHECK(p.size() == 11);
-    if (p.size() == 11) {
+    CHECK(p.size() == 12);
+    if (p.size() == 12) {
         CHECK(p[0].str() == "2026-12-20T10:00:00.000Z");
         CHECK(p[1].str() == "toy-sim-local");
         CHECK(p[2].str() == "other");
@@ -204,7 +204,8 @@ void testInsertBody() {
         CHECK(brain::json::parse(p[8].str(), st));
         CHECK(st.getString("uid") == "sim-1");
         CHECK(st.getString("band") == "3-4");
-        CHECK(p[10].str() == "sim-1");
+        CHECK(p[10].str() == "[]");
+        CHECK(p[11].str() == "sim-1");
     }
     CHECK(withUid("{}", "u") == "{\"uid\":\"u\"}");
     CHECK(withUid(withUid("{\"a\":1}", "u"), "u") == withUid("{\"a\":1}", "u"));  // not added twice
@@ -364,10 +365,10 @@ void testExportedMark() {
     CHECK(brain::json::parse(d1InsertBody(sent), v));
     CHECK(contains(v["sql"].str(), "AND user = ? AND category = ? AND line = ?"));
     const auto& p = v["params"].items();
-    CHECK(p.size() == 14);
-    if (p.size() == 14) {
-        CHECK(p[10].str() == m.uid);
-        CHECK(p[11].str() == "toy-sim-local" && p[12].str() == "too_hard" && p[13].str() == n.line);
+    CHECK(p.size() == 15);
+    if (p.size() == 15) {
+        CHECK(p[11].str() == m.uid);
+        CHECK(p[12].str() == "toy-sim-local" && p[13].str() == "too_hard" && p[14].str() == n.line);
     }
     // A live mark keeps the plain insert.
     sent.uid = "sim-1";

@@ -105,6 +105,38 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
 std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
                                                 const std::string& utterance);
 
+// One request to a provider, for a grown-up's comment and the daily analysis.
+// Never holds a key. The system prompt is long and mostly the same from turn
+// to turn, so calls name it by a hash and the text is kept once.
+struct LlmCall {
+    std::string at;          // ISO UTC time it started
+    std::string provider, model;
+    std::string outcome;     // "ok", "unusable answer", "rate-limited"...
+    int status = 0;          // HTTP status; 0: no answer
+    int attempt = 1;         // 2: sent again without optional parameters
+    int64_t ms = 0;          // time to the whole answer
+    int limitMs = 0;         // how long it was allowed
+    size_t requestBytes = 0, responseBytes = 0;
+    int promptTokens = 0, completionTokens = 0;  // as the provider counted them; 0: not told
+    std::string system;      // hash of the system prompt
+    std::string user;        // the per-turn message
+    std::string response;    // the body, capped
+    std::string error;       // transport error text
+    std::string noReaction;  // Understanding::noReaction
+};
+
+// How a provider is doing now, for the status light.
+struct ProviderHealth {
+    std::string name, model;
+    std::string state;       // "ready", "unchecked", "resting", "off"
+    std::string why;         // why it rests or is off
+    int64_t restMs = 0;      // time left to rest
+    int calls = 0, failures = 0;  // this run
+    int64_t lastMs = 0, averageMs = 0;  // of the answers that worked
+    std::string lastOkAt, lastErrorAt, lastError;
+    bool local = false;
+};
+
 class LlmChain : public Understander {
 public:
     using Log = std::function<void(const std::string&)>;
@@ -130,6 +162,20 @@ public:
     size_t providerCount() const { return providers_.size(); }
     // "groq:openai/gpt-oss-20b cloudflare:off(key refused)" for status lines.
     std::string describe();
+    std::string lastProblem() const override;
+
+    // Status and history. These never wait for a running request, so a
+    // window can ask on every frame.
+    std::vector<ProviderHealth> health() const;
+    // {"state":"online|limited|offline|unchecked","checkedAt":"…","providers":[…]}
+    // online: the first choice is ready; limited: only a later one is.
+    std::string healthJson() const;
+    // {"prompts":{"<hash>":"…"},"calls":[…]}, newest last, at most maxBytes of
+    // JSON (the oldest calls are left out first).
+    std::string traceJson(size_t maxBytes = 120 * 1024) const;
+    // Asks each provider for its model list (free, no quota used), so the
+    // status is current without a child's turn. Blocks: run it on a thread.
+    void check();
 
 private:
     struct State {
@@ -141,6 +187,8 @@ private:
         bool sendExtras = true;    // response_format / reasoning_effort accepted
         bool looked = false;       // model list fetched at least once
     };
+    static constexpr size_t kKeepCalls = 16;
+    static constexpr size_t kMaxResponse = 6 * 1024;
 
     bool ensureModel(State& s, int64_t deadline);
     int requestLimit(const State& s) const { return s.cfg.timeoutMs > 0 ? s.cfg.timeoutMs : requestMs_; }
@@ -151,6 +199,10 @@ private:
     void rest(State& s, int64_t ms, const std::string& why);
     int64_t now() const;
     void log(const std::string& line) const;
+    // Copies the providers' state to health_ (mutex_ held).
+    void publish();
+    void record(const State& s, LlmCall call, const std::string& system);
+    void addProblem(const State& s);
 
     HttpClient& http_;
     std::vector<State> providers_;
@@ -158,7 +210,22 @@ private:
     Clock clock_;
     int budgetMs_ = 6000;
     int requestMs_ = 4500;
-    std::mutex mutex_;
+    std::mutex mutex_;                // held during a whole turn
+    mutable std::mutex infoMutex_;    // only for the copies below, held briefly
+    struct Info {
+        ProviderHealth health;
+        int64_t restUntil = 0;
+        int64_t totalMs = 0;
+        int okCalls = 0;
+    };
+    std::vector<Info> info_;          // one per provider, same order
+    std::vector<LlmCall> calls_;      // oldest first
+    std::vector<std::pair<std::string, std::string>> prompts_;  // hash -> text
+    std::string problem_;
+    std::string checkedAt_;
 };
+
+// "2026-12-22T10:11:12.345Z", for logs.
+std::string isoUtcNow();
 
 }  // namespace toy::brain

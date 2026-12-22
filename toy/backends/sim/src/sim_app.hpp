@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "sim_board.hpp"
@@ -38,6 +39,15 @@ struct App {
     Conversation* conversation = nullptr;
     // The LLM chain built at start (null without keys), for the menu's LLM toggle.
     brain::Understander* llm = nullptr;
+    // The same chain, for its health and its last requests (null without keys).
+    brain::LlmChain* chain = nullptr;
+    // Asks the providers whether they answer, on a thread; null without keys.
+    std::function<void()> checkLlm = {};
+    // Everything logged, for a mark's context.
+    Trail* trail = nullptr;
+    // The PC microphone's level now (0..1) and whether it and the speaker opened (the window sets them).
+    float micLevel = 0.0f;
+    bool micOpen = false, speakerOpen = false;
     // Whether the link uses it now (the menu's LLM toggle); false without keys.
     bool llmOn = false;
     // Device mode: an ESP32 front end is the mic, speaker, face and buttons.

@@ -58,3 +58,13 @@ body.login button { background:var(--accent); color:#fff; border:none; padding:1
 canvas.companion3d{border-radius:18px;background:#ede5d8;touch-action:pan-y}.companion-controls{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}.companion-controls label{display:flex;flex-direction:column;min-width:0;font-size:13px}.companion-controls select{width:100%;min-height:44px}.companion-controls input[type=range]{width:100%}
 
 .banner{max-width:760px;margin:10px auto 0;padding:10px 14px;border-radius:10px;background:#e8ebff;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.banner.warn{background:#fff1d6}
+
+.mark textarea { width:100%; font-size:16px; line-height:1.45; min-height:5.5em; max-height:60vh; resize:vertical; }
+.mark #better { min-height:3.4em; }
+.count { align-self:flex-end; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
+.count.near { color:#9a6200; } .count.over { color:#c22; font-weight:600; }
+.light { display:inline-flex; align-items:center; gap:7px; padding:4px 10px; border-radius:999px; font-size:13px; white-space:nowrap; }
+.light .dot { width:10px; height:10px; border-radius:50%; background:#a4a7b3; }
+.light.ok .dot { background:#2e9e55; } .light.warn .dot { background:#e0a020; } .light.bad .dot { background:#d6455b; }
+.llm-panel { max-width:1060px; margin:12px auto 0; } .llm-panel ul { margin:0 0 8px; padding-left:18px; font-size:14px; overflow-wrap:anywhere; } .llm-panel p { margin:0 0 8px; }
+@media (max-width: 760px) { header { flex-wrap:wrap; gap:8px 14px; padding:10px 12px; } header h1 { flex-basis:100%; } .llm-panel { margin:12px 12px 0; } }

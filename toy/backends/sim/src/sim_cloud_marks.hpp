@@ -73,6 +73,7 @@ struct CloudMark {
     std::string build;      // the commit this toy-sim was built from
     std::string state = "{}";
     std::string log = "[]";
+    std::string llm = "[]";  // the last LLM requests and answers (LlmChain::traceJson)
 };
 
 // One-time export of marks made before live sending (toy-sim --export-marks).

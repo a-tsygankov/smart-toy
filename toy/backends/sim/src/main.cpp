@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <future>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -342,6 +343,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<brain::HttpClient> http;
     std::unique_ptr<brain::LlmChain> llm;
     sim::App* appPtr = nullptr;
+    sim::Trail trail;
     bridge::LocalBrainLink link(scenario, recognizer, *voice, opt.sampleRate,
                                 [&](const char* who, const std::string& text) {
                                     if (appPtr) sim::logSpeech(*appPtr, who, text);
@@ -373,7 +375,8 @@ int main(int argc, char** argv) {
         std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
         if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
         if (http && !providers.empty()) {
-            llm = std::make_unique<brain::LlmChain>(*http, std::move(providers), [](const std::string& line) {
+            llm = std::make_unique<brain::LlmChain>(*http, std::move(providers), [&trail](const std::string& line) {
+                trail.add("llm", line);
                 std::printf("toy-sim: %s\n", line.c_str());
                 std::fflush(stdout);
             });
@@ -396,6 +399,7 @@ int main(int argc, char** argv) {
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
     sim::Conversation conversation;
     app.conversation = &conversation;
+    app.trail = &trail;
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
@@ -406,6 +410,7 @@ int main(int argc, char** argv) {
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;
         app.llm = llm.get();
+        app.chain = llm.get();
         app.llmOn = app.llm != nullptr;  // the link was given the chain above
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
@@ -475,6 +480,13 @@ int main(int argc, char** argv) {
         cloudMarks->start();
         app.cloudMarks = cloudMarks.get();
     }
+    // The LLM check behind the window's status light; one at a time.
+    std::future<void> llmCheck;
+    if (llm)
+        app.checkLlm = [&llm, &llmCheck] {
+            if (llmCheck.valid() && llmCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+            llmCheck = std::async(std::launch::async, [&llm] { llm->check(); });
+        };
     toyCore.begin();
     if (withBrain && !opt.band.empty()) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);

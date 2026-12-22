@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 
 #include "toy/brain/json.hpp"
 #include "toy/brain/nlu.hpp"
@@ -285,6 +287,8 @@ std::string basePrompt() {
            "false; otherwise null. During a game, the child's guess is not a fact: leave animal and the other facts "
            "empty and remember nothing about it. If the child talks about something else during a game, answer "
            "briefly and kindly without asking anything; the toy repeats its game question itself. Never say game.answer in the reaction. "
+           "When game.kind is riddle and the guess is wrong, the reaction is one short warm sentence that names the "
+           "child's own guess and what is good about it, then says it is something else, with no question and no hint. "
            "When game.kind is story, pretend, choose or whatif, every answer is welcome: correct is null and the "
            "reaction is one warm sentence about what the child said, with no question. When game.kind is build, the "
            "reaction continues the shared story with one short, kind sentence that uses the child's idea, with no question. "
@@ -324,6 +328,18 @@ std::string basePrompt() {
 }
 }  // namespace
 
+namespace {
+// A long note, shortened at a word for the prompt.
+std::string promptNote(const std::string& s) {
+    std::u32string u = toU32(s);
+    if (u.size() <= FeedbackBook::kPromptNoteChars) return s;
+    u.resize(FeedbackBook::kPromptNoteChars);
+    const size_t space = u.rfind(U' ');
+    if (space != std::u32string::npos && space > u.size() / 2) u.resize(space);
+    return toUtf8(u) + "…";
+}
+}  // namespace
+
 std::string systemPrompt(const DialogueContext& ctx) {
     const BandRules& b = rules(ctx.band);
     std::string p = basePrompt();
@@ -348,8 +364,8 @@ std::string systemPrompt(const DialogueContext& ctx) {
              "anything close to them:";
         for (const auto& n : ctx.notes) {
             p += "\n- said " + json::quote(n.line) + ": " + describe(n.reason);
-            if (!n.note.empty()) p += "; grown-up's note " + json::quote(n.note);
-            if (!n.better.empty()) p += "; instead say something like " + json::quote(n.better);
+            if (!n.note.empty()) p += "; grown-up's note " + json::quote(promptNote(n.note));
+            if (!n.better.empty()) p += "; instead say something like " + json::quote(promptNote(n.better));
         }
     }
     return p;
@@ -448,15 +464,37 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     else if (auto heard = detectLanguage(utterance); heard && words(utterance).size() >= 2) say = *heard;
     const bool freeTalk = ctx.step == "done";
     const size_t maxSentences = freeTalk ? 3 : 2;
-    u.reaction = safety::cleanReaction(v.getString("reaction"), say, freeTalk, maxSentences);
+    const std::string given = v.getString("reaction");
+    u.reaction = safety::cleanReaction(given, say, freeTalk, maxSentences);
+    if (words(given).empty()) u.noReaction = "the model gave none";
+    else if (u.reaction.empty()) u.noReaction = "dropped: the safety or language check";
     // Fit the child's age (a model's joke needs its question and answer), and
     // never repeat a line a grown-up marked.
-    u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
-                                   u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences);
+    if (!u.reaction.empty()) {
+        u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
+                                       u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences);
+        if (u.reaction.empty()) u.noReaction = std::string("dropped: does not fit age band ") + toString(ctx.band);
+    }
     for (const auto& n : ctx.notes)
-        if (words(u.reaction).size() >= 3 && wordOverlap(u.reaction, n.line) >= 0.7) u.reaction.clear();
+        if (words(u.reaction).size() >= 3 && wordOverlap(u.reaction, n.line) >= 0.7) {
+            u.reaction.clear();
+            u.noReaction = "dropped: close to a line a grown-up marked";
+        }
     return u;
 }
+
+namespace {
+// The first max bytes, not cutting a character in two.
+std::string cutUtf8(const std::string& s, size_t max) {
+    if (s.size() <= max) return s;
+    while (max > 0 && (static_cast<unsigned char>(s[max]) & 0xC0) == 0x80) --max;
+    return s.substr(0, max);
+}
+double tokenCount(const json::Value& v, const char* key) {
+    const json::Value& n = v["usage"][key];
+    return n.isNumber() ? n.num() : 0;
+}
+}  // namespace
 
 LlmChain::LlmChain(HttpClient& http, std::vector<ProviderConfig> providers, Log log, Clock clock)
     : http_(http), log_(std::move(log)), clock_(std::move(clock)) {
@@ -464,8 +502,207 @@ LlmChain::LlmChain(HttpClient& http, std::vector<ProviderConfig> providers, Log 
         State s;
         s.model = p.model;
         s.cfg = std::move(p);
+        Info i;
+        i.health.name = s.cfg.name;
+        i.health.local = s.cfg.local;
+        info_.push_back(std::move(i));
         providers_.push_back(std::move(s));
     }
+    publish();
+}
+
+std::string isoUtcNow() {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t t = std::chrono::system_clock::to_time_t(now);
+    const int ms = static_cast<int>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+    std::tm tm{};
+#if defined(_WIN32)
+    gmtime_s(&tm, &t);
+#else
+    gmtime_r(&t, &tm);
+#endif
+    char day[32], out[48];
+    std::strftime(day, sizeof day, "%Y-%m-%dT%H:%M:%S", &tm);
+    std::snprintf(out, sizeof out, "%s.%03dZ", day, ms);
+    return out;
+}
+
+void LlmChain::publish() {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    for (size_t i = 0; i < providers_.size(); ++i) {
+        const State& s = providers_[i];
+        Info& o = info_[i];
+        o.health.model = s.model;
+        o.health.why = s.why;
+        o.restUntil = s.restUntil;
+        o.health.state = s.disabled ? "off" : s.looked || o.okCalls ? "ready" : "unchecked";
+    }
+}
+
+void LlmChain::record(const State& s, LlmCall call, const std::string& system) {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    Info& o = info_[static_cast<size_t>(&s - providers_.data())];
+    ProviderHealth& h = o.health;
+    ++h.calls;
+    if (call.outcome == "ok") {
+        ++o.okCalls;
+        o.totalMs += call.ms;
+        h.lastMs = call.ms;
+        h.averageMs = o.totalMs / o.okCalls;
+        h.lastOkAt = isoUtcNow();
+    } else {
+        ++h.failures;
+        h.lastErrorAt = isoUtcNow();
+        h.lastError = call.outcome;
+    }
+    if (!system.empty()) {
+        // FNV-1a: only to tell prompts apart.
+        uint64_t f = 1469598103934665603ULL;
+        for (unsigned char c : system) f = (f ^ c) * 1099511628211ULL;
+        char id[20];
+        std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(f));
+        call.system = id;
+        if (std::none_of(prompts_.begin(), prompts_.end(), [&](const auto& p) { return p.first == call.system; }))
+            prompts_.emplace_back(call.system, system);
+    }
+    calls_.push_back(std::move(call));
+    if (calls_.size() > kKeepCalls) calls_.erase(calls_.begin());
+    prompts_.erase(std::remove_if(prompts_.begin(), prompts_.end(),
+                                  [this](const auto& p) {
+                                      return std::none_of(calls_.begin(), calls_.end(),
+                                                          [&](const LlmCall& c) { return c.system == p.first; });
+                                  }),
+                   prompts_.end());
+}
+
+void LlmChain::addProblem(const State& s) {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    if (!problem_.empty()) problem_ += "; ";
+    problem_ += s.cfg.name + " " + (s.why.empty() ? "gave no usable answer" : s.why);
+}
+
+std::string LlmChain::lastProblem() const {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    return problem_;
+}
+
+std::vector<ProviderHealth> LlmChain::health() const {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    const int64_t t = now();
+    std::vector<ProviderHealth> out;
+    for (const auto& i : info_) {
+        out.push_back(i.health);
+        ProviderHealth& h = out.back();
+        if (h.state != "off" && t < i.restUntil) {
+            h.state = "resting";
+            h.restMs = i.restUntil - t;
+        } else if (h.state != "off") {
+            h.why.clear();
+        }
+    }
+    return out;
+}
+
+std::string LlmChain::healthJson() const {
+    const auto list = health();
+    std::string state = "offline", checked;
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i].state == "ready") {
+            state = i == 0 ? "online" : "limited";
+            break;
+        }
+        if (list[i].state == "unchecked") {
+            state = "unchecked";
+            break;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(infoMutex_);
+        checked = checkedAt_;
+    }
+    std::string o = "{\"state\":" + json::quote(state) + ",\"checkedAt\":" + json::quote(checked) + ",\"providers\":[";
+    for (size_t i = 0; i < list.size(); ++i) {
+        const auto& h = list[i];
+        if (i) o += ",";
+        o += "{\"name\":" + json::quote(h.name) + ",\"model\":" + json::quote(h.model) + ",\"state\":" +
+             json::quote(h.state) + ",\"why\":" + json::quote(h.why) + ",\"restMs\":" + std::to_string(h.restMs) +
+             ",\"calls\":" + std::to_string(h.calls) + ",\"failures\":" + std::to_string(h.failures) +
+             ",\"lastMs\":" + std::to_string(h.lastMs) + ",\"averageMs\":" + std::to_string(h.averageMs) +
+             ",\"lastOkAt\":" + json::quote(h.lastOkAt) + ",\"lastErrorAt\":" + json::quote(h.lastErrorAt) +
+             ",\"lastError\":" + json::quote(h.lastError) + "}";
+    }
+    return o + "]}";
+}
+
+std::string LlmChain::traceJson(size_t maxBytes) const {
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    std::string calls, prompts;
+    std::vector<std::string> named;
+    for (auto it = calls_.rbegin(); it != calls_.rend(); ++it) {
+        const LlmCall& c = *it;
+        std::string one =
+            "{\"at\":" + json::quote(c.at) + ",\"provider\":" + json::quote(c.provider) + ",\"model\":" +
+            json::quote(c.model) + ",\"outcome\":" + json::quote(c.outcome) + ",\"status\":" + std::to_string(c.status) +
+            ",\"attempt\":" + std::to_string(c.attempt) + ",\"ms\":" + std::to_string(c.ms) + ",\"limitMs\":" +
+            std::to_string(c.limitMs) + ",\"requestBytes\":" + std::to_string(c.requestBytes) + ",\"responseBytes\":" +
+            std::to_string(c.responseBytes) + ",\"promptTokens\":" + std::to_string(c.promptTokens) +
+            ",\"completionTokens\":" + std::to_string(c.completionTokens) + ",\"system\":" + json::quote(c.system) +
+            ",\"user\":" + json::quote(c.user) + ",\"response\":" + json::quote(c.response) + ",\"error\":" +
+            json::quote(c.error) + ",\"noReaction\":" + json::quote(c.noReaction) + "}";
+        std::string prompt;
+        if (!c.system.empty() && std::find(named.begin(), named.end(), c.system) == named.end())
+            for (const auto& [id, text] : prompts_)
+                if (id == c.system) prompt = json::quote(id) + ":" + json::quote(text);
+        if (calls.size() + prompts.size() + one.size() + prompt.size() + 40 > maxBytes) break;
+        if (!prompt.empty()) {
+            named.push_back(c.system);
+            prompts += (prompts.empty() ? "" : ",") + prompt;
+        }
+        calls = one + (calls.empty() ? "" : ",") + calls;
+    }
+    return "{\"prompts\":{" + prompts + "},\"calls\":[" + calls + "]}";
+}
+
+void LlmChain::check() {
+    std::vector<State> copy;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        copy = providers_;
+    }
+    // Outside the lock: a child's turn does not wait for the check.
+    for (size_t i = 0; i < copy.size(); ++i) {
+        const State& c = copy[i];
+        // A refused key or a used-up quota does not change by asking for the
+        // list; a local server that was away is worth another look.
+        if (c.disabled || (now() < c.restUntil && !c.cfg.local)) continue;
+        const int limit = c.cfg.local ? 3000 : requestMs_;
+        const int64_t t0 = now();
+        const HttpResponse r = http_.request("GET", c.cfg.modelsUrl, headers(c, false), "", limit);
+        const int64_t took = now() - t0;
+        std::lock_guard<std::mutex> lock(mutex_);
+        State& s = providers_[i];
+        if (r.status == 200) {
+            s.looked = true;
+            if (s.model.empty()) s.model = chooseModel(s.cfg, modelIds(r.body));
+            if (s.model.empty()) {
+                s.disabled = true;
+                s.why = "no suitable free model in its list";
+            } else if (s.cfg.local && s.why.find("is not running") == 0) {
+                s.restUntil = 0;
+                s.why.clear();
+            }
+        } else if (r.status == 401 || r.status == 403) {
+            s.disabled = true;
+            s.why = "key refused (" + errorText(r) + ")";
+        } else if (now() >= s.restUntil) {
+            if (r.status == 0) transportFailed(s, r, took, limit);
+            else rest(s, r.status == 429 ? 60000 : 30000, "model list failed (" + errorText(r) + ")");
+        }
+        publish();
+    }
+    std::lock_guard<std::mutex> lock(infoMutex_);
+    checkedAt_ = isoUtcNow();
 }
 
 int64_t LlmChain::now() const {
@@ -549,9 +786,10 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
     for (int attempt = 0; attempt < 2; ++attempt) {
         const int64_t left = deadline - now();
         if (left < 300) return std::nullopt;
+        const std::string system = systemPrompt(ctx), user = userMessage(ctx, utterance);
         std::string body = "{\"model\":" + json::quote(m) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
-                           json::quote(systemPrompt(ctx)) + "},{\"role\":\"user\",\"content\":" +
-                           json::quote(userMessage(ctx, utterance)) + "}],\"temperature\":0.4,\"max_tokens\":600";
+                           json::quote(system) + "},{\"role\":\"user\",\"content\":" +
+                           json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":600";
         const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
         if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
         if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);
@@ -559,23 +797,49 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
 
         const int limit = static_cast<int>(std::min<int64_t>(left, requestLimit(s)));
         const int64_t t0 = now();
+        LlmCall call;
+        call.at = isoUtcNow();
+        call.provider = s.cfg.name;
+        call.model = m;
+        call.attempt = attempt + 1;
+        call.limitMs = limit;
+        call.requestBytes = body.size();
+        call.user = user;
         const HttpResponse r = http_.request("POST", s.cfg.chatUrl, headers(s, true), body, limit);
         const int64_t took = now() - t0;
+        call.ms = took;
+        call.status = r.status;
+        call.error = r.error;
+        call.responseBytes = r.body.size();
+        call.response = r.body.size() <= kMaxResponse
+                            ? r.body
+                            : cutUtf8(r.body, kMaxResponse) + "…[" + std::to_string(r.body.size()) + " bytes]";
+        auto done = [&](const std::string& outcome) {
+            call.outcome = outcome;
+            record(s, call, system);
+        };
 
         if (r.status == 200) {
             json::Value v;
             std::string text;
             if (json::parseFirstObject(r.body, v)) text = v["choices"].at(0)["message"].getString("content");
+            call.promptTokens = static_cast<int>(tokenCount(v, "prompt_tokens"));
+            call.completionTokens = static_cast<int>(tokenCount(v, "completion_tokens"));
             auto u = parseUnderstanding(text, ctx, utterance);
             if (!u) {
+                done("unusable answer");
+                s.why = "gave an answer that could not be used";
                 log("llm: " + s.cfg.name + " gave an answer that could not be used (" + std::to_string(took) + " ms)");
                 return std::nullopt;
             }
             u->source = s.cfg.name + "/" + m + " " + std::to_string(took) + " ms";
             s.why.clear();
+            call.noReaction = u->noReaction;
+            done("ok");
             return u;
         }
         if (r.status == 400 && extras) {
+            done("optional parameters refused");
             s.sendExtras = false;  // some models refuse JSON mode or reasoning_effort
             log("llm: " + s.cfg.name + " refused optional parameters, retrying without them");
             continue;
@@ -599,6 +863,7 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
         } else {
             rest(s, r.status >= 500 ? 30000 : 60000, "failed (" + errorText(r) + ")");
         }
+        done(s.why);
         return std::nullopt;
     }
     return std::nullopt;
@@ -606,23 +871,34 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
 
 std::optional<Understanding> LlmChain::understand(const DialogueContext& ctx, const std::string& utterance) {
     std::lock_guard<std::mutex> lock(mutex_);
+    {
+        std::lock_guard<std::mutex> info(infoMutex_);
+        problem_.clear();
+    }
     int64_t deadline = now() + budgetMs_;
+    std::optional<Understanding> u;
     for (auto& s : providers_) {
-        if (s.disabled || now() < s.restUntil) continue;
+        if (s.disabled || now() < s.restUntil) {
+            addProblem(s);
+            continue;
+        }
         if (s.cfg.local) {
             // A local model has its own time limit; whatever it used, the
             // online providers after it still get one full request.
             const int64_t own = now() + requestLimit(s) + 3000;  // + the model list
-            if (ensureModel(s, own))
-                if (auto u = ask(s, ctx, utterance, own)) return u;
+            if (ensureModel(s, own)) u = ask(s, ctx, utterance, own);
+            if (u) break;
+            addProblem(s);
             deadline = std::max(deadline, now() + requestMs_);
             continue;
         }
-        if (!ensureModel(s, deadline)) continue;
-        if (auto u = ask(s, ctx, utterance, deadline)) return u;
+        if (ensureModel(s, deadline)) u = ask(s, ctx, utterance, deadline);
+        if (u) break;
+        addProblem(s);
         if (now() >= deadline) break;
     }
-    return std::nullopt;
+    publish();
+    return u;
 }
 
 int LlmChain::prepare() {
@@ -641,6 +917,11 @@ int LlmChain::prepare() {
                 warm.emplace_back(i, s);
             }
         }
+        publish();
+    }
+    {
+        std::lock_guard<std::mutex> info(infoMutex_);
+        checkedAt_ = isoUtcNow();
     }
     // Outside the lock, so turns go to the online providers meanwhile: the
     // first request makes the server load the model (seconds; at most a minute)
@@ -665,6 +946,7 @@ int LlmChain::prepare() {
             s.why.clear();
             log("llm: " + s.cfg.name + " warm-up failed (" + errorText(r) + ")");
         }
+        publish();
     }
     return usable;
 }

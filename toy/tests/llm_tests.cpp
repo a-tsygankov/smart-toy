@@ -22,6 +22,7 @@
 #include "toy/brain/json.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/safety.hpp"
+#include "toy/bridge/diagnostics.hpp"
 #include "toy/bridge/local_brain_link.hpp"
 
 using namespace toy;
@@ -1097,6 +1098,20 @@ void testFeedbackBook() {
     CHECK_EQ(book.notes().size(), size_t{3});
 }
 
+void testLongNotes() {
+    brain::FeedbackBook b;
+    std::string note;
+    for (int i = 0; i < 120; ++i) note += "слово ";  // 720 characters
+    const auto n = b.mark({"Линия", Lang::Ru, "script"}, brain::MarkReason::Other, "", note, note, "3-4", "2026-12-22");
+    CHECK(n && brain::toU32(n->note).size() == 500 && brain::toU32(n->better).size() == 500);
+    const brain::FeedbackBook again = brain::FeedbackBook::parse(b.serialize());
+    CHECK_EQ(again.notes()[0].note, n->note);
+    brain::DialogueContext ctx;
+    ctx.notes = b.forChild("");
+    CHECK(!contains(brain::systemPrompt(ctx), n->note));  // shortened there
+    CHECK(contains(brain::systemPrompt(ctx), "слово…"));
+}
+
 void testPromptBandAndNotes() {
     brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
     ctx.band = brain::AgeBand::NinePlus;
@@ -1954,6 +1969,161 @@ void testScenarioMarks() {
     CHECK(s.band() == brain::AgeBand::ThreeFour);
 }
 
+void testRiddleListens() {
+    // Finds a seed whose first riddle is the wanted one.
+    auto riddle = [](brain::Companion& c, brain::AgeBand band, Lang lang, const std::string& question) {
+        for (uint32_t seed = 1; seed < 400; ++seed) {
+            c = brain::Companion(seed);
+            c.setBand(band);
+            c.turn(lang == Lang::Ru ? "загадай загадку" : "tell me a riddle", nullptr, lang, "Маша");
+            if (c.state().question == question) return true;
+        }
+        return false;
+    };
+    brain::Companion c;
+
+    // Three to four: the guess is said back kindly, then a clue, then a choice of two.
+    CHECK(riddle(c, brain::AgeBand::ThreeFour, Lang::Ru, "Кто говорит «мяу»?"));
+    auto r = c.turn("Наверное, это собачка", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->say.rfind("Собачка? ", 0) == 0 && contains(r->say, "Подсказка: Она мягкая"));
+    CHECK(!contains(r->say, "кошка"));
+    r = c.turn("не знаю", nullptr, Lang::Ru, "Маша");
+    CHECK(r && contains(r->say, "Ничего страшного!") && contains(r->say, "кошка") && contains(r->say, " или "));
+    CHECK(c.playing());
+    r = c.turn("мышка", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->say.rfind("Мышка? ", 0) == 0 && contains(r->say, "Это кошка!") && contains(r->say, "Сыграем ещё?"));
+
+    // Her own word for the answer is right, and is said back.
+    CHECK(riddle(c, brain::AgeBand::ThreeFour, Lang::Ru, "Кто говорит «мяу»?"));
+    r = c.turn("котёнок!", nullptr, Lang::Ru, "Маша");
+    CHECK(r && r->say.rfind("Котёнок? Правильно! Это кошка!", 0) == 0 && contains(r->say, "Молодец, Маша!"));
+
+    // Five and up: the second clue is the first letter; "сдаюсь" gets the answer at once.
+    CHECK(riddle(c, brain::AgeBand::FiveSix, Lang::Ru, "Сто одёжек, и все без застёжек. Что это?"));
+    r = c.turn("дай подсказку", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Конечно, помогу!") && contains(r->say, "овощ"));
+    r = c.turn("лук", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Лук? ") && contains(r->say, "Первая буква — «К»"));
+    r = c.turn("ещё подсказку", nullptr, Lang::Ru, "");
+    CHECK(r && c.playing() && contains(r->say, "Первая буква"));
+    r = c.turn("сдаюсь", nullptr, Lang::Ru, "");
+    CHECK(r && r->say.rfind("Это капуста!", 0) == 0);
+
+    // Nine and up: only the number of letters.
+    CHECK(riddle(c, brain::AgeBand::NinePlus, Lang::En, "What has to be broken before you can use it?"));
+    c.turn("no idea", nullptr, Lang::En, "");
+    r = c.turn("a vase", nullptr, Lang::En, "");
+    CHECK(r && contains(r->say, "Vase? ") && contains(r->say, "The word has 3 letters."));
+
+    // With a model: its words about the guess are used, unless they give the
+    // answer away; a plain right word counts even when the model says no.
+    CHECK(riddle(c, brain::AgeBand::ThreeFour, Lang::Ru, "Кто говорит «мяу»?"));
+    auto u = said(Intent::Answer);
+    u.correct = false;
+    u.reaction = "Тигр тоже полосатый котик, но это другой зверь!";
+    r = c.turn("тигр", &u, Lang::Ru, "");
+    CHECK(r && r->say.rfind("Тигр? ", 0) == 0);  // "котик" would give it away
+    u.reaction = "Лев так громко рычит, но это кто-то поменьше!";
+    r = c.turn("лев", &u, Lang::Ru, "");
+    CHECK(r && r->say.rfind("Лев так громко рычит", 0) == 0);
+    r = c.turn("котик", &u, Lang::Ru, "");
+    CHECK(r && contains(r->say, "Правильно!"));
+
+    // Words that are no guess, or not nice, are never said back.
+    for (const char* w : {"не понимаю", "привет", "дурак"}) {
+        CHECK(riddle(c, brain::AgeBand::ThreeFour, Lang::Ru, "Кто говорит «мяу»?"));
+        r = c.turn(w, nullptr, Lang::Ru, "");
+        CHECK(r && r->say.rfind("Давай подумаем вместе!", 0) == 0);
+    }
+}
+
+void testChainDiagnostics() {
+    int64_t clock = 0;
+    FakeHttp http;
+    http.clock = &clock;
+    http.on("groq.com/openai/v1/models", 200, "{\"data\":[{\"id\":\"openai/gpt-oss-20b\"}]}");
+    http.on("groq.com/openai/v1/chat", 429, "{\"error\":{\"message\":\"slow down\"}}", 20);
+    http.on("generativelanguage", 200, "{\"data\":[{\"id\":\"models/gemini-2.5-flash-lite\"}]}");
+    http.on("generativelanguage", 200,
+            "{\"choices\":[{\"message\":{\"content\":\"{\\\"intent\\\":\\\"chat\\\",\\\"reaction\\\":\\\"\\\"}\"}}],"
+            "\"usage\":{\"prompt_tokens\":2100,\"completion_tokens\":40}}");
+    brain::LlmChain chain(http, brain::knownProviders(keys({{"GROQ_API_KEY", "secret-g"}, {"GEMINI_API_KEY", "secret-m"}})), {},
+                          [&clock] { return clock; });
+    CHECK(contains(chain.healthJson(), "\"state\":\"unchecked\""));
+    brain::DialogueContext ctx;
+    ctx.step = "done";
+    const auto u = chain.understand(ctx, "мне скучно");
+    CHECK(u && u->noReaction == "the model gave none");
+    CHECK(contains(chain.lastProblem(), "groq is rate-limited"));
+    const auto h = chain.health();
+    CHECK_EQ(h.size(), size_t(2));
+    CHECK_EQ(h[0].state, std::string("resting"));
+    CHECK_EQ(h[0].failures, 1);
+    CHECK_EQ(h[1].state, std::string("ready"));
+    CHECK_EQ(h[1].lastMs, int64_t(100));
+    CHECK(contains(chain.healthJson(), "\"state\":\"limited\""));
+
+    brain::json::Value v;
+    CHECK(brain::json::parse(chain.traceJson(), v));
+    const auto& calls = v["calls"].items();
+    CHECK_EQ(calls.size(), size_t(2));
+    CHECK_EQ(calls[0].getString("outcome"), std::string("is rate-limited"));
+    CHECK_EQ(calls[1].getString("outcome"), std::string("ok"));
+    CHECK(calls[1]["promptTokens"].num() == 2100 && calls[1]["requestBytes"].num() > 1000);
+    CHECK(contains(calls[1].getString("user"), "мне скучно"));
+    CHECK(!v["prompts"].getString(calls[1].getString("system")).empty());
+    CHECK(!contains(chain.traceJson(), "secret-"));
+    // Too small for everything: still valid, the newest call kept if it fits.
+    CHECK(brain::json::parse(chain.traceJson(200), v) && v["calls"].items().empty());
+
+    // A check wakes nobody who rests, and says when it was done.
+    const size_t before = http.calls.size();
+    chain.check();
+    CHECK_EQ(http.calls.size(), before + 1);
+    CHECK(!contains(chain.healthJson(), "\"checkedAt\":\"\""));
+}
+
+void testTurnTrace() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::En);
+    TextRecognizer rec;
+    brain::SilentVoice voice;
+    bridge::LocalBrainLink link(s, rec, voice, 16000);
+    link.setAsyncRecognition(false);
+    FakeUnderstander fake;
+    link.setUnderstander(&fake);
+    link.begin();
+    core::BrainReply out;
+    CHECK(link.poll(out));
+    CHECK(link.turns().empty());  // the greeting is no turn
+    rec.next = "hmm maybe sam";
+    link.turn(std::vector<int16_t>(8000, 16384), 16000);
+    CHECK(link.poll(out));
+    CHECK_EQ(link.turns().size(), size_t(1));
+    const auto& t = link.turns().back();
+    CHECK_EQ(t.audioMs, int64_t(500));
+    CHECK(t.level > 0.49f && t.level < 0.51f);
+    CHECK_EQ(t.llm, std::string("no answer"));
+    CHECK_EQ(t.heard, std::string("hmm maybe sam"));
+    CHECK_EQ(t.saidId, link.lastSaidId());
+    CHECK(t.totalMs >= 0 && t.llmMs >= 0 && t.voiceMadeMs >= 0);
+    rec.next = "";
+    link.turn({0, 0}, 16000);
+    CHECK(link.poll(out));
+    CHECK_EQ(link.turns().back().llm, std::string("nothing heard"));
+    brain::json::Value v;
+    CHECK(brain::json::parse(link.turnsJson(), v) && v.items().size() == 2);
+
+    // What only a grown-up should read is counted, not quoted.
+    brain::ChildProfile p;
+    p.childName = "Sam";
+    p.remember({"2026-12-22", "pets", "Has a \"big\" dog."});
+    p.remember({"2026-12-22", "concern", "private words"});
+    const std::string j = bridge::profileJson(p, "5-6");
+    CHECK(brain::json::parse(j, v) && v["memories"].items().size() == 1 && v["concerns"].num() == 1);
+    CHECK(!contains(j, "private words"));
+}
+
 int main() {
     struct {
         const char* name;
@@ -1979,6 +2149,10 @@ int main() {
         {"feedback book", testFeedbackBook},
         {"prompt band and notes", testPromptBandAndNotes},
         {"companion bands", testCompanionBands},
+        {"long notes", testLongNotes},
+        {"riddles listen", testRiddleListens},
+        {"chain diagnostics", testChainDiagnostics},
+        {"turn trace", testTurnTrace},
         {"word games", testWordGames},
         {"talk games", testTalkGames},
         {"list games", testListGames},

@@ -73,7 +73,7 @@ target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
 # --- Bridge: the local brain behind the core's BrainLink ---------------------
-add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp)
+add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp)
 target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
@@ -117,12 +117,12 @@ if(EMSCRIPTEN)
   # isolation headers (the Worker sets them).
   target_link_options(toy-web PRIVATE
     -pthread
-    -sPTHREAD_POOL_SIZE=6
+    -sPTHREAD_POOL_SIZE=8
     -sALLOW_MEMORY_GROWTH=1
     -sMODULARIZE=1
     -sEXPORT_NAME=createToy
     -sENVIRONMENT=web,worker
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_details,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
   return()
 endif()

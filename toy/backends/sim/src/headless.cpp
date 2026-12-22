@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "sim_app.hpp"
+#include "toy/bridge/diagnostics.hpp"
 #include "toy/brain/json.hpp"
 #include "toy/link/device_protocol.hpp"
 
@@ -109,31 +110,40 @@ CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidI
     m.build = TOY_SIM_GIT_SHA;
 #endif
     const bool latest = app.link && app.link->lastSaidId() == saidId;
+    auto flag = [](bool v) { return std::string(v ? "true" : "false"); };
+    const Options& o = app.opt;
+    char level[16];
+    std::snprintf(level, sizeof level, "%.3f", static_cast<double>(app.micLevel));
+    const std::string settings =
+        "{\"voice\":" + json::quote(app.voice ? app.voice->name() : "none") +
+        ",\"pitch\":" + std::to_string(app.voices ? app.voices->pitch() : 0) +
+        ",\"stt\":" + json::quote(o.stt) + ",\"mic\":" + std::to_string(static_cast<int>(o.mic)) +
+        ",\"handsFree\":" + flag(o.handsFree) + ",\"calm\":" + flag(o.calm) +
+        ",\"llm\":" + json::quote(o.llm) + ",\"llmOrder\":" + json::quote(o.llmOrder) +
+        ",\"llmLocal\":" + json::quote(o.llmLocal) + ",\"sampleRate\":" + std::to_string(o.sampleRate) +
+        ",\"laptopSpeaker\":" + flag(o.deviceLaptopSpeaker) + "}";
+    const std::string health =
+        "{\"llm\":" + (app.chain ? app.chain->healthJson() : std::string("{\"state\":\"none\",\"providers\":[]}")) +
+        ",\"llmSwitchedOn\":" + flag(app.llm && app.llmOn) +
+        ",\"hearing\":{\"engine\":" + json::quote(app.hearing ? app.hearing : "") + ",\"micOpen\":" + flag(app.micOpen) +
+        ",\"level\":" + level + "},\"speaker\":{\"open\":" + flag(app.speakerOpen) + "},\"device\":" +
+        flag(app.deviceActive()) + ",\"cloud\":" + json::quote(app.cloudMarks ? app.cloudMarks->status() : "off") +
+        ",\"toy\":" + bridge::coreJson(app.core.status(), app.sim.power.status(), app.sim.eyes.info()) + "}";
     m.state = "{\"origin\":\"toy-sim (native)\",\"os\":" + json::quote(link::hostOs()) +
               ",\"markedOn\":" + json::quote(note.day) + ",\"child\":" + json::quote(note.child) +
               ",\"scope\":" + json::quote(note.child.empty() ? "family" : "child") +
               ",\"lang\":" + json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band) +
               ",\"hearing\":" + json::quote(app.hearing ? app.hearing : "") +
-              ",\"llm\":" + std::string(app.llm && app.llmOn ? "true" : "false") +
-              ",\"device\":" + std::string(app.deviceActive() ? "true" : "false") +
-              ",\"status\":" + json::quote(statusLine(app, false)) +
+              ",\"llm\":" + flag(app.llm && app.llmOn) + ",\"device\":" + flag(app.deviceActive()) +
+              ",\"status\":" + json::quote(statusLine(app, false)) + ",\"settings\":" + settings +
+              (app.scenario ? ",\"profile\":" + bridge::profileJson(app.scenario->profile(),
+                                                                     brain::toString(app.scenario->band()))
+                            : "") +
+              ",\"health\":" + health + (app.link ? ",\"turns\":" + app.link->turnsJson() : "") +
               ",\"about\":{\"line\":" + std::to_string(saidId) + ",\"band\":" + json::quote(note.band) +
-              ",\"source\":" + json::quote(note.source) + ",\"latest\":" + (latest ? "true" : "false") + "}}";
-    // The conversation up to the marked line (the last 40 lines of it).
-    if (app.conversation) {
-        const auto& lines = app.conversation->lines();
-        int end = app.conversation->indexOf(saidId);
-        end = end < 0 ? static_cast<int>(lines.size()) : end + 1;
-        std::string log = "[";
-        for (int i = std::max(0, end - 40); i < end; ++i) {
-            const ConvLine& l = lines[static_cast<size_t>(i)];
-            if (log.size() > 1) log += ',';
-            log += "{\"who\":" + json::quote(l.toy ? "toy" : "child") + ",\"text\":" + json::quote(l.text);
-            if (l.toy) log += ",\"source\":" + json::quote(l.source) + ",\"id\":" + std::to_string(l.saidId);
-            log += "}";
-        }
-        m.log = log + "]";
-    }
+              ",\"source\":" + json::quote(note.source) + ",\"latest\":" + flag(latest) + "}}";
+    if (app.trail) m.log = app.trail->json(saidId);
+    if (app.chain) m.llm = app.chain->traceJson();
     return m;
 }
 }  // namespace
@@ -203,6 +213,7 @@ void logSpeech(App& app, const char* who, const std::string& text) {
                                             ? &app.link->saidHistory().back()
                                             : nullptr;
         app.conversation->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
+        if (app.trail) app.trail->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
         if (rec) app.conversation->trim(app.link->saidHistory().front().id);
     }
     std::printf("%6llu ms  %-5s %s\n", static_cast<unsigned long long>(app.sim.clock.nowMs()), who, text.c_str());

@@ -14,8 +14,9 @@
 // clues are given. Items a grown-up marked (feedback.hpp) are never picked.
 //
 // Item ids ("riddle.ru.3") are positions in the lists below: add new items at
-// the end of a list so stored marks keep pointing at the same item. "хватит" / "stop" ends a game; "не знаю" / "I give up" reveals the
-// answer.
+// the end of a list so stored marks keep pointing at the same item. "хватит" / "stop" ends a game; "сдаюсь" / "I give up" reveals the
+// answer. In riddles the toy says the child's guess back and gives two clues,
+// the second one clearer the younger the child is; "не знаю" gets a clue too.
 #pragma once
 
 #include <cstdint>
@@ -232,6 +233,9 @@ private:
                     std::vector<size_t>& used);
     int numberMax() const { return rules(band_).numberMax; }
     CompanionReply startRiddle(Lang lang, const std::string& lead);
+    std::optional<CompanionReply> riddleTurn(const std::string& utterance, const Understanding* u, Lang lang,
+                                             const std::string& well);
+    std::string riddleClue(size_t n) const;
     CompanionReply startNumber(Lang lang, const std::string& lead);
     CompanionReply startAnimal(Lang lang, const std::string& lead);
     CompanionReply joke(Lang lang, const Understanding* u);

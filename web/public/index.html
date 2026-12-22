@@ -9,11 +9,17 @@
 </head>
 <body>
 <header>
-  <h1>Smart toy simulator <small class="dim">UI 0.2.9</small></h1>
+  <h1>Smart toy simulator <small class="dim">UI 0.3.0</small></h1>
+  <button type="button" id="llmLight" class="light idle" aria-expanded="false" aria-controls="llmPanel" title="Does the LLM answer? Click for details"><span class="dot"></span><span id="llmText">LLM: checking…</span></button>
   <span id="who" class="dim"></span>
   <a href="/parent/" class="dim">For grown-ups</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
+<section id="llmPanel" class="llm-panel" hidden>
+  <ul id="llmList"></ul>
+  <p id="llmTurn" class="dim"></p>
+  <div class="row"><button type="button" id="llmCheck">Check now</button><span id="llmChecked" class="dim"></span></div>
+</section>
 <p id="parentChanged" class="banner warn" role="status" hidden>A grown-up changed the toy's settings. <button id="reloadToy">Reload the toy</button> to use them; until then this page keeps them as they are.</p>
 <main class="layout">
   <section class="toy">
@@ -74,8 +80,9 @@
           <option value="other">Other</option>
         </select>
       </label>
-      <label>Note <input id="note" maxlength="200"></label>
-      <label>Better line <input id="better" maxlength="200"></label>
+      <label>Note <textarea id="note" rows="4"></textarea><span class="count" data-for="note" data-max="500"></span></label>
+      <label>Better line <textarea id="better" rows="2"></textarea><span class="count" data-for="better" data-max="500"></span></label>
+      <p class="dim">Sent with the same details as a comment.</p>
       <div class="row"><button type="submit">Save mark</button><button type="button" id="markCancel">Cancel</button></div>
     </form>
     <div class="row"><button type="button" id="commentOpen" title="A comment not about one line: a problem, the page or an idea; the toy's state, face, log and last LLM calls go with it">General comment or problem</button>
@@ -92,8 +99,8 @@
           <option value="idea">An idea</option>
         </select>
       </label>
-      <label>What happened, and what you expected <textarea id="commentText" rows="4" maxlength="2000" required></textarea></label>
-      <p class="dim">Sent with the toy's state, its face, the conversation so far and its last LLM requests and answers.</p>
+      <label>What happened, and what you expected <textarea id="commentText" rows="5" required></textarea><span class="count" data-for="commentText" data-max="2000"></span></label>
+      <p class="dim">Sent with it: the toy's settings and face, the child's profile and memories, the log around this line, the last LLM requests and answers, and how the microphone, voice and other parts were working.</p>
       <div class="row"><button type="submit">Send</button><button type="button" id="commentCancel">Cancel</button></div>
     </form>
     <h2>What the toy knows about you</h2>
@@ -114,6 +121,7 @@
 </footer>
 <script src="/toy-web.js"></script>
 <script src="/characters.js"></script>
+<script src="/diagnostics.js"></script>
 <script src="/fur.js"></script>
 <script src="/trumbo-fur.js"></script>
 <script src="/app.js"></script>

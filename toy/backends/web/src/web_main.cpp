@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -31,6 +32,7 @@
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/speech.hpp"
+#include "toy/bridge/diagnostics.hpp"
 #include "toy/bridge/local_brain_link.hpp"
 #include "toy/core/toy_core.hpp"
 
@@ -150,47 +152,12 @@ private:
     std::map<std::string, std::vector<uint8_t>> mem_;
 };
 
-// The last few LLM exchanges, kept so a reviewer's comment can carry the exact
-// request (prompt) and response behind a questionable line. No keys pass
-// through here: the Worker adds them.
-struct LlmExchange {
-    std::string at;  // ISO time the request started
-    std::string method, url, request, response, error;
-    int status = 0;
-    long ms = 0;
-};
-
-std::string isoNow() {
-    const auto now = std::chrono::system_clock::now();
-    const std::time_t t = std::chrono::system_clock::to_time_t(now);
-    const long msPart = static_cast<long>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
-    std::tm tm{};
-    gmtime_r(&t, &tm);
-    char buf[32];
-    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%S", &tm);
-    char out[40];
-    std::snprintf(out, sizeof out, "%s.%03ldZ", buf, msPart);
-    return out;
-}
-
-std::string clip(const std::string& s, size_t max) {
-    return s.size() <= max ? s : s.substr(0, max) + "…[" + std::to_string(s.size() - max) + " more bytes]";
-}
-
+// HTTPS through the Worker's proxy, which adds the keys. The chain itself keeps
+// the last requests and answers for a reviewer's comment (LlmChain::traceJson).
 class WebHttpClient : public brain::HttpClient {
 public:
-    static constexpr size_t kKeep = 8;
-    static constexpr size_t kMaxBody = 12 * 1024;
-
     brain::HttpResponse request(const std::string& method, const std::string& url, const Headers&,
                                 const std::string& body, int timeoutMs) override {
-        LlmExchange x;
-        x.at = isoNow();
-        x.method = method;
-        x.url = url;
-        x.request = clip(body, kMaxBody);
-        const auto t0 = std::chrono::steady_clock::now();
         char* out = nullptr;
         brain::HttpResponse r;
         r.status = web_http_sync(method.c_str(), url.c_str(), body.empty() ? nullptr : body.c_str(), timeoutMs, &out);
@@ -199,38 +166,8 @@ public:
             else r.body = out;
             std::free(out);
         }
-        x.ms = static_cast<long>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
-        x.status = r.status;
-        x.response = clip(r.body, kMaxBody);
-        x.error = r.error;
-        // Model lists (GET) are noise for a reviewer's comment.
-        if (method != "GET") {
-            std::lock_guard<std::mutex> lock(mutex_);
-            trace_.push_back(std::move(x));
-            if (trace_.size() > kKeep) trace_.erase(trace_.begin());
-        }
         return r;
     }
-
-    // Newest last, as a JSON array.
-    std::string traceJson() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        std::string o = "[";
-        for (size_t i = 0; i < trace_.size(); ++i) {
-            const auto& x = trace_[i];
-            if (i) o += ",";
-            o += "{\"at\":\"" + x.at + "\",\"method\":\"" + jsonEscape(x.method) + "\",\"url\":\"" +
-                 jsonEscape(x.url) + "\",\"status\":" + std::to_string(x.status) + ",\"ms\":" + std::to_string(x.ms) +
-                 ",\"request\":\"" + jsonEscape(x.request) + "\",\"response\":\"" + jsonEscape(x.response) +
-                 "\",\"error\":\"" + jsonEscape(x.error) + "\"}";
-        }
-        return o + "]";
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::vector<LlmExchange> trace_;
 };
 
 // The voice: the browser speaks the line (speechSynthesis) and the toy gets a
@@ -289,11 +226,14 @@ struct Toy {
     WebVoice voice;
     WebHttpClient http;
     std::unique_ptr<brain::LlmChain> llm;
+    std::future<void> checking;  // LlmChain::check() on its own thread
     bridge::LocalBrainLink link;
     core::ToyCore core;
     std::vector<uint8_t> rgba;
     uint64_t lastFrames = ~0ull;
     uint64_t releaseAt = 0;
+    uint64_t fedAt = 0;  // when silence was last fed to the microphone
+    uint64_t fedMs = 0;  // and how much since it opened
 
     Toy(const sim::SimConfig& cfg, brain::Lang lang)
         : sim(cfg),
@@ -404,16 +344,23 @@ EMSCRIPTEN_KEEPALIVE void toy_tick() {
     if (!gToy) return;
     Toy& t = *gToy;
     const uint64_t now = t.sim.clock.nowMs();
-    // Typed or recognised words: hold the squeeze a moment, then let go.
-    if (t.releaseAt && now >= t.releaseAt) {
+    // Typed words: hold the squeeze until the core has heard enough, then let
+    // go. A slow phone ticks rarely, so the clock alone is not enough; when the
+    // toy does not listen at all (muted, resting) it lets go anyway.
+    if (t.releaseAt && now >= t.releaseAt && (t.fedMs >= 400 || now >= t.releaseAt + 2400)) {
         t.releaseAt = 0;
         t.sim.press(hal::InputKind::SqueezeUp);
     }
     // The browser recogniser gives words, not audio: the core still wants a
-    // capture of at least minCaptureMs, so feed silence while it listens.
+    // capture of at least minCaptureMs, so feed as much silence as time passed.
     if (t.sim.mic.started()) {
-        static int16_t silence[320] = {};
-        t.sim.mic.feed(silence, 160);
+        static int16_t silence[1600] = {};
+        const uint64_t ms = t.fedAt ? std::clamp<uint64_t>(now - t.fedAt, 1, 100) : 10;
+        t.sim.mic.feed(silence, static_cast<size_t>(ms * 16));
+        t.fedAt = now;
+        t.fedMs += ms;
+    } else {
+        t.fedAt = t.fedMs = 0;
     }
     t.core.tick();
 }
@@ -430,6 +377,8 @@ EMSCRIPTEN_KEEPALIVE void toy_press(int kind) {
 EMSCRIPTEN_KEEPALIVE void toy_child_says(const char* text, int hold) {
     if (!gToy) return;
     Toy& t = *gToy;
+    // Words of a squeeze the core ignored must not answer for the next one.
+    t.sim.childSays.clear();
     t.sim.childSays.push_back(text ? text : "");
     if (hold) {
         t.sim.press(hal::InputKind::SqueezeDown);
@@ -584,13 +533,36 @@ EMSCRIPTEN_KEEPALIVE char* toy_mark(const char* reason, const char* note, const 
     return dupString(markLine(0, reason, note, better));
 }
 
-// The last LLM exchanges (request and response bodies), newest last, for a
-// reviewer's comment.
+// The last LLM requests and answers with their times and sizes, for a
+// reviewer's comment: {"prompts":{…},"calls":[…]}, newest last.
 EMSCRIPTEN_KEEPALIVE char* toy_llm_trace() {
-    const std::string s = gToy ? gToy->http.traceJson() : "[]";
-    char* p = static_cast<char*>(std::malloc(s.size() + 1));
-    std::memcpy(p, s.c_str(), s.size() + 1);
-    return p;
+    return dupString(gToy && gToy->llm ? gToy->llm->traceJson() : "{\"prompts\":{},\"calls\":[]}");
+}
+
+// How each LLM provider is doing now, for the status light.
+EMSCRIPTEN_KEEPALIVE char* toy_llm_health() {
+    return dupString(gToy && gToy->llm ? gToy->llm->healthJson()
+                                       : "{\"state\":\"none\",\"checkedAt\":\"\",\"providers\":[]}");
+}
+
+// Asks the providers whether they answer (their model lists: no quota used),
+// on a thread. 0: there is no LLM or a check is still running.
+EMSCRIPTEN_KEEPALIVE int toy_llm_check() {
+    if (!gToy || !gToy->llm) return 0;
+    Toy& t = *gToy;
+    if (t.checking.valid() && t.checking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
+    t.checking = std::async(std::launch::async, [chain = t.llm.get()] { chain->check(); });
+    return 1;
+}
+
+// The child's profile, the toy's hardware state and the last turns with the
+// time each part took, for a reviewer's comment.
+EMSCRIPTEN_KEEPALIVE char* toy_details() {
+    if (!gToy) return dupString("{}");
+    Toy& t = *gToy;
+    return dupString("{\"profile\":" + bridge::profileJson(t.scenario.profile(), brain::toString(t.scenario.band())) +
+                     ",\"toy\":" + bridge::coreJson(t.core.status(), t.sim.power.status(), t.sim.eyes.info()) +
+                     ",\"turns\":" + t.link.turnsJson() + "}");
 }
 
 EMSCRIPTEN_KEEPALIVE int toy_set_band(const char* band) {

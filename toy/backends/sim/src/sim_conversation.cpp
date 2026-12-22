@@ -1,5 +1,8 @@
 #include "sim_conversation.hpp"
 
+#include "toy/brain/json.hpp"
+#include "toy/brain/llm.hpp"
+
 namespace toy::sim {
 
 void Conversation::add(const std::string& who, const std::string& text, const std::string& source,
@@ -60,6 +63,32 @@ uint32_t Conversation::nextToy(uint32_t saidId, int dir) const {
     for (int i = at + dir; i >= 0 && i < static_cast<int>(lines_.size()); i += dir)
         if (lines_[static_cast<size_t>(i)].toy) return lines_[static_cast<size_t>(i)].saidId;
     return saidId;
+}
+
+void Trail::add(const std::string& who, const std::string& text, const std::string& source, uint32_t saidId) {
+    std::lock_guard<std::mutex> lock(m_);
+    lines_.push_back({brain::isoUtcNow(), who, text, source, saidId});
+    if (lines_.size() > kMax) lines_.pop_front();
+}
+
+std::string Trail::json(uint32_t saidId) const {
+    std::lock_guard<std::mutex> lock(m_);
+    const int n = static_cast<int>(lines_.size());
+    int about = -1;
+    for (int i = 0; i < n; ++i)
+        if (saidId && lines_[static_cast<size_t>(i)].saidId == saidId) about = i;
+    std::string o = "[";
+    for (int i = 0; i < n; ++i) {
+        const bool near = about >= 0 && i >= about - 30 && i <= about + 10;
+        if (!near && i < n - 60) continue;
+        const Line& l = lines_[static_cast<size_t>(i)];
+        if (o.size() > 1) o += ",";
+        o += "{\"t\":" + brain::json::quote(l.at) + ",\"who\":" + brain::json::quote(l.who) + ",\"text\":" +
+             brain::json::quote(l.text);
+        if (l.saidId) o += ",\"id\":" + std::to_string(l.saidId) + ",\"source\":" + brain::json::quote(l.source);
+        o += "}";
+    }
+    return o + "]";
 }
 
 }  // namespace toy::sim
