@@ -1,6 +1,6 @@
 # Hosted simulator (ADR 0004)
 
-The toy core and the local brain built to WebAssembly, served by a Cloudflare Worker so reviewers can talk to the toy from a link, mark its lines and keep their own toy memory online. Decision: [ADR 0004](../docs/adr/0004-hosted-simulator.md), option A.
+The toy core and the local brain built to WebAssembly, served by a Cloudflare Worker so reviewers can talk to the toy from a link, mark its lines and keep their own toy memory online. Decision: [ADR 0004](../docs/adr/0004-hosted-simulator.md), option A. Models, keys and the way of a request: [simulators and models](../docs/simulators-and-models.md).
 
 ```
 web/
