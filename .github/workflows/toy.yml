@@ -2,9 +2,9 @@ name: toy
 
 on:
   push:
-    paths: ["toy/**", ".github/workflows/toy.yml"]
+    paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]
   pull_request:
-    paths: ["toy/**", ".github/workflows/toy.yml"]
+    paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]
 
 jobs:
   linux:
