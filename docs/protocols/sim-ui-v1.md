@@ -30,5 +30,5 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `hand` | `do` (`down`, `move`, `up`), `x`, `y`: stroke or turn |
 | `view` | `size`: device pixels of the picture's place |
 | `set` | `id`, `value`: one setting, ids as in `info` |
-| `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
+| `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `lineText`, `lineRole` (used when the line is from an earlier run), `at` (when Mark was pressed), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
 | `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

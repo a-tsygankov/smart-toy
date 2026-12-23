@@ -44,10 +44,14 @@ export const keep = {
     catch {
         return null;
     } },
+    /** False when there is no room, or no storage at all (a private window). */
     set(key, value) { try {
         localStorage.setItem(key, value);
+        return true;
     }
-    catch { /* private window */ } },
+    catch {
+        return false;
+    } },
 };
 /** Characters as people count them: an emoji is one. */
 export const countChars = (s) => [...s].length;

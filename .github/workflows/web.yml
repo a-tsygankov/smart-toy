@@ -14,9 +14,9 @@ name: web
 on:
   push:
     branches: [main]
-    paths: ["toy/**", "web/**", ".github/workflows/web.yml"]
+    paths: ["toy/**", "web/**", "sim-ui/**", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["toy/**", "web/**", ".github/workflows/web.yml"]
+    paths: ["toy/**", "web/**", "sim-ui/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +39,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: The simulators' interface - tests, and the committed copy is current
+        run: |
+          web/sync-sim-ui.sh
+          npm test --prefix sim-ui
+          git add -A web/public/sim-ui
+          git diff --cached --exit-code --stat -- web/public/sim-ui || { echo "::error::Run web/sync-sim-ui.sh and commit web/public/sim-ui"; exit 1; }
       - run: npm ci
         working-directory: web
       - run: npm test
@@ -78,6 +84,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: The simulators' interface - tests, and the committed copy is current
+        run: |
+          web/sync-sim-ui.sh
+          npm test --prefix sim-ui
+          git add -A web/public/sim-ui
+          git diff --cached --exit-code --stat -- web/public/sim-ui || { echo "::error::Run web/sync-sim-ui.sh and commit web/public/sim-ui"; exit 1; }
       - run: npm ci
         working-directory: web
       - name: Apply database migrations

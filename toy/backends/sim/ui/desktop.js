@@ -4,7 +4,7 @@
 import { SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 
-const UI_VERSION = "0.5.0"; // the same as web/public/version.json
+const UI_VERSION = "0.5.1"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -202,7 +202,7 @@ function onMark(draft) {
   return new Promise((ok, fail) => {
     waiting.set(request, { ok, fail });
     setTimeout(() => { if (waiting.delete(request)) fail(new Error("the simulator did not answer")); }, 10000);
-    send("mark", { request, kind: T.markKind(draft), category: draft.topic, line: draft.line ? Number(draft.line.id) : 0, text: draft.note, better: draft.better,
+    send("mark", { request, kind: T.markKind(draft), category: draft.topic, line: draft.line ? Number(draft.line.id) : 0, lineText: draft.line?.text ?? "", lineRole: draft.line?.role ?? "", at: draft.at, text: draft.note, better: draft.better,
       shotThen: draft.line ? shots.get(draft.line.id) ?? "" : "", shotNow: snapshot(), shotWindow: draft.windowShot,
       userAgent: navigator.userAgent, screen: innerWidth + "x" + innerHeight, ui: UI_VERSION });
   });
