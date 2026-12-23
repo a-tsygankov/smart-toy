@@ -190,14 +190,17 @@ private:
     brain::BabbleVoice babble_;
 };
 
-std::string today() {
+// Local time as "2026-12-23T08:10".
+std::string localTime() {
     const std::time_t t = std::time(nullptr);
     std::tm tm{};
     localtime_r(&t, &tm);
-    char buf[16];
-    std::strftime(buf, sizeof buf, "%Y-%m-%d", &tm);
+    char buf[24];
+    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M", &tm);
     return buf;
 }
+
+std::string today() { return localTime().substr(0, 10); }
 
 class TypedRecognizer : public brain::Recognizer {
 public:
@@ -325,7 +328,7 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
         if (t.feedbackStore.load(text)) t.feedback = brain::FeedbackBook::parse(text);
     }
     t.scenario.setFeedback(&t.feedback);
-    t.scenario.setToday(today());
+    t.scenario.setClock(localTime);
     t.scenario.setSeed(seed);
 
     // The keys live in the Worker; the brain only needs to know which

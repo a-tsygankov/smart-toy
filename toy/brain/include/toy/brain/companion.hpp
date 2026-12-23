@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -30,6 +31,7 @@
 #include "toy/brain/songs.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
+#include "toy/brain/wording.hpp"
 
 namespace toy::brain {
 
@@ -186,6 +188,12 @@ public:
     std::optional<CompanionReply> noAnswer(Lang lang);
     // The invitation at the end of a greeting; a "да" then starts a game.
     std::string offer(Lang lang);
+    // Offers one song (a lullaby at night, a birthday song); a "да" sings it.
+    std::string offerSong(Lang lang, SongAsk song);
+
+    // Where the wording of the toy's own lines comes from (the scenario's, so
+    // greetings and games share it); null: the plain wordings.
+    void setWording(Wording* w) { wording_ = w; }
 
     // The child's age band (default 5-6) and the built-in items a grown-up
     // marked (feedback.hpp), set by the scenario before each turn.
@@ -218,6 +226,10 @@ public:
     void stop() { game_ = Game::None; }
 
 private:
+    // The praise for a right answer, worded only when it is said.
+    using Well = std::function<std::string()>;
+    std::string line(Line l, Lang lang, const Slots& slots = {}) const;
+
     enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke, Word, Song, Tune };
     // What an offer or "давай поиграем" names: a classic game or a word game.
     struct Choice {
@@ -234,7 +246,7 @@ private:
     int numberMax() const { return rules(band_).numberMax; }
     CompanionReply startRiddle(Lang lang, const std::string& lead);
     std::optional<CompanionReply> riddleTurn(const std::string& utterance, const Understanding* u, Lang lang,
-                                             const std::string& well);
+                                             const Well& well);
     std::string riddleClue(size_t n) const;
     CompanionReply startNumber(Lang lang, const std::string& lead);
     CompanionReply startAnimal(Lang lang, const std::string& lead);
@@ -246,39 +258,39 @@ private:
     // The next item of the running word game, after lead ("Правильно!").
     CompanionReply nextWordItem(Lang lang, const std::string& lead);
     std::optional<CompanionReply> playWord(const std::string& utterance, const Understanding* u, Lang lang,
-                                           const std::string& well);
+                                           const Well& well);
     // Story, Open and Builder: every answer is welcome.
     std::optional<CompanionReply> playTalk(const std::string& utterance, const Understanding* u, Lang lang,
-                                           const std::string& well);
+                                           const Well& well);
     bool talkGame() const;
     std::optional<CompanionReply> playChain(const std::string& utterance, const Understanding* u, Lang lang,
-                                            const std::string& well);
+                                            const Well& well);
     std::optional<CompanionReply> playThree(const std::string& utterance, const Understanding* u, Lang lang,
-                                            const std::string& well);
-    std::optional<CompanionReply> playPicnic(const std::string& utterance, Lang lang, const std::string& well);
+                                            const Well& well);
+    std::optional<CompanionReply> playPicnic(const std::string& utterance, Lang lang, const Well& well);
     // The toy's word for the chain starting with letter, not said yet ("" if none).
     std::string chainWord(const std::string& letter);
     std::string picnicList(Lang lang) const;
     std::optional<CompanionReply> playLetter(const std::string& utterance, const Understanding* u, Lang lang,
-                                             const std::string& well);
+                                             const Well& well);
     std::optional<CompanionReply> playMaths(const std::string& utterance, const Understanding* u, Lang lang,
-                                            const std::string& well);
+                                            const Well& well);
     // Makes up the next sum for the band: question_, caption_ and target_.
     void makeSum(Lang lang);
     std::string wordQuestion(Lang lang) const;
     // Twenty questions, the secret rule and spelling.
     CompanionReply guesserNext(Lang lang, const std::string& lead);
     std::optional<CompanionReply> playGuesser(const std::string& utterance, const Understanding* u, Lang lang,
-                                              const std::string& well);
+                                              const Well& well);
     std::optional<CompanionReply> playHider(const std::string& utterance, const Understanding* u, Lang lang,
-                                            const std::string& well);
+                                            const Well& well);
     std::optional<CompanionReply> playRule(const std::string& utterance, const Understanding* u, Lang lang,
-                                           const std::string& well);
+                                           const Well& well);
     CompanionReply moveItem(Lang lang, const std::string& lead);
     CompanionReply freezeItem(Lang lang, const std::string& lead);
-    std::optional<CompanionReply> playMove(Lang lang, const std::string& well);
+    std::optional<CompanionReply> playMove(Lang lang, const Well& well);
     std::optional<CompanionReply> playSpell(const std::string& utterance, const Understanding* u, Lang lang,
-                                            const std::string& well);
+                                            const Well& well);
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
     std::string choiceName(const Choice& c, Lang lang) const;
@@ -288,7 +300,7 @@ private:
     CompanionReply startTune(Lang lang, const std::string& lead);
     std::optional<CompanionReply> songTurn(const std::string& utterance, const Understanding* u, Lang lang);
     std::optional<CompanionReply> tuneTurn(const std::string& utterance, const Understanding* u, Lang lang,
-                                           const std::string& well);
+                                           const Well& well);
     CompanionReply songNoAnswer(Lang lang);
     int pickSong(Lang lang, uint8_t uses);
     CompanionReply continueSong(Lang lang, size_t from, Performance perf);
@@ -300,6 +312,7 @@ private:
     size_t pick(size_t count, std::vector<size_t>& used);
 
     uint32_t rng_;
+    Wording* wording_ = nullptr;
     Game game_ = Game::None;
     Game lastGame_ = Game::None;  // what "ещё" repeats
     Lang lang_ = Lang::Ru;        // language the current game was started in

@@ -20,6 +20,7 @@ void setOpenTalk(App& app, bool on) {
     app.openTalk = on && app.canOpenTalk && app.link;
     if (app.link) app.link->setOpenTalk(app.openTalk);
     app.core.setDuplex(app.openTalk);
+    if (app.scenario) app.scenario->setHandsFreeTalk(app.openTalk);  // no "squeeze my paw"
 }
 
 std::string statusLine(App& app, bool withEar) {
@@ -266,7 +267,9 @@ bool markLast(App& app, const std::string& spec, std::string& message) {
     return markSaid(app, app.link ? app.link->lastSaidId() : 0, spec, message);
 }
 
-std::string todayString() {
+std::string todayString() { return localTimeString().substr(0, 10); }
+
+std::string localTimeString() {
     const std::time_t t = std::time(nullptr);
     std::tm tm{};
 #if defined(_WIN32)
@@ -274,8 +277,8 @@ std::string todayString() {
 #else
     localtime_r(&t, &tm);
 #endif
-    char buf[16];
-    std::strftime(buf, sizeof buf, "%Y-%m-%d", &tm);
+    char buf[24];
+    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M", &tm);
     return buf;
 }
 

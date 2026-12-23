@@ -175,6 +175,10 @@ private:
     std::string thinkingAbout_;
     // Answers nobody waits for any more (stop pressed); dropped once ready.
     std::vector<std::future<std::optional<brain::Understanding>>> abandoned_;
+    // Fresh wordings being written for later (ADR 0012), and for which child.
+    std::future<std::vector<brain::WrittenLine>> writing_;
+    std::string writingFor_;
+    void writeAhead();
     brain::Reply reply_;
     brain::Mood mood_ = brain::Mood::Neutral;  // the face for reply_
     std::string lastHeard_;

@@ -515,3 +515,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found on the way.** A child's first syllable could look like the toy's echo when there was none, and was then filtered out. The place of the echo now also has to agree with when the toy was loud.
 - **Tested.** Full `ctest` on Linux, headless, warnings as errors: 35 of 35, with new groups `duplex` (canceller, core, bridge) and `sim_duplex_ru` (a whole introduction with interruptions). The window build compiles without warnings. A full introduction with the real Russian voice and recogniser over simulated echo.
 - **Pending.** A real speaker, microphone and child; the board (two clocks, ESP-SR); the hosted simulator; using the same canceller for singing together.
+
+## December 23, 2026 · Talk that fits the moment
+
+- **Asked.** Andrey: all scenarios fit their context (good morning, good evening, how was your sleep, yes, no, sure, maybe, can you repeat), alternative wordings both written ahead and generated from context, and different forms of answers, including two names at once («Меня зовут Андрей, а тебя - Киса»).
+- **Built.** [ADR 0012](adr/0012-talk-that-fits-the-moment.md), architecture handoff revision 57: a book of wordings in Russian and English, greetings by time of day and time away, small talk after them, small phrases understood at any time, both names confirmed in one question, looser answers to an offer, and lines the LLM writes ahead for this child.
+- **Found.** The random generator behind the choice answered alike for small seeds; the seed is now mixed first.
+- **Tested.** New group `wording` and headless run `sim_talk_ru`; tests that expected two confirmations for two names now expect one. No real model has written lines yet: the writer was tested with a stand-in.
+- **Pending.** Andrey's read of the Russian wordings, and lines from a real provider in the browser or on his PC.

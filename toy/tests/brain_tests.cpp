@@ -308,8 +308,8 @@ void testProfileRoundTrip() {
 
 bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 
-// Both names in one breath: the child's name is confirmed first, then the
-// toy's, with nothing asked twice; "Ку-ку" is asked again.
+// Both names in one breath: confirmed in one question (ADR 0012), with nothing
+// asked twice; "Ку-ку" is asked again.
 void testScenarioBothNames() {
     brain::MemoryProfileStore store;
     brain::IntroductionScenario s(store, Lang::Ru);
@@ -319,12 +319,9 @@ void testScenarioBothNames() {
     r = s.answer("меня зовут Андрюша, а тебя зовут Киса");
     CHECK(s.step() == Step::ConfirmName);
     CHECK_EQ(r.scene.text, std::string("Андрюша"));
-    CHECK(contains(r.say, "Тебя зовут Андрюша?"));
+    CHECK(contains(r.say, "Андрюша") && contains(r.say, "Киса"));
     r = s.answer("да");
     CHECK_EQ(s.profile().childName, std::string("Андрюша"));
-    CHECK(s.step() == Step::ConfirmToyName);
-    CHECK(contains(r.say, "Меня зовут Киса, правильно?"));
-    r = s.answer("да");
     CHECK_EQ(s.profile().toyName, std::string("Киса"));
     CHECK(s.step() == Step::AskAge);
 
@@ -334,9 +331,11 @@ void testScenarioBothNames() {
     r = e.answer("my name is Sam and your name is Bobo");
     CHECK(e.step() == Step::ConfirmName);
     CHECK_EQ(r.scene.text, std::string("Sam"));
+    CHECK(contains(r.say, "Bobo"));
     r = e.answer("yes");
-    CHECK(e.step() == Step::ConfirmToyName);
-    CHECK(contains(r.say, "So my name is Bobo, right?"));
+    CHECK_EQ(e.profile().childName, std::string("Sam"));
+    CHECK_EQ(e.profile().toyName, std::string("Bobo"));
+    CHECK(e.step() == Step::AskAge);
 
     // The toy's name said with the yes.
     brain::MemoryProfileStore store3;
@@ -369,7 +368,6 @@ void testScenarioRestart() {
     s.start();
     s.answer("меня зовут Андрюша, а тебя зовут Киса");
     s.answer("да");
-    s.answer("да");
     s.answer("мне скоро шесть");
     CHECK_EQ(s.profile().age, 5);
     s.answer("синий");
@@ -396,9 +394,7 @@ void testScenarioRestart() {
     r = s.answer("тебя зовут Пушок, а меня зовут Маша");
     CHECK(s.step() == Step::ConfirmName);
     CHECK_EQ(r.scene.text, std::string("Маша"));
-    r = s.answer("угу");
-    CHECK(s.step() == Step::ConfirmToyName);
-    CHECK(contains(r.say, "Меня зовут Пушок, правильно?"));
+    CHECK(contains(r.say, "Пушок"));
     CHECK(!contains(r.say, "Киса"));
     s.answer("так и есть");
     CHECK_EQ(s.profile().childName, std::string("Маша"));
@@ -427,8 +423,10 @@ void testScenarioRestart() {
     CHECK(e.step() == Step::AskName);
     r = e.answer("I'm Lily, you're Fluffy");
     CHECK_EQ(r.scene.text, std::string("Lily"));
+    CHECK(contains(r.say, "Fluffy"));
     r = e.answer("that's me");
-    CHECK(contains(r.say, "So my name is Fluffy, right?"));
+    CHECK_EQ(e.profile().childName, std::string("Lily"));
+    CHECK_EQ(e.profile().toyName, std::string("Fluffy"));
 }
 
 void testScenarioRussian() {
@@ -506,11 +504,9 @@ void testScenarioNamesBothWays() {
     r = s.answer("Меня зовут Андрюша, а тебя зовут Киса?");
     CHECK(s.step() == Step::ConfirmName);
     CHECK_EQ(r.scene.text, std::string("Андрюша"));
-    r = s.answer("ага");  // the toy's name was kept for after
+    CHECK(contains(r.say, "Киса"));
+    r = s.answer("ага");  // one yes for both names
     CHECK_EQ(s.profile().childName, std::string("Андрюша"));
-    CHECK(s.step() == Step::ConfirmToyName);
-    CHECK(contains(r.say, "Меня зовут Киса"));
-    r = s.answer("угу");
     CHECK_EQ(s.profile().toyName, std::string("Киса"));
     CHECK(s.step() == Step::AskAge);
     r = s.answer("почти шесть");
@@ -585,10 +581,8 @@ void testScenarioReset() {
     // The names, both in one sentence, then yes in other words.
     r = s.answer("Меня зовут Андрюша, а тебя Киса");
     CHECK(s.step() == Step::ConfirmName);
-    r = s.answer("угу");
-    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
-    CHECK(s.step() == Step::ConfirmToyName);
     r = s.answer("это я, а ты Киса, всё так");
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
     CHECK_EQ(s.profile().toyName, std::string("Киса"));
     CHECK(s.step() == Step::AskAge);
 
@@ -600,10 +594,10 @@ void testScenarioReset() {
     CHECK(s.step() == Step::AskName);
     r = s.answer("Маша");
     CHECK(s.step() == Step::ConfirmName);
+    CHECK(contains(r.say, "Пушок"));  // kept from before her name
     r = s.answer("да");
     CHECK_EQ(s.profile().childName, std::string("Маша"));
-    CHECK(s.step() == Step::ConfirmToyName);  // Пушок, kept from before her name
-    CHECK(contains(r.say, "Меня зовут Пушок"));
+    CHECK_EQ(s.profile().toyName, std::string("Пушок"));
     r = s.answer("начнём сначала");
     r = s.answer("Маша");
     r = s.answer("да");
@@ -857,7 +851,7 @@ void testLooseWording() {
         {Lang::Ru, {"Ну зовут меня короче Маша"}, Step::ConfirmName, "Маша", "", "", "", "", 0, C::Guess},
         {Lang::Ru, {"мама"}, Step::AskName, "", "", "", "", "", 0, C::None},
         {Lang::Ru, {"а тебя как зовут?"}, Step::AskName, "", "", "", "", "", 0, C::None},
-        {Lang::En, {"I'm five"}, Step::AskName, "", "", "", "", "", 0, C::None},
+        {Lang::En, {"I'm five"}, Step::AskName, "", "", "", "", "", 5, C::None}  /* kept for later */,
         {Lang::En, {"I'm not telling"}, Step::AskName, "", "", "", "", "", 0, C::None},
         {Lang::En, {"Sam's my name"}, Step::ConfirmName, "Sam", "", "", "", "", 0, C::Guess},
         {Lang::En, {"I am called Sam"}, Step::ConfirmName, "Sam", "", "", "", "", 0, C::Sure},

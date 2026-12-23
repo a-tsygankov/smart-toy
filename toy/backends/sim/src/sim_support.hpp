@@ -74,6 +74,8 @@ struct Options {
     // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
+    uint32_t seed = 0;           // --seed: varied jokes and wordings in a headless run
+    std::string now;             // --now: pretend it is this local time ("2026-12-23T08:10")
     bool calm = false;           // --calm: the character has no idle life (character.hpp)
     // --hands-free on|off: songs listen without a squeeze in their gaps (ADR 0009).
     // Default on in the window, off headless (scripts squeeze for every answer).

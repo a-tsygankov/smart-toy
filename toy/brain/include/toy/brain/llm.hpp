@@ -101,6 +101,10 @@ std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string
 // grown-ups' notes (ctx.band, ctx.notes).
 std::string systemPrompt(const DialogueContext& ctx = {});
 std::string userMessage(const DialogueContext& ctx, const std::string& utterance);
+// The same for lines written ahead of time (write()), and its answer.
+std::string writerPrompt(const DialogueContext& ctx);
+std::string writerMessage(const DialogueContext& ctx, const std::vector<LineOrder>& orders);
+std::vector<WrittenLine> parseLines(const std::string& modelText);
 // Turns the model's text into a checked Understanding (nullopt if unusable).
 std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
                                                 const std::string& utterance);
@@ -146,6 +150,10 @@ public:
 
     const char* name() const override { return "llm"; }
     std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) override;
+    // One request to the first online provider that is ready, on nobody's
+    // time: a turn that comes meanwhile does not wait for it. Local models are
+    // left free for turns.
+    std::vector<WrittenLine> write(const DialogueContext& ctx, const std::vector<LineOrder>& orders) override;
 
     // Looks up models now (e.g. on a background thread at start-up) so the
     // first answer is not slowed down, and has each local server load its
@@ -187,11 +195,14 @@ private:
         bool sendExtras = true;    // response_format / reasoning_effort accepted
         bool looked = false;       // model list fetched at least once
     };
+    static constexpr int kWriteMs = 8000;
     static constexpr size_t kKeepCalls = 16;
     static constexpr size_t kMaxResponse = 6 * 1024;
 
     bool ensureModel(State& s, int64_t deadline);
     int requestLimit(const State& s) const { return s.cfg.timeoutMs > 0 ? s.cfg.timeoutMs : requestMs_; }
+    // Whether its model takes reasoning_effort.
+    static bool reasons(const State& s);
     HttpClient::Headers headers(const State& s, bool json) const;
     void transportFailed(State& s, const HttpResponse& r, int64_t took, int limit);
     std::optional<Understanding> ask(State& s, const DialogueContext& ctx, const std::string& utterance,
