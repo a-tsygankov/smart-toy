@@ -23,7 +23,8 @@ Option C.
 - **Limits are not faults.** A free quota per minute is waited out and the line is asked again. A refused key or a used-up day ends the run and says so. A slow or useless answer does count, because the child would have met it.
 - **Expectations, not one right text.** A line can say what should come true: a name, an age, a game, an alarm for a grown-up, words the toy should or should not say. What only a model can get right (how it read the line) is checked only when it was asked, and no answer is then a miss.
 - **Everything is recorded** in one JSON record ([format](../protocols/scenario-run-v1.md)): lines, replies, what the model understood, raw requests and answers, prompts, times, tokens, checks and the final profile. The scenario is in the record, with a fingerprint, so a changed scenario is noticed.
-- **Records are kept where the simulator runs:** files under `.toy-sim/runs` on the desktop, the `runs` table of D1 on the hosted page, where every reviewer sees all runs and deletes only their own. A file carries runs from one to the other.
+- **Records are kept on the server** (Andrey, later on December 23): in the `runs` table of D1, with the conversation they played. Every reviewer sees all runs and deletes only their own. The desktop writes each run to `.toy-sim/runs` first, then a background thread sends it (`sim_cloud_runs.hpp`) and reads the list of the others. It uses the credentials of the marks. Without them, or without a connection, runs wait on the PC.
+- **Only the same conversation is compared.** The fingerprint covers the lines, the expectations, the profile and the time. Runs with another fingerprint played another conversation, even under the same name. The overview counts only what every chosen side has played and names what it left out.
 - **One panel for both** in `sim-ui`, and `toy-sim --scenarios` on the command line.
 
 ## Consequences
@@ -31,6 +32,6 @@ Option C.
 - The share of expectations met is a first filter, not a verdict: how kind or funny a reply is still has to be read. The comparison puts the replies side by side for that.
 - Models answer differently each time. Play a talk three or five times before choosing.
 - Free quotas are used up by runs too, and on the hosted page they count towards the reviewer's calls per day.
-- Written conversations hold no real child's words. The hosted page says so where one is written, since other reviewers can read it.
+- Written conversations hold no real child's words. Both pages say so where one is written, since other reviewers can read it.
 - "No model" fails several expectations today. They show what the rules cannot do, and stay as they are.
 - A new corner case is a few lines in `web/public/scenarios.json`; `scenario_tests` checks that it can be played.

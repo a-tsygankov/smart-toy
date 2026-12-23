@@ -5,7 +5,7 @@ import { PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.7.0"; // the same as web/public/version.json
+const UI_VERSION = "0.8.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -232,7 +232,7 @@ const { panel, sheet } = await scenarioLab({
     forget: (id) => lab("forget", { id }),
   },
   conversation: () => ({ lang: info?.lang ?? "ru", lines: said.slice(-60) }),
-  ownHint: "Kept in this window's browser storage. The runs are files on this computer.",
+  ownHint: "Kept in this window's browser storage. Its runs also go to the server when that is set up, where every reviewer can read them: leave out what a real child said.",
 });
 
 // ------------------------------------------------------------------ performance report

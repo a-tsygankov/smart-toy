@@ -595,3 +595,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Decision proposed.** Gemini Flash-Lite first, Llama 3.3 70B in reserve. Not applied.
 - **Found in the toy.** "Дя" and "ммм эээ" become names, the filter for ages 3–4 refuses every answer about snow, "по-русски" switches the language, and "давай" starts a riddle where the model had warned about matches.
 - **Pending.** Gemini's terms on users under 18. Groq, OpenRouter and Ollama were not run.
+
+## December 23, 2026 · Every recorded run on the server, compared only with its like
+
+- **Asked.** Andrey: "keep test run results on server side along with test conversation. Test runs are comparable only for the same conversation."
+- **Built (architecture handoff revision 67).** The desktop simulator sends its runs to D1, conversation included, and lists the server's runs beside its own. `toy-sim --scenarios` sends too, and `--scenarios send` only sends. Compare takes in only conversations that every chosen side has played, and can show a single one. An edited text, or changed expectations, make another conversation. UI 0.8.0, `sim-ui` 0.5.0.
+- **Tested.** 43 of 43 `ctest` on Linux with a stand-in for D1: sending, waiting, a refused run, deleting. `sim-ui` 33 and web 37 tests. The desktop page in Chromium with the 289 runs of today, without a connection.
+- **Limits.** Not tried yet against the real database. A run sent from the PC can be deleted only there. The list holds the newest 1,000 runs.
