@@ -41,7 +41,8 @@ test("the server keeps a full note and the whole context", async () => {
   let bound;
   const env = { DB: { prepare: () => ({ bind: (...v) => { bound = v; return { first: async () => ({ id: 7 }) }; } }) } };
   const state = { profile: { memories: Array.from({ length: 60 }, () => ({ text: "м".repeat(200) })) }, turns: [] };
-  const body = { kind: "mark", category: "other", text: "н".repeat(500), better: "л".repeat(500), line: "x", state, log: trail, llm: { prompts: { a: "p".repeat(20000) }, calls: [] } };
+  const window = "data:image/jpeg;base64,/9j/4AAQ";
+  const body = { screenshotWindow: window, kind: "mark", category: "other", text: "н".repeat(500), better: "л".repeat(500), line: "x", state, log: trail, llm: { prompts: { a: "p".repeat(20000) }, calls: [] } };
   const r = await saveComment(env, "r", new Request("https://x/api/comments", { method: "POST", body: JSON.stringify(body) }));
   assert.equal(r.status, 200);
   assert.equal(bound[4].length, 500);
@@ -49,4 +50,5 @@ test("the server keeps a full note and the whole context", async () => {
   assert.deepEqual(JSON.parse(bound[9]), JSON.parse(JSON.stringify(state)));
   assert.equal(JSON.parse(bound[10]).length, 300);
   assert.equal(JSON.parse(bound[11]).prompts.a.length, 20000);
+  assert.equal(bound[14], window);
 });

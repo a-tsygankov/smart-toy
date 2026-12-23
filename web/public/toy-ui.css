@@ -1,0 +1,10 @@
+/* What the toy's simulators add to the shared look (sim-ui/). */
+.toy-canvas { background: #f5e8d6; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.toy-canvas.round { border-radius: 50%; }
+.known { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.known dt { color: var(--su-dim); }
+.known dd { margin: 0; overflow-wrap: anywhere; }
+.su-sheet h3 { margin: 20px 0 8px; font-size: 15px; }
+.su-sheet h3:first-child { margin-top: 4px; }
+.marks { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--su-dim); }
+.marks .who { font-weight: 600; color: var(--su-ink); }
