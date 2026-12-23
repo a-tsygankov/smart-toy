@@ -225,6 +225,9 @@ void testLocalFirst() {
     // ...and has room for a model that reasons before it answers.
     for (const auto& c : http.calls)
         if (contains(c.url, "11434/v1/chat")) CHECK(contains(c.body, "\"max_tokens\":1500"));
+    // ...but is asked not to.
+    for (const auto& c : http.calls)
+        if (contains(c.url, "11434/v1/chat")) CHECK(contains(c.body, "\"enable_thinking\":false"));
 
     // Five minutes later llama-server is still not asked.
     clock += 5 * 60 * 1000;
@@ -234,6 +237,22 @@ void testLocalFirst() {
     clock += 6 * 60 * 1000;
     chain.understand(askAge(), "six");
     CHECK_EQ(http.count("8080"), 2);
+}
+
+// A strict server that refuses unknown fields is asked again without them.
+void testStrictLocal() {
+    for (const int refusal : {400, 422}) {
+        int64_t clock = 0;
+        FakeHttp http;
+        http.clock = &clock;
+        http.on("8080/v1/models", 200, R"({"data":[{"id":"qwen3-32b"}]})");
+        http.on("8080/v1/chat", refusal, R"({"error":{"message":"unknown field enable_thinking"}})");
+        brain::LlmChain chain(http, brain::knownProviders(keys({{"TOY_LLAMACPP_URL", brain::kLlamaCppUrl}}), {"local"}),
+                              [](const std::string&) {}, [&clock] { return clock; });
+        chain.understand(askAge(), "six");
+        CHECK_EQ(http.count("/v1/chat"), 2);
+        CHECK(!contains(http.calls.back().body, "enable_thinking"));
+    }
 }
 
 void testSlowLocalFallsBack() {
@@ -255,7 +274,7 @@ void testSlowLocalFallsBack() {
     if (u) CHECK(contains(u->source, "gemini/"));
     // Online providers keep the short limit: their free quotas count tokens.
     for (const auto& c : http.calls)
-        if (contains(c.url, "googleapis") && contains(c.url, "/chat")) CHECK(contains(c.body, "\"max_tokens\":600"));
+        if (contains(c.url, "googleapis") && contains(c.url, "/chat")) CHECK(contains(c.body, "\"max_tokens\":600") && !contains(c.body, "enable_thinking"));
     // The local limit (10 s) plus one online answer, not the whole budget lost.
     CHECK(clock - t0 <= 10000 + 5 + 2 * 800 + 200);
     bool slow = false;
@@ -361,6 +380,7 @@ int main() {
     testProviders();
     testSimLookup();
     testLocalFirst();
+    testStrictLocal();
     testSlowLocalFallsBack();
     testDefaultOrderOnlineFirst();
     testLlamaServerAnyModel();

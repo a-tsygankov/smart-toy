@@ -632,3 +632,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Measured by replay.** The 272 runs with a model were played again through the changed toy with the answers the models gave that day. Lines where everything expected came true: 1,098 of 1,584 before, 1,308 after. One line got worse, 10 to 7 of 16 ("а у меня зуб шатается"): the recorded answers belong to another game there, because the riddle now starts as it should.
 - **Limits.** A replay cannot show how models answer the changed instructions or the new turns of a conversation. No model has been asked again yet.
 - **Still open.** Gemini 3.5 Flash is cut off by the limit of 600 tokens, and Gemma 3 4B copies the list of choices. Both belong to the choice of models and their settings.
+
+## December 23, 2026 · local models are asked not to think first
+
+- **Asked.** Andrey: play the test conversations with the model server on the home network, results to the server.
+- **Found.** Its models Qwen 3.5 35B and Qwen 3 32B reason before they answer: 15 to 18 s without an answer, and 50 s with one (loading included). The toy waits 10 s. With thinking off the same requests took 1.4 and 4.1 s and gave valid answers. One or two tries each.
+- **Built (architecture handoff revision 70).** Requests to local servers carry `enable_thinking: false`; a server that refuses it is asked again without. Tested against a stand-in server; the full runs follow.
