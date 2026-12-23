@@ -37,6 +37,8 @@ Model keys come from the environment, then `cloud-secrets.local.env`, then `setu
 | `toy.rs` | the toy's exported functions as Rust methods |
 | `session.rs` | ticks the toy, moves its sound, saves what it says to save |
 | `app.rs`, `runs.rs` | the window, and its panel for written conversations |
+| `look.rs` | colours, icons and controls, like those of `sim-ui` |
+| `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal, Vulkan or DirectX (from `web/public/fur.js`) |
 | `audio.rs`, `voice.rs`, `sherpa.rs` | speaker and microphone, voices, recognition |
 | `net.rs`, `secrets.rs`, `store.rs`, `settings.rs` | requests, keys, files, choices |
 
@@ -46,4 +48,4 @@ Model keys come from the environment, then `cloud-secrets.local.env`, then `setu
 cd toy/backends/rust && cargo test -- --include-ignored
 ```
 
-`--include-ignored` adds the test that needs the downloaded models. The window's tests press its real buttons without a screen; set `TOY_PICTURES=DIR` to keep pictures of it.
+`--include-ignored` adds the test that needs the downloaded models. The window's tests press its real buttons without a screen; set `TOY_PICTURES=DIR` to keep pictures of it. They draw with the graphics chip, so they need one.

@@ -6,6 +6,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::fur;
 use crate::host::{Host, Services};
 
 /// Samples a second, both ways.
@@ -116,6 +117,8 @@ pub struct Status {
 pub struct Toy {
     host: Host,
     audio: u32,
+    /// Where the folds of Trumbo's mouth are: places, normals, first, count.
+    folds: (u32, u32, usize, usize),
 }
 
 impl Toy {
@@ -127,7 +130,11 @@ impl Toy {
     pub fn new(services: Arc<dyn Services>) -> Result<Self> {
         let mut host = Host::new(services)?;
         let audio = host.alloc(&vec![0; DRAIN_MAX as usize * 2])?;
-        Ok(Self { host, audio })
+        Ok(Self {
+            host,
+            audio,
+            folds: (0, 0, 0, 0),
+        })
     }
 
     fn with_texts<R>(
@@ -309,6 +316,70 @@ impl Toy {
             width: side,
             height: side,
             rgba: self.host.read(at, side * side * 4)?,
+        })
+    }
+
+    /// False: another picture is on screen, and the core need not draw the face.
+    ///
+    /// # Errors
+    ///
+    /// When the toy crashed.
+    pub fn show_face(&mut self, shown: bool) -> Result<()> {
+        self.host.call("toy_show_face", i32::from(shown))
+    }
+
+    /// Trumbo's mesh for the graphics chip.
+    ///
+    /// # Errors
+    ///
+    /// When the toy crashed.
+    pub fn fur_mesh(&mut self) -> Result<fur::Mesh> {
+        let at: u32 = self.host.call("toy_trumbo_rig", ())?;
+        let h: Vec<i32> = bytemuck::pod_collect_to_vec(&self.host.read(at, 15 * 4)?);
+        let count = |i: usize| usize::try_from(h[i]);
+        let read = |i: usize, bytes: usize| self.host.read(h[i].cast_unsigned(), bytes);
+        let vertices = count(0)?;
+        self.folds = (
+            h[10].cast_unsigned(),
+            h[11].cast_unsigned(),
+            count(4)?,
+            count(5)?,
+        );
+        Ok(fur::Mesh {
+            pos: bytemuck::pod_collect_to_vec(&read(10, vertices * 8)?),
+            nor: bytemuck::pod_collect_to_vec(&read(11, vertices * 4)?),
+            tag: read(12, vertices * 4)?,
+            solid: bytemuck::pod_collect_to_vec(&read(13, count(1)? * 2)?),
+            coat: bytemuck::pod_collect_to_vec(&read(14, count(2)? * 2)?),
+            bones: count(3)?,
+            ear_bones: [h[6], h[7], h[8], h[9]],
+            fold_from: count(4)?,
+        })
+    }
+
+    /// How Trumbo is now, for the graphics chip. After [`Self::fur_mesh`].
+    ///
+    /// # Errors
+    ///
+    /// When the toy crashed.
+    pub fn fur_frame(&mut self, p: Pose, bones: usize) -> Result<fur::Frame> {
+        let args = (
+            p.material, p.time, p.rotation, 0i32, p.preview, p.movement, 0f32,
+        );
+        let at: u32 = self.host.call("toy_trumbo_pose", args)?;
+        let (pos, nor, from, count) = self.folds;
+        Ok(fur::Frame {
+            material: p.material,
+            detailed: p.detailed,
+            rotation: p.rotation,
+            time: p.time,
+            pose: bytemuck::pod_collect_to_vec(&self.host.read(at, (bones * 12 + 42) * 4)?),
+            fold_pos: bytemuck::pod_collect_to_vec(
+                &self.host.read(pos + from as u32 * 8, count * 8)?,
+            ),
+            fold_nor: bytemuck::pod_collect_to_vec(
+                &self.host.read(nor + from as u32 * 4, count * 4)?,
+            ),
         })
     }
 

@@ -50,6 +50,11 @@ pub const BANDS: [(&str, &str); 6] = [
     ("9-10+", "9–10+"),
 ];
 /// Semitones, as in `voices.hpp`.
+pub const THEMES: [(&str, &str); 3] = [
+    ("auto", "As this computer"),
+    ("light", "Light"),
+    ("dark", "Dark"),
+];
 pub const PITCH: std::ops::RangeInclusive<i32> = -4..=12;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +71,10 @@ pub struct Settings {
     pub voice_en: String,
     pub pitch: i32,
     pub muted: bool,
+    /// Colours of the window: one of [`THEMES`].
+    pub theme: String,
+    /// The picture is small, for more room to read.
+    pub folded: bool,
     /// These two start afresh every time.
     #[serde(skip)]
     pub movement: i32,
@@ -86,6 +95,8 @@ impl Default for Settings {
             voice_en: String::new(),
             pitch: 3,
             muted: false,
+            theme: "auto".into(),
+            folded: false,
             movement: 0,
             preview: 0,
         }

@@ -7,7 +7,9 @@
 
 pub mod app;
 pub mod audio;
+pub mod fur;
 pub mod host;
+pub mod look;
 pub mod net;
 pub mod runs;
 pub mod secrets;

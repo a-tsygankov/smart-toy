@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::audio::{Mic, Speaker};
+use crate::fur;
 use crate::host::{HttpReply, HttpRequest, Services, VoicePoll, lock};
 use crate::net::Net;
 use crate::settings::Settings;
@@ -90,6 +91,8 @@ pub enum Command {
     RunStart(Value),
     RunStop,
     RunForget(String),
+    /// The window can draw with the graphics chip.
+    Graphics,
     /// The window closes: save and end.
     Quit,
 }
@@ -142,6 +145,9 @@ pub enum MicState {
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub picture: Arc<Picture>,
+    /// Instead of the picture: what the graphics chip draws, and its mesh.
+    pub fur: Option<Arc<fur::Frame>>,
+    pub fur_mesh: Option<Arc<fur::Mesh>>,
     /// Grows with every new picture.
     pub pictures: u64,
     pub status: Status,
@@ -272,6 +278,10 @@ pub struct Session {
     /// When the settings last changed, until they are saved.
     unsaved: Option<Instant>,
     quit: bool,
+    graphics: bool,
+    /// Bones of the mesh the window has.
+    fur_bones: Option<usize>,
+    face_shown: bool,
 }
 
 fn now() -> String {
@@ -391,6 +401,9 @@ impl Session {
             recent: VecDeque::new(),
             unsaved: None,
             quit: false,
+            graphics: false,
+            fur_bones: None,
+            face_shown: true,
         };
         session.note(&if llm {
             format!("(LLM on: {})", providers.replace(',', ", "))
@@ -556,6 +569,7 @@ impl Session {
             }
             Command::RunStop => self.toy.scenario_stop()?,
             Command::Quit => self.quit = true,
+            Command::Graphics => self.graphics = true,
             Command::RunForget(id) => {
                 let result = self.store.forget_run(&id);
                 self.kept(result);
@@ -742,32 +756,56 @@ impl Session {
     }
 
     fn draw(&mut self) -> Result<bool> {
-        let picture = match self.settings.companion() {
-            Some(character) => {
-                let turn = if self.settings.auto_rotate {
-                    self.started.elapsed().as_secs_f32() * 0.35
-                } else {
-                    0.0
-                };
-                Some(self.toy.companion(Pose {
-                    character,
-                    material: self.settings.material,
-                    detailed: self.settings.detailed,
-                    time: self.look_time(),
-                    rotation: self.settings.rotation.to_radians() + turn,
-                    preview: self.settings.preview,
-                    movement: self.settings.movement,
-                })?)
-            }
-            None => self.toy.face()?,
+        let companion = self.settings.companion();
+        if self.face_shown != companion.is_none() {
+            self.face_shown = companion.is_none();
+            self.toy.show_face(self.face_shown)?;
+        }
+        let Some(character) = companion else {
+            let Some(picture) = self.toy.face()? else {
+                return Ok(false);
+            };
+            self.show(Arc::new(picture), None);
+            return Ok(true);
         };
-        let Some(picture) = picture else {
-            return Ok(false);
+        let turn = if self.settings.auto_rotate {
+            self.started.elapsed().as_secs_f32() * 0.35
+        } else {
+            0.0
         };
-        let mut v = lock(&self.view);
-        v.picture = Arc::new(picture);
-        v.pictures += 1;
+        let pose = Pose {
+            character,
+            material: self.settings.material,
+            detailed: self.settings.detailed,
+            time: self.look_time(),
+            rotation: self.settings.rotation.to_radians() + turn,
+            preview: self.settings.preview,
+            movement: self.settings.movement,
+        };
+        if self.graphics && character == 0 && fur::has_coat(pose.material) {
+            let bones = match self.fur_bones {
+                Some(bones) => bones,
+                None => {
+                    let mesh = self.toy.fur_mesh()?;
+                    let bones = mesh.bones;
+                    lock(&self.view).fur_mesh = Some(Arc::new(mesh));
+                    *self.fur_bones.insert(bones)
+                }
+            };
+            let frame = self.toy.fur_frame(pose, bones)?;
+            self.show(Arc::default(), Some(Arc::new(frame)));
+        } else {
+            let picture = self.toy.companion(pose)?;
+            self.show(Arc::new(picture), None);
+        }
         Ok(true)
+    }
+
+    fn show(&self, picture: Arc<Picture>, fur: Option<Arc<fur::Frame>>) {
+        let mut v = lock(&self.view);
+        v.picture = picture;
+        v.fur = fur;
+        v.pictures += 1;
     }
 
     fn show_state(&mut self) -> Result<()> {

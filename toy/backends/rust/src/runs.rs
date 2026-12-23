@@ -71,15 +71,16 @@ impl RunsPanel {
             self.asked = true;
             remote.send(Command::RunModels);
         }
+        let ui_height = (ui.ctx().content_rect().height() - 100.0).max(200.0);
         ui.columns(2, |columns| {
             let [left, right] = columns else { return };
             ScrollArea::vertical()
                 .id_salt("plan")
-                .max_height(480.0)
+                .max_height(ui_height)
                 .show(left, |ui| self.show_plan(ui, remote, view));
             ScrollArea::vertical()
                 .id_salt("records")
-                .max_height(480.0)
+                .max_height(ui_height)
                 .show(right, |ui| self.show_records(ui, remote, view));
         });
     }

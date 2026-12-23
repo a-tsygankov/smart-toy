@@ -610,6 +610,11 @@ EMSCRIPTEN_KEEPALIVE void toy_set_display(int width, int height, int round) {
                             round ? hal::DisplayShape::Round : hal::DisplayShape::Rectangle});
 }
 
+// 0: another picture is on screen, so the core need not draw the face.
+EMSCRIPTEN_KEEPALIVE void toy_show_face(int shown) {
+    if (gToy) gToy->core.setFaceShown(shown != 0);
+}
+
 // The newest frame as RGBA, or null when nothing changed since the last call.
 EMSCRIPTEN_KEEPALIVE const uint8_t* toy_frame() {
     if (!gToy) return nullptr;

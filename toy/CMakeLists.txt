@@ -164,7 +164,7 @@ if(TOY_BUILD_WASI)
   foreach(f preload start tick press child_says frame frame_width frame_height drain_audio audio_pending
             speaker_stops take_events status mark_line set_band llm_trace llm_health llm_check details
             scenario_models scenario_start scenario_stop companion_touch companion_mesh use_mic mic_started
-            feed_mic set_pitch)
+            feed_mic set_pitch show_face trumbo_rig trumbo_pose)
     target_link_options(toy-host PRIVATE LINKER:--export=toy_${f})
   endforeach()
   return()

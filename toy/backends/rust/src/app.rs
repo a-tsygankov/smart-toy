@@ -1,26 +1,29 @@
-//! The window: the toy on the left, the conversation on the right.
+//! The window, laid out like the other simulators (`sim-ui`): lights on top, the
+//! toy with its buttons on the left, the conversation on the right.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use eframe::egui::{
-    self, Align, Button, CentralPanel, Color32, ColorImage, ComboBox, Key, Layout, Panel, RichText,
-    ScrollArea, Sense, Slider, TextEdit, TextureHandle, TextureOptions, Ui, Vec2, Window,
+    self, Align, Align2, CentralPanel, Color32, ColorImage, FontId, Frame, Id, Key, Layout, Margin,
+    Modal, Popup, Rect, RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit,
+    TextureHandle, TextureId, TextureOptions, ThemePreference, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use crate::fur::Fur;
 use crate::host::lock;
+use crate::look::{self, Level, Look, bold};
 use crate::runs::RunsPanel;
 use crate::session::{Command, Line, Mark, MicState, REASONS, Remote, Session, TOPICS, View, Who};
-use crate::settings::{BANDS, CHARACTERS, MATERIALS, MOVEMENTS, PITCH, PREVIEWS, Settings};
+use crate::settings::{BANDS, CHARACTERS, MATERIALS, MOVEMENTS, PITCH, PREVIEWS, Settings, THEMES};
 
-const GOOD: Color32 = Color32::from_rgb(46, 160, 87);
-const ACTIVE: Color32 = Color32::from_rgb(214, 64, 69);
-const WARN: Color32 = Color32::from_rgb(207, 138, 22);
-const QUIET: Color32 = Color32::GRAY;
+const TITLE: &str = "Smart toy simulator";
 const NOTE_MAX: usize = 500;
-/// Panels open below the bar.
-const PANEL_AT: [f32; 2] = [16.0, 72.0];
 const TOAST: Duration = Duration::from_secs(6);
+/// The second press of Restart must come within this time.
+const SURE: Duration = Duration::from_secs(3);
+const PAD: f32 = 16.0;
 
 /// Opens the window; returns when it closes.
 ///
@@ -30,19 +33,19 @@ const TOAST: Duration = Duration::from_secs(6);
 pub fn run(session: Session, remote: Remote) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1120.0, 760.0])
+            .with_inner_size([1200.0, 800.0])
             .with_min_inner_size([760.0, 560.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "Smart toy simulator (Rust)",
+        TITLE,
         options,
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
             let toy = std::thread::Builder::new()
                 .name("toy".into())
                 .spawn(move || session.run(move || ctx.request_repaint()))?;
-            Ok(Box::new(App::new(remote, Some(toy))))
+            Ok(Box::new(App::new(cc, remote, Some(toy))))
         }),
     )
     .map_err(|e| anyhow!("the window: {e}"))
@@ -83,129 +86,283 @@ impl Talk {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sheet {
-    Settings,
     Memory,
     Runs,
+    Settings,
     Help,
+}
+
+impl Sheet {
+    const ALL: [(Self, &str, &str); 4] = [
+        (Self::Memory, "memory", "Memory"),
+        (Self::Runs, "compare", "Conversations"),
+        (Self::Settings, "gear", "Settings"),
+        (Self::Help, "help", "Help"),
+    ];
+}
+
+/// A light of the header.
+struct Light {
+    label: &'static str,
+    value: String,
+    level: Level,
+    about: String,
+    meter: Option<f32>,
 }
 
 struct App {
     remote: Remote,
     toy: Option<std::thread::JoinHandle<()>>,
     settings: Settings,
-    texture: Option<TextureHandle>,
+    graphics: Option<eframe::egui_wgpu::RenderState>,
+    fur: Option<Fur>,
+    /// A picture the processor drew.
+    picture: Option<TextureHandle>,
+    texture: Option<TextureId>,
     shown: u64,
     talk: Talk,
     typed: String,
     mark: Option<Mark>,
+    marked: HashSet<u64>,
     sheet: Option<Sheet>,
     restart_asked: Option<Instant>,
+    to_newest: bool,
     runs: RunsPanel,
 }
 
 impl App {
-    fn new(remote: Remote, toy: Option<std::thread::JoinHandle<()>>) -> Self {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        remote: Remote,
+        toy: Option<std::thread::JoinHandle<()>>,
+    ) -> Self {
+        look::dress(&cc.egui_ctx);
+        let settings = remote.settings.clone();
+        dye(&cc.egui_ctx, &settings.theme);
+        if cc.wgpu_render_state.is_some() {
+            remote.send(Command::Graphics);
+        }
         Self {
-            settings: remote.settings.clone(),
+            settings,
             remote,
             toy,
+            graphics: cc.wgpu_render_state.clone(),
+            fur: None,
+            picture: None,
             texture: None,
             shown: 0,
             talk: Talk::Off,
             typed: String::new(),
             mark: None,
+            marked: HashSet::new(),
             sheet: None,
             restart_asked: None,
+            to_newest: false,
             runs: RunsPanel::default(),
         }
     }
 
-    fn show_toy(&mut self, ui: &mut Ui, view: &View) {
-        if view.pictures != self.shown && view.picture.width > 0 {
-            self.shown = view.pictures;
+    /// Brings the newest picture to the graphics chip, or draws it there.
+    fn update_picture(&mut self, ctx: &egui::Context, view: &View, side: f32) {
+        if view.pictures == self.shown {
+            return;
+        }
+        self.shown = view.pictures;
+        if let (Some(frame), Some(mesh), Some(state)) = (&view.fur, &view.fur_mesh, &self.graphics)
+        {
+            let size = (side * ctx.pixels_per_point()).round() as u32;
+            self.texture = self
+                .fur
+                .get_or_insert_with(|| Fur::new(state, mesh))
+                .draw(frame, size)
+                .or(self.texture);
+        } else if view.picture.width > 0 {
             let p = &view.picture;
             let image = ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
-            match &mut self.texture {
+            match &mut self.picture {
                 Some(t) => t.set(image, TextureOptions::LINEAR),
-                None => {
-                    self.texture = Some(ui.ctx().load_texture("toy", image, TextureOptions::LINEAR))
-                }
+                None => self.picture = Some(ctx.load_texture("toy", image, TextureOptions::LINEAR)),
             }
+            self.texture = self.picture.as_ref().map(TextureHandle::id);
         }
-        let side = ui
-            .available_width()
-            .min((ui.available_height() - 190.0).max(200.0));
-        ui.vertical_centered(|ui| {
-            let Some(texture) = &self.texture else {
-                ui.allocate_space(Vec2::splat(side));
-                return;
-            };
-            let round = if self.settings.companion().is_none() {
-                side / 2.0
-            } else {
-                12.0
-            };
-            let image = egui::Image::new((texture.id(), Vec2::splat(side)))
-                .corner_radius(round)
-                .sense(Sense::click_and_drag())
-                .alt_text("The toy");
-            let response = ui
-                .add(image)
-                .on_hover_text("Click to tap the toy. Drag to turn it.");
-            if response.clicked()
-                && let Some(at) = response.interact_pointer_pos()
-            {
-                self.remote.send(Command::Tap);
-                let spot = (at - response.rect.min) / side;
-                if self.settings.character == "trumbo"
-                    && (spot.x - 0.5).abs() > 0.17
-                    && spot.y < 0.55
-                {
-                    let facing = self.settings.rotation.to_radians().cos().signum();
-                    self.remote
-                        .send(Command::TouchEar(((spot.x - 0.5).signum() * facing) as i32));
-                }
-            }
-            let turned = response.drag_delta().x;
-            if response.dragged() && turned != 0.0 && self.settings.companion().is_some() {
-                self.settings.rotation = (self.settings.rotation + turned / side * 280.0 + 180.0)
-                    .rem_euclid(360.0)
-                    - 180.0;
-                self.remote.send(Command::Settings(self.settings.clone()));
-            }
-        });
     }
 
-    fn show_talk(&mut self, ui: &mut Ui, view: &View) {
-        let muted = view.status.muted;
+    fn show_top(&mut self, ui: &mut Ui, view: &View) {
+        let look = Look::of(ui);
+        let wide = ui.available_width() >= 1000.0;
+        Frame::new()
+            .fill(look.surface)
+            .inner_margin(Margin::symmetric(16, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(44.0);
+                    ui.label(bold(TITLE).size(16.0));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (sheet, icon, label) in Sheet::ALL.iter().rev() {
+                            if look::tool(ui, icon, label).clicked() {
+                                self.sheet = Some(*sheet);
+                            }
+                        }
+                        if wide {
+                            ui.add_space(8.0);
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                ui.add_space(8.0);
+                                self.show_lights(ui, view);
+                            });
+                        }
+                    });
+                });
+                if !wide {
+                    ui.horizontal(|ui| self.show_lights(ui, view));
+                }
+            });
+        let rect = ui.min_rect();
+        ui.painter()
+            .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, look.line));
+    }
+
+    fn show_lights(&mut self, ui: &mut Ui, view: &View) {
+        let lights = lights(view);
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // The model's name needs more room than the rest.
+        let share = |l: &Light| if l.label == "LLM" { 1.7 } else { 1.0 };
+        let shares: f32 = lights.iter().map(share).sum();
+        let unit = (ui.available_width() - 6.0 * (lights.len() - 1) as f32) / shares;
+        for l in &lights {
+            let r = look::light(
+                ui,
+                vec2(unit * share(l), 44.0),
+                l.label,
+                &l.value,
+                l.level,
+                l.meter,
+            );
+            Popup::from_toggle_button_response(&r)
+                .width(320.0)
+                .show(|ui| {
+                    ui.set_max_width(320.0);
+                    ui.label(bold(format!("{}: {}", l.label, l.value)));
+                    ui.label(&l.about);
+                    if l.label == "LLM" && ui.button("Check now").clicked() {
+                        self.remote.send(Command::CheckModels);
+                    }
+                });
+        }
+    }
+
+    fn show_toy(&mut self, ui: &mut Ui, view: &View, side: f32) {
+        let look = Look::of(ui);
+        self.update_picture(ui.ctx(), view, side);
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The toy"));
+        let radius = if side > 100.0 { 24.0 } else { 14.0 };
+        ui.painter()
+            .rect_filled(rect, radius, Color32::from_rgb(245, 232, 214));
+        if let Some(texture) = self.texture {
+            let round = self.settings.companion().is_none();
+            egui::Image::new((texture, rect.size()))
+                .corner_radius(if round { side / 2.0 } else { radius })
+                .paint_at(ui, rect);
+        }
+        let edge = match view.status.mode.as_str() {
+            "listening" => look.live,
+            "thinking" => look.warn,
+            "speaking" => look.accent,
+            _ => Color32::TRANSPARENT,
+        };
+        ui.painter().rect_stroke(
+            rect.expand(3.0),
+            radius + 3.0,
+            Stroke::new(3.0, edge),
+            StrokeKind::Outside,
+        );
+
+        let corner = Rect::from_min_size(rect.right_top() + vec2(-46.0, 6.0), Vec2::splat(40.0));
+        ui.scope_builder(UiBuilder::new().max_rect(corner), |ui| {
+            ui.painter()
+                .rect_filled(corner, 12.0, look.surface.gamma_multiply(0.8));
+            let (icon, label) = if self.settings.folded {
+                ("down", "Unfold the picture")
+            } else {
+                ("up", "Fold the picture")
+            };
+            if look::tool(ui, icon, label).clicked() {
+                self.settings.folded = !self.settings.folded;
+                self.send_settings();
+            }
+        });
+
+        if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.remote.send(Command::Tap);
+            let spot = (at - rect.min) / side;
+            if self.settings.character == "trumbo" && (spot.x - 0.5).abs() > 0.17 && spot.y < 0.55 {
+                let facing = self.settings.rotation.to_radians().cos().signum();
+                self.remote
+                    .send(Command::TouchEar(((spot.x - 0.5).signum() * facing) as i32));
+            }
+        }
+        let turned = response.drag_delta().x;
+        if response.dragged() && turned != 0.0 && self.settings.companion().is_some() {
+            self.settings.rotation =
+                (self.settings.rotation + turned / side * 280.0 + 180.0).rem_euclid(360.0) - 180.0;
+            self.send_settings();
+        }
+    }
+
+    fn send_settings(&self) {
+        self.remote.send(Command::Settings(self.settings.clone()));
+    }
+
+    fn show_dock(&mut self, ui: &mut Ui, view: &View) {
+        let one_row = ui.available_width() >= 560.0;
+        let (width, gap) = (ui.available_width(), 8.0);
+        ui.spacing_mut().item_spacing = Vec2::splat(gap);
+        if one_row {
+            let controls = (width * 0.52).min(4.0 * 92.0 + 3.0 * gap);
+            ui.horizontal(|ui| {
+                self.show_talk(ui, view, vec2(width - controls - gap, 68.0));
+                self.show_controls(ui, view, vec2((controls - 3.0 * gap) / 4.0, 68.0));
+            });
+        } else {
+            self.show_talk(ui, view, vec2(width, 60.0));
+            ui.horizontal(|ui| self.show_controls(ui, view, vec2((width - 3.0 * gap) / 4.0, 48.0)));
+        }
+    }
+
+    fn show_talk(&mut self, ui: &mut Ui, view: &View, size: Vec2) {
         let why = match view.mic {
-            _ if muted => Some("The microphone is off. Unmute, or type."),
-            MicState::Missing => Some("This computer has no microphone: type what the child says."),
-            MicState::NoRecognizer => Some(
-                "Speech recognition is not downloaded (toy/tools/get-stt.sh): type what the child says.",
-            ),
+            _ if view.status.muted => Some(("muted: unmute or type", "The microphone is off.")),
+            MicState::Missing => Some((
+                "no microphone: type instead",
+                "This computer has no microphone.",
+            )),
+            MicState::NoRecognizer => Some((
+                "type instead",
+                "Speech recognition is not downloaded. Run toy/tools/get-stt.sh, then start this again.",
+            )),
             _ => None,
         };
-        let text = match self.talk {
-            Talk::Latched(_) => "Listening… press to finish",
-            Talk::Held(_) => "Listening… let go to finish",
-            _ => "Hold to talk (Space)",
+        let (title, more) = match (self.talk, why) {
+            (_, Some((short, _))) => ("Hold to talk", short),
+            (Talk::Held(_), _) => ("Listening", "let go when done"),
+            (Talk::Latched(_), _) => ("Listening", "tap to stop"),
+            _ => ("Hold to talk", "or tap to start · Space"),
         };
-        let mut button = Button::new(RichText::new(text).size(18.0)).sense(Sense::click_and_drag());
-        if self.talk.is_on() {
-            button = button.fill(ACTIVE);
-        }
-        let size = Vec2::new(ui.available_width(), 46.0);
+        let on = self.talk.is_on();
         let response = ui
-            .add_enabled_ui(why.is_none(), |ui| ui.add_sized(size, button))
+            .add_enabled_ui(why.is_none(), |ui| look::talk(ui, size, title, more, on))
             .inner;
-        let response = response.on_disabled_hover_text(why.unwrap_or_default());
+        let response = response.on_disabled_hover_text(why.map_or("", |(_, long)| long));
         // Space writes a space in a text field and presses a focused button.
-        let free = ui.memory(|m| m.focused().is_none());
+        let free =
+            self.sheet.is_none() && self.mark.is_none() && ui.memory(|m| m.focused().is_none());
         let space = free && ui.input(|i| i.key_down(Key::Space));
         let now = Instant::now();
         if why.is_some() {
-            if self.talk.is_on() {
+            if on {
                 self.remote.send(Command::Release);
             }
             self.talk = Talk::Off;
@@ -223,404 +380,509 @@ impl App {
             self.talk = Talk::Off;
             self.remote.send(Command::Release);
         }
-        if self.talk.is_on() {
-            ui.add(
-                egui::ProgressBar::new(view.level.sqrt())
-                    .desired_height(6.0)
-                    .fill(ACTIVE),
-            );
-        } else {
-            ui.add_space(6.0 + ui.spacing().item_spacing.y);
-        }
-        ui.horizontal(|ui| {
-            if ui
-                .button("Stop")
-                .on_hover_text("The toy falls silent at once.")
-                .clicked()
-            {
-                self.talk = Talk::Off;
-                self.remote.send(Command::Stop);
-            }
-            let mute = if muted { "Unmute" } else { "Mute" };
-            if ui
-                .selectable_label(muted, mute)
-                .on_hover_text("Switches the microphone off, like the switch on the toy.")
-                .clicked()
-            {
-                self.remote.send(Command::Mute(!muted));
-            }
-            let sure = self
-                .restart_asked
-                .is_some_and(|t| t.elapsed() < Duration::from_secs(4));
-            let restart = if sure {
-                "Press again to restart"
-            } else {
-                "Restart"
-            };
-            if ui
-                .button(restart)
-                .on_hover_text("The toy forgets the child and starts again from hello.")
-                .clicked()
-            {
-                if sure {
-                    self.remote.send(Command::Restart);
-                }
-                self.restart_asked = (!sure).then_some(now);
-            }
-        });
     }
 
-    fn show_health(&mut self, ui: &mut Ui, view: &View) {
-        ui.horizontal_wrapped(|ui| {
-            let mode = match view.status.mode.as_str() {
-                "listening" => ("Listening", ACTIVE),
-                "thinking" => ("Thinking", GOOD),
-                "speaking" => ("Speaking", GOOD),
-                "resting" => ("Resting", WARN),
-                _ => ("Waiting", GOOD),
-            };
-            light(ui, "Toy", mode.0, mode.1, "What the toy is doing.");
-            let mood = if view.status.mood == "neutral" {
-                "calm"
-            } else {
-                &view.status.mood
-            };
-            light(ui, "Mood", mood, GOOD, "The mood on the toy's face.");
-            let (model, colour, details) = model_light(view);
-            if light(ui, "LLM", &model, colour, &details).clicked() {
-                self.remote.send(Command::CheckModels);
+    fn show_controls(&mut self, ui: &mut Ui, view: &View, size: Vec2) {
+        let stop = look::control(ui, size, "stop", "Stop", false);
+        if stop
+            .on_hover_text("The toy falls silent at once.")
+            .clicked()
+        {
+            self.talk = Talk::Off;
+            self.remote.send(Command::Stop);
+        }
+        let muted = view.status.muted;
+        let (icon, label) = if muted {
+            ("mic off", "Muted")
+        } else {
+            ("mic", "Mute")
+        };
+        let mute = look::control(ui, size, icon, label, muted);
+        if mute
+            .on_hover_text("Switches the microphone off, like the switch on the toy.")
+            .clicked()
+        {
+            self.remote.send(Command::Mute(!muted));
+        }
+        let sure = self.restart_asked.is_some_and(|t| t.elapsed() < SURE);
+        let restart = look::control(
+            ui,
+            size,
+            "restart",
+            if sure { "Sure?" } else { "Restart" },
+            sure,
+        );
+        if restart
+            .on_hover_text("The toy forgets the child and starts again from hello. Press twice.")
+            .clicked()
+        {
+            if sure {
+                self.remote.send(Command::Restart);
             }
-            let (mic, colour) = match view.mic {
-                _ if view.status.muted => ("muted", WARN),
-                MicState::Ready => ("ready", GOOD),
-                MicState::Open => ("on", ACTIVE),
-                MicState::Missing => ("none, type", WARN),
-                MicState::NoRecognizer => ("no recognition, type", WARN),
-                MicState::Problem => ("problem", ACTIVE),
-            };
-            let hint = if view.mic_problem.is_empty() {
-                "It opens when you talk and closes soon after."
-            } else {
-                &view.mic_problem
-            };
-            light(ui, "Microphone", mic, colour, hint);
-            let (colour, hint) = if view.voice_problem.is_empty() {
-                (GOOD, "Which voice speaks for the toy.")
-            } else {
-                (WARN, view.voice_problem.as_str())
-            };
-            light(ui, "Voice", &view.voice, colour, hint);
-            if view.storage_problem.is_empty() {
-                light(
-                    ui,
-                    "Memory",
-                    "saved",
-                    GOOD,
-                    "What the toy learned is on this computer.",
-                );
-            } else {
-                light(ui, "Memory", "not saved", ACTIVE, &view.storage_problem);
-            }
-        });
+            self.restart_asked = (!sure).then(Instant::now);
+        }
+        let mark = look::control(ui, size, "flag", "Mark", false);
+        if mark
+            .on_hover_text("Write down what happened just now.")
+            .clicked()
+        {
+            self.mark = Some(Mark {
+                topic: "behaviour".into(),
+                ..Mark::default()
+            });
+        }
     }
 
     fn show_conversation(&mut self, ui: &mut Ui, view: &View) {
+        let look = Look::of(ui);
+        ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
         ui.horizontal(|ui| {
-            let send = |app: &mut Self| {
-                let text = app.typed.trim();
+            let width = ui.available_width() - 48.0 - 6.0;
+            let field = Frame::new()
+                .fill(look.surface)
+                .stroke(Stroke::new(1.0, look.line))
+                .corner_radius(14)
+                .inner_margin(Margin::symmetric(14, 0))
+                .show(ui, |ui| {
+                    ui.set_height(46.0);
+                    ui.add_sized(
+                        vec2(width - 30.0, 46.0),
+                        TextEdit::singleline(&mut self.typed)
+                            .frame(Frame::NONE)
+                            .font(FontId::proportional(16.0))
+                            .align(Align2::LEFT_CENTER)
+                            .hint_text(RichText::new("Type what the child says").color(look.dim))
+                            .char_limit(NOTE_MAX),
+                    )
+                })
+                .inner;
+            let (rect, send) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
+            send.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Say it"));
+            ui.painter().rect_filled(rect, 14.0, look.accent);
+            look::icon(ui.painter(), "send", rect.center(), 22.0, look.on_accent);
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if enter || send.clicked() {
+                let text = self.typed.trim();
                 if !text.is_empty() {
-                    app.remote.send(Command::Say(text.to_owned()));
-                    app.typed.clear();
+                    self.remote.send(Command::Say(text.to_owned()));
+                    self.to_newest = true;
                 }
-            };
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Say").clicked() {
-                    send(self);
-                }
-                let field = TextEdit::singleline(&mut self.typed)
-                    .hint_text("Type what the child says")
-                    .char_limit(NOTE_MAX)
-                    .desired_width(f32::INFINITY);
-                let response = ui.add(field);
-                if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    send(self);
-                    response.request_focus();
-                }
-            });
+                self.typed.clear();
+                field.request_focus();
+            }
         });
-        ui.separator();
-        ScrollArea::vertical()
-            .auto_shrink(false)
-            .stick_to_bottom(true)
+        Frame::new()
+            .fill(look.surface)
+            .stroke(Stroke::new(1.0, look.line))
+            .corner_radius(14)
             .show(ui, |ui| {
-                for line in view.lines.iter() {
-                    self.show_line(ui, line);
+                let place = ui.available_rect_before_wrap();
+                if view.lines.is_empty() {
+                    ui.allocate_space(place.size());
+                    let text = "Nothing said yet. Hold the button and talk, or type above.";
+                    ui.painter().text(
+                        place.center(),
+                        Align2::CENTER_CENTER,
+                        text,
+                        FontId::proportional(15.0),
+                        look.dim,
+                    );
+                    return;
+                }
+                let area = ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .stick_to_bottom(true);
+                let to_newest = std::mem::take(&mut self.to_newest);
+                let out = area.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for line in view.lines.iter() {
+                        self.show_line(ui, line);
+                    }
+                    if to_newest {
+                        ui.scroll_to_cursor(Some(Align::BOTTOM));
+                    }
+                });
+                if out.content_size.y - out.state.clamped_offset().y - out.inner_rect.height()
+                    > 40.0
+                {
+                    let button = Rect::from_min_size(
+                        place.right_bottom() - vec2(114.0, 48.0),
+                        vec2(96.0, 36.0),
+                    );
+                    let text = RichText::new("Newest ↓").color(look.surface);
+                    let pill = egui::Button::new(text).fill(look.ink).corner_radius(18);
+                    self.to_newest = ui.put(button, pill).clicked();
                 }
             });
     }
 
     fn show_line(&mut self, ui: &mut Ui, line: &Line) {
-        let (who, colour) = match line.who {
-            Who::Toy => ("Toy", GOOD),
-            Who::Child => ("Child", Color32::from_rgb(64, 125, 214)),
-            Who::Brain => ("Brain", QUIET),
+        let look = Look::of(ui);
+        let marked = self.marked.contains(&line.n);
+        let who = match line.who {
+            Who::Toy => bold("Toy").color(look.accent),
+            Who::Child => RichText::new("Child").color(look.dim),
+            Who::Brain => RichText::new("Brain").color(look.dim),
         };
-        // No height of its own: the words decide it.
-        let row = Vec2::new(ui.available_width(), 0.0);
-        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Min), |ui| {
-            if ui
-                .small_button("Mark")
-                .on_hover_text("Say what is wrong with this line.")
-                .clicked()
-            {
-                let topic = if line.who == Who::Toy {
-                    REASONS[0].0
-                } else {
-                    TOPICS[0].0
-                };
-                self.mark = Some(Mark {
-                    line: Some(line.clone()),
-                    topic: topic.into(),
-                    ..Mark::default()
-                });
-            }
-            let words = Vec2::new(ui.available_width(), 0.0);
-            ui.allocate_ui_with_layout(
-                words,
-                Layout::left_to_right(Align::Min).with_main_wrap(true),
-                |ui| {
-                    ui.set_width(words.x);
-                    ui.colored_label(colour, RichText::new(who).strong());
-                    let text = RichText::new(&line.text);
-                    ui.label(if line.who == Who::Brain {
-                        text.weak().small()
-                    } else {
-                        text
-                    });
-                },
-            );
-        });
-    }
-
-    fn show_mark(&mut self, ctx: &egui::Context) {
-        let Some(mark) = &mut self.mark else { return };
-        let (mut open, mut done) = (true, false);
-        Window::new("Mark this")
-            .default_pos(PANEL_AT)
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(420.0)
-            .show(ctx, |ui| {
-                let of_toy = mark.line.as_ref().is_some_and(|l| l.who == Who::Toy);
-                match &mark.line {
-                    Some(line) => ui.label(format!("“{}”", line.text)),
-                    None => ui.label("About this moment, not one line."),
-                };
-                ui.horizontal_wrapped(|ui| {
-                    let reasons = if of_toy { &REASONS[..] } else { &[] };
-                    for (id, label) in reasons.iter().chain(&TOPICS) {
-                        ui.selectable_value(&mut mark.topic, (*id).to_owned(), *label);
+        let words = if line.who == Who::Brain {
+            RichText::new(&line.text).size(13.0).color(look.dim)
+        } else {
+            RichText::new(&line.text)
+        };
+        let fill = if marked {
+            look.warn.gamma_multiply(0.14)
+        } else {
+            Color32::TRANSPARENT
+        };
+        let row = Frame::new()
+            .fill(fill)
+            .inner_margin(Margin {
+                left: 12,
+                right: 4,
+                top: 2,
+                bottom: 2,
+            })
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                let (who_width, flag_width) = (52.0, 36.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let column = |ui: &mut Ui, width: f32, text: RichText| {
+                        ui.allocate_ui_with_layout(
+                            vec2(width, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(width);
+                                ui.add_space(8.0);
+                                ui.label(text);
+                                ui.add_space(8.0);
+                            },
+                        );
+                    };
+                    column(ui, who_width, who.size(13.0));
+                    column(ui, (width - who_width - flag_width - 16.0).max(60.0), words);
+                    if look::flag(ui, marked).clicked() {
+                        let topic = if line.who == Who::Toy {
+                            REASONS[0].0
+                        } else {
+                            TOPICS[0].0
+                        };
+                        self.mark = Some(Mark {
+                            line: Some(line.clone()),
+                            topic: topic.into(),
+                            ..Mark::default()
+                        });
                     }
                 });
-                ui.label("What happened");
-                ui.add(
-                    TextEdit::multiline(&mut mark.note)
-                        .desired_rows(3)
-                        .char_limit(NOTE_MAX)
-                        .desired_width(f32::INFINITY),
-                );
-                let learns = of_toy && REASONS.iter().any(|(id, _)| *id == mark.topic);
-                if learns {
-                    ui.label("What the toy should have said (optional)");
-                    ui.add(
-                        TextEdit::singleline(&mut mark.better)
-                            .char_limit(NOTE_MAX)
-                            .desired_width(f32::INFINITY),
-                    );
-                }
-                let ready = learns || !mark.note.trim().is_empty();
-                ui.horizontal(|ui| {
-                    done = ui
-                        .add_enabled(ready, Button::new("Save"))
-                        .on_disabled_hover_text("Write what happened first.")
-                        .clicked();
-                    ui.weak("Kept on this computer with the last lines of the talk.");
-                });
             });
-        if done {
-            if let Some(mark) = self.mark.take() {
-                self.remote.send(Command::Mark(mark));
-            }
-        } else if !open {
-            self.mark = None;
+        let rect = row.response.rect;
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom(),
+            Stroke::new(1.0, look.line.gamma_multiply(0.6)),
+        );
+    }
+
+    /// The form of a mark. True: it is done.
+    fn show_mark(&mut self, ui: &mut Ui) -> bool {
+        let Some(mark) = &mut self.mark else {
+            return true;
+        };
+        let look = Look::of(ui);
+        let of_toy = mark.line.as_ref().is_some_and(|l| l.who == Who::Toy);
+        let quote = mark
+            .line
+            .as_ref()
+            .map_or("About this moment, not one line.", |l| &l.text);
+        Frame::new()
+            .fill(look.sunk)
+            .corner_radius(12)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(quote);
+            });
+        let chips = |ui: &mut Ui, title: &str, all: &[(&str, &str)], topic: &mut String| {
+            ui.label(bold(title));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                for (id, label) in all {
+                    if look::chip(ui, label, topic == id).clicked() {
+                        *topic = (*id).to_owned();
+                    }
+                }
+            });
+        };
+        if of_toy {
+            chips(ui, "The toy learns from these", &REASONS, &mut mark.topic);
         }
+        chips(ui, "For people", &TOPICS, &mut mark.topic);
+        ui.label(bold("What happened"));
+        let edge = Margin::symmetric(12, 10);
+        let note = TextEdit::multiline(&mut mark.note)
+            .desired_rows(4)
+            .char_limit(NOTE_MAX)
+            .margin(edge);
+        ui.add(note.desired_width(f32::INFINITY));
+        let learns = of_toy && REASONS.iter().any(|(id, _)| *id == mark.topic);
+        if learns {
+            ui.label(bold("What the toy should have said (optional)"));
+            let better = TextEdit::singleline(&mut mark.better)
+                .char_limit(NOTE_MAX)
+                .margin(edge);
+            ui.add(better.desired_width(f32::INFINITY));
+        }
+        ui.weak("Kept on this computer with the last lines of the talk.");
+        let ready = learns || !mark.note.trim().is_empty();
+        let save =
+            look::primary(ui, "Save", ready).on_disabled_hover_text("Write what happened first.");
+        if save.clicked() {
+            let mark = std::mem::take(mark);
+            self.marked.extend(mark.line.as_ref().map(|l| l.n));
+            self.remote.send(Command::Mark(mark));
+            return true;
+        }
+        false
     }
 
     fn show_settings(&mut self, ui: &mut Ui, view: &View) {
         let before = self.settings.clone();
-        let mut lang = if view.status.lang.is_empty() {
-            "ru".to_owned()
-        } else {
-            view.status.lang.clone()
-        };
-        let was = lang.clone();
-        pick(
-            ui,
-            "Language",
-            &mut lang,
-            &[("ru", "Русский"), ("en", "English")],
-        );
-        if lang != was {
-            self.remote.send(Command::Lang(lang.clone()));
-        }
-        let mut band = view.details["profile"]["bandOverride"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let band_was = band.clone();
-        pick(ui, "Talk as for age", &mut band, &BANDS);
-        if band != band_was {
-            self.remote.send(Command::Band(band));
-        }
-        ui.separator();
-        for (title, code, names) in [
-            ("Russian voice", "ru", &self.remote.voices_ru),
-            ("English voice", "en", &self.remote.voices_en),
-        ] {
-            let chosen = self.settings.voice_mut(code);
-            // No choice, or a voice that is gone, means the first one.
-            if !names.iter().any(|(id, _)| id == chosen)
-                && let Some((first, _)) = names.first()
-            {
-                chosen.clone_from(first);
+        look::group(ui, "Voice and language", true, |ui| {
+            let mut lang = if view.status.lang == "en" { "en" } else { "ru" }.to_owned();
+            let was = lang.clone();
+            look::pick(
+                ui,
+                "Language",
+                &mut lang,
+                &[("ru", "Русский"), ("en", "English")],
+            );
+            if lang != was {
+                self.remote.send(Command::Lang(lang));
             }
-            pick(ui, title, chosen, names);
-        }
-        ui.add(Slider::new(&mut self.settings.pitch, PITCH).text("Pitch, semitones"));
-        ui.separator();
-        pick(ui, "Character", &mut self.settings.character, &CHARACTERS);
-        ui.add_enabled_ui(self.settings.companion().is_some(), |ui| {
-            pick(ui, "Coat", &mut self.settings.material, &MATERIALS);
-            let numbered =
-                |names: &[&'static str]| (0i32..).zip(names.iter().copied()).collect::<Vec<_>>();
-            pick(
+            let voices = [
+                ("Russian voice", "ru", &self.remote.voices_ru),
+                ("English voice", "en", &self.remote.voices_en),
+            ];
+            for (title, code, names) in voices {
+                let chosen = self.settings.voice_mut(code);
+                // No choice, or a voice that is gone, means the first one.
+                if !names.iter().any(|(id, _)| id == chosen)
+                    && let Some((first, _)) = names.first()
+                {
+                    chosen.clone_from(first);
+                }
+                look::pick(ui, title, chosen, names);
+            }
+            slider(
                 ui,
-                "Movement",
-                &mut self.settings.movement,
-                &numbered(&MOVEMENTS),
-            );
-            pick(
-                ui,
-                "Show as if",
-                &mut self.settings.preview,
-                &numbered(&PREVIEWS),
-            );
-            ui.checkbox(&mut self.settings.detailed, "Detailed picture");
-            ui.checkbox(&mut self.settings.auto_rotate, "Turn slowly");
-            ui.add(
-                Slider::new(&mut self.settings.rotation, -180.0..=180.0)
-                    .suffix("°")
-                    .fixed_decimals(0)
-                    .text("Turned by"),
+                "Pitch, semitones",
+                Slider::new(&mut self.settings.pitch, PITCH),
             );
         });
+        look::group(ui, "Looks", true, |ui| {
+            look::pick(ui, "Character", &mut self.settings.character, &CHARACTERS);
+            ui.add_enabled_ui(self.settings.companion().is_some(), |ui| {
+                look::pick(ui, "Coat", &mut self.settings.material, &MATERIALS);
+                let numbered = |names: &[&'static str]| {
+                    (0i32..).zip(names.iter().copied()).collect::<Vec<_>>()
+                };
+                look::pick(
+                    ui,
+                    "Movement",
+                    &mut self.settings.movement,
+                    &numbered(&MOVEMENTS),
+                );
+                look::pick(
+                    ui,
+                    "Show as if",
+                    &mut self.settings.preview,
+                    &numbered(&PREVIEWS),
+                );
+                look::toggle(ui, "Detailed picture", &mut self.settings.detailed);
+                look::toggle(ui, "Turn slowly", &mut self.settings.auto_rotate);
+                let turned = Slider::new(&mut self.settings.rotation, -180.0..=180.0)
+                    .suffix("°")
+                    .fixed_decimals(0);
+                slider(ui, "Turned by", turned);
+            });
+        });
+        look::group(ui, "The child", true, |ui| {
+            let mut band = view.details["profile"]["bandOverride"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let was = band.clone();
+            look::pick(ui, "Talk as for age", &mut band, &BANDS);
+            if band != was {
+                self.remote.send(Command::Band(band));
+            }
+        });
+        look::group(ui, "This window", true, |ui| {
+            look::pick(ui, "Colours", &mut self.settings.theme, &THEMES);
+            look::field(ui, "Version", |ui| ui.weak(env!("CARGO_PKG_VERSION")));
+        });
         if self.settings != before {
-            self.remote.send(Command::Settings(self.settings.clone()));
+            if self.settings.theme != before.theme {
+                dye(ui.ctx(), &self.settings.theme);
+            }
+            self.send_settings();
         }
     }
 
-    fn show_sheet(&mut self, ctx: &egui::Context, view: &View) {
-        let Some(sheet) = self.sheet else { return };
-        let mut open = true;
-        let (title, width) = match sheet {
-            Sheet::Settings => ("Settings", 360.0),
-            Sheet::Memory => ("What the toy remembers", 420.0),
-            Sheet::Runs => ("Conversations", 760.0),
-            Sheet::Help => ("Help", 460.0),
-        };
-        Window::new(title)
-            .default_pos(PANEL_AT)
-            .open(&mut open)
-            .default_width(width)
-            .vscroll(sheet != Sheet::Runs)
-            .show(ctx, |ui| match sheet {
-                Sheet::Settings => self.show_settings(ui, view),
-                Sheet::Memory => show_memory(ui, view),
-                Sheet::Runs => self.runs.show(ui, &self.remote, view),
-                Sheet::Help => show_help(ui),
+    fn show_sheets(&mut self, ctx: &egui::Context, view: &View) {
+        let screen = ctx.content_rect();
+        if let Some(sheet) = self.sheet {
+            let (_, _, title) = Sheet::ALL
+                .iter()
+                .find(|(s, ..)| *s == sheet)
+                .unwrap_or(&Sheet::ALL[0]);
+            let width = if sheet == Sheet::Runs { 1240.0 } else { 460.0 };
+            let open = side_sheet(ctx, screen, title, width, |ui| {
+                match sheet {
+                    Sheet::Settings => self.show_settings(ui, view),
+                    Sheet::Memory => show_memory(ui, view),
+                    Sheet::Runs => self.runs.show(ui, &self.remote, view),
+                    Sheet::Help => show_help(ui),
+                }
+                false
             });
-        if !open {
-            self.sheet = None;
+            if !open {
+                self.sheet = None;
+            }
+        }
+        if self.mark.is_some() && !side_sheet(ctx, screen, "Mark", 460.0, |ui| self.show_mark(ui)) {
+            self.mark = None;
         }
     }
+}
+
+/// A sheet along the right edge over a dimmed window. False: close it.
+fn side_sheet(
+    ctx: &egui::Context,
+    screen: Rect,
+    title: &str,
+    width: f32,
+    body: impl FnOnce(&mut Ui) -> bool,
+) -> bool {
+    let id = Id::unique(("sheet", title));
+    let width = width.min(screen.width());
+    let area = Modal::default_area(id).anchor(Align2::RIGHT_TOP, Vec2::ZERO);
+    let fill = ctx.global_style().visuals.window_fill;
+    let modal = Modal::new(id)
+        .area(area)
+        .frame(Frame::new().fill(fill))
+        .backdrop_color(Color32::from_rgba_unmultiplied(6, 24, 23, 115))
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.set_height(screen.height());
+            let mut close = false;
+            let head = Frame::new()
+                .inner_margin(Margin {
+                    left: 20,
+                    right: 12,
+                    top: 8,
+                    bottom: 8,
+                })
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(bold(title).size(18.0));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            close = look::tool(ui, "close", "Close").clicked();
+                        });
+                    });
+                });
+            let head = head.response.rect;
+            ui.painter().hline(
+                head.left()..=head.left() + width,
+                head.bottom(),
+                Stroke::new(1.0, Look::of(ui).line),
+            );
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                Frame::new()
+                    .inner_margin(Margin::symmetric(20, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        close |= body(ui);
+                    });
+            });
+            close
+        });
+    !(modal.inner || modal.should_close())
+}
+
+fn dye(ctx: &egui::Context, theme: &str) {
+    ctx.set_theme(match theme {
+        "light" => ThemePreference::Light,
+        "dark" => ThemePreference::Dark,
+        _ => ThemePreference::System,
+    });
+}
+
+fn slider(ui: &mut Ui, label: &str, slider: Slider<'_>) {
+    look::field(ui, label, |ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
+        ui.add(slider);
+    });
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let view = lock(&self.remote.view).clone();
         let ctx = ui.ctx().clone();
-        Panel::top("bar").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for (sheet, label) in [
-                    (Sheet::Settings, "Settings"),
-                    (Sheet::Memory, "Memory"),
-                    (Sheet::Runs, "Conversations"),
-                    (Sheet::Help, "Help"),
-                ] {
-                    if ui
-                        .selectable_label(self.sheet == Some(sheet), label)
-                        .clicked()
-                    {
-                        self.sheet = (self.sheet != Some(sheet)).then_some(sheet);
-                    }
-                }
-                if ui.button("Mark this moment").clicked() {
-                    self.mark = Some(Mark {
-                        topic: "behaviour".into(),
-                        ..Mark::default()
+        let look = Look::of(ui);
+        CentralPanel::default().frame(Frame::new().fill(look.bg)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.scope(|ui| self.show_top(ui, &view));
+            if let Some(why) = &view.fatal {
+                Frame::new().fill(look.live).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let text = format!("The toy stopped: {why}. What it remembered is saved: close the window and start again.");
+                    ui.label(RichText::new(text).color(look.on_live));
+                });
+            }
+            let main = ui.available_rect_before_wrap().shrink2(vec2(PAD, 12.0));
+            let small = main.width() < 1000.0;
+            let dock = if small { 116.0 } else { 68.0 };
+            let caption = 64.0;
+            // The toy and its buttons, then the chat with what is left.
+            let largest = (main.height() - dock - caption - 34.0).max(120.0);
+            let left = if small { main.width() * 0.5 } else { largest.clamp(560.0, main.width() - 400.0).min(900.0) };
+            let side = if self.settings.folded { 200.0f32.min(largest) } else { largest.min(left - 12.0) };
+            let (toy, chat) = main.split_left_right_at_x(main.left() + left);
+            let (toy, buttons) = toy.split_top_bottom_at_y(toy.bottom() - dock);
+
+            let top = toy.top() + ((toy.height() - side - caption - 20.0) / 2.0).max(6.0);
+            let stage = Rect::from_min_size(pos2(toy.center().x - side / 2.0, top), Vec2::splat(side));
+            ui.scope_builder(UiBuilder::new().max_rect(stage), |ui| self.show_toy(ui, &view, side));
+            let words = Rect::from_min_size(pos2(toy.left(), stage.bottom() + 12.0), vec2(toy.width(), caption));
+            ui.scope_builder(UiBuilder::new().max_rect(words), |ui| {
+                ScrollArea::vertical().id_salt("caption").auto_shrink(false).show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.set_max_width(ui.available_width().min(640.0));
+                        ui.label(RichText::new(&view.caption).size(16.0).variation(b"wght", 600.0));
                     });
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.weak(concat!("version ", env!("CARGO_PKG_VERSION")));
                 });
             });
-            self.show_health(ui, &view);
-            ui.add_space(4.0);
+            ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| self.show_dock(ui, &view));
+            let chat = Rect::from_min_max(chat.min + vec2(PAD, 0.0), chat.max);
+            ui.scope_builder(UiBuilder::new().max_rect(chat), |ui| self.show_conversation(ui, &view));
         });
-        if let Some(why) = &view.fatal {
-            Panel::top("fatal").show(ui, |ui| {
-                ui.colored_label(ACTIVE, format!("The toy stopped: {why}"));
-                ui.label("What it remembered is saved. Close the window and start again.");
-            });
-        }
-        let toast = view.toast.as_ref().filter(|(_, at)| at.elapsed() < TOAST);
-        if let Some((text, _)) = toast {
-            Panel::bottom("toast").show(ui, |ui| ui.label(text));
-        }
-        Panel::left("toy")
-            .default_size(500.0)
-            .min_size(320.0)
-            .show(ui, |ui| {
-                ui.add_space(8.0);
-                self.show_toy(ui, &view);
-                ui.add_space(4.0);
-                // A fixed height, so the buttons stay put while captions change.
-                ScrollArea::vertical()
-                    .id_salt("caption")
-                    .max_height(64.0)
-                    .min_scrolled_height(64.0)
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(&view.caption).size(16.0))
+        self.show_sheets(&ctx, &view);
+        if let Some((text, _)) = view.toast.as_ref().filter(|(_, at)| at.elapsed() < TOAST) {
+            let area = egui::Area::new(Id::unique("toast"))
+                .order(egui::Order::Tooltip)
+                .interactable(false);
+            area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -110.0))
+                .show(&ctx, |ui| {
+                    Frame::new()
+                        .fill(look.ink)
+                        .corner_radius(12)
+                        .inner_margin(Margin::symmetric(16, 10))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(text).color(look.surface));
                         });
-                    });
-                self.show_talk(ui, &view);
-            });
-        CentralPanel::default().show(ui, |ui| self.show_conversation(ui, &view));
-        self.show_sheet(&ctx, &view);
-        self.show_mark(&ctx);
+                });
+        }
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 
@@ -633,22 +895,81 @@ impl eframe::App for App {
     }
 }
 
-fn light(ui: &mut Ui, label: &str, value: &str, colour: Color32, hint: &str) -> egui::Response {
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-        ui.painter().circle_filled(rect.center(), 4.0, colour);
-        ui.add(
-            egui::Label::new(RichText::new(format!("{label}: {value}")).small())
-                .sense(Sense::click()),
+fn capital(word: &str) -> String {
+    let mut letters = word.chars();
+    letters
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
+}
+
+fn lights(view: &View) -> [Light; 6] {
+    let light = |label, value: &str, level, about: &str| Light {
+        label,
+        value: capital(value),
+        level,
+        about: about.to_owned(),
+        meter: None,
+    };
+    let (mode, level) = match view.status.mode.as_str() {
+        "listening" => ("Listening", Level::Active),
+        "thinking" => ("Thinking", Level::Ok),
+        "speaking" => ("Speaking", Level::Ok),
+        "resting" => ("Resting", Level::Warn),
+        _ => ("Waiting", Level::Ok),
+    };
+    let mood = match view.status.mood.as_str() {
+        "" | "neutral" => "Calm",
+        mood => mood,
+    };
+    let (model, model_level, models) = model_light(view);
+    let (mic, mic_level) = match view.mic {
+        _ if view.status.muted => ("Muted", Level::Warn),
+        MicState::Ready => ("Ready", Level::Ok),
+        MicState::Open => ("On", Level::Active),
+        MicState::Missing => ("None, type", Level::Warn),
+        MicState::NoRecognizer => ("Type instead", Level::Warn),
+        MicState::Problem => ("Problem", Level::Bad),
+    };
+    let mic_about = match view.mic {
+        _ if !view.mic_problem.is_empty() => &view.mic_problem,
+        MicState::NoRecognizer => "Speech recognition is not downloaded. Run toy/tools/get-stt.sh.",
+        _ => "It opens when you talk and closes soon after.",
+    };
+    let (voice_level, voice_about) = if view.voice_problem.is_empty() {
+        (Level::Ok, "Which voice speaks for the toy.")
+    } else {
+        (Level::Warn, view.voice_problem.as_str())
+    };
+    let voice = if view.status.mode == "speaking" {
+        format!("▶ {}", view.voice)
+    } else {
+        view.voice.clone()
+    };
+    let memory = if view.storage_problem.is_empty() {
+        light(
+            "Memory",
+            "Saved",
+            Level::Ok,
+            "What the toy learned is on this computer.",
         )
-        .on_hover_text(hint)
-    })
-    .inner
+    } else {
+        light("Memory", "Not saved", Level::Bad, &view.storage_problem)
+    };
+    [
+        light("Toy", mode, level, "What the toy is doing."),
+        light("Mood", mood, Level::Ok, "The mood on the toy's face."),
+        light("LLM", &model, model_level, &models),
+        Light {
+            meter: (view.mic == MicState::Open).then(|| view.level.sqrt()),
+            ..light("Microphone", mic, mic_level, mic_about)
+        },
+        light("Voice", &voice, voice_level, voice_about),
+        memory,
+    ]
 }
 
 /// The model that answers now, its colour, and the state of all of them.
-fn model_light(view: &View) -> (String, Color32, String) {
+fn model_light(view: &View) -> (String, Level, String) {
     let list = view.health["providers"]
         .as_array()
         .map(Vec::as_slice)
@@ -668,10 +989,10 @@ fn model_light(view: &View) -> (String, Color32, String) {
     let details = if details.is_empty() {
         "No model is set up: the toy follows its own script.".to_owned()
     } else {
-        format!("{}\nClick to check again.", details.join("\n"))
+        details.join("\n")
     };
     if list.is_empty() {
-        return ("script only".into(), WARN, details);
+        return ("script only".into(), Level::Warn, details);
     }
     match list.iter().find(|p| p["state"] == "ready") {
         Some(p) => {
@@ -683,34 +1004,13 @@ fn model_light(view: &View) -> (String, Color32, String) {
                 } else {
                     short.to_owned()
                 },
-                GOOD,
+                Level::Ok,
                 details,
             )
         }
-        None if view.health["state"] == "unchecked" => ("checking…".into(), QUIET, details),
-        None => ("not answering, script only".into(), WARN, details),
+        None if view.health["state"] == "unchecked" => ("checking…".into(), Level::Idle, details),
+        None => ("not answering, script only".into(), Level::Warn, details),
     }
-}
-
-/// A list to choose one of.
-fn pick<T: Clone + PartialEq, K: Clone + Into<T>, L: AsRef<str>>(
-    ui: &mut Ui,
-    title: &str,
-    value: &mut T,
-    all: &[(K, L)],
-) {
-    let shown = all
-        .iter()
-        .find(|(id, _)| id.clone().into() == *value)
-        .map_or("", |(_, l)| l.as_ref());
-    ComboBox::from_label(title)
-        .selected_text(shown)
-        .width(200.0)
-        .show_ui(ui, |ui| {
-            for (id, label) in all {
-                ui.selectable_value(value, id.clone().into(), label.as_ref());
-            }
-        });
 }
 
 fn show_memory(ui: &mut Ui, view: &View) {
@@ -760,7 +1060,7 @@ fn show_help(ui: &mut Ui) {
     for (title, text) in [
         (
             "Talk",
-            "Hold the button or Space, speak, let go. Or press briefly to start and again to finish.",
+            "Hold the button or Space, speak, let go. Or tap to start and tap again to finish.",
         ),
         (
             "Type",
@@ -784,9 +1084,9 @@ fn show_help(ui: &mut Ui) {
              Only text goes to an online model, and only if you set up a key for one.",
         ),
     ] {
-        ui.label(RichText::new(title).strong());
-        ui.label(text);
-        ui.add_space(6.0);
+        look::group(ui, title, true, |ui| {
+            ui.weak(text);
+        });
     }
 }
 
@@ -816,7 +1116,8 @@ mod tests {
         Harness::builder()
             .with_size(size)
             .with_max_steps(8)
-            .build_eframe(|_| App::new(remote, Some(toy)))
+            .wgpu()
+            .build_eframe(|cc| App::new(cc, remote, Some(toy)))
     }
 
     /// Draws until `ready`, for a minute at most.
@@ -849,7 +1150,8 @@ mod tests {
     #[test]
     fn a_typed_talk_is_answered_and_a_mark_is_saved() {
         let dir = tempfile::tempdir().unwrap();
-        let mut h = window(dir.path(), Vec2::new(1120.0, 760.0));
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        dye(&h.ctx, "light");
         wait(&mut h, "the greeting", |h| {
             view(h).status.mode == "idle" && view(h).lines.len() > 1
         });
@@ -868,10 +1170,11 @@ mod tests {
             child.is_some_and(|i| v.lines[i..].iter().any(|l| l.who == Who::Toy))
         });
         wait(&mut h, "the picture", |h| h.state().texture.is_some());
+        assert!(view(&h).fur.is_some(), "the graphics chip draws Trumbo");
         h.run_steps(3);
         picture(&mut h, "talk");
 
-        h.get_all_by_label("Mark").last().unwrap().click();
+        h.get_all_by_label("Mark this line").last().unwrap().click();
         h.run_steps(3);
         h.get_by_label("Too hard").click();
         h.run_steps(2);
@@ -886,12 +1189,15 @@ mod tests {
     #[test]
     fn choices_are_saved_when_the_window_closes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut h = window(dir.path(), Vec2::new(1120.0, 760.0));
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
         h.get_by_label("Settings").click();
         h.run_steps(3);
-        h.get_by_label("Turn slowly").click();
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Turn slowly")
+            .click();
         h.run_steps(3);
         picture(&mut h, "settings");
+        h.get_by_label("Close").click();
+        h.run_steps(3);
         h.get_by_label("Mute").click();
         wait(&mut h, "mute", |h| view(h).status.muted);
         eframe::App::on_exit(h.state_mut());
@@ -917,6 +1223,44 @@ mod tests {
             h.run_steps(4);
             assert_eq!(h.state().sheet, Some(sheet));
             picture(&mut h, &name.to_lowercase());
+            h.get_by_label("Close").click();
+            h.run_steps(3);
+            assert_eq!(h.state().sheet, None);
+        }
+        eframe::App::on_exit(h.state_mut());
+    }
+
+    #[test]
+    fn the_picture_changes_with_the_character_and_the_coat() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        wait(&mut h, "the coat", |h| view(h).fur.is_some());
+        for (character, material, name) in [
+            ("trumbo", 2, "skin"),
+            ("plush", 0, "face"),
+            ("piko", 0, "piko"),
+        ] {
+            let app = h.state_mut();
+            app.settings.character = character.into();
+            app.settings.material = material;
+            app.send_settings();
+            let before = view(&h).pictures;
+            wait(&mut h, name, |h| {
+                view(h).fur.is_none() && view(h).pictures > before + 3
+            });
+            h.run_steps(2);
+            picture(&mut h, name);
+        }
+        for (material, name) in [(0, "plush coat"), (4, "velvet"), (6, "short fur")] {
+            let app = h.state_mut();
+            app.settings.character = "trumbo".into();
+            app.settings.material = material;
+            app.send_settings();
+            wait(&mut h, name, |h| {
+                view(h).fur.as_ref().is_some_and(|f| f.material == material)
+            });
+            h.run_steps(2);
+            picture(&mut h, name);
         }
         eframe::App::on_exit(h.state_mut());
     }

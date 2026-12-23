@@ -1080,6 +1080,7 @@ void ToyCore::drawEyes(uint64_t now) {
         else pose.panelLines = {panelText_.empty() ? status_.caption : panelText_};
     }
     status_.expression = pose.expression;
+    if (!faceShown_) return;  // the moods above still go to whoever draws the toy
     if (cfg_.pictureEvery > 1 && frames_++ % cfg_.pictureEvery != 0) return;
     face().draw(frame_, info, pose);
     if (!resting && !(cfg_.face == FaceStyle::Eye && eye_.panelAmount() > 0.0f))
