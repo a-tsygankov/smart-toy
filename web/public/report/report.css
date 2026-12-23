@@ -1,0 +1,25 @@
+.report header a { margin-left: auto; }
+.report main { max-width: 760px; margin: 0 auto; padding: 12px 16px calc(40px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+.report main > p { margin: 0; }
+.report #summary { font-size: 17px; }
+.report #problem:empty { display: none; }
+.report h2 { margin: 0 0 4px; font-size: 17px; }
+.report section > ul { list-style: none; margin: 0; padding: 0; }
+.report section > ul > li { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.report section > ul > li:first-child { border-top: 0; }
+.report li h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+.report li p { margin: 6px 0 0; }
+.report #fixed h3::before { content: "✓ "; color: #1c7a4d; }
+.report .said { padding-left: 10px; border-left: 3px solid var(--line); }
+.report .result { font-weight: 600; }
+.report .result[data-state="bad"] { color: #a63a1e; }
+.report .result[data-state="good"] { color: #1c7a4d; }
+.report .result[data-state="waiting"] { color: var(--dim); font-weight: 400; }
+.report .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.report button, .report input, .report select, .report summary { min-height: 44px; }
+.report input, .report select, .report textarea { font-size: 16px; min-width: 0; }
+.report .row input { flex: 1 1 160px; }
+.report summary { display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.report form label { display: grid; gap: 4px; margin: 10px 0; }
+.report button.primary { background: var(--accent); color: #fff; border: 0; }
+.report :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

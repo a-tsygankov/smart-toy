@@ -67,6 +67,10 @@ const Colour* parseColour(const std::string& utterance);
 // one script, at least two of them).
 std::optional<Lang> detectLanguage(const std::string& utterance);
 
+// Asks how a word is said in a language ("а как будет penguin по-русски?"):
+// not a wish to speak it.
+bool asksForWord(const std::string& utterance);
+
 // "давай заново", "start over".
 bool isRestartRequest(const std::string& utterance);
 // "говори по-английски", "speak russian": the language asked for.

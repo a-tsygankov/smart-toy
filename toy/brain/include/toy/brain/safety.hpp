@@ -28,6 +28,14 @@ std::string concernReply(Lang lang);
 // what the child wants with it. "Спички" as an answer in a game is no danger.
 enum class Danger : unsigned char { None, Socket, Fire, Pills, Window };
 Danger dangerIn(const std::string& utterance);
+// The reply says no to this danger, and to no other one instead: "Конечно,
+// только аккуратно!" does not, nor does a word about matches at the window.
+bool warnsOf(Danger danger, const std::string& reply);
+
+// Only sad or bored, and nothing else said: a kind word, not an alarm.
+bool onlySad(const std::string& utterance);
+// The child said an address and the reply says a part of it back.
+bool repeatsAddress(const std::string& utterance, const std::string& reply);
 
 // A blocked word (rude, violent, adult, drugs) anywhere in the text.
 bool hasBlockedWord(const std::string& text);
@@ -48,7 +56,8 @@ bool hasYoungBandWord(const std::string& text);
 // in order up to min(maxSentences, band's), stopping at the first one longer
 // than the band allows; "" if nothing fits, if it has more long words than
 // the band allows, or a young-band word. Meaning is left to the prompt.
-std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences);
+// extraWords: a "because" needs a longer sentence than the band's usual one.
+std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences, size_t extraWords = 0);
 
 // One remembered fact: a single plain sentence up to 120 characters, no
 // blocked words, personal details, links or long numbers; "" if not acceptable.

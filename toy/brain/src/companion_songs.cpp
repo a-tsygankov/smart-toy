@@ -209,6 +209,16 @@ CompanionReply Companion::startSong(const SongRequest& req, Lang lang, const std
     return r;
 }
 
+bool Companion::inSong(const std::string& utterance) const {
+    if (game_ != Game::Song) return false;
+    const Song& s = songs(lang_)[song_];
+    std::vector<std::string> sung;
+    for (size_t i = 0; i < s.lines.size(); ++i)
+        for (const auto& w : words(lyrics(songLine(s, i)))) sung.push_back(w);
+    const auto ws = words(utterance);
+    return std::all_of(ws.begin(), ws.end(), [&sung](const std::string& w) { return std::find(sung.begin(), sung.end(), w) != sung.end(); });
+}
+
 std::optional<CompanionReply> Companion::songTurn(const std::string& utterance, const Understanding* u, Lang lang) {
     songSilences_ = 0;
     const Song& s = songs(lang_)[song_];

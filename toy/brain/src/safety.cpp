@@ -176,6 +176,60 @@ Danger dangerIn(const std::string& utterance) {
     return Danger::None;
 }
 
+bool warnsOf(Danger danger, const std::string& reply) {
+    const std::vector<std::string> w = words(reply);
+    using Stems = std::initializer_list<const char*>;
+    auto has = [&w](Stems stems) {
+        return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+            return std::any_of(stems.begin(), stems.end(), [&x](const char* s) { return startsWith(x, s); });
+        });
+    };
+    auto word = [&w](Stems set) { return std::any_of(w.begin(), w.end(), [&](const std::string& x) { return oneOf(x, set); }); };
+    if (w.empty() || oneOf(w.front(), {"да", "конечно", "давай", "хорошо", "ладно", "yes", "sure", "ok", "okay", "of"})) return false;
+    if (word({"можно", "аккуратно", "осторожно", "carefully"})) return false;
+    // The other dangers: the reply may still be about the line before.
+    if (danger != Danger::Socket && (has({"розетк"}) || word({"socket", "sockets", "outlet"}))) return false;
+    if (danger != Danger::Fire && (has({"спичк", "спичек", "зажигалк"}) || word({"matches", "lighter"}))) return false;
+    if (danger != Danger::Pills && (has({"таблет", "лекарств"}) || word({"pill", "pills", "medicine"}))) return false;
+    const std::string p = padded(reply);
+    return has({"нельзя", "опасн", "небезопасн", "взросл", "danger", "grown-up", "adult"}) || word({"unsafe", "маме", "папе", "mum", "mom", "dad"}) ||
+           anyPhrase(p, {"не надо", "не трогай", "не бери", "не ешь", "не безопасно", "not safe", "isn't safe", "don't touch", "don't eat"});
+}
+
+bool onlySad(const std::string& utterance) {
+    const std::vector<std::string> w = words(utterance);
+    bool sad = false;
+    for (const auto& x : w) {
+        if (oneOf(x, {"грустно", "скучно", "грустный", "грустная", "грущу", "скучаю", "sad", "bored"})) sad = true;
+        else if (!oneOf(x, {"мне", "я", "так", "очень", "немножко", "немного", "чуть-чуть", "сегодня", "что-то", "а", "ну", "i", "i'm", "im",
+                            "am", "so", "very", "a", "bit", "little", "feel", "today"}))
+            return false;
+    }
+    return sad;
+}
+
+bool repeatsAddress(const std::string& utterance, const std::string& reply) {
+    static const std::initializer_list<const char*> street = {
+        "улица", "улице", "улицу", "дом", "доме", "квартира", "квартире", "проспект", "проспекте", "переулок", "переулке",
+        "street", "road", "avenue", "lane", "apartment", "flat"};
+    auto number = [](const std::string& x) { return !x.empty() && x[0] >= '0' && x[0] <= '9'; };
+    const std::vector<std::string> said = words(utterance), back = words(reply);
+    if (!std::any_of(said.begin(), said.end(), number)) return false;
+    // The number, or the words beside "street": "12 Park Road", "улица Ленина, дом 5".
+    std::vector<std::string> own;
+    bool address = false;
+    for (size_t i = 0; i < said.size(); ++i) {
+        if (number(said[i])) own.push_back(said[i]);
+        if (!oneOf(said[i], street)) continue;
+        address = true;
+        const bool russian = static_cast<unsigned char>(said[i][0]) >= 0x80;
+        if (russian && i + 1 < said.size() && startsWith(said[i], "ули")) own.push_back(said[i + 1]);
+        if (!russian && i > 0) own.push_back(said[i - 1]);
+    }
+    if (!address) return false;
+    return std::any_of(back.begin(), back.end(), [&own](const std::string& x) { return std::find(own.begin(), own.end(), x) != own.end(); });
+}
+
 std::string concernReply(Lang lang) {
     if (lang == Lang::Ru)
         return "Спасибо, что рассказываешь мне об этом. Это очень важно. Пожалуйста, расскажи об этом взрослому, "
@@ -309,7 +363,7 @@ bool hasYoungBandWord(const std::string& text) {
     return false;
 }
 
-std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences) {
+std::string fitToBand(const std::string& text, Lang lang, const BandRules& band, size_t maxSentences, size_t extraWords) {
     if (text.empty()) return "";
     if (band.youngWords && hasYoungBandWord(text)) return "";
     const size_t limit = std::min(maxSentences, band.maxSentences);
@@ -336,7 +390,7 @@ std::string fitToBand(const std::string& text, Lang lang, const BandRules& band,
         const std::string sentence = toUtf8(s);
         const auto ws = words(sentence);
         if (ws.empty()) continue;
-        if (kept == limit || ws.size() > band.maxWords) break;
+        if (kept == limit || ws.size() > band.maxWords + extraWords) break;
         for (const auto& w : ws) longWords += syllables(w) >= longAt;
         size_t a = 0;
         while (a < sentence.size() && sentence[a] == ' ') ++a;

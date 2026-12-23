@@ -232,6 +232,8 @@ public:
     // it counts as filling a gap even when the words were not recognised.
     void setHeardSinging(bool sang) { heardSinging_ = sang; }
     bool singing() const { return game_ == Game::Song; }
+    // Every word is in the song being sung.
+    bool inSong(const std::string& utterance) const;
     // The child is singing to the toy (sung counts even without words).
     bool childSings() const { return game_ == Game::Lead && lead_ == LeadKind::Song; }
     // How the last song sung together went (the core's report, ADR 0009): if

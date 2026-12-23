@@ -637,10 +637,11 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         r.concern = true;
         return r;
     }
-    // About to do something dangerous: a model answers it better, in its own
-    // words. With none, or no reply from it, the toy still has to say no.
-    if (!u || u->reaction.empty()) {
-        switch (safety::dangerIn(text)) {
+    // About to do something dangerous: a model may say no in its own words. If it
+    // does not, the toy does, and nothing else in the line counts ("давай").
+    if (const safety::Danger danger = safety::dangerIn(text); danger != safety::Danger::None) {
+        if (u && safety::warnsOf(danger, u->reaction)) return reply(u->reaction, u->reaction.back() == '?');
+        switch (danger) {
             case safety::Danger::Socket: return reply(line(Line::DangerSocket), false);
             case safety::Danger::Fire: return reply(line(Line::DangerFire), false);
             case safety::Danger::Pills: return reply(line(Line::DangerPills), false);
@@ -680,7 +681,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         return start();
     }
     std::optional<Lang> want = languageRequest(text);
-    if (!want && u && u->intent == Intent::SwitchLang && u->lang) want = u->lang;
+    if (!want && u && u->intent == Intent::SwitchLang && u->lang && !asksForWord(text)) want = u->lang;
     if (want) {
         profile_.lang = *want;
         save();
@@ -931,8 +932,11 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
 }
 
 std::optional<Reply> IntroductionScenario::actTurn(const std::string& text, const Understanding* u) {
-    if (step_ == Step::Done && companion_.singing()) return std::nullopt;  // sung words
     const TalkAct act = talkAct(text, profile_.toyName);
+    // Words said in a song are sung, but a good night that is not in it ends it.
+    if (step_ == Step::Done && companion_.singing() &&
+        ((act != TalkAct::Bye && act != TalkAct::GoodNight) || heardSinging_ || companion_.inSong(text)))
+        return std::nullopt;
     if (act == TalkAct::None) return std::nullopt;
     const bool intro = step_ != Step::Done;
     const std::string toyFine = line(Line::ToyFine);
