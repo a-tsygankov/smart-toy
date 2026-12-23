@@ -9,7 +9,7 @@ On Windows, from the repository root, after building once (see [Toy core and sim
 powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1
 ```
 
-This starts the newest built `toy-sim.exe` with everything on: the saved child profile and memories (`.toy-sim`), the microphone, the LLM (keys from `setup-secrets.local.ps1`), and the saved voice and pitch. Options:
+This starts the newest built `toy-sim.exe` with everything on: the saved child profile and memories (`.toy-sim`), the microphone, the LLM (keys from `cloud-secrets.local.env` or `setup-secrets.local.ps1`), and the saved voice and pitch. Options:
 
 | Option | What it does |
 |---|---|

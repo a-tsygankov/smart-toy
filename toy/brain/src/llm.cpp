@@ -619,6 +619,7 @@ LlmChain::LlmChain(HttpClient& http, std::vector<ProviderConfig> providers, Log 
         Info i;
         i.health.name = s.cfg.name;
         i.health.local = s.cfg.local;
+        i.health.keyFrom = s.cfg.keyFrom;
         info_.push_back(std::move(i));
         providers_.push_back(std::move(s));
     }
@@ -735,7 +736,8 @@ std::string LlmChain::healthJson() const {
     for (size_t i = 0; i < list.size(); ++i) {
         const auto& h = list[i];
         if (i) o += ",";
-        o += "{\"name\":" + json::quote(h.name) + ",\"model\":" + json::quote(h.model) + ",\"state\":" +
+        o += "{\"name\":" + json::quote(h.name) + ",\"model\":" + json::quote(h.model) +
+             (h.keyFrom.empty() ? "" : ",\"keyFrom\":" + json::quote(h.keyFrom)) + ",\"state\":" +
              json::quote(h.state) + ",\"why\":" + json::quote(h.why) + ",\"restMs\":" + std::to_string(h.restMs) +
              ",\"calls\":" + std::to_string(h.calls) + ",\"failures\":" + std::to_string(h.failures) +
              ",\"lastMs\":" + std::to_string(h.lastMs) + ",\"averageMs\":" + std::to_string(h.averageMs) +

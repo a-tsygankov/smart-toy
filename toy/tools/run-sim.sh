@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the toy simulator with everything on (macOS and Linux; run-sim.ps1 is
 # the Windows one): the saved child profile and memories (.toy-sim), microphone
-# recognition, the local model if get-llm.sh downloaded one, the LLM (keys from the environment or setup-secrets.local.ps1,
+# recognition, the local model if get-llm.sh downloaded one, the LLM (keys from the environment, cloud-secrets.local.env or setup-secrets.local.ps1,
 # read as text, never printed), the saved voice, and the voice played on this
 # computer too (--laptop-speaker). Run from anywhere:
 #   toy/tools/run-sim.sh [--voice macos-milena] [--pitch 5] [--lang en] [--forget] [more toy-sim options]
