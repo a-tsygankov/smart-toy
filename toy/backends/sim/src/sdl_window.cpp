@@ -6,12 +6,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "sim_actions.hpp"
 #include "sim_app.hpp"
-#include "../../shared/companion3d.hpp"
+#include "sim_fur.hpp"
 #include "sim_speech.hpp"
 #include "toy/core/text.hpp"
 
@@ -87,12 +89,32 @@ private:
     // The Menu button: every action as a row, grouped like the help.
     void drawMenuButton(int panelX);
     void drawMenu();
+    // What the 3D character does now.
+    companion3d::State companionState() const;
+    // Trumbo's layered fur on the graphics chip; null when the processor has to draw him.
+    const std::vector<uint8_t>* drawFur(const companion3d::State& state, int size);
+    bool furShown() const { return furShown_ && companionId_ == 0; }
+    std::optional<companion3d::CoatHit> furUnder(int x, int y);
+    // The right button: over his fur it strokes, beside him it turns him.
+    void handDown(int x, int y);
+    void handMove(int x, int y);
+    // The square of the display that the 3D character fills.
+    SDL_Rect companionRect() const {
+        const int side = std::min(disp_.w, disp_.h);
+        return {disp_.x + (disp_.w - side) / 2, disp_.y + (disp_.h - side) / 2, side, side};
+    }
     // Trumbo's ears are the outer sixths of the picture, above his arms.
     void touchEar(SDL_Point at) {
         const float side = static_cast<float>(std::min(disp_.w, disp_.h));
         const float x = (at.x - disp_.x - disp_.w * .5f) / side, y = (at.y - disp_.y - (disp_.h - side) * .5f) / side;
-        if (companionId_ != 0 || std::abs(x) < .17f || std::abs(x) > .5f || y > .55f) return;
+        if (companionId_ != 0 || (!furShown() && (std::abs(x) < .17f || std::abs(x) > .5f || y > .55f))) return;
         const uint64_t now = sim_.clock.nowMs();
+        if (furShown()) {  // the ear itself, wherever it is now
+            const auto hit = furUnder(at.x, at.y);
+            earTouched_ = hit ? companion3d::TrumboRig::earOf(hit->bone) : 0;
+            earTouchedAt_ = now;
+            return;
+        }
         const float angle = companionAngle_ + (autoRotate_ ? static_cast<float>(now - (companionAction_ ? companionActionStart_ : 0)) * .00035f : 0.f);
         earTouched_ = (x > 0) == (std::cos(angle) >= 0) ? 1 : -1;
         earTouchedAt_ = now;
@@ -171,7 +193,19 @@ private:
     companion3d::Raster companionRaster_;
     SDL_Texture* companionTex_=nullptr;
     int companionSize_=0;
-    int companionId_ = 0, materialId_ = 6, qualityId_ = 0;
+    int companionId_ = 0, materialId_ = 1, qualityId_ = 0;
+    bool furWanted_ = true, furShown_ = false;
+    std::unique_ptr<FurRenderer> fur_;
+    companion3d::TrumboRig furRig_;
+    companion3d::CoatHand furHand_;
+    FurPace furPace_;
+    std::string furTrouble_;  // why the graphics chip is not used
+    uint64_t furAt_ = 0;      // the last picture
+    float furFps_ = 0, petted_ = 0;
+    uint64_t strokedAt_ = 0;
+    bool handTurns_ = false, handStrokes_ = false;
+    int handX_ = 0;
+    std::optional<companion3d::CoatHit> handAt_;
     float companionAngle_ = .3f;
     bool autoRotate_ = false;
     int earTouched_ = 0;  // the 3D elephant's ear under the last click: 1 or -1
@@ -287,9 +321,10 @@ bool Window::init() {
     SDL_StopTextInput();  // on only while the child's words are typed
     llmOn_ = app_.llm != nullptr;  // main.cpp gives the link the chain whenever it exists
     if (FILE* f = std::fopen(".toy-sim-companion", "r")) {
-        int c=0,m=0,q=0,a=0; float angle=.3f;
-        if (std::fscanf(f,"%d %d %d %f %d",&c,&m,&q,&angle,&a)==5) {
-            companionId_=std::clamp(c,-1,2); materialId_=companion3d::validMaterial(m); qualityId_=std::clamp(q,0,1);
+        int c=0,m=0,q=0,a=0,fur=1; float angle=.3f;
+        // Files from before the soft fur have five numbers: those start on long fur once.
+        if (const int n=std::fscanf(f,"%d %d %d %f %d %d",&c,&m,&q,&angle,&a,&fur); n>=5) {
+            companionId_=std::clamp(c,-1,2); if(n==6) materialId_=companion3d::validMaterial(m); furWanted_=fur!=0; qualityId_=std::clamp(q,0,1);
             companionAngle_=std::isfinite(angle)?std::clamp(angle,-6.3f,6.3f):.3f; autoRotate_=a!=0;
         }
         std::fclose(f);
@@ -299,9 +334,10 @@ bool Window::init() {
 }
 
 void Window::shutdown() {
-    if (win_) if (FILE* f=std::fopen(".toy-sim-companion","w")) { std::fprintf(f,"%d %d %d %f %d\n",companionId_,materialId_,qualityId_,companionAngle_,autoRotate_?1:0); std::fclose(f); }
+    if (win_) if (FILE* f=std::fopen(".toy-sim-companion","w")) { std::fprintf(f,"%d %d %d %f %d %d\n",companionId_,materialId_,qualityId_,companionAngle_,autoRotate_?1:0,furWanted_?1:0); std::fclose(f); }
     if (cap_) SDL_CloseAudioDevice(cap_);
     if (play_) SDL_CloseAudioDevice(play_);
+    fur_.reset();
     if (companionTex_) SDL_DestroyTexture(companionTex_);
     if (maskTex_) SDL_DestroyTexture(maskTex_);
     if (frameTex_) SDL_DestroyTexture(frameTex_);
@@ -340,6 +376,9 @@ void Window::apply(const char* cmd, const std::string& arg) {
 void Window::handle(const SDL_Event& e) {
     switch (e.type) {
         case SDL_QUIT: running_ = false; break;
+        case SDL_WINDOWEVENT:  // the fur's hidden window keeps SDL from quitting by itself
+            if (e.window.event == SDL_WINDOWEVENT_CLOSE) running_ = false;
+            break;
         case SDL_MOUSEBUTTONDOWN:
             if (quitAsk_) {
                 quitAsk_ = false;  // a click stays
@@ -376,8 +415,10 @@ void Window::handle(const SDL_Event& e) {
                     apply("squeeze_down");
                 }
             }
+            if (e.button.button == SDL_BUTTON_RIGHT) handDown(e.button.x, e.button.y);
             break;
         case SDL_MOUSEMOTION:
+            if (handTurns_ || handStrokes_) handMove(e.motion.x, e.motion.y);
             if (pitchDrag_) pitchFromMouse(e.motion.x, false);
             break;
         case SDL_MOUSEWHEEL:
@@ -390,6 +431,7 @@ void Window::handle(const SDL_Event& e) {
             }
             break;
         case SDL_MOUSEBUTTONUP:
+            if (e.button.button == SDL_BUTTON_RIGHT) handTurns_ = handStrokes_ = false;
             if (e.button.button == SDL_BUTTON_LEFT && pitchDrag_) {
                 pitchDrag_ = false;
                 pitchFromMouse(e.button.x, true);
@@ -576,7 +618,7 @@ void Window::handle(const SDL_Event& e) {
                     case SDLK_KP_ENTER: runAction(A::Type); break;
                     case SDLK_F8: runAction(A::Character); break;
                     case SDLK_F9: runAction(A::Material); break;
-                    case SDLK_F10: runAction(A::Quality); break;
+                    case SDLK_F10: runAction((e.key.keysym.mod & KMOD_SHIFT) ? A::Drawing : A::Quality); break;
                     case SDLK_F11: runAction(A::AutoRotate); break;
                     case SDLK_F12: runAction(A::Movement); break;
                     case SDLK_COMMA: runAction(A::Turn, -1); break;
@@ -758,8 +800,20 @@ void Window::runAction(ActionId id, int arg) {
             break;
         }
         case A::Character: companionId_ = (companionId_ + 2) % 4 - 1; break;
-        case A::Material: materialId_ = companion3d::nextMaterial(materialId_); break;
-        case A::Quality: qualityId_ = 1 - qualityId_; break;
+        case A::Material:
+            materialId_ = companion3d::nextMaterial(materialId_);
+            furPace_.reset();
+            break;
+        case A::Quality:
+            qualityId_ = 1 - qualityId_;
+            furPace_.reset();
+            break;
+        case A::Drawing:
+            furWanted_ = !furWanted_;
+            furTrouble_.clear();  // on again: try again
+            furPace_.reset();
+            note(furWanted_ ? "soft fur, drawn by the graphics chip" : "fur drawn by the processor");
+            break;
         case A::AutoRotate: autoRotate_ = !autoRotate_; break;
         case A::Movement:
             companionAction_ = (companionAction_ + 1) % 9;
@@ -2076,6 +2130,7 @@ std::string Window::menuState(const ActionInfo& a) const {
         case A::Charger: return box(sim_.power.state().charging);
         case A::RoundScreen: return box(sim_.eyes.info().shape == hal::DisplayShape::Round);
         case A::AutoRotate: return box(autoRotate_);
+        case A::Drawing: return furWanted_ && !furTrouble_.empty() ? "not here" : box(furWanted_);
         case A::Quality: return qualityId_ ? "high" : "fast";
         case A::LaptopSpeaker: return box(app_.device && app_.device->laptopSpeakerWanted());
         case A::Llm: return app_.llm ? box(llmOn_) : "no keys";
@@ -2318,6 +2373,82 @@ void Window::screenshot() {
     }
 }
 
+companion3d::State Window::companionState() const {
+    const auto& st = app_.core.status();
+    companion3d::State state;
+    state.character=companionId_; state.action=companionAction_; state.material=materialId_; state.quality=qualityId_;
+    state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
+    state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
+    state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
+    state.bit=static_cast<int>(st.bit);state.bitPhase=st.bitPhase;state.awaiting=st.awaitingAnswer;
+    state.hearing=st.hearLevel;state.beat=st.songBeat;
+    const float touched=static_cast<float>(sim_.clock.nowMs()-earTouchedAt_)*.001f;
+    if(earTouched_&&touched<1.2f){state.touch=earTouched_;state.touchAge=touched;}
+    state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
+    state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
+    state.petted=petted_;
+    return state;
+}
+
+const std::vector<uint8_t>* Window::drawFur(const companion3d::State& state, int size) {
+    if (companionId_ != 0 || !furWanted_ || !furTrouble_.empty() || !companion3d::coatOf(materialId_)) {
+        petted_ = 0;
+        return nullptr;
+    }
+    if (!fur_ && !(fur_ = FurRenderer::create(furTrouble_))) {
+        std::fprintf(stderr, "toy-sim: soft fur is off (%s); the processor draws Trumbo\n", furTrouble_.c_str());
+        return nullptr;
+    }
+    const uint64_t now = sim_.clock.nowMs();
+    const float dt = furAt_ ? std::min(.1f, static_cast<float>(now - furAt_) * .001f) : .033f;
+    if (furAt_ && now > furAt_ && now - furAt_ < 2000) furFps_ += (1000.f / static_cast<float>(now - furAt_) - furFps_) * (furFps_ > 0 ? .08f : 1.f);
+    furAt_ = now;
+    const bool hand = strokedAt_ && now - strokedAt_ < 900;
+    petted_ += ((hand ? 1.f : 0.f) - petted_) * (1 - std::exp(-dt * (hand ? 4.f : 1.5f)));
+
+    const uint64_t start = SDL_GetPerformanceCounter();
+    furRig_.pose(state);
+    furHand_.relax(dt);
+    const auto* pixels = fur_->draw(furRig_, furHand_, state, {size, (qualityId_ ? 2.f : 1.5f) * furPace_.pixels(), furPace_.layers()}, dt);
+    const float ms = static_cast<float>(SDL_GetPerformanceCounter() - start) * 1000.f / static_cast<float>(SDL_GetPerformanceFrequency());
+    if (!pixels) furTrouble_ = "drawing failed";
+    else if (furPace_.drawn(ms)) furTrouble_ = "the graphics chip is too slow";
+    if (!furTrouble_.empty()) {
+        std::fprintf(stderr, "toy-sim: soft fur is off (%s, %s)\n", furTrouble_.c_str(), fur_->chip().c_str());
+        fur_.reset();
+        petted_ = 0;
+        return nullptr;
+    }
+    return pixels;
+}
+
+std::optional<companion3d::CoatHit> Window::furUnder(int x, int y) {
+    const SDL_Rect r = companionRect();
+    return furHand_.pick(furRig_, static_cast<float>(x - r.x) / r.w, static_cast<float>(y - r.y) / r.h, {companionState().rotation});
+}
+
+void Window::handDown(int x, int y) {
+    const SDL_Point at{x, y};
+    if (companionId_ < 0 || !SDL_PointInRect(&at, &disp_)) return;
+    handAt_ = furShown() ? furUnder(x, y) : std::nullopt;
+    handStrokes_ = handAt_.has_value();
+    handTurns_ = !handStrokes_;
+    handX_ = x;
+}
+
+void Window::handMove(int x, int y) {
+    if (handTurns_) {
+        companionAngle_ = std::remainder(companionAngle_ + static_cast<float>(x - handX_) * 4.9f / static_cast<float>(companionRect().w), 6.2831853f);
+        handX_ = x;
+    } else if (furShown()) {
+        const auto hit = furUnder(x, y);
+        if (!hit) return;
+        if (handAt_ && !furHand_.stroke(furRig_, handAt_->at, hit->at)) return;
+        if (handAt_) strokedAt_ = sim_.clock.nowMs();
+        handAt_ = hit;
+    }
+}
+
 void Window::render() {
     // High-DPI screens (Retina, Windows scaling): the drawable has more pixels
     // than the window has points. Draw in points, as the layout and the mouse
@@ -2330,33 +2461,30 @@ void Window::render() {
     SDL_RenderClear(ren_);
 
     if(companionId_>=0){
-        const auto& st=app_.core.status();
-        companion3d::State state;
-        state.character=companionId_; state.action=companionAction_; state.material=materialId_; state.quality=qualityId_;
-        state.time=static_cast<float>(sim_.clock.nowMs()-(companionAction_?companionActionStart_:0))*.001f;
-        state.rotation=companionAngle_+(autoRotate_?state.time*.35f:0.f);
-        state.mouth=st.mouthOpen; state.mood=st.faceMoodLevel; state.emotion=static_cast<int>(st.faceMood);
-        state.bit=static_cast<int>(st.bit);state.bitPhase=st.bitPhase;state.awaiting=st.awaitingAnswer;
-        state.hearing=st.hearLevel;state.beat=st.songBeat;
-        const float touched=static_cast<float>(sim_.clock.nowMs()-earTouchedAt_)*.001f;
-        if(earTouched_&&touched<1.2f){state.touch=earTouched_;state.touchAge=touched;}
-        state.listening=st.mode==core::Mode::Listening;state.thinking=st.mode==core::Mode::Thinking;
-        state.speaking=st.mode==core::Mode::Speaking;state.resting=st.mode==core::Mode::Resting;
-        companion_.build(state);
-        int size=qualityId_?480:360;
-        companionRaster_.draw(companion_,size);
+        const companion3d::State state=companionState();
+        const SDL_Rect dst=companionRect();
+        // As many pixels as the screen shows; the processor keeps to its two sizes.
+        int size=std::clamp(winW>0?dst.w*outW/winW:dst.w,120,1200);
+        const std::vector<uint8_t>* pixels=drawFur(state,size);
+        furShown_=pixels!=nullptr;
+        if(!pixels){
+            companion_.build(state);
+            size=qualityId_?480:360;
+            companionRaster_.draw(companion_,size);
+            pixels=&companionRaster_.pixels;
+        }
         if(!companionTex_||companionSize_!=size){
             if(companionTex_)SDL_DestroyTexture(companionTex_);
             companionTex_=SDL_CreateTexture(ren_,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,size,size);
             companionSize_=size;
         }
         if(companionTex_){
-            SDL_UpdateTexture(companionTex_,nullptr,companionRaster_.pixels.data(),size*4);
-            SDL_Rect dst=disp_;dst.w=dst.h=std::min(disp_.w,disp_.h);
-            dst.x+=(disp_.w-dst.w)/2;dst.y+=(disp_.h-dst.h)/2;
+            SDL_UpdateTexture(companionTex_,nullptr,pixels->data(),size*4);
             SDL_RenderCopy(ren_,companionTex_,nullptr,&dst);
         }
         text(disp_.x,disp_.y-42,std::string(companion3d::characterName(companionId_))+" / "+companion3d::materialName(materialId_),kAccent);
+        if(companionId_==0&&companion3d::coatOf(materialId_)&&furWanted_)
+            text(disp_.x,disp_.y-24,furShown_?"graphics chip, "+std::to_string(static_cast<int>(std::lround(furFps_)))+" FPS":"processor: "+furTrouble_.substr(0,static_cast<size_t>(std::max(0,disp_.w/kGlyphW-11))),kDim);
     } else {
     const int fw = sim_.eyes.frameWidth(), fh = sim_.eyes.frameHeight();
     if (fw && fh) {
@@ -2384,6 +2512,7 @@ void Window::render() {
     }
     text(disp_.x,disp_.y+disp_.h+8,"F8 character  F9 material  F10 quality",kText);
     text(disp_.x,disp_.y+disp_.h+26,"F11 rotate  F12 movement  , . turn  G original",kDim);
+    if(furShown())text(disp_.x,disp_.y+disp_.h+44,"right button: stroke his fur, beside him: turn",kDim);
     drawPanel(disp_.x + disp_.w + 2 * kPad, kPad);
     if (voiceDrop_ && app_.voices) drawVoiceDrop();
     if (studio_ && app_.voices) drawStudio();

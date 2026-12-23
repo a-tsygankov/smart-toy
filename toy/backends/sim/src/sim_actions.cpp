@@ -56,6 +56,7 @@ const std::vector<ActionInfo>& simActions() {
         {A::Character, kFace, "F8", "3D character", K::Step, Need::None, true},
         {A::Material, kFace, "F9", "material", K::Step, Need::None, true},
         {A::Quality, kFace, "F10", "quality", K::Toggle, Need::None, true},
+        {A::Drawing, kFace, "Shift+F10", "Trumbo's soft fur (graphics chip)", K::Toggle, Need::None, true},
         {A::AutoRotate, kFace, "F11", "auto-rotate", K::Toggle, Need::None, true},
         {A::Movement, kFace, "F12", "movement", K::Step, Need::None, true},
         {A::Turn, kFace, ",  .", "turn the character", K::Step, Need::None, false},

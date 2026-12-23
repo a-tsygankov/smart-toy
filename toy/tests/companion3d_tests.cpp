@@ -1,4 +1,4 @@
-#include "../backends/shared/trumbo_rig.hpp"
+#include "../backends/shared/trumbo_coat.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -120,6 +120,18 @@ int main(){
   auto fold=[&](int emotion){State now;now.mood=1;now.emotion=emotion;now.reduced=true;rig.pose(now);return rig.pos[(rig.foldStart+2*TrumboRig::foldSteps)*4+2];};
   check(fold(1)>fold(3)+500,"the mouth smiles and droops");
   s={};s.reduced=true;rig.pose(s);const float arm=rig.bones[trumbo_rig::b_arm_r].z.z;s.petted=1;rig.pose(s);check(std::abs(arm-rig.bones[trumbo_rig::b_arm_r].z.z)>.05f,"he answers a stroke");
+ }
+ { // A hand on his coat: it finds the belly and the ears, and combed hair relaxes again.
+  TrumboRig rig;CoatHand hand;s={};s.reduced=true;s.rotation=0;rig.pose(s);
+  const auto belly=hand.pick(rig,.5f,.68f,{0}),lower=hand.pick(rig,.5f,.74f,{0});
+  check(belly&&belly->bone==trumbo_rig::b_belly&&lower&&lower->at.y<belly->at.y,"finds the belly");
+  check(!hand.pick(rig,.03f,.03f,{0}),"nothing beside him");
+  int right=0,left=0;for(float y=.1f;y<.7f;y+=.03f)for(float x=.05f;x<.95f;x+=.03f)if(const auto hit=hand.pick(rig,x,y,{0})){const int ear=TrumboRig::earOf(hit->bone);if(ear)check(ear==(x>.5f?1:-1),"each ear on its side");right+=ear>0;left+=ear<0;}
+  check(right>10&&left>10,"finds both ears");
+  check(!hand.stroke(rig,belly->at,belly->at)&&hand.stroke(rig,belly->at,lower->at)&&hand.changed,"strokes");
+  auto most=[&]{float m=0;for(float v:hand.comb)m=std::max(m,std::abs(v));return m;};
+  check(most()>.4f,"combed");for(int i=0;i<1200;++i)hand.relax(.05f);check(most()==0,"relaxed");
+  check(!coatOf(2)&&coatOf(1)->layers>coatOf(6)->layers,"coats");
  }
  std::printf("180 poses, peak %zu triangles, elapsed %.1f ms\n",peak,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
 }

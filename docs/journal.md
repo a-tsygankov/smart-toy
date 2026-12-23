@@ -486,3 +486,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** On a slow browser the core could ignore a short squeeze while its words stayed queued, so every later answer was one line behind. The page now holds the squeeze until enough was captured, and drops words left over from an ignored one.
 - **Tested.** `ctest` 32/32 on Linux with warnings as errors (new groups: long notes, riddles listen, chain diagnostics, turn trace, trail around a line); `npm test` 22/22; `tsc --noEmit`. The hosted page in Chromium at phone width with the processor slowed 3 to 4 times and a local D1: light, panel, counters, a too-long note kept, and the saved rows read back. The desktop window under Xvfb with a stand-in local model, up to the queued mark.
 - **Pending.** Real microphone and voices on a phone (the test browser has neither), and real providers for the light: tests used stand-ins.
+
+## December 23, 2026 · Trumbo's fur on the graphics chip, in the desktop simulator
+
+- **Asked.** Andrey: "New long fur with gpu enhancement is not avail on local sim."
+- **Built.** `toy-sim` draws the same layered fur with OpenGL 3.3 (`sim_fur.cpp`) in a hidden window and shows the pixels in its SDL window. The shaders come from `web/public/fur.js` at build time; nothing new to install. Long fur is the default, once, for saved settings too. The right mouse button strokes his fur or turns him; the left one still squeezes. Shift+F10 switches to the processor's drawing, which also takes over without a graphics chip. Detail drops while the chip is busy, for example with a local LLM, and comes back. Architecture handoff revision 54.
+- **Tested.** `ctest` 33/33 on Linux with warnings as errors; the new `fur` test draws every coat, a stroke and a surprised Trumbo. The window under Xvfb with a software driver: stroke, turn, switching, old settings file, closing. `npm test` checks that both simulators wear the same coats.
+- **Pending.** Frame rate on Andrey's PC: the window shows it above the picture.

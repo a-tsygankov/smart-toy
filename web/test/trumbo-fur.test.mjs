@@ -37,6 +37,13 @@ test('long fur is the default and wears the fur lab colours',()=>{
  const {root,tip}=colours(new Float32Array(30).fill(.5),1);
  assert.ok(Math.abs(root[0]-0x32/255)<.01&&Math.abs(tip[2]-0xC2/255)<.01);
 });
+test('the desktop simulator wears the same coats',()=>{
+ const header=readFileSync(new URL('../../toy/backends/shared/trumbo_coat.hpp',import.meta.url),'utf8');
+ for(const [name,id] of [['plush',0],['longFur',1],['velvet',4],['shortFur',6]]){
+  const numbers=header.match(new RegExp(`Coat ${name}\\{(.*?)\\}`))[1].split(',').map(parseFloat),c=COATS[id];
+  assert.deepEqual(numbers,[c.length,c.density,c.thickness,c.taper,c.clump,c.curl,c.lean,c.layers,c.shine,c.glow,c.soft],name);
+ }
+});
 test('tips are lighter than roots and every colour stays in range',()=>{
  const {root,tip}=colours(Float32Array.from({length:30},(_,i)=>i/29));
  assert.equal(root.length,36);assert.equal(tip.length,36);
