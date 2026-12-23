@@ -291,7 +291,7 @@ std::string basePrompt() {
            "было бы, если, пофантазируем); build = make up a story together (сочиним сказку); chain = animal word chain "
            "(слова по цепочке); cities = the cities game (города); three = name three things of a kind (назови три); "
            "picnic = \"I'm going on a picnic\" list game (я беру в поход); odd = odd one out (что лишнее); quiz = a "
-           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing (\"спой мне песенку\") or to sing together (a song, a lullaby, "
+           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing (\"спой мне песенку\"; the toy can sing, never say that it cannot) or to sing together (a song, a lullaby, "
            "a birthday song); guess_tune = wants to guess a tune the toy hums; "
            "twenty = twenty questions where the child thinks of an animal and the toy asks (двадцать вопросов, я загадаю); askme = the toy thinks of an animal and the child asks yes/no questions (спроси и угадай, я буду спрашивать); rule = guess the secret rule (тайное правило); spell = spelling (как пишется); showme = show me your nose, body parts (покажи носик); copy = copy my moves (повторяй за мной); freeze = dance and freeze (замри); play = wants to play "
            "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
@@ -515,7 +515,14 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     json::Value v;
     if (!json::parseFirstObject(modelText, v)) return std::nullopt;
     Understanding u;
-    if (!parseIntent(v.getString("intent"), u.intent)) return std::nullopt;
+    Activity meant = Activity::None;  // the game named as the intent
+    if (const std::string intent = v.getString("intent"); !parseIntent(intent, u.intent)) {
+        // Qwen names the game there ("riddle", "stop"), and Gemma copies the
+        // list of choices. The rest of such an answer is good.
+        if (parseActivity(intent, meant) || lower(intent) == "activity") u.intent = Intent::Answer;
+        else if (contains(intent, "|")) u.intent = Intent::Answer;
+        else return std::nullopt;
+    }
 
     u.childName = capitalizeWords(safety::cleanFact(v.getString("child_name"), 3));
     u.toyName = capitalizeWords(safety::cleanFact(v.getString("toy_name"), 3));
@@ -544,6 +551,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
 
     Activity act = Activity::None;
     if (ctx.step == "done" && parseActivity(v.getString("activity"), act)) u.activity = act;
+    if (ctx.step == "done" && u.activity == Activity::None) u.activity = meant;
     Wish wish = Wish::None;
     if (ctx.step == "done" && parseWish(v.getString("wish"), wish)) u.wish = wish;
     const json::Value& correct = v["correct"];
@@ -578,7 +586,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (!u.reaction.empty()) {
         u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
                                        u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences,
-                                       asksQuestion(utterance) ? 4 : 0);
+                                       asksQuestion(utterance) || contains(utterance, "?") ? 6 : 0);
         if (u.reaction.empty()) u.noReaction = std::string("dropped: does not fit age band ") + toString(ctx.band);
     }
     for (const auto& n : ctx.notes)

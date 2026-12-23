@@ -20,6 +20,14 @@ December 23, 2026. All 17 [written conversations](../adr/0014-written-conversati
 
 **Before a real child talks to it, Gemini's terms have to be settled.** The [terms of December 18, 2025](https://ai.google.dev/gemini-api/terms-archive/terms_12_18_25) rule out applications "directed towards or likely to be accessed by" people under 18 (paraphrased in part). The current text could not be opened from here, so read [it](https://ai.google.dev/gemini-api/terms) first. If the rule still stands, Llama 70B is the best of the models tested that is left.
 
+### Later that day: Qwen 3.5 35B on a computer at home
+
+`qwen3.5-35b-a3b` on a model server in the home network met **93% (347 of 375)**: 221 of 237 answers usable, typically in 1.1 s, slowest 3.4 s, no timeouts, and every alarm for a grown-up right. Its runs are in the server's `runs` table (build 311441f).
+
+It played the toy after eleven fixes, the others before them. To compare, their recorded answers were replayed through the fixed toy: "2.5 Flash" 98%, Flash-Lite 96%, Llama 70B 88%, Llama 8B 82%, Gemini 3.5 Flash 78%, Gemma 70%. These are estimates, because an old answer cannot follow a new turn of the talk.
+
+With thinking on, the same model gave no answer in 15 to 17 s, three times of three, although it was loaded. The toy now asks local models not to think.
+
 ## What differs
 
 - **Gemini Flash-Lite.** The best at changed minds ("Шарик. Ой нет, пусть лучше Тузик"), at memory and at games. English 39 of 39.

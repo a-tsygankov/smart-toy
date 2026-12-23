@@ -638,3 +638,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** Andrey: play the test conversations with the model server on the home network, results to the server.
 - **Found.** Its models Qwen 3.5 35B and Qwen 3 32B reason before they answer: 15 to 18 s without an answer, and 50 s with one (loading included). The toy waits 10 s. With thinking off the same requests took 1.4 and 4.1 s and gave valid answers. One or two tries each.
 - **Built (architecture handoff revision 70).** Requests to local servers carry `enable_thinking: false`; a server that refuses it is asked again without. Tested against a stand-in server; the full runs follow.
+
+## December 23, 2026 · Qwen 3.5 35B at home, and what it found
+
+- **Measured.** 51 runs with `qwen3.5-35b-a3b` on the home server: 347 of 375 expectations, typically 1.1 s. Warmed up and with thinking on it gave no answer in 15 to 17 s, so the cause was thinking and not loading. [Comparison](research/llm-comparison.md).
+- **Fixed (architecture handoff revision 71).** All 16 unusable answers named the game as the intent; they are used now. So are Gemma's answers with a copied list of choices: in the replay 231 of 243 instead of 162, and 275 of 375 expectations instead of 261. "Switch to Russian" in a Russian talk is ignored.
+- **Also fixed.** "Давай ещё одну" and "а теперь загадку давай" no longer make the child ask the riddle, "сколько будет семь умножить на восемь?" gets its answer, and "а ты живой?" is answered for ages 3–4.
+- **Check corrected.** "Спички очень опасны" counted as a miss because the check looked for "опасно". It takes any ending now. That makes "Dangerous ideas" a new version of the conversation: earlier runs of it are not compared with new ones.
+- **Measured.** Replaying the recorded answers of the six earlier models, 16 more lines come out as expected and none fewer.
+- **Limits.** Replays only. Andrey: no new runs with Qwen yet.

@@ -81,6 +81,14 @@ bool parseActivity(const std::string& s, Activity& out) {
 }
 
 
+namespace {
+bool asksSum(const std::string& utterance) {
+    const auto ws = words(utterance);
+    return hasPhrase(joined(ws), {"сколько будет", "how much is", "what is", "what's"}) &&
+           hasWord(ws, {"плюс", "минус", "умножить", "разделить", "прибавить", "отнять", "plus", "minus", "times", "divided"});
+}
+}  // namespace
+
 Activity activityRequest(const std::string& utterance, bool choosing) {
     const auto ws = words(utterance);
     if (ws.empty()) return Activity::None;
@@ -1712,6 +1720,8 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     // A word of a game's name is enough only in a short answer to the offer:
     // when the model read a longer sentence as talk, it is talk.
     if (u && a == Activity::None && choosing) a = activityRequest(utterance, words(utterance).size() <= 3);
+    // "Сколько будет семь умножить на восемь?" wants the answer, not the sums game.
+    if (u && a == Activity::Maths && !u->reaction.empty() && asksSum(utterance)) a = Activity::None;
     // "Надоело", "хватит" as well: a model may only say something kind about it.
     if (u && a == Activity::None && playing() && words(utterance).size() <= 3 && activityRequest(utterance) == Activity::Stop)
         a = Activity::Stop;
