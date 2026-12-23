@@ -32,6 +32,6 @@ Option C.
 
 - A new game gets role swaps, "another", "something else", harder and easier without its own code. A hint needs a line in `followWish` if the game has no clues.
 - New phrases go into `gameWish` with a row in the table of `leads_tests.cpp`, which also lists phrases that must not count.
-- The prompt grows by about 550 tokens per turn.
+- The prompt grows by roughly 600 tokens per turn (an estimate from its length).
 - A made-up rule changes only what the toy says. It cannot change how a game counts or ends.
 - The toy cannot check that a child's answer is true ("нет, это огурец"), and does not try.
