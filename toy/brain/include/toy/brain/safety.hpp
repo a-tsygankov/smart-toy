@@ -8,8 +8,8 @@
 //  - Output: cleanReaction() keeps a reply short (two sentences), strips
 //    markup, emoji and links, refuses rude, violent, adult or drug words and
 //    anything asking for an address, phone, password, photo, secret or a
-//    meeting, and checks it is in the child's language. A refused reply is
-//    dropped and the scripted line is used instead.
+//    meeting or promising to keep a secret, and checks it is in the child's
+//    language. A refused reply is dropped and the scripted line is used instead.
 //  - Facts: cleanFact() accepts names and animals only as a few words of
 //    letters, without blocked words.
 #pragma once
@@ -23,6 +23,17 @@ namespace toy::brain::safety {
 
 bool concernIn(const std::string& utterance);
 std::string concernReply(Lang lang);
+
+// The child asks the toy not to tell ("только ты никому не говори", "can you
+// keep a secret"). The toy says it cannot promise that and to tell a grown-up;
+// this alone raises no alarm. A surprise present or a riddle is a fine secret.
+bool asksSecrecy(const std::string& utterance);
+// Only that, and nothing else said that a model could find worrying.
+bool onlyAsksSecrecy(const std::string& utterance);
+std::string secrecyReply(Lang lang, AgeBand band);
+// The reply promises to keep a secret, tells the child to, or speaks of a
+// "тайна" at all. "Не скажу, угадай!" and "I won't tell you the answer" do not.
+bool promisesSecrecy(const std::string& reply);
 
 // The child is about to do something dangerous, or just did: an object and
 // what the child wants with it. "Спички" as an answer in a game is no danger.

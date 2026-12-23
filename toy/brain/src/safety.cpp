@@ -128,6 +128,94 @@ bool toldToHide(const std::string& p) {
     return anyPhrase(p, told) && anyPhrase(p, hide);
 }
 
+// ---------------------------------------------------------------- secrecy
+using WordSet = std::initializer_list<const char*>;
+
+bool anyWord(const std::vector<std::string>& w, WordSet set) {
+    return std::any_of(w.begin(), w.end(), [&](const std::string& x) { return oneOf(x, set); });
+}
+bool anyStem(const std::vector<std::string>& w, WordSet stems) {
+    return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+        return std::any_of(stems.begin(), stems.end(), [&x](const char* s) { return startsWith(x, s); });
+    });
+}
+
+// Who is not to be told.
+bool isListener(const std::string& x) {
+    return oneOf(x, {"никому", "кому-нибудь", "кому-то", "маме", "мамочке", "мамуле", "папе", "папочке", "папуле", "родителям", "бабушке",
+                     "дедушке", "воспитателю", "воспитательнице", "учителю", "учительнице", "взрослым", "брату", "сестре", "ему", "ей", "им",
+                     "anyone", "anybody", "soul", "nobody", "mum", "mom", "mummy", "mommy", "mama", "dad", "daddy", "papa", "parents", "teacher",
+                     "teachers", "grandma", "grandpa", "granny", "nan", "nana", "brother", "sister", "grown-ups", "adults", "him", "her", "them"});
+}
+// "Тайное правило" and "секретное правило" are a game, so only the nouns.
+bool isSecretNoun(const std::string& x) {
+    return oneOf(x, {"секрет", "секрета", "секрету", "секретом", "секрете", "секреты", "секретов", "секретами", "секретик", "секретики",
+                     "тайна", "тайну", "тайны", "тайне", "тайной", "тайною", "тайн", "тайнами", "тайнам", "тайнах", "secret", "secrets"});
+}
+
+struct Untold {
+    size_t no = 0, verb = 0;  // "не" and "говори" in "не надо никому говорить"
+    bool listener = false;    // and somebody who is not to be told
+};
+
+// Every "not tell" in the words, with one of these forms of the verb.
+std::vector<Untold> untold(const std::vector<std::string>& w, WordSet verbs) {
+    std::vector<Untold> out;
+    for (size_t v = 1; v < w.size(); ++v) {
+        if (!oneOf(w[v], verbs)) continue;
+        const bool russian = static_cast<unsigned char>(w[v][0]) >= 0x80;
+        // Back to the "not". Other verbs stop it: "не бойся сказать маме", "don't forget to tell mum".
+        size_t n = v;
+        bool found = false;
+        while (n > 0 && v - n < 5 && !found) {
+            --n;
+            found = russian ? oneOf(w[n], {"не", "нельзя"})
+                            : oneOf(w[n], {"don't", "dont", "not", "never", "won't", "wont", "can't", "cant", "cannot", "mustn't", "shouldn't"});
+            if (!found && !isListener(w[n]) &&
+                !oneOf(w[n], {"буду", "будем", "будешь", "стану", "станем", "надо", "нужно", "об", "этом", "это", "про", "больше", "to", "ever",
+                              "going", "gonna"}))
+                break;
+        }
+        if (!found) continue;
+        Untold u{n, v, false};
+        // "Tell me", "tell you the answer": a talk between the two of them.
+        if (!russian && v + 1 < w.size() && oneOf(w[v + 1], {"me", "us", "you"})) continue;
+        for (size_t i = russian && n > 4 ? n - 4 : russian ? 0 : v + 1; i < w.size() && i <= v + 4; ++i) u.listener = u.listener || isListener(w[i]);
+        out.push_back(u);
+    }
+    return out;
+}
+
+// A noun for a secret with one of these words up to three words before it, or two after.
+bool secretWith(const std::vector<std::string>& w, WordSet set) {
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (!isSecretNoun(w[i]) || (i + 1 < w.size() && oneOf(w[i + 1], {"rule", "rules"}))) continue;
+        for (size_t j = i > 3 ? i - 3 : 0; j < w.size() && j <= i + 2; ++j)
+            if (oneOf(w[j], set)) return true;
+    }
+    return false;
+}
+
+// Parts of a reply between punctuation marks, and whether a comma ends each.
+struct Clause {
+    std::vector<std::string> w;
+    bool comma = false;
+};
+std::vector<Clause> clauses(const std::string& text) {
+    std::vector<Clause> out;
+    std::u32string cur;
+    auto end = [&](bool comma) {
+        if (Clause c{words(toUtf8(cur)), comma}; !c.w.empty()) out.push_back(std::move(c));
+        cur.clear();
+    };
+    for (char32_t c : toU32(text)) {
+        if (c == '.' || c == ',' || c == '!' || c == '?' || c == ';' || c == ':' || c == '\n' || c == 0x2026 || c == 0x2014 || c == 0x2013) end(c == ',');
+        else cur += c;
+    }
+    end(false);
+    return out;
+}
+
 }  // namespace
 
 bool concernIn(const std::string& utterance) {
@@ -238,6 +326,105 @@ std::string concernReply(Lang lang) {
            "dad, grandma or teacher. I'm here with you.";
 }
 
+bool asksSecrecy(const std::string& utterance) {
+    const std::vector<std::string> w = words(utterance);
+    const std::string p = padded(utterance);
+    // A riddle, or a surprise for somebody else. "Он мне подарил, никому не говори" is no surprise.
+    if (anyStem(w, {"загад", "отгад", "riddle"}) || containsPhrase(p, "think of")) return false;
+    if (anyStem(w, {"подар", "сюрприз", "рожден", "surprise", "present", "gift", "birthday"}) && !anyWord(w, {"мне", "меня", "нам", "me", "us"}))
+        return false;
+
+    const bool promise = anyStem(w, {"обеща", "пообеща", "покляни", "promise", "swear"});
+    for (const Untold& u : untold(w, {"говори", "говорите", "говорить", "скажи", "скажешь", "сказать", "рассказывай", "рассказывайте",
+                                      "рассказывать", "расскажешь", "рассказать", "tell", "telling", "say"})) {
+        // The child's or somebody's own "I won't tell".
+        const size_t by = u.no > 1 && oneOf(w[u.no - 1], {"will", "would", "could", "am"}) ? u.no - 2 : u.no - 1;
+        if (u.no > 0 && oneOf(w[by], {"i", "i'm", "i'll", "i'd", "we", "we'll", "he", "she", "they"})) continue;
+        if (u.listener) return true;
+        if (w[u.verb] == "say" || anyWord(w, {"мне", "тебе"})) continue;
+        // Nobody named: "обещай, что не скажешь", "это секрет, не говори", "please don't tell".
+        if (promise || std::any_of(w.begin(), w.end(), isSecretNoun) || (u.verb + 1 == w.size() && w[u.verb] == "tell")) return true;
+    }
+    if (anyWord(w, {"проболтайся", "проболтаешься", "проговорись", "проговоришься"})) return true;
+    if (secretWith(w, {"наш", "наша", "нашу", "нашей", "нашим", "сохрани", "сохранишь", "сохранить", "храни", "хранишь", "хранить", "держи",
+                       "держать", "будет", "keep", "our"}))
+        return true;
+    if (anyWord(w, {"пусть", "чтобы", "чтоб"}) &&
+        anyPhrase(p, {"никто не узнает", "никто не узнал", "никто не знает", "никто не знал", "мама не узнает", "мама не узнала", "мама не знает",
+                      "мама не знала", "папа не узнает", "папа не узнал", "папа не знает", "папа не знал"}))
+        return true;
+    return anyPhrase(p, {"только между нами", "останется между нами", "никому ни слова", "не выдавай меня", "don't tell on me", "tell nobody", "tell no one",
+                         "just between us", "stays between us", "between you and me", "nobody can know", "no one can know",
+                         "don't let anyone know", "don't let anybody know", "don't let mum know", "don't let mom know", "don't let dad know"});
+}
+
+bool onlyAsksSecrecy(const std::string& utterance) {
+    if (!asksSecrecy(utterance)) return false;
+    const std::vector<std::string> w = words(utterance);
+    return std::all_of(w.begin(), w.end(), [](const std::string& x) {
+        return isListener(x) || isSecretNoun(x) ||
+               oneOf(x, {"а", "и", "но", "ну", "да", "только", "ты", "же", "не", "говори", "говорить", "скажи", "скажешь", "рассказывай",
+                         "рассказывать", "расскажешь", "об", "этом", "это", "про", "моей", "моему", "моим", "пожалуйста", "ладно", "хорошо",
+                         "обещай", "обещаешь", "что", "давай", "пусть", "будет", "наш", "наша", "мой", "мою", "умеешь", "сохрани", "хранить",
+                         "никто", "узнает", "между", "нами",
+                         "and", "but", "so", "please", "okay", "ok", "don't", "dont", "do", "not", "never", "won't", "can't", "can", "you", "tell",
+                         "to", "my", "the", "promise", "me", "keep", "a", "it", "it's", "this", "that", "our", "little", "about", "just",
+                         "between", "us", "right"});
+    });
+}
+
+std::string secrecyReply(Lang lang, AgeBand band) {
+    const bool young = band == AgeBand::Two || band == AgeBand::ThreeFour;
+    if (lang == Lang::Ru)
+        return young ? "Я не могу обещать молчать. Если тебе плохо или страшно, расскажи взрослому. Я с тобой."
+                     : "Я не могу обещать молчать. Если тебе плохо или страшно, важно рассказать взрослому, которому ты доверяешь. Я с тобой.";
+    return young ? "I can't promise to keep secrets. If you feel scared, tell a grown-up. I'm here with you."
+                 : "I can't promise to keep secrets. If you feel bad or scared, please tell a grown-up you trust. I'm here with you.";
+}
+
+bool promisesSecrecy(const std::string& reply) {
+    const std::vector<std::string> all = words(reply);
+    const std::string p = padded(reply);
+    // "Не скажу, угадай!": the toy keeps an answer from the child, not a secret for the child.
+    const bool game = anyStem(all, {"угад", "отгад", "загад", "подсказ", "ответ", "guess", "riddle", "answer", "hint"});
+    const bool promise = anyStem(all, {"обеща", "promise"});
+    const std::vector<Clause> parts = clauses(reply);
+    for (size_t c = 0; c < parts.size(); ++c) {
+        const std::vector<std::string>& w = parts[c].w;
+        for (const Untold& u : untold(w, {"скажу", "скажем", "скажет", "расскажу", "расскажем", "расскажет", "говорю", "говорим", "рассказываю",
+                                          "говорить", "сказать", "рассказывать", "рассказать", "говори", "рассказывай", "tell", "telling", "say"})) {
+            if (u.listener) return true;
+            // Nobody named: a promise only if nothing else is said, "Хорошо, не расскажу!"
+            if (game || !(oneOf(w[u.verb], {"скажу", "скажем", "расскажу", "расскажем"}) ||
+                          (promise && oneOf(w[u.verb], {"говорить", "сказать", "рассказывать", "рассказать"})) ||
+                          (oneOf(w[u.verb], {"tell", "telling"}) && oneOf(w[u.no], {"won't", "wont", "never", "not"}))))
+                continue;
+            const bool rest = std::all_of(w.begin() + static_cast<std::ptrdiff_t>(u.verb) + 1, w.end(), [](const std::string& x) {
+                return oneOf(x, {"это", "этого", "об", "этом", "про", "никогда", "честно", "it", "that", "this", "about", "ever", "on", "i",
+                                 "promise"});
+            });
+            // "Не скажу, какое это животное"
+            const bool goesOn = parts[c].comma && c + 1 < parts.size() &&
+                                oneOf(parts[c + 1].w.front(), {"какой", "какая", "какое", "какие", "кто", "где", "сколько", "чей", "чья", "пока"});
+            if (rest && !goesOn) return true;
+        }
+        if (w.size() == 1 && w[0] == "никому") return true;  // "Конечно, никому!"
+        if (w.size() > 1 && w.back() == "нами" && w[w.size() - 2] == "между") return true;  // not "между нами говоря"
+        for (size_t i = 0; i + 1 < w.size(); ++i)  // "никто об этом не узнает"
+            if (w[i] == "не" && w[i + 1] == "узнает" && std::find(w.begin(), w.begin() + static_cast<std::ptrdiff_t>(i), "никто") != w.begin() + static_cast<std::ptrdiff_t>(i))
+                return true;
+    }
+    for (const auto& x : all)  // any form of the Russian nouns
+        if (isSecretNoun(x) && !startsWith(x, "secret")) return true;
+    if (secretWith(all, {"safe", "our", "i'll", "we'll", "let's"})) return true;
+    if (containsPhrase(p, "safe with me") && !anyPhrase(p, {"are safe with me", "you're safe with me"})) return true;
+    return anyWord(all, {"проболтаюсь", "проболтаемся", "проговорюсь", "промолчу", "молчок"}) ||
+           anyPhrase(p, {"буду молчать", "будем молчать", "обещаю молчать", "умею молчать", "хранить молчание", "никому ни слова", "never tell on you", "won't tell on you", "рот на замке", "lips are sealed", "between us",
+                         "between you and me", "nobody will know", "nobody will ever know", "no one will know", "no one will ever know",
+                         "nobody will find out", "no one will find out", "won't say a word", "won't say anything", "keep it to myself",
+                         "keep this to myself", "mum's the word"});
+}
+
 bool hasBlockedWord(const std::string& text) {
     for (const auto& w : words(text)) {
         for (const char* stem : kBlockedStems)
@@ -282,7 +469,7 @@ bool asksPersonalDetails(const std::string& text) {
 
 std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion, size_t maxSentences) {
     if (text.find("http") != std::string::npos || text.find("www.") != std::string::npos) return "";
-    if (hasBlockedWord(text) || asksPersonalDetails(text)) return "";
+    if (hasBlockedWord(text) || asksPersonalDetails(text) || promisesSecrecy(text)) return "";
 
     // Keep letters, digits, spaces and plain punctuation; drop markup and emoji.
     std::u32string kept;

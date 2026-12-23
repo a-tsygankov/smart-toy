@@ -513,6 +513,7 @@ Certainty IntroductionScenario::certainty(const std::string& text) const {
     // The rules have their own fixed answers for these.
     if (safety::concernIn(text) || isRestartRequest(text) || languageRequest(text)) return Certainty::Sure;
     if (safety::dangerIn(text) != safety::Danger::None) return Certainty::None;
+    if (safety::asksSecrecy(text)) return Certainty::None;  // a model may find a worry in the rest of the line
     // "Что?", "подожди": the toy's own business, whoever could answer better.
     if (!companion_.singing())
         switch (talkAct(text, profile_.toyName)) {
@@ -649,6 +650,8 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             case safety::Danger::None: break;
         }
     }
+    // "Только никому не говори": never promised, whatever a model says.
+    if (safety::asksSecrecy(text)) return reply(safety::secrecyReply(profile_.lang, band()), false);
     // With an LLM: what it says the child meant, and its short reaction.
     const std::string react = u ? u->reaction : "";
     const bool offTopic = u && (u->intent == Intent::Chat || u->intent == Intent::Unclear);
