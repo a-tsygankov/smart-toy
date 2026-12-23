@@ -1,7 +1,8 @@
-/** Makes an element. `on…` functions become listeners; true/false set or leave out an attribute. */
+import { setHint } from "./hint.js";
+/** Makes an element. `hint` is its popup hint; `on…` functions become listeners; true/false set or leave out an attribute. */
 export function h(tag, attrs = {}, ...children) {
-    const el = document.createElement(tag);
-    for (const [name, value] of Object.entries(attrs)) {
+    const el = document.createElement(tag), { hint, ...rest } = attrs;
+    for (const [name, value] of Object.entries(rest)) {
         if (value === undefined || value === null || value === false)
             continue;
         if (typeof value === "function")
@@ -12,6 +13,8 @@ export function h(tag, attrs = {}, ...children) {
     for (const c of children)
         if (c || c === "")
             el.append(c);
+    if (hint)
+        setHint(el, hint);
     return el;
 }
 const PATHS = {

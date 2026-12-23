@@ -1,5 +1,6 @@
 // What a simulator tells the interface, and what the interface asks of it.
 // Nothing here knows a particular device: the simulator supplies the words.
+import type { Hint } from "./hint.js";
 
 /** Colour of an indicator. `active`: in use right now (a live microphone). */
 export type Level = "ok" | "warn" | "bad" | "idle" | "active";
@@ -10,16 +11,17 @@ export interface HealthItem {
   label: string;
   value: string;
   level: Level;
-  /** What the indicator means, for its popup hint. */
-  hint?: string;
+  /** What the indicator and its value mean, for its popup hint. */
+  hint?: Hint;
   /** 0..1 draws a level bar (microphone loudness). */
   meter?: number;
   /** Lines shown when the indicator is opened. */
   details?: string[];
   /** A button under the details; `onHealthAction` gets the indicator's id. */
   action?: string;
+  actionHint?: Hint;
   /** More buttons after it; `onHealthAction` gets the button's id as well. */
-  actions?: { id: string; label: string }[];
+  actions?: { id: string; label: string; hint?: Hint }[];
 }
 
 /** `device`: the simulated device; `person`: who talks to it; `note`: the simulator's own remark. */
@@ -38,12 +40,13 @@ export interface ChatLine {
   markable?: boolean;
 }
 
-export interface Choice { value: string; label: string }
+/** `hint`: what this choice means; the popup hint of its list shows it. */
+export interface Choice { value: string; label: string; hint?: Hint }
 
 export interface Setting {
   id: string;
   label: string;
-  hint?: string;
+  hint?: Hint;
   kind: "select" | "toggle" | "range" | "button" | "link" | "info";
   value?: string | number | boolean;
   options?: Choice[];
@@ -58,6 +61,7 @@ export interface Setting {
 export interface SettingGroup {
   id: string;
   title: string;
+  hint?: Hint;
   open?: boolean;
   items: Setting[];
 }
@@ -73,7 +77,7 @@ export interface HelpSection {
 export interface MarkTopic {
   id: string;
   label: string;
-  hint?: string;
+  hint?: Hint;
   /** Which lines it can be used for; `none`: a mark about no line. */
   on: (Role | "none")[];
   /** Offers the "better line" box. */
@@ -139,8 +143,10 @@ export interface SimUiOptions extends SimUiCallbacks {
   topics: MarkTopic[];
   help: HelpSection[];
   textPlaceholder: string;
-  restartHint: string;
+  restartHint: Hint;
+  /** Who the lines in the conversation belong to. */
+  roleHints?: Partial<Record<Role, Hint>>;
   noteMax: number;
   /** More sheets, each with a button in the header. */
-  sheets?: { id: string; title: string; hint: string; icon: string; content: HTMLElement; /** As wide as the window allows, for tables. */ wide?: boolean; onOpen?(): void }[];
+  sheets?: { id: string; title: string; hint: Hint; icon: string; content: HTMLElement; /** As wide as the window allows, for tables. */ wide?: boolean; onOpen?(): void }[];
 }

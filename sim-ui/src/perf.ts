@@ -1,5 +1,7 @@
 // The performance log and its report. Pure functions, no page
 // (test/perf.test.mjs); web/perf-report.mjs prints the same report from a file.
+import type { Hint } from "./hint.js";
+import { PERF } from "./hint-words.js";
 
 /** The simulator started. */
 export interface PerfRun { t: "run"; at: string; run: string; build?: string; system?: string; cores?: number; /** Until the device was up. */ readyMs?: number; memory?: number }
@@ -173,33 +175,39 @@ export function perfReports(rows: PerfRow[], since = ""): PerfReport[] {
 
 // ------------------------------------------------------------------ as tables
 
-export interface PerfTable { title: string; head: string[]; rows: string[][]; note?: string }
+/** headHints: what each column means; rowHints: what each row's first cell means. */
+export interface PerfTable { title: string; head: string[]; headHints: (Hint | undefined)[]; rows: string[][]; rowHints?: (Hint | undefined)[]; note?: string }
 const n0 = (n: number): string => Math.round(n).toLocaleString("en-US");
 const mb = (n: number): string => n0(n) + " MB";
 const pct = (n: number): string => (n < 10 ? n.toFixed(1) : n0(n)) + "%";
 
 /** The report as tables of words, the same for a page and for text. */
 export function perfTables(r: PerfReport): PerfTable[] {
-  const load: string[][] = [], times = (name: string, s: Spread | null): string[][] => (s ? [[name, duration(s.median), duration(s.slow), duration(s.max), n0(s.n)]] : []);
-  if (r.cpu) load.push(["Processor, toy (100% = one core)", pct(r.cpu.mean), pct(r.cpu.slow), pct(r.cpu.max)]);
-  if (r.computer) load.push([`Processor, whole computer${r.cores ? ` (${r.cores} cores)` : ""}`, pct(r.computer.mean), "", pct(r.computer.max)]);
-  if (r.busy) load.push(["Page's main thread busy (estimate)", pct(r.busy.mean), pct(r.busy.slow), pct(r.busy.max)]);
-  if (r.memory) load.push([r.origin === "web" ? "Memory (estimate)" : "Memory, toy", mb(r.memory.median), "", mb(r.memory.max)]);
-  if (r.memory?.growth != null) load.push(["Memory growth an hour", mb(r.memory.growth), "", ""]);
-  if (r.gap) load.push(["Longest standstill in a sample", duration(r.gap.median), duration(r.gap.slow), duration(r.gap.max)]);
-  if (r.pictures) load.push(["Pictures a second", n0(r.pictures.median), `${n0(r.pictures.low)} at worst`, ""]);
-  const slices = (title: string, first: string, list: Slice[]): PerfTable => ({ title, head: [first, "Turns", "Answer, usual", "Model queries", "Failed", "Tokens", r.cpu ? "Processor" : "Page busy", "Memory, most"],
+  type Row = [Hint, ...string[]];
+  const load: Row[] = [], times = (hint: Hint, name: string, s: Spread | null): Row[] => (s ? [[hint, name, duration(s.median), duration(s.slow), duration(s.max), n0(s.n)]] : []);
+  if (r.cpu) load.push([PERF.cpu, "Processor, toy (100% = one core)", pct(r.cpu.mean), pct(r.cpu.slow), pct(r.cpu.max)]);
+  if (r.computer) load.push([PERF.computer, `Processor, whole computer${r.cores ? ` (${r.cores} cores)` : ""}`, pct(r.computer.mean), "", pct(r.computer.max)]);
+  if (r.busy) load.push([PERF.busy, "Page's main thread busy (estimate)", pct(r.busy.mean), pct(r.busy.slow), pct(r.busy.max)]);
+  if (r.memory) load.push([PERF.memory, r.origin === "web" ? "Memory (estimate)" : "Memory, toy", mb(r.memory.median), "", mb(r.memory.max)]);
+  if (r.memory?.growth != null) load.push([PERF.growth, "Memory growth an hour", mb(r.memory.growth), "", ""]);
+  if (r.gap) load.push([PERF.gap, "Longest standstill in a sample", duration(r.gap.median), duration(r.gap.slow), duration(r.gap.max)]);
+  if (r.pictures) load.push([PERF.pictures, "Pictures a second", n0(r.pictures.median), `${n0(r.pictures.low)} at worst`, ""]);
+  const answers = [...times(PERF.hear, "Recognising speech", r.turns.hear), ...times(PERF.think, "Language model", r.turns.think), ...times(PERF.make, "Making the voice", r.turns.make), ...times(PERF.total, "Whole answer", r.turns.total), ...times(PERF.ready, "Starting the simulator", r.ready)];
+  const words = (rows: Row[]) => ({ rows: rows.map(([, ...cells]) => cells as string[]), rowHints: rows.map(([hint]) => hint) });
+  const slices = (title: string, first: string, firstHint: Hint, list: Slice[]): PerfTable => ({ title, head: [first, "Turns", "Answer, usual", "Model queries", "Failed", "Tokens", r.cpu ? "Processor" : "Page busy", "Memory, most"],
+    headHints: [firstHint, PERF.turns, PERF.total, PERF.queries, PERF.failed, PERF.tokens, r.cpu ? PERF.cpu : PERF.busy, PERF.memory],
     rows: list.map((d) => [d.key, n0(d.turns), d.total ? duration(d.total.median) : "–", n0(d.calls), d.calls ? share(d.failed, d.calls) : "–", n0(d.tokens), d.load === null ? "–" : pct(d.load), d.memory === null ? "–" : mb(d.memory)]) });
   return [
-    { title: "Load", head: ["", "Usual", "1 in 10 above", "Most"], rows: load },
-    { title: "How long an answer takes", head: ["", "Usual", "1 in 10 slower", "Slowest", "Times"], note: "Usual is the middle value. The parts are measured one by one, so they do not add up exactly.",
-      rows: [...times("Recognising speech", r.turns.hear), ...times("Language model", r.turns.think), ...times("Making the voice", r.turns.make), ...times("Whole answer", r.turns.total), ...times("Starting the simulator", r.ready)] },
+    { title: "Load", head: ["", "Usual", "1 in 10 above", "Most"], headHints: [undefined, PERF.loadUsual, PERF.loadSlow, PERF.loadMost], ...words(load) },
+    { title: "How long an answer takes", head: ["", "Usual", "1 in 10 slower", "Slowest", "Times"], headHints: [undefined, PERF.usual, PERF.slow, PERF.slowest, PERF.times],
+      note: "Usual is the middle value. The parts are measured one by one, so they do not add up exactly.", ...words(answers) },
     { title: "Queries to language models", head: ["Model", "Queries", "Failed", "Usual", "1 in 10 slower", "Tokens in", "Tokens out", "Data"],
+      headHints: [PERF.model, PERF.queries, PERF.failed, PERF.usual, PERF.slow, PERF.tokensIn, PERF.tokensOut, PERF.data],
       rows: r.models.map((m) => [m.id, n0(m.calls) + (m.ahead ? ` (${n0(m.ahead)} ahead of time)` : ""), m.failed ? `${share(m.failed, m.calls)}: ${m.reasons.map(([why, n]) => `${why} ${n}`).join(", ")}` : "none",
         m.time ? duration(m.time.median) : "–", m.time ? duration(m.time.slow) : "–", n0(m.promptTokens), n0(m.answerTokens), n0(m.kb) + " KB"]) },
-    { title: "The slowest answers", head: ["When", "Whole", "Recognising", "Model", "Voice", "Voice used"],
+    { title: "The slowest answers", head: ["When", "Whole", "Recognising", "Model", "Voice", "Voice used"], headHints: [PERF.when, PERF.total, PERF.hear, PERF.think, PERF.make, PERF.voice],
       rows: r.slowest.map((t) => [new Date(t.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), ...[t.total, t.hear || undefined, t.think, t.make].map((ms) => (ms === undefined ? "–" : duration(ms))), t.voice ?? "–"]) },
-    slices("Day by day", "Day", r.days), slices("By version", "Version", r.builds),
+    slices("Day by day", "Day", PERF.day, r.days), slices("By version", "Version", PERF.version, r.builds),
   ].filter((t) => t.rows.length);
 }
 

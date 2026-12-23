@@ -1,5 +1,6 @@
 // The "Language model" sheet of both simulators: the usual models or your own server.
 import { h } from "./sim-ui/dom.js";
+import { LLM } from "./toy-hints.js";
 import { parseAddress } from "./own-llm.js";
 
 /**
@@ -12,36 +13,36 @@ import { parseAddress } from "./own-llm.js";
  * A choice also has keepKey: use the saved key with the address it was saved for.
  */
 export function ownLlmPanel(o) {
-  const radio = (value, label) => {
+  const radio = (value, label, hint) => {
     const input = h("input", { type: "radio", name: "llm-use", value, onchange: show });
-    return { input, node: h("label", { class: "llm-choice" }, input, h("span", {}, label)) };
+    return { input, node: h("label", { class: "llm-choice", hint }, input, h("span", {}, label)) };
   };
-  const field = (label, attrs) => {
+  const field = (label, hint, attrs) => {
     const input = h("input", { autocomplete: "off", autocapitalize: "off", spellcheck: "false", ...attrs });
-    return { input, node: h("label", { class: "llm-field" }, h("span", {}, label), input) };
+    return { input, node: h("label", { class: "llm-field", hint }, h("span", {}, label), input) };
   };
-  const online = radio("online", o.usual), own = radio("own", "My own server");
+  const online = radio("online", o.usual, LLM.usual), own = radio("own", "My own server", LLM.own);
   const usualList = h("ol", { class: "llm-usual" });
   const pickList = h("div", { role: "radiogroup", "aria-label": "Ask first" });
   const inUse = h("p", { class: "llm-now", role: "status" });
   let first = "";
   const names = h("datalist", { id: "llm-models" });
-  const address = field("Address", { type: "text", inputmode: "url", placeholder: "http://192.168.1.20:11434", oninput: () => showKey() });
-  const model = field("Model (empty: the toy picks one)", { type: "text", list: "llm-models" });
-  const key = field("API key (only if your server needs one)", { type: "password", autocomplete: "new-password" });
-  const forget = h("button", { type: "button", class: "su-button", onclick: () => { keepKey = false; showKey(); } }, "Forget the saved key");
+  const address = field("Address", LLM.address, { type: "text", inputmode: "url", placeholder: "http://192.168.1.20:11434", oninput: () => showKey() });
+  const model = field("Model (empty: the toy picks one)", LLM.model, { type: "text", list: "llm-models" });
+  const key = field("API key (only if your server needs one)", LLM.key, { type: "password", autocomplete: "new-password" });
+  const forget = h("button", { type: "button", class: "su-button", hint: LLM.forget, onclick: () => { keepKey = false; showKey(); } }, "Forget the saved key");
   let keepKey = false, saved = {};
   const result = h("p", { class: "llm-result", role: "status" });
-  const test = h("button", { type: "button", class: "su-button", onclick: runTest }, "Test");
+  const test = h("button", { type: "button", class: "su-button", hint: LLM.test, onclick: runTest }, "Test");
   const details = h("div", { class: "llm-own" }, address.node, model.node, names, key.node, forget, test,
     h("p", { class: "llm-note" }, "For any server with the OpenAI-style API: Ollama, LM Studio, llama.cpp, vLLM. " + o.note +
       " If your server does not answer, the toy uses its own script, not the " + o.usual.toLowerCase() + ". " +
       "When you mark a line, the last model answers are saved with it for the reviewers."));
-  const save = h("button", { type: "submit", class: "su-button" }, o.saveLabel);
+  const save = h("button", { type: "submit", class: "su-button", hint: LLM.save }, o.saveLabel);
   const form = h("form", { class: "llm-form", onsubmit: submit }, online.node,
     h("div", { class: "llm-usual-box" }, h("p", { class: "llm-note" }, "Tried in this order; the first that answers is used."), inUse, usualList, pickList), own.node, details, result, save);
   const dialog = h("dialog", { class: "su-sheet", "aria-label": "Language model" },
-    h("header", {}, h("h2", {}, "Language model"), h("button", { type: "button", class: "su-button", onclick: () => dialog.close() }, "Close")),
+    h("header", {}, h("h2", {}, "Language model"), h("button", { type: "button", class: "su-button", hint: LLM.close, onclick: () => dialog.close() }, "Close")),
     h("div", { class: "su-sheet-body" }, form));
   document.body.append(dialog);
 
@@ -58,7 +59,7 @@ export function ownLlmPanel(o) {
     if (now === shown) return;
     shown = now;
     const focused = pickList.contains(document.activeElement) ? document.activeElement.value : null;
-    const pick = (value, text, ready) => h("label", { class: "llm-choice" },
+    const pick = (value, text, ready) => h("label", { class: "llm-choice", hint: value ? LLM.pick : LLM.auto },
       h("input", { type: "radio", name: "llm-first", value, checked: value === first, disabled: !ready && value !== first,
         onchange() { first = value; online.input.checked = true; show(); refresh(); } }), h("span", {}, text));
     const known = picks.some((p) => p.name === first);

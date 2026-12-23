@@ -44,7 +44,7 @@ test("the LLM indicator names provider, model and speed", () => {
 
 test("the model can be changed from its indicator, even when there is none", () => {
   for (const llm of [{ state: "none", providers: [] }, { state: "online", providers: [{ name: "groq", state: "ready" }] }]) {
-    assert.deepEqual(item({ llm, llmChange: true }, "llm").actions, [{ id: "change", label: "Change model" }]);
+    assert.deepEqual(item({ llm, llmChange: true }, "llm").actions.map(({ id, label }) => [id, label]), [["change", "Change model"]]);
     assert.equal(item({ llm }, "llm").actions, undefined);
   }
   assert.deepEqual(T.modelItems(true, "Default models").map((i) => i.value), ["My own server", undefined]);

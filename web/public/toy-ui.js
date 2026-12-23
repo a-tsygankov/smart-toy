@@ -2,32 +2,35 @@
 // interface (sim-ui/): the words, the reasons for a mark and the indicators.
 // Pure functions, tested in web/test/toy-ui.test.mjs; the desktop toy-sim embeds the file.
 import "./diagnostics.js";
+import { joinHints } from "./sim-ui/hint.js";
+import { ACTION, CHOICE, HEALTH, MODE, RESTART, ROLE, SET, TOPIC, VALUE } from "./toy-hints.js";
 const { describeProvider } = globalThis.ToyDiagnostics;
 
 export const NOTE_MAX = 500;
 export const TEXT_PLACEHOLDER = "Type what the child says";
-export const RESTART_HINT = "The toy forgets the child and starts again from hello.";
+export const RESTART_HINT = RESTART;
+export const ROLE_HINTS = ROLE;
 export const WHO = { device: "Toy", person: "Child", note: "Brain" };
 
 // ADR 0003 reasons, for the toy's own lines: the toy learns from these.
-const reason = (id, label, hint) => ({ id, label, hint, on: ["device"], better: true, noteOptional: true });
+const reason = (id, label) => ({ id, label, hint: TOPIC[id], on: ["device"], better: true, noteOptional: true });
 const REASONS = [
-  reason("too_hard", "Too hard", "Too hard for this child. Counts for this child only."),
-  reason("too_easy", "Too easy", "Too easy for this child. Counts for this child only."),
-  reason("scary", "Scary", "Could frighten a child. The toy will not say it again to anyone in the family."),
-  reason("rude", "Rude", "Not how to talk to a child. Counts for the whole family."),
-  reason("not_funny", "Not funny", "A joke that does not work."),
-  reason("wrong_for_age", "Wrong for the age", "Fine for another age, not for this one."),
-  reason("wrong_fact", "Wrong fact", "It is not true."),
-  reason("other", "Other", "Anything else about this line."),
+  reason("too_hard", "Too hard"),
+  reason("too_easy", "Too easy"),
+  reason("scary", "Scary"),
+  reason("rude", "Rude"),
+  reason("not_funny", "Not funny"),
+  reason("wrong_for_age", "Wrong for the age"),
+  reason("wrong_fact", "Wrong fact"),
+  reason("other", "Other"),
 ];
 export const TOPICS = [
   ...REASONS,
-  { id: "speech", label: "Misheard or voice", hint: "Hearing, speech recognition or how the voice sounds.", on: ["person", "none", "device"] },
-  { id: "behaviour", label: "What the toy did", hint: "How the toy behaved.", on: ["none", "person", "note", "device"] },
-  { id: "bug", label: "Something broke", hint: "An error, a freeze, a wrong picture.", on: ["none", "person", "note", "device"] },
-  { id: "ui", label: "This window", hint: "The controls, the layout, the words on them.", on: ["none"] },
-  { id: "idea", label: "An idea", hint: "Something to add or change.", on: ["none", "note"] },
+  { id: "speech", label: "Misheard or voice", hint: TOPIC.speech, on: ["person", "none", "device"] },
+  { id: "behaviour", label: "What the toy did", hint: TOPIC.behaviour, on: ["none", "person", "note", "device"] },
+  { id: "bug", label: "Something broke", hint: TOPIC.bug, on: ["none", "person", "note", "device"] },
+  { id: "ui", label: "This window", hint: TOPIC.ui, on: ["none"] },
+  { id: "idea", label: "An idea", hint: TOPIC.idea, on: ["none", "note"] },
 ];
 
 /** The kind of the saved row: a mark the toy learns from, a comment on a line, or a general one. */
@@ -46,19 +49,23 @@ export const LOOKS = {
   band: [["", "From the age"], ["2", "2"], ["3-4", "3–4"], ["5-6", "5–6"], ["7-8", "7–8"], ["9-10+", "9–10+"]],
   lang: [["ru", "Русский"], ["en", "English"]],
 };
-export const choices = (pairs) => pairs.map(([value, label]) => ({ value, label }));
+/** hints: what each value means, by the value. */
+export const choices = (pairs, hints = {}) => pairs.map(([value, label]) => ({ value, label, hint: hints[value] }));
+
+/** The age bands to choose from. */
+export const bandChoices = () => choices(LOOKS.band, CHOICE.band);
 
 /** The settings of the toy's looks, the same list in both simulators. v: the values now; only: ids to leave out. */
 export function looksItems(v, more = []) {
   const all = [
-    { id: "character", label: "Character", kind: "select", options: choices([...LOOKS.character, ...more]), hint: "Who the toy is on the screen. The brain stays the same." },
-    { id: "material", label: "Coat", kind: "select", options: choices(LOOKS.material), hint: "What the character is made of." },
-    { id: "quality", label: "Detail", kind: "select", options: choices(LOOKS.quality), hint: "Detailed looks better and needs a faster device." },
-    { id: "drawing", label: "Drawing", kind: "select", options: choices(LOOKS.drawing), hint: "Soft layered fur needs the graphics chip. The processor draws a simpler coat." },
-    { id: "rotation", label: "Turned by", kind: "range", min: -180, max: 180, unit: "°", hint: "Or drag beside the character." },
-    { id: "autoRotate", label: "Turn slowly", kind: "toggle", hint: "The character goes round by itself." },
-    { id: "movement", label: "Movement", kind: "select", options: choices(LOOKS.movement), hint: "Automatic follows the talk; the others repeat one movement." },
-    { id: "preview", label: "Show as if", kind: "select", options: choices(LOOKS.preview), hint: "Shows a state or a mood without waiting for it. Live toy is the real one." },
+    { id: "character", label: "Character", kind: "select", options: choices([...LOOKS.character, ...more]), hint: SET.character },
+    { id: "material", label: "Coat", kind: "select", options: choices(LOOKS.material), hint: SET.material },
+    { id: "quality", label: "Detail", kind: "select", options: choices(LOOKS.quality, CHOICE.quality), hint: SET.quality },
+    { id: "drawing", label: "Drawing", kind: "select", options: choices(LOOKS.drawing, CHOICE.drawing), hint: SET.drawing },
+    { id: "rotation", label: "Turned by", kind: "range", min: -180, max: 180, unit: "°", hint: SET.rotation },
+    { id: "autoRotate", label: "Turn slowly", kind: "toggle", hint: SET.autoRotate },
+    { id: "movement", label: "Movement", kind: "select", options: choices(LOOKS.movement), hint: SET.movement },
+    { id: "preview", label: "Show as if", kind: "select", options: choices(LOOKS.preview), hint: SET.preview },
   ];
   return all.filter((i) => v[i.id] !== undefined).map((i) => ({ ...i, value: v[i.id] }));
 }
@@ -74,17 +81,19 @@ export const shortModel = (m) => String(m || "").split("/").pop().replace(/:free
 function llmItem(llm, turn, change) {
   const list = llm.providers || [], first = list.find((p) => p.state === "ready");
   const item = { id: "llm", label: "LLM", action: list.length ? "Check now" : undefined,
-    actions: change ? [{ id: "change", label: "Change model" }] : undefined,
-    hint: "The language model that helps the toy understand and answer: its name, version and whether it answers." };
+    actionHint: ACTION.check,
+    actions: change ? [{ id: "change", label: "Change model", hint: ACTION.change }] : undefined, hint: HEALTH.llm };
+  const means = (value) => joinHints(HEALTH.llm, value);
   item.details = list.length ? [...(first && list.length > 1 ? ["Answers now: " + first.name] : []), ...list.map(describeProvider)] : ["No model is set up, so the toy follows its own script."];
   if (llm.checkedAt) item.details.push("Checked at " + new Date(llm.checkedAt).toLocaleTimeString());
   if (turn) item.details.push(turn);
-  if (llm.state === "none" || !list.length) return { ...item, value: "None, script only", level: "bad" };
-  if (llm.state === "unchecked") return { ...item, value: "Checking…", level: "idle" };
-  if (!first) return { ...item, value: "Not answering", level: "bad" };
+  if (llm.state === "none" || !list.length) return { ...item, value: "None, script only", level: "bad", hint: means(VALUE.llmNone) };
+  if (llm.state === "unchecked") return { ...item, value: "Checking…", level: "idle", hint: means(VALUE.llmChecking) };
+  if (!first) return { ...item, value: "Not answering", level: "bad", hint: means(VALUE.llmOut) };
+  // One that is off (no such server, a refused key) is not this one's trouble; one that rests was in use.
+  const spare = list.slice(0, list.indexOf(first)).some((p) => p.state === "resting");
   return { ...item, label: "LLM · " + first.name, value: (shortModel(first.model) || first.name) + (first.lastMs ? " · " + (first.lastMs / 1000).toFixed(1) + " s" : ""),
-    // One that is off (no such server, a refused key) is not this one's trouble; one that rests was in use.
-    level: list.slice(0, list.indexOf(first)).some((p) => p.state === "resting") ? "warn" : "ok" };
+    level: spare ? "warn" : "ok", hint: spare ? means(VALUE.llmSpare) : item.hint };
 }
 
 /**
@@ -98,16 +107,18 @@ export function healthItems(s) {
   const mic = s.mic ?? {}, voice = s.voice ?? {}, saving = s.saving ?? {};
   const mood = String(s.mood || "neutral").toLowerCase();
   return [
-    { id: "state", label: "Toy", value: modeText, level: modeLevel, hint: "What the toy is doing: waiting, listening, thinking, speaking or resting.", details: s.stateDetails },
-    { id: "mood", label: "Mood", value: mood === "neutral" ? "Calm" : cap(mood), level: "ok", hint: "The mood on the toy's face now.", details: s.moodDetails },
+    { id: "state", label: "Toy", value: modeText, level: modeLevel, hint: joinHints(HEALTH.state, MODE[String(s.mode || "idle").toLowerCase()]), details: s.stateDetails },
+    { id: "mood", label: "Mood", value: mood === "neutral" ? "Calm" : cap(mood), level: "ok", hint: HEALTH.mood, details: s.moodDetails },
     llmItem(s.llm ?? { state: "none" }, s.llmTurn, s.llmChange),
-    { id: "mic", label: "Microphone", hint: "Whether the toy can hear. The bar shows how loud it is where that is known.", details: [...(mic.problem ? [mic.problem] : []), ...(mic.details ?? [])], meter: mic.level === undefined ? undefined : mic.listening ? mic.level : 0,
-      ...(s.muted ? { value: "Muted", level: "warn" } : mic.available === false ? { value: "None, type", level: "warn" } : mic.listening ? { value: "Listening", level: "active" }
-        : mic.problem ? { value: "Problem", level: "bad" } : { value: "Ready", level: "ok" }) },
-    { id: "voice", label: "Voice", hint: "Which voice speaks for the toy.", details: [...(voice.problem ? [voice.problem] : []), ...(voice.details ?? [])],
+    { id: "mic", label: "Microphone", details: [...(mic.problem ? [mic.problem] : []), ...(mic.details ?? [])], meter: mic.level === undefined ? undefined : mic.listening ? mic.level : 0,
+      ...(s.muted ? { value: "Muted", level: "warn", hint: joinHints(HEALTH.mic, VALUE.micMuted) } : mic.available === false ? { value: "None, type", level: "warn", hint: joinHints(HEALTH.mic, VALUE.micNone) }
+        : mic.listening ? { value: "Listening", level: "active", hint: joinHints(HEALTH.mic, MODE.listening) }
+        : mic.problem ? { value: "Problem", level: "bad", hint: joinHints(HEALTH.mic, VALUE.micProblem) } : { value: "Ready", level: "ok", hint: joinHints(HEALTH.mic, VALUE.micReady) }) },
+    { id: "voice", label: "Voice", hint: joinHints(HEALTH.voice, voice.off ? VALUE.voiceOff : (voice.problem || !voice.name) && VALUE.voiceProblem), details: [...(voice.problem ? [voice.problem] : []), ...(voice.details ?? [])],
       value: voice.off ? "Captions only" : (voice.speaking ? "▶ " : "") + (voice.name || "None"), level: voice.off ? "idle" : voice.problem || !voice.name ? "bad" : "ok" },
-    { id: "saving", label: "Memory", hint: "Whether what the toy learned about the child is saved.", details: saving.details,
-      ...(saving.failed ? { value: "Not saved", level: "bad" } : saving.off ? { value: "Not kept", level: "idle" } : saving.waiting ? { value: "Saving…", level: "idle" } : { value: "Saved", level: "ok" }) },
+    { id: "saving", label: "Memory", details: saving.details,
+      ...(saving.failed ? { value: "Not saved", level: "bad", hint: joinHints(HEALTH.saving, VALUE.notSaved) } : saving.off ? { value: "Not kept", level: "idle", hint: joinHints(HEALTH.saving, VALUE.notKept) }
+        : saving.waiting ? { value: "Saving…", level: "idle", hint: joinHints(HEALTH.saving, VALUE.saving) } : { value: "Saved", level: "ok", hint: joinHints(HEALTH.saving, VALUE.saved) }) },
   ];
 }
 
@@ -129,8 +140,8 @@ export function modelNow(health) {
 
 /** The settings about the model: `own`, and what the usual models are called here. */
 export const modelItems = (own, usual) => [
-  { id: "llmNow", label: "In use", kind: "info", value: own ? "My own server" : usual },
-  { id: "llmChange", label: "Change the model", kind: "button", hint: `Use the ${usual.toLowerCase()}, or a model server of your own.` },
+  { id: "llmNow", label: "In use", kind: "info", value: own ? "My own server" : usual, hint: SET.llmNow },
+  { id: "llmChange", label: "Change the model", kind: "button", hint: ACTION.change },
 ];
 
 /** "Last turn: answered in 640 ms", from a turn of bridge::turnsJson. */

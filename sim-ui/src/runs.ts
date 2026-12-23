@@ -1,5 +1,7 @@
 // Recorded runs of written conversations, and how they are compared. Pure
 // functions, no page (test/runs.test.mjs). The records come from the simulator.
+import type { Hint } from "./hint.js";
+import { MEASURES } from "./hint-words.js";
 
 export interface ScenarioTurn { child?: string; silence?: boolean; note?: string; expect?: Record<string, unknown> }
 export interface Scenario {
@@ -113,7 +115,7 @@ export function comparable(cols: Column[]): { cols: Column[]; left: string[] } {
 }
 
 /** One line of the overview: a number per column, null where there is none. */
-export interface Measure { label: string; hint: string; values: (number | null)[]; text: string[]; best: number[] }
+export interface Measure { label: string; hint: Hint; values: (number | null)[]; text: string[]; best: number[] }
 
 const share = (part: number, whole: number): number | null => (whole ? part / whole : null);
 export const seconds = (ms: number): string => (ms < 0 ? "–" : (ms / 1000).toFixed(ms < 9950 ? 1 : 0) + " s");
@@ -129,19 +131,19 @@ function best(values: (number | null)[], high: boolean): number[] {
 }
 
 export function overview(cols: Column[]): Measure[] {
-  const row = (label: string, hint: string, high: boolean | null, value: (c: Column) => number | null, text: (c: Column, v: number) => string): Measure => {
+  const row = (label: string, hint: Hint, high: boolean | null, value: (c: Column) => number | null, text: (c: Column, v: number) => string): Measure => {
     const values = cols.map(value);
     return { label, hint, values, text: cols.map((c, i) => (values[i] === null ? "–" : text(c, values[i]!))), best: high === null ? [] : best(values, high) };
   };
   const of = (a: number, b: number): string => `${Math.round((100 * a) / b)}% (${a} of ${b})`;
   return [
-    row("Expectations met", "How often the toy did what the scenario expects.", true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
-    row("Model answered", "Answers that came in time and could be used.", true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
-    row("Usual answer time", "The middle one of the runs' typical times.", false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
-    row("Slowest answer", "The longest a child would have waited for the model.", false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
-    row("Replies thrown away", "The model's words that did not pass the toy's own safety, language or age check.", false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
-    row("Tokens a question", "Read and written, as the provider counts them.", null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
-    row("Runs cut short", "Stopped by hand, or the model's quota ran out.", null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
+    row("Expectations met", MEASURES.met, true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
+    row("Model answered", MEASURES.answered, true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
+    row("Usual answer time", MEASURES.usual, false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
+    row("Slowest answer", MEASURES.slowest, false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
+    row("Replies thrown away", MEASURES.dropped, false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
+    row("Tokens a question", MEASURES.tokens, null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
+    row("Runs cut short", MEASURES.cut, null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
   ];
 }
 

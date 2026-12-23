@@ -1,14 +1,17 @@
-type Attrs = Record<string, string | number | boolean | undefined | null | ((e: never) => void)>;
+import { setHint, type Hint } from "./hint.js";
 
-/** Makes an element. `on…` functions become listeners; true/false set or leave out an attribute. */
+type Attrs = { hint?: Hint | undefined | null | false } & Record<string, string | number | boolean | undefined | null | Hint | ((e: never) => void)>;
+
+/** Makes an element. `hint` is its popup hint; `on…` functions become listeners; true/false set or leave out an attribute. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [name, value] of Object.entries(attrs)) {
+  const el = document.createElement(tag), { hint, ...rest } = attrs;
+  for (const [name, value] of Object.entries(rest)) {
     if (value === undefined || value === null || value === false) continue;
     if (typeof value === "function") el.addEventListener(name.slice(2), value as EventListener);
     else el.setAttribute(name, value === true ? "" : String(value));
   }
   for (const c of children) if (c || c === "") el.append(c);
+  if (hint) setHint(el, hint);
   return el;
 }
 

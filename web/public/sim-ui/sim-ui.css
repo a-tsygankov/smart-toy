@@ -219,7 +219,10 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 
 .su-details { position: fixed; inset: auto; width: min(380px, calc(100vw - 16px)); margin: 0; padding: 14px 16px; border: 1px solid var(--su-line); border-radius: 14px; background: var(--su-surface); color: var(--su-ink); box-shadow: 0 12px 32px rgb(6 24 23 / .25); overflow-wrap: anywhere; }
 .su-details h2 { font-size: 15px; } .su-details ul { margin: 8px 0; padding-left: 18px; font-size: 14px; } .su-details .su-button { margin-top: 8px; }
-.su-hint { position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border: 0; border-radius: 10px; background: #12302e; color: #fff; font: 13px/1.4 var(--su-font); pointer-events: none; }
+.su-hint { position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border: 0; border-radius: 10px; background: #12302e; color: #fff; font: 13px/1.4 var(--su-font); white-space: pre-line; pointer-events: none; }
+/* What only explains itself, such as a table header, is underlined while hints are on. */
+[data-hints] [data-hint][tabindex] { text-decoration: underline dotted 1px; text-underline-offset: 3px; cursor: help; }
+[data-hint] { -webkit-touch-callout: none; }
 :root[data-theme="dark"] .su-hint { background: #e3f0ee; color: #12302e; }
 .su-toasts { position: absolute; left: 50%; bottom: calc(160px + env(safe-area-inset-bottom)); display: grid; gap: 6px; width: max-content; max-width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); pointer-events: none; }
 .su-toasts p { padding: 10px 16px; border-radius: 12px; background: var(--su-ink); color: var(--su-surface); }
