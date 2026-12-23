@@ -13,7 +13,7 @@ web/
   wrangler.jsonc       Worker config (D1 smart-toy-sim, Workers AI binding)
 ```
 
-## The interface (UI 0.5.1)
+## The interface (UI 0.6.0)
 
 Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The controls come from [`sim-ui/`](../sim-ui/README.md) in this repository. To change one, edit it there, run `web/sync-sim-ui.sh` and commit the copy in `public/sim-ui/` too.
 
@@ -28,6 +28,7 @@ Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-fo
 - **The toy runs in the browser.** `toy/backends/web/src/web_main.cpp` puts the same `toy_core`, `toy_brain` and `toy_bridge` as the desktop simulator behind a small C API; the page draws the frame, plays the sound and feeds the child's words. The brain's LLM calls run on `std::async` threads (WebAssembly pthreads), so the Worker sends the cross-origin isolation headers.
 - **Each reviewer has their own toy.** The brain's storage blobs (`brain.profile` with memories, `brain.voice`, `brain.feedback` with marks) are saved in D1 under the reviewer's identity and loaded before the toy starts, so the same name on another device meets the same toy. Audio is never stored.
 - **Keys stay on the server.** The brain's `HttpClient` calls `/api/llm?url=<provider URL>`; the Worker checks the host, adds the key and caps calls per reviewer per day (`LLM_CALLS_PER_DAY`). Workers AI is answered from the `AI` binding (no key); Groq, Gemini and OpenRouter are used when their keys are set as Worker secrets.
+- **Your own model server (UI 0.6.0).** Settings → Language model → "Change the model" switches this browser to an OpenAI-compatible server on your network (Ollama, LM Studio, llama.cpp, vLLM). The page calls it directly (`public/own-llm.js`); the Worker is not involved and the daily cap does not apply. The address and key stay in the browser's `localStorage`; the WebAssembly knows only the stand-in name `http://my-server`, so comments carry the model and its answers but not the address. If the server fails, the toy uses its script, never the online models. Needs Chrome 142+ or Edge for an `http://` address (allow "local network" when asked), and the server must listen on the network and allow the page's origin, for example `OLLAMA_HOST=0.0.0.0 OLLAMA_ORIGINS=https://smart-toy-sim.<account subdomain>.workers.dev ollama serve`. Design: [spec](../docs/superpowers/specs/2026-12-22-own-llm-server-design.md).
 - **Speech.** Hold to talk uses the browser's speech recognition (Chrome and Edge send audio to Google, Safari to Apple; Firefox has none), or type. The toy's lines are spoken by the browser's voice (pitch raised a little); the mouth follows a babble track of the same line, which can also be heard instead ("Toy babble").
 - **Language.** The toy starts in Russian (`?lang=en` for English on a new toy). The RU/EN buttons, or saying "speak English" / "по-русски", switch it; the choice is saved in that reviewer's profile.
 - **Marks.** The flag next to any of the toy's last 64 lines saves an ADR 0003 mark in the reviewer's `brain.feedback` (`toy_mark_line(id, …)`: the WebAssembly keeps those lines with their source, band and the child who heard them, so the scope follows the reason as in ADR 0003); the panel lists every reviewer's marks.

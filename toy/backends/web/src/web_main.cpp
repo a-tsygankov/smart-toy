@@ -9,10 +9,14 @@
 //  - the LLM: the brain's HttpClient becomes a synchronous XMLHttpRequest to
 //    the Worker's /api/llm proxy, which adds the keys. It runs on the brain's
 //    std::async thread (a pthread, i.e. a Web Worker), so the page never blocks.
+//    With the reviewer's own model server the page makes the call instead
+//    (Module.ownLlm, web/public/own-llm.js) and that thread waits for it.
 //
 // The page polls events (what was said, storage writes, lines to speak) with
 // toy_take_events() as one JSON array.
 #include <emscripten/emscripten.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "sim_board.hpp"
@@ -61,6 +66,39 @@ EM_JS(int, web_http_sync, (const char* method, const char* url, const char* body
     HEAP32[outBody >> 2] = stringToNewUTF8(text);
     return status;
 });
+
+// The reviewer's own server, called by the page's main thread: that is where a
+// browser asks for permission to reach the local network. The page knows the
+// real address and key; this file knows only a stand-in name, so neither can
+// end up in the LLM records that go with a reviewer's comment.
+EM_JS(void, web_own_fetch, (void* call, const char* method, const char* path, const char* body, int timeoutMs), {
+    const done = (r) => _toy_own_done(call, r.status, stringToNewUTF8(r.text));
+    Module["ownLlm"]({ method: UTF8ToString(method), path: UTF8ToString(path), body: body ? UTF8ToString(body) : "", timeoutMs })
+        .then(done, (e) => done({ status: 0, text: "the page could not ask" }));
+});
+
+namespace {
+
+constexpr const char* kOwnServer = "http://my-server";
+
+struct OwnCall {
+    const char* method;
+    const char* path;
+    const char* body;
+    int timeoutMs;
+    em_proxying_ctx* ctx = nullptr;
+    int status = 0;
+    char* text = nullptr;
+};
+
+}  // namespace
+
+extern "C" EMSCRIPTEN_KEEPALIVE void toy_own_done(void* call, int status, char* text) {
+    auto* c = static_cast<OwnCall*>(call);
+    c->status = status;
+    c->text = text;
+    emscripten_proxy_finish(c->ctx);  // the brain's thread goes on; c is gone after this
+}
 
 namespace {
 
@@ -160,7 +198,24 @@ public:
                                 const std::string& body, int timeoutMs) override {
         char* out = nullptr;
         brain::HttpResponse r;
-        r.status = web_http_sync(method.c_str(), url.c_str(), body.empty() ? nullptr : body.c_str(), timeoutMs, &out);
+        const char* sent = body.empty() ? nullptr : body.c_str();
+        if (url.rfind(kOwnServer, 0) == 0) {
+            OwnCall call{method.c_str(), url.c_str() + std::strlen(kOwnServer), sent, timeoutMs};
+            const int ok = emscripten_proxy_sync_with_ctx(
+                emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+                [](em_proxying_ctx* ctx, void* arg) {
+                    auto* c = static_cast<OwnCall*>(arg);
+                    c->ctx = ctx;
+                    web_own_fetch(c, c->method, c->path, c->body, c->timeoutMs);
+                },
+                &call);
+            if (ok) {
+                r.status = call.status;
+                out = call.text;
+            }
+        } else {
+            r.status = web_http_sync(method.c_str(), url.c_str(), sent, timeoutMs, &out);
+        }
         if (out) {
             if (r.status == 0) r.error = out;
             else r.body = out;
@@ -230,6 +285,7 @@ struct Toy {
     WebHttpClient http;
     std::unique_ptr<brain::LlmChain> llm;
     std::future<void> checking;  // LlmChain::check() on its own thread
+    bool warmUp = false;         // the reviewer's own server has not loaded its model yet
     bridge::LocalBrainLink link;
     core::ToyCore core;
     std::vector<uint8_t> rgba;
@@ -308,9 +364,10 @@ EMSCRIPTEN_KEEPALIVE void toy_preload(const char* key, const uint8_t* data, int 
     gPending.emplace_back(key, std::vector<uint8_t>(data, data + len));
 }
 
-// providers: comma-separated names the Worker holds keys for ("cloudflare,groq").
+// providers: comma-separated names the Worker holds keys for ("cloudflare,groq"),
+// or "own": only the reviewer's own server, with ownModel ("": pick one).
 EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int round, const char* providers,
-                                   unsigned seed) {
+                                   const char* ownModel, unsigned seed) {
     (void)gPreload;
     sim::SimConfig cfg;
     cfg.display.width = static_cast<uint16_t>(width);
@@ -335,7 +392,15 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
     // providers to try. Any non-empty value turns a provider on.
     const std::string list = std::string(",") + (providers ? providers : "") + ",";
     auto has = [&list](const char* p) { return list.find(std::string(",") + p + ",") != std::string::npos; };
-    auto secret = [&has](const std::string& k) -> std::string {
+    const bool own = has("own");
+    auto secret = [&](const std::string& k) -> std::string {
+        if (own) {
+            if (k == "TOY_LLAMACPP_URL") return kOwnServer;
+            if (k == "TOY_LOCAL_LLM_MODEL") return ownModel ? ownModel : "";
+            // Shorter than the core's own patience (CoreConfig::thinkingTimeoutMs).
+            if (k == "TOY_LOCAL_LLM_TIMEOUT_MS") return "15000";
+            return "";
+        }
         if (k == "GROQ_API_KEY") return has("groq") ? "proxy" : "";
         if (k == "OPENROUTER_API_KEY") return has("openrouter") ? "proxy" : "";
         if (k == "GEMINI_API_KEY") return has("gemini") ? "proxy" : "";
@@ -343,6 +408,9 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
         return "";
     };
     auto chain = brain::knownProviders(secret, {});
+    if (own)
+        for (auto& p : chain) p.name = "my server";
+    t.warmUp = own;
     if (!chain.empty()) {
         t.llm = std::make_unique<brain::LlmChain>(t.http, std::move(chain),
                                                   [](const std::string& line) { event("log", "llm", line); });
@@ -578,7 +646,11 @@ EMSCRIPTEN_KEEPALIVE int toy_llm_check() {
     if (!gToy || !gToy->llm) return 0;
     Toy& t = *gToy;
     if (t.checking.valid() && t.checking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
-    t.checking = std::async(std::launch::async, [chain = t.llm.get()] { chain->check(); });
+    // The first look at the reviewer's own server also makes it load the model.
+    t.checking = std::async(std::launch::async, [chain = t.llm.get(), warm = std::exchange(t.warmUp, false)] {
+        if (warm) chain->prepare();
+        else chain->check();
+    });
     return 1;
 }
 

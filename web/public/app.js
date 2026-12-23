@@ -6,14 +6,17 @@
 import { SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { watchUiVersion } from "./version-check.mjs";
+import { loadChoice, request } from "./own-llm.js";
+import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.5.1"; // the same as version.json
+const UI_VERSION = "0.6.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
 const DISPLAY = { width: FACE, height: FACE, round: 1 };
 
 let M = null; // the WebAssembly module
+const llmChoice = loadChoice(localStorage); // the online models or the reviewer's own server
 let voiceMode = localStorage.getItem("toy.voice") || "browser";
 let lang = "ru", band = "", muted = false, user = "", buildSha = "";
 let parentChanged = false, updateReady = null;
@@ -419,6 +422,10 @@ function showSettings(s) {
       ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
       { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText() },
     ] },
+    { id: "model", title: "Language model", items: [
+      { id: "llmNow", label: "In use", kind: "info", value: llmChoice.use === "own" ? "My own server" : "Online models" },
+      { id: "llmChange", label: "Change the model", kind: "button", hint: "Use the online models, or a model server on your own network." },
+    ] },
     { id: "child", title: "The child", items: [
       { id: "band", label: "Age band", kind: "select", value: band, options: T.choices(T.LOOKS.band), hint: "What the toy says and how hard it is. From the age: the toy picks it from the child's age." },
       { id: "bandNow", label: "In use now", kind: "info", value: s.band },
@@ -439,6 +446,7 @@ function onSetting(id, value) {
     applyVoiceMode();
     if (voiceMode !== "browser") hush();
   }
+  else if (id === "llmChange") llmPanel.open();
   else if (id === "tryVoice") { hush(); sayLine(lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.", lang); }
   else if (id === "band") { band = value; withString(band, (b) => M._toy_set_band(b)); }
   // The toy is asked the way a child would ask; the brain saves it in the profile.
@@ -547,7 +555,7 @@ function toyContext() {
       origin: "web",
       ...status,
       settings: {
-        voiceMode, bandOverride: band, lang, character, muted, ...look, ui: UI_VERSION,
+        llm: llmChoice.use, voiceMode, bandOverride: band, lang, character, muted, ...look, ui: UI_VERSION,
       },
       profile: details.profile,
       turns: details.turns,
@@ -649,6 +657,7 @@ const ui = new SimUi(document.body, {
   help: T.help([{ title: "About this page", items: [
     ["Who it is for", "Grown-up reviewers only."],
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
+    ["Language model", "Online models by default. Settings can switch the toy to a model server on your own network."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
   sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }],
@@ -663,6 +672,8 @@ const ui = new SimUi(document.body, {
   onHealthAction(id) { if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
 });
 ui.stage.append(canvas);
+// The toy meets its model when it starts, so a change needs a reload; what it remembers is saved first.
+const llmPanel = ownLlmPanel(localStorage, async () => { clearTimeout(writeTimer); await flushWrites(); location.reload(); });
 showCharacter();
 ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
 
@@ -679,7 +690,7 @@ async function main() {
   buildSha = me.build || "";
   const blobs = await (await api("/api/storage")).json();
   if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
-  M = await createToy({ locateFile: (f) => "/" + f });
+  M = await createToy({ locateFile: (f) => "/" + f, ownLlm: (call) => request(llmChoice, call) });
   for (const [key, b64] of Object.entries(blobs)) {
     const bytes = b64ToBytes(b64);
     const p = M._malloc(bytes.length || 1);
@@ -690,12 +701,16 @@ async function main() {
   // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
   const startLang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   const seed = (Math.random() * 0xffffffff) >>> 0;
-  const llmOn = withString(startLang, (l) => withString(me.providers.join(","), (p) =>
-    M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, seed)));
+  const own = llmChoice.use === "own";
+  const llmOn = withString(startLang, (l) => withString(own ? "own" : me.providers.join(","), (p) => withString(llmChoice.model, (m) =>
+    M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, m, seed))));
   band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || "";
   if (muted) M._toy_press(3); // pressed while the toy was loading
-  checkLlm();
-  addLine("llm", llmOn ? "(LLM on: " + me.providers.join(", ") + ")" : "(offline: the script's own rules)");
+  // The browser may first ask about the local network, and the brain would not
+  // wait that long: the page makes the first call to the reviewer's own server.
+  if (own) request(llmChoice, { method: "GET", path: "/v1/models", timeoutMs: 30000 }).then(checkLlm);
+  else checkLlm();
+  addLine("llm", llmOn ? "(LLM on: " + (own ? "my own server" : me.providers.join(", ")) + ")" : "(offline: the script's own rules)");
   document.addEventListener("pointerdown", ensureAudio, { once: true });
   setInterval(() => { M._toy_tick(); pumpAudio(); handleEvents(); }, 10);
   setInterval(showStatus, 500);
