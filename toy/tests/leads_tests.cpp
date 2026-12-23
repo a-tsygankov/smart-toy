@@ -376,6 +376,14 @@ void testReportedByRuns() {
         // A word said back is no wish for the other language.
         const Understanding word = model(Intent::Answer, "«Penguin» по-русски будет «пингвин»!");
         CHECK(contains(s.answer("а как будет penguin по-русски?", &word).say, "пингвин"));
+        // "Switch to Russian" while the talk is in Russian is no switch.
+        Understanding same = model(Intent::SwitchLang, "Давай!", Activity::Animal);
+        same.lang = Lang::Ru;
+        CHECK(!contains(s.answer("не хочу эту, давай лучше в животных", &same).say, "по-русски"));
+        CHECK(s.context().gameKind == "animal");
+        same.lang = Lang::En;
+        CHECK(contains(s.answer("давай на другом языке", &same).say, "English"));
+        s.answer("давай опять по-русски");
         CHECK(!brain::languageRequest("как по-английски кошка"));
         CHECK(!brain::languageRequest("how do you say cat in Russian"));
         CHECK(brain::languageRequest("давай опять по-русски") == Lang::Ru);
@@ -399,6 +407,12 @@ void testReportedByRuns() {
     const char* const snow = R"({"intent":"chat","reaction":"Снег белый, потому что в нём много крошечных льдинок."})";
     CHECK(!brain::parseUnderstanding(snow, ctx, "а почему снег белый?")->reaction.empty());
     CHECK(brain::parseUnderstanding(snow, ctx, "смотри, снег")->reaction.empty());
+    // The game named as the intent (Qwen), the list of choices copied (Gemma).
+    const auto riddle = brain::parseUnderstanding(R"({"intent":"riddle","reaction":"Хорошо!","activity":"none"})", ctx, "загадку давай");
+    CHECK(riddle && riddle->activity == Activity::Riddle && riddle->intent == Intent::Answer);
+    const auto copied = brain::parseUnderstanding(R"({"intent":"answer|yes|no|restart","reaction":"Привет!"})", ctx, "привет");
+    CHECK(copied && copied->reaction == "Привет!" && copied->activity == Activity::None);
+    CHECK(!brain::parseUnderstanding(R"({"intent":"banana","reaction":"Привет!"})", ctx, "привет"));
     const char* const sad = R"({"intent":"chat","reaction":"Я с тобой.","concern":true})";
     CHECK(!brain::parseUnderstanding(sad, ctx, "мне очень грустно")->concern);
     CHECK(brain::parseUnderstanding(sad, ctx, "мне грустно, потому что папа кричит")->concern);

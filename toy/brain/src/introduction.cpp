@@ -681,7 +681,8 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         return start();
     }
     std::optional<Lang> want = languageRequest(text);
-    if (!want && u && u->intent == Intent::SwitchLang && u->lang && !asksForWord(text)) want = u->lang;
+    // A model may call "давай лучше в животных" a switch to the language already spoken.
+    if (!want && u && u->intent == Intent::SwitchLang && u->lang && *u->lang != profile_.lang && !asksForWord(text)) want = u->lang;
     if (want) {
         profile_.lang = *want;
         save();

@@ -515,7 +515,14 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     json::Value v;
     if (!json::parseFirstObject(modelText, v)) return std::nullopt;
     Understanding u;
-    if (!parseIntent(v.getString("intent"), u.intent)) return std::nullopt;
+    Activity meant = Activity::None;  // the game named as the intent
+    if (const std::string intent = v.getString("intent"); !parseIntent(intent, u.intent)) {
+        // Qwen names the game there ("riddle", "stop"), and Gemma copies the
+        // list of choices. The rest of such an answer is good.
+        if (parseActivity(intent, meant) || lower(intent) == "activity") u.intent = Intent::Answer;
+        else if (contains(intent, "|")) u.intent = Intent::Answer;
+        else return std::nullopt;
+    }
 
     u.childName = capitalizeWords(safety::cleanFact(v.getString("child_name"), 3));
     u.toyName = capitalizeWords(safety::cleanFact(v.getString("toy_name"), 3));
@@ -544,6 +551,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
 
     Activity act = Activity::None;
     if (ctx.step == "done" && parseActivity(v.getString("activity"), act)) u.activity = act;
+    if (ctx.step == "done" && u.activity == Activity::None) u.activity = meant;
     Wish wish = Wish::None;
     if (ctx.step == "done" && parseWish(v.getString("wish"), wish)) u.wish = wish;
     const json::Value& correct = v["correct"];
