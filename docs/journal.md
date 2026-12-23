@@ -506,3 +506,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 ## December 23, 2026 · feedback report
 
 - **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
+
+## December 23, 2026 · Talking without a squeeze, and over the toy
+
+- **Asked.** Andrey: pause between phrases and listen for the child; listen while the toy speaks, filter out its own voice, and react.
+- **Built.** [ADR 0011](adr/0011-talking-over-the-toy.md): phrases with pauses, an echo canceller in the core that knows what was played, lowering the voice, stopping, going on, "тихо" and answers given early. A switch in the desktop simulator's settings, `--duplex on|off`, and script commands to speak over the toy. Interface version 0.5.0.
+- **Measured (simulated rooms).** Echo down by 14 to 26 dB with a decent speaker, 9 dB with a badly distorting one; the child noticed in 31 of 32 utterances in ordinary rooms, 3 of 8 with a clipping speaker; no false alarms. Details in the ADR, tool in [bench/duplex](../bench/duplex/README.md).
+- **Found on the way.** A child's first syllable could look like the toy's echo when there was none, and was then filtered out. The place of the echo now also has to agree with when the toy was loud.
+- **Tested.** Full `ctest` on Linux, headless, warnings as errors: 35 of 35, with new groups `duplex` (canceller, core, bridge) and `sim_duplex_ru` (a whole introduction with interruptions). The window build compiles without warnings. A full introduction with the real Russian voice and recogniser over simulated echo.
+- **Pending.** A real speaker, microphone and child; the board (two clocks, ESP-SR); the hosted simulator; using the same canceller for singing together.

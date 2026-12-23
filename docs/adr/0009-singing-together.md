@@ -158,6 +158,8 @@ Andrey asked to keep working without supervision and had not said which Windows 
 - **Where.** `toy-sim` (PC mic and speaker, or the board's mic); `--hands-free off` turns both steps off. The hosted simulator never asks for it (no audio from the browser).
 - **Not built:** chorus and child-only line marks, a sample-exact echo canceller (Windows AEC, webrtc, ESP-SR on the board), front link v1.1 so the board ducks locally, step 3. In device mode the laptop decides, so a change is heard up to the link's lead later (about 0.3 s).
 
+**Later:** [ADR 0011](0011-talking-over-the-toy.md) (December 23, 2026) opens the microphone without a squeeze in ordinary talk too, because Andrey asked for it, and adds a sample-exact canceller that singing together does not use yet.
+
 ## Open questions for the owner
 
 1. **Which option to start with.** Recommended: the steps above (A now, then C with B as fallback, D later). Alternatives: go straight to C in `toy-sim` on the PC (the "joins when I stop" duet sooner, but only on the PC at first), or stop at A (no echo work at all).
