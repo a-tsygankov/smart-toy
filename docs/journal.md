@@ -514,3 +514,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** The random generator behind the choice answered alike for small seeds; the seed is now mixed first.
 - **Tested.** New group `wording` and headless run `sim_talk_ru`; tests that expected two confirmations for two names now expect one. No real model has written lines yet: the writer was tested with a stand-in.
 - **Pending.** Andrey's read of the Russian wordings, and lines from a real provider in the browser or on his PC.
+
+## December 23, 2026 · Games that follow the child
+
+- **Asked.** Andrey: build the game where the child asks the toy a riddle, and "I think you must be more flexible in games". It answers comment #4 of the [report](feedback-reports/2026-12-23.md).
+- **Built.** [ADR 0013](adr/0013-games-that-follow-the-child.md), architecture handoff revision 58: the child can ask a riddle, a question or a number, tell a joke or a story, sing, or tell the toy what to do; in every game ask for another one, a different game, harder, easier, a hint or a rule of their own; and the toy says when it does not know.
+- **Found.** "Давай" anywhere in a sentence counted as "yes, again", and "не хочу загадки" started a riddle. In twenty questions and the secret rule "давай в города" was ignored; a plain "давай ..." now switches there too.
+- **Tested.** `ctest` 36/36 on Linux, headless build, warnings as errors, with the new group `leads`: both reported turns with stand-in model answers, 39 phrases that are or are not wishes, every kind of leading in Russian, riddles in English.
+- **Pending.** No real model has used the new `wish` field yet. Andrey's read of the new Russian lines.

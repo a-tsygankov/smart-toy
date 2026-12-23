@@ -59,6 +59,13 @@ enum class Activity : uint8_t {
 const char* toString(Activity a);
 bool parseActivity(const std::string& s, Activity& out);
 
+// What the child wants to do with the game itself (ADR 0013): lead it ("моя
+// очередь, я загадаю"), hand it back ("теперь ты"), another item, a different
+// game, harder, easier, a hint, or a rule of their own.
+enum class Wish : uint8_t { None, Lead, ToyLeads, Another, Other, Harder, Easier, Hint, OwnRule };
+const char* toString(Wish w);
+bool parseWish(const std::string& s, Wish& out);
+
 // One line of recent conversation (kept in memory only, never stored).
 struct Exchange {
     std::string child;
@@ -77,6 +84,8 @@ struct DialogueContext {
     std::string gameKind;
     std::string gameQuestion;  // what the toy asked
     std::string gameAnswer;    // expected answer, for judging (never said early)
+    std::string gameNote;      // where the game is, for the model ("the child is asking their riddle now")
+    std::string gameRules;     // rules the child made up for this game, in their words
     // How to talk to this child (age.hpp) and what a grown-up asked the toy
     // not to say again (feedback.hpp: active notes for this child, newest first).
     AgeBand band = AgeBand::ThreeFour;
@@ -115,6 +124,9 @@ struct Understanding {
     bool concern = false;
     // After the introduction: a joke, a game, or stop the game.
     Activity activity = Activity::None;
+    // What the child wants to do with the game; with Lead, activity names what
+    // the child will ask or tell (a riddle, a joke, ...).
+    Wish wish = Wish::None;
     // During a game: whether the child's answer is right (nullopt: not an answer).
     std::optional<bool> correct;
     // New things worth remembering from this turn (day left empty; the

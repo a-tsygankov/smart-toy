@@ -126,6 +126,9 @@ enum class TalkAct : uint8_t {
 const char* toString(TalkAct a);
 TalkAct talkAct(const std::string& utterance, const std::string& allowed = "");
 
+// A real question to the toy ("почему небо синее?", "ты умеешь летать?"), as
+// opposed to an answer said unsurely.
+bool asksQuestion(const std::string& utterance);
 // "может быть", "наверное", "maybe", "not sure".
 bool isMaybe(const std::string& utterance);
 // "потом", "не сейчас", "later".

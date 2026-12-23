@@ -15,3 +15,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0009](0009-singing-together.md) | Singing together: the toy listens while it sings | Accepted (step 1 built) |
 | [0010](0010-one-interface-for-both-simulators.md) | One interface for both simulators | Accepted |
 | [0012](0012-talk-that-fits-the-moment.md) | Talk that fits the moment, in more than one wording | Accepted |
+| [0013](0013-games-that-follow-the-child.md) | Games that follow the child | Accepted |
