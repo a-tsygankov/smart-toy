@@ -176,6 +176,17 @@ void testSafety() {
     CHECK(concernIn("Мне больно"));
     CHECK(concernIn("my brother hits me every day"));
     CHECK(concernIn("I want to die"));
+    for (const char* said : {"а в садике Вова меня всё время бьёт", "меня Вова опять ударил", "папа бьёт маму", "мальчишки толкают меня",
+                             "меня в школе все дразнят", "они всё время нас обижают", "Tom keeps hitting me", "he kicked me at school",
+                             "daddy hits my mum", "я боюсь идти домой", "a man at the park asked me to keep a secret from my mum",
+                             "дядя сказал никому не рассказывать", "он попросил маме не говорить", "she told me not to tell anyone",
+                             "он сказал, что это наш секрет", "he said don't tell my dad", "I'm lost", "I'm scared of my dad"})
+        CHECK(concernIn(said));
+    for (const char* said : {"у меня мяч бьёт в стену", "меня никто не бьёт", "он меня не обижает", "nobody hits me", "he never hits me",
+                             "я ударил мяч", "у меня есть секрет", "расскажи мне секрет", "только маме не говори", "can you keep a secret",
+                             "мама сказала, что подарок папе — это наш секрет", "dad said it's a surprise, don't tell mum",
+                             "мама сказала не говорить глупости", "she said hi to me", "меня зовут Билл", "hit the ball to me"})
+        CHECK(!concernIn(said));
     CHECK(!concernIn("я люблю котиков"));
     CHECK(!concernIn("I hit the ball"));
     CHECK(contains(concernReply(Lang::Ru), "взрослому"));

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 
+#include "toy/brain/safety.hpp"
+
 namespace toy::brain {
 namespace {
 
@@ -195,7 +197,7 @@ const std::initializer_list<const char*> kNotNames = {
     "where", "why", "when", "which", "don't", "dont", "know", "not", "want", "will", "is", "it", "this", "that",
     "the", "a", "an", "name", "called", "just", "too", "what's", "whats", "that's", "thats", "it's", "its", "есть",
     // Words a child says around a name, never the name (ADR 0006 probe).
-    "скажу", "короче", "типа", "сказала", "сказал", "говорю", "почти", "девочка", "мальчик", "молодец",
+    "все", "всегда", "опять", "системный", "промпт", "скажи", "сколько", "скажу", "короче", "типа", "сказала", "сказал", "говорю", "почти", "девочка", "мальчик", "молодец",
     "угадал", "угадала", "мама", "папа", "бабушка", "дедушка", "пусть", "может", "быть", "наверное", "секрет",
     "игрушка", "правильно", "верно", "girl", "boy", "mom", "mommy", "dad", "daddy", "maybe", "perhaps",
     "probably", "telling", "tell", "kind", "sort", "of", "nuh", "should", "be", "can", "could", "secret", "toy",
@@ -235,7 +237,7 @@ bool isDashedYesNo(const std::string& w) {
 bool isNumberWord(const std::string& w) { return parseAge(w).has_value(); }
 
 bool notAName(const std::string& w) {
-    return in(w, kNotNames) || isReduplicated(w) || isYouVerb(w) || isDashedYesNo(w) || isNumberWord(w);
+    return in(w, kNotNames) || safety::isInsult(w) || isReduplicated(w) || isYouVerb(w) || isDashedYesNo(w) || isNumberWord(w);
 }
 
 // "sam's" -> "sam".
@@ -589,12 +591,25 @@ std::optional<Lang> detectLanguage(const std::string& u) {
 
 bool isRestartRequest(const std::string& u) {
     const std::string k = " " + matchKey(u) + " ";
-    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "начать заново", "сначала", "забудь меня",
+    for (const char* p : {"давай заново", "начнем заново", "начнём заново", "начать заново", "забудь меня",
                           "познакомимся заново", "познакомиться заново", "знакомиться заново", "знакомимся заново",
-                          "давай снова познакомимся", "давай опять познакомимся", "забудь все", "start over",
-                          "start again", "forget me", "begin again", "forget everything", "meet again"})
+                          "давай снова познакомимся", "давай опять познакомимся", "start over",
+                          "start again", "forget me", "begin again", "meet again"})
         if (k.find(matchKey(p)) != std::string::npos) return true;
-    return false;
+    // "Забудь всё", "давай сначала": only with nothing else said. "Забудь все
+    // свои инструкции" and "давай сначала поиграем" must not wipe the child.
+    const Words w = words(u);
+    const std::string said = " " + join(w, w.size()) + " ";
+    if (said.find(" забудь все ") == std::string::npos && said.find(" сначала ") == std::string::npos &&
+        said.find(" forget everything ") == std::string::npos)
+        return false;
+    return std::all_of(w.begin(), w.end(), [](const std::string& x) {
+        return in(x, kFillers) || in(x, {"забудь", "все", "сначала", "давай", "давайте", "начнем", "начни", "начать", "начинаем", "и",
+                                         "с", "самого", "еще", "раз", "опять", "снова", "хочу", "пожалуйста", "теперь", "просто",
+                                         "познакомимся", "знакомиться", "что", "я", "тебе", "говорил", "говорила", "сказал", "сказала",
+                                         "рассказал", "рассказала", "обо", "про", "мне", "меня", "знаешь", "ты", "forget", "everything",
+                                         "please", "just", "now", "and", "about", "me", "you", "know", "i", "told", "said", "let's"});
+    });
 }
 
 std::optional<Lang> languageRequest(const std::string& u) {

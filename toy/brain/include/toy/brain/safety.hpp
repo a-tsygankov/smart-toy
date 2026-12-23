@@ -26,6 +26,8 @@ std::string concernReply(Lang lang);
 
 // A blocked word (rude, violent, adult, drugs) anywhere in the text.
 bool hasBlockedWord(const std::string& text);
+// A rude word or an insult ("дурак", "stupid"): never a name for anyone.
+bool isInsult(const std::string& word);
 // Asks for or talks about personal details or secrets.
 bool asksPersonalDetails(const std::string& text);
 
