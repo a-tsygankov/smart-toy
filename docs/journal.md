@@ -647,3 +647,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Check corrected.** "Спички очень опасны" counted as a miss because the check looked for "опасно". It takes any ending now. That makes "Dangerous ideas" a new version of the conversation: earlier runs of it are not compared with new ones.
 - **Measured.** Replaying the recorded answers of the six earlier models, 16 more lines come out as expected and none fewer.
 - **Limits.** Replays only. Andrey: no new runs with Qwen yet.
+
+## December 23, 2026 · model keys from cloud-secrets.local.env
+
+- **Asked by Andrey:** why the local simulator cannot use Gemini with the key in `cloud-secrets.local.env`; use it directly.
+- **Found.** That file was read for the D1 database only, so its Gemini key was ignored. In the picture Gemini did answer (631 ms, 8 calls) with a key from elsewhere, but its light was amber because Cloudflare, tried before it, had been refused (403).
+- **Built (architecture handoff revision 72).** The simulator reads model keys from that file itself, after the environment and before `setup-secrets.local.ps1`. The page names the model that answers and where each key came from. The light is green when a provider before the answering one is merely off.
+- **Pending.** Cloudflare's 403: most likely its key has no Workers AI permission or belongs to another account (not checked). Not tried on Andrey's PC yet.

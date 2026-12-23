@@ -9,7 +9,7 @@ As of December 23, 2026 (`main` at `fe7f375`, UI 0.7.0). It describes what is bu
 | Start | `toy-sim` (`toy/tools/run-sim.ps1`, `run-sim.sh`) | The [hosted page](../web/README.md), on a phone or a desktop |
 | The toy (core and brain) runs in | `toy-sim`, a native program on the PC | The browser tab, as WebAssembly |
 | Language model requests go | From the PC **straight to the provider**, or to a model server on the same PC | From the browser to **our Cloudflare Worker**, which passes them on |
-| API keys are in | Environment variables or `setup-secrets.local.ps1` on the PC | Secrets of the Worker. The browser never has one |
+| API keys are in | Environment variables, `cloud-secrets.local.env` or `setup-secrets.local.ps1` on the PC | Secrets of the Worker. The browser never has one |
 | Speech recognition | Parakeet v3 on the PC | The browser's own service (Google or Apple, by browser) |
 | Voice | Supertonic, Piper and others on the PC | The browser's own voice |
 | Works without internet | Yes, with a local model or with the built-in rules | No |
@@ -63,7 +63,7 @@ flowchart LR
         TTS["Voices<br/>Supertonic, Piper, system"]
         SING["Singing<br/>CHiAKi DiffSinger"]
         LOCAL["Local language model<br/>llama-server :8080<br/>or Ollama :11434"]
-        KEYS[/"Environment variables, then<br/>setup-secrets.local.ps1"/]
+        KEYS[/"Environment variables, then<br/>cloud-secrets.local.env, then<br/>setup-secrets.local.ps1"/]
         CKEYS[/"cloud-secrets.local.env"/]
         DISK[(".toy-sim<br/>memory, marks, runs, logs")]
     end
@@ -149,6 +149,7 @@ Everything in the picture above holds. Only this differs, and most of it comes f
 flowchart TB
     FILE[/"setup-secrets.local.ps1<br/>on the PC, never in git"/]
     ENV[/"Environment variables"/]
+    CLOUD[/"cloud-secrets.local.env<br/>on the PC, never in git"/]
     subgraph local["Local simulator"]
         SEC["Secrets::load, Secrets::get<br/>sim_llm.cpp"]
         KP["knownProviders<br/>a provider is on if its key exists"]
@@ -161,8 +162,9 @@ flowchart TB
         WS[/"Worker secrets"/]
         PROXY["worker.ts, llmProxy"]
     end
-    ENV -->|"wins"| SEC
-    FILE --> SEC
+    ENV -->|"first"| SEC
+    CLOUD -->|"second"| SEC
+    FILE -->|"third"| SEC
     SEC --> KP --> HC
     FILE --> SETUP --> GH --> DEPLOY --> WS --> PROXY
 ```
@@ -177,7 +179,9 @@ flowchart TB
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` in GitHub | Deploying | | `web.yml` only |
 | `SIM_PASSCODE` | Reviewers' sign-in | | `worker.ts` |
 
-- The secrets file is looked for in this order: `--secrets FILE`, the path in `TOY_SECRETS`, then `setup-secrets.local.ps1` in the working folder and up to five folders above it. It is read as text and never run.
+- A key is looked for in this order: an environment variable, `cloud-secrets.local.env` in the working folder (`NAME=value` lines; `--cloud-secrets` names another file), then `setup-secrets.local.ps1` in the working folder and up to five folders above it (`NAME = 'value'` lines). `--secrets FILE`, or the path in `TOY_SECRETS`, is read instead of both files. Files are read as text and never run.
+- `CLOUDFLARE_API_TOKEN` is for D1 only and is never tried as a model key. A Workers AI token is used only with the account of its own file.
+- The status light, the Language model panel and the start-up line name the source of each key, never the key.
 - Not secret, but read the same way: `TOY_LLAMACPP_URL`, `TOY_OLLAMA_URL`, `TOY_LOCAL_LLM_MODEL`, `TOY_LOCAL_LLM_TIMEOUT_MS`.
 - Inside the browser the brain is given the word `proxy` in place of each key, only to switch the provider on.
 - Keys are never logged, and are not in marks, recorded runs or the performance log.

@@ -5,6 +5,7 @@ import { parseAddress } from "./own-llm.js";
 /**
  * Returns { open(), refresh(): show the usual models as they are now }.
  * o: { usual: the usual models' name, lines() -> each of them in words, check(): ask how they are,
+ *      now() -> which one answers at the moment, in words,
  *      picks() -> [{ name, text, ready }] when one of them can be asked first, note, saveLabel,
  *      load() -> { use, base, model, first, hasKey }, hasKey: a key is saved but never shown,
  *      test(choice) -> { ok, message, models }, save(choice): rejects with what went wrong }
@@ -22,6 +23,7 @@ export function ownLlmPanel(o) {
   const online = radio("online", o.usual), own = radio("own", "My own server");
   const usualList = h("ol", { class: "llm-usual" });
   const pickList = h("div", { role: "radiogroup", "aria-label": "Ask first" });
+  const inUse = h("p", { class: "llm-now", role: "status" });
   let first = "";
   const names = h("datalist", { id: "llm-models" });
   const address = field("Address", { type: "text", inputmode: "url", placeholder: "http://192.168.1.20:11434", oninput: () => showKey() });
@@ -37,7 +39,7 @@ export function ownLlmPanel(o) {
       "When you mark a line, the last model answers are saved with it for the reviewers."));
   const save = h("button", { type: "submit", class: "su-button" }, o.saveLabel);
   const form = h("form", { class: "llm-form", onsubmit: submit }, online.node,
-    h("div", { class: "llm-usual-box" }, h("p", { class: "llm-note" }, "Tried in this order; the first that answers is used."), usualList, pickList), own.node, details, result, save);
+    h("div", { class: "llm-usual-box" }, h("p", { class: "llm-note" }, "Tried in this order; the first that answers is used."), inUse, usualList, pickList), own.node, details, result, save);
   const dialog = h("dialog", { class: "su-sheet", "aria-label": "Language model" },
     h("header", {}, h("h2", {}, "Language model"), h("button", { type: "button", class: "su-button", onclick: () => dialog.close() }, "Close")),
     h("div", { class: "su-sheet-body" }, form));
@@ -48,6 +50,9 @@ export function ownLlmPanel(o) {
   function show() { details.hidden = !own.input.checked; say(""); }
   let shown = "";
   function refresh() {
+    const nowText = o.now?.() ?? "";
+    if (inUse.textContent !== nowText) inUse.textContent = nowText;
+    inUse.hidden = !nowText;
     const picks = o.picks?.() ?? [];
     const lines = picks.length ? [] : o.lines(), now = JSON.stringify([picks, lines, first]);
     if (now === shown) return;

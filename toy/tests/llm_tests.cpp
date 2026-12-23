@@ -7,6 +7,8 @@
 #include <deque>
 #include <chrono>
 #include <thread>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <atomic>
 #include <functional>
@@ -867,6 +869,42 @@ void testSecretsFile() {
     CHECK_EQ(v.at("GEMINI_API_KEY"), std::string("AIza"));
     CHECK(v.find("WOKWI_CLI_TOKEN") == v.end());  // placeholder
     CHECK(v.find("OPENROUTER_API_KEY") == v.end());
+}
+
+// Keys in cloud-secrets.local.env win over setup-secrets.local.ps1, one
+// provider at a time; the D1 token is no key for a model.
+void testCloudSecretsKeys() {
+    for (const char* n : {"TOY_SECRETS", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_API_KEY", "CLOUDFLARE_ACCOUNT_ID"})
+        if (std::getenv(n)) return;  // this computer's own keys would win
+    namespace fs = std::filesystem;
+    const fs::path home = fs::current_path(), dir = fs::temp_directory_path() / "toy-secrets-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    std::ofstream(dir / "setup-secrets.local.ps1") << "GEMINI_API_KEY = 'old'\nGROQ_API_KEY = 'groq'\n"
+                                                      "CLOUDFLARE_API_KEY = 'ai'\nCLOUDFLARE_ACCOUNT_ID = 'mine'\n";
+    std::ofstream(dir / "cloud-secrets.local.env", std::ios::binary)
+        << "\xEF\xBB\xBFGEMINI_API_KEY=new\r\nCLOUDFLARE_API_TOKEN=d1\r\nCLOUDFLARE_ACCOUNT_ID=other\r\n";
+    fs::current_path(dir);
+    const auto s = sim::Secrets::load("", "cloud-secrets.local.env");
+    const auto only = sim::Secrets::load("setup-secrets.local.ps1", "cloud-secrets.local.env");
+    const auto env = sim::Secrets::load("cloud-secrets.local.env");
+    const auto none = sim::Secrets::load("", "missing.env");
+    std::ofstream(dir / "cloud-secrets.local.env", std::ios::app) << "CLOUDFLARE_AI_TOKEN=ai2\n";
+    const auto both = sim::Secrets::load("", "cloud-secrets.local.env");
+    fs::current_path(home);
+    fs::remove_all(dir);
+    CHECK_EQ(s.get("GEMINI_API_KEY"), std::string("new"));
+    CHECK_EQ(s.keySource("gemini"), std::string("cloud-secrets.local.env"));
+    CHECK_EQ(s.keySource("groq"), std::string("setup-secrets.local.ps1"));
+    CHECK_EQ(s.get("CLOUDFLARE_ACCOUNT_ID"), std::string("mine"));
+    CHECK_EQ(s.keySource("cloudflare"), std::string("setup-secrets.local.ps1"));
+    CHECK(s.get("CLOUDFLARE_API_TOKEN").empty());
+    CHECK(s.keySource("openrouter").empty() && s.keySource("llamacpp").empty());
+    CHECK_EQ(only.get("GEMINI_API_KEY"), std::string("old"));
+    CHECK_EQ(env.get("GEMINI_API_KEY"), std::string("new"));
+    CHECK_EQ(none.get("GEMINI_API_KEY"), std::string("old"));
+    CHECK_EQ(both.get("CLOUDFLARE_ACCOUNT_ID"), std::string("other"));
+    CHECK(both.get("CLOUDFLARE_API_KEY").empty());
 }
 
 
@@ -2185,6 +2223,7 @@ int main() {
         {"link uses understander", testLinkUsesUnderstander},
         {"link: LLM off while thinking", testLinkUnderstanderOffWhileThinking},
         {"secrets file", testSecretsFile},
+        {"keys in cloud-secrets", testCloudSecretsKeys},
         {"companion", testCompanion},
         {"age bands", testAgeBands},
         {"fit to band", testFitToBand},

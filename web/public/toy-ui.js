@@ -76,14 +76,15 @@ function llmItem(llm, turn, change) {
   const item = { id: "llm", label: "LLM", action: list.length ? "Check now" : undefined,
     actions: change ? [{ id: "change", label: "Change model" }] : undefined,
     hint: "The language model that helps the toy understand and answer: its name, version and whether it answers." };
-  item.details = list.length ? list.map(describeProvider) : ["No model is set up, so the toy follows its own script."];
+  item.details = list.length ? [...(first && list.length > 1 ? ["Answers now: " + first.name] : []), ...list.map(describeProvider)] : ["No model is set up, so the toy follows its own script."];
   if (llm.checkedAt) item.details.push("Checked at " + new Date(llm.checkedAt).toLocaleTimeString());
   if (turn) item.details.push(turn);
   if (llm.state === "none" || !list.length) return { ...item, value: "None, script only", level: "bad" };
   if (llm.state === "unchecked") return { ...item, value: "Checking…", level: "idle" };
   if (!first) return { ...item, value: "Not answering", level: "bad" };
   return { ...item, label: "LLM · " + first.name, value: (shortModel(first.model) || first.name) + (first.lastMs ? " · " + (first.lastMs / 1000).toFixed(1) + " s" : ""),
-    level: llm.state === "online" ? "ok" : "warn" };
+    // One that is off (no such server, a refused key) is not this one's trouble; one that rests was in use.
+    level: list.slice(0, list.indexOf(first)).some((p) => p.state === "resting") ? "warn" : "ok" };
 }
 
 /**
@@ -119,6 +120,12 @@ export function modelLines(health) {
 
 /** The usual models to pick from, when there is more than one. */
 export const modelPicks = (health) => (health?.providers?.length > 1 ? health.providers.map((p) => ({ name: p.name, text: describeProvider(p), ready: p.state === "ready" })) : []);
+
+/** Which of the usual models answers at the moment. */
+export function modelNow(health) {
+  const p = health?.providers?.find((x) => x.state === "ready");
+  return p ? "Answers now: " + p.name + (p.model ? " (" + shortModel(p.model) + ")" : "") : "";
+}
 
 /** The settings about the model: `own`, and what the usual models are called here. */
 export const modelItems = (own, usual) => [

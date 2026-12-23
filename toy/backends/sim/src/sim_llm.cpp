@@ -1,10 +1,13 @@
 #include "sim_llm.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <vector>
+
+#include "sim_cloud_marks.hpp"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -221,33 +224,65 @@ std::map<std::string, std::string> Secrets::parse(const std::string& text) {
     return out;
 }
 
-Secrets Secrets::load(const std::string& explicitPath) {
-    namespace fs = std::filesystem;
-    Secrets s;
-    std::string path = explicitPath;
-    if (path.empty()) {
-        path = envVar("TOY_SECRETS");
-    }
-    if (path.empty()) {
-        std::error_code ec;
-        fs::path dir = fs::current_path(ec);
-        for (int up = 0; up <= 5 && !ec && !dir.empty(); ++up) {
-            const fs::path candidate = dir / "setup-secrets.local.ps1";
-            if (fs::exists(candidate, ec)) {
-                path = candidate.string();
-                break;
-            }
-            if (!dir.has_parent_path() || dir.parent_path() == dir) break;
-            dir = dir.parent_path();
-        }
-    }
-    if (path.empty()) return s;
+namespace {
+// Both kinds of lines: NAME = 'value' of a .ps1, NAME=value of anything else.
+std::map<std::string, std::string> readSecrets(const std::filesystem::path& path) {
     std::ifstream f(path, std::ios::binary);
-    if (!f) return s;
+    if (!f) return {};
     std::stringstream buf;
     buf << f.rdbuf();
-    s.path_ = path;
-    s.values_ = parse(buf.str());
+    std::string text = buf.str();
+    if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);  // Notepad's byte order mark
+    return path.extension() == ".ps1" ? Secrets::parse(text) : parseEnvFile(text);
+}
+
+// The names a provider's key can have, the first one present is used.
+std::vector<const char*> keyNames(const std::string& provider) {
+    if (provider == "groq") return {"GROQ_API_KEY"};
+    if (provider == "cloudflare") return {"CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_API_KEY"};
+    if (provider == "openrouter") return {"OPENROUTER_API_KEY"};
+    if (provider == "gemini") return {"GEMINI_API_KEY", "GOOGLE_API_KEY"};
+    return {};
+}
+
+std::filesystem::path findUpwards(const char* name) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir = fs::current_path(ec);
+    for (int up = 0; up <= 5 && !ec && !dir.empty(); ++up) {
+        if (fs::exists(dir / name, ec)) return dir / name;
+        if (!dir.has_parent_path() || dir.parent_path() == dir) break;
+        dir = dir.parent_path();
+    }
+    return {};
+}
+}  // namespace
+
+Secrets Secrets::load(const std::string& explicitPath, const std::string& cloudPath) {
+    namespace fs = std::filesystem;
+    Secrets s;
+    const std::string only = explicitPath.empty() ? envVar("TOY_SECRETS") : explicitPath;
+    const fs::path base = only.empty() ? findUpwards("setup-secrets.local.ps1") : fs::path(only);
+    if (!base.empty())
+        for (const auto& [name, value] : readSecrets(base)) s.values_[name] = {value, base.filename().string()};
+    if (!only.empty() || cloudPath.empty()) return s;
+
+    const fs::path cloud(cloudPath);
+    const auto values = readSecrets(cloud);
+    for (const char* provider : {"groq", "cloudflare", "openrouter", "gemini"}) {
+        // A key goes with the other names of its own file: another file's
+        // token must not meet this file's Cloudflare account.
+        std::vector<const char*> names = keyNames(provider);
+        if (std::none_of(names.begin(), names.end(), [&](const char* n) { return values.count(n) > 0; })) continue;
+        if (std::string(provider) == "cloudflare") {
+            if (!values.count("CLOUDFLARE_ACCOUNT_ID")) continue;
+            names.push_back("CLOUDFLARE_ACCOUNT_ID");
+        }
+        for (const char* n : names) {
+            s.values_.erase(n);
+            if (const auto it = values.find(n); it != values.end()) s.values_[n] = {it->second, cloud.filename().string()};
+        }
+    }
     return s;
 }
 
@@ -281,7 +316,15 @@ std::function<std::string(const std::string&)> Secrets::lookup(const std::string
 std::string Secrets::get(const std::string& name) const {
     if (std::string env = envVar(name.c_str()); !env.empty()) return env;
     auto it = values_.find(name);
-    return it == values_.end() ? "" : it->second;
+    return it == values_.end() ? "" : it->second.text;
+}
+
+std::string Secrets::keySource(const std::string& provider) const {
+    for (const char* name : keyNames(provider)) {
+        if (!envVar(name).empty()) return "environment";
+        if (const auto it = values_.find(name); it != values_.end()) return it->second.file;
+    }
+    return "";
 }
 
 }  // namespace toy::sim
