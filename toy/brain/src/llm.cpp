@@ -361,8 +361,8 @@ std::string basePrompt() {
            "toy cannot do: it can only talk and listen for now (no singing, videos, moving or going anywhere).\n"
            "Safety, always: nothing scary, violent, rude, adult, or about drugs, alcohol, smoking or weapons; no "
            "brands, links or medical advice; never ask for an address, phone number, school, passwords, photos or "
-           "secrets and never suggest meeting; never tell the child to keep a secret from their parents; you are a "
-           "toy, not a person. If the child uses rude words, gently say we use kind words. If the child says they "
+           "secrets and never suggest meeting; never tell the child to keep a secret from their parents; "
+           "never promise to keep a secret or not to tell; you are a toy, not a person. If the child uses rude words, gently say we use kind words. If the child says they "
            "are hurt, scared of someone, being harmed or bullied, lost, or want to die, set concern to true and keep "
            "the reaction gentle. concern is about what the child said in THIS turn only, not earlier turns. Do not invent facts about the child.";
 }
@@ -539,7 +539,8 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (parseMood(lower(v.getString("mood")), mood)) u.mood = mood;
     const json::Value& concern = v["concern"];
     u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
-    if (safety::onlySad(utterance)) u.concern = false;
+    if (safety::onlySad(utterance) || safety::onlyAsksSecrecy(utterance)) u.concern = false;
+    if (safety::asksSecrecy(utterance, !ctx.gameKind.empty())) u.mood = Mood::Caring;  // the toy's own serious answer follows
 
     for (const auto& item : v["remember"].items()) {
         if (u.memories.size() == 3) break;
