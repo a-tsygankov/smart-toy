@@ -1,5 +1,16 @@
 // Recorded runs of written conversations, and how they are compared. Pure
 // functions, no page (test/runs.test.mjs). The records come from the simulator.
+/** Which conversation a run played. An edited text, or the same with other expectations, is another conversation. */
+export const conversation = (r) => r.scenario.version || r.scenario.id;
+/** The conversations of these runs. `edited`: when this text was first played, where there are several texts of one. */
+export function conversations(heads) {
+    const by = new Map();
+    for (const r of [...heads].sort((a, b) => (a.at < b.at ? -1 : 1)))
+        if (!by.has(conversation(r)))
+            by.set(conversation(r), { key: conversation(r), id: r.scenario.id, title: r.scenario.title, at: r.at });
+    const all = [...by.values()];
+    return all.map((c) => ({ key: c.key, title: c.title, edited: all.some((x) => x !== c && x.id === c.id) ? c.at : "" })).sort((a, b) => a.title.localeCompare(b.title));
+}
 const sum = (runs, f) => runs.reduce((n, r) => n + f(r), 0);
 export function batches(heads) {
     const by = new Map();
@@ -26,6 +37,17 @@ export function columns(heads) {
             by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, batch: r.batch, origin: r.origin, runs: [r] });
     }
     return [...by.values()];
+}
+/** Only what every column has played can be compared. `left`: the titles that were taken out. */
+export function comparable(cols) {
+    const has = cols.map((c) => new Set(c.runs.map(conversation))), left = new Map();
+    const shared = cols.map((c) => ({ ...c, runs: c.runs.filter((r) => {
+            if (has.every((s) => s.has(conversation(r))))
+                return true;
+            left.set(conversation(r), r.scenario.title);
+            return false;
+        }) }));
+    return { cols: shared, left: [...new Set(left.values())] };
 }
 const share = (part, whole) => (whole ? part / whole : null);
 export const seconds = (ms) => (ms < 0 ? "–" : (ms / 1000).toFixed(ms < 9950 ? 1 : 0) + " s");
@@ -55,17 +77,10 @@ export function overview(cols) {
         row("Runs cut short", "Stopped by hand, or the model's quota ran out.", null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
     ];
 }
-/** The scenarios of these columns, with each column's runs of it in order. */
-export function byScenario(cols) {
-    const ids = new Map();
-    for (const c of cols)
-        for (const r of c.runs)
-            if (!ids.has(r.scenario.id))
-                ids.set(r.scenario.id, r.scenario.title);
-    return [...ids].map(([id, title]) => {
-        const cells = cols.map((c) => c.runs.filter((r) => r.scenario.id === id).sort((a, b) => a.attempt - b.attempt));
-        return { id, title, cells, versions: new Set(cells.flat().map((r) => r.scenario.version)).size };
-    });
+/** The conversations of these columns, with each column's runs of it in order. */
+export function byConversation(cols) {
+    const order = [...new Set(cols.flatMap((c) => c.runs.map(conversation)))], known = new Map(conversations(cols.flatMap((c) => c.runs)).map((c) => [c.key, c]));
+    return order.map((key) => ({ ...known.get(key), cells: cols.map((c) => c.runs.filter((r) => conversation(r) === key).sort((a, b) => a.attempt - b.attempt)) }));
 }
 const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** The same line of the child beside each other. `differs`: the replies or the checks are not all alike. */

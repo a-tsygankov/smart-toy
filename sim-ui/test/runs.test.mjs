@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batches, byScenario, columns, isRecord, overview, ownScenario, sideBySide } from "../dist/runs.js";
+import { batches, byConversation, columns, comparable, conversations, isRecord, overview, ownScenario, sideBySide } from "../dist/runs.js";
 
 const head = (o = {}) => ({
   id: "1-0", at: "t", batch: "1", origin: "web", build: "", scenario: { id: "s", title: "S", lang: "ru", version: "v1" },
@@ -20,10 +20,22 @@ test("runs started together are one batch, the newest first", () => {
 test("a column is a model with its settings; repeats are in one column, in order", () => {
   const cols = columns([head({ id: "1-10", attempt: 2 }), head(), head({ id: "1-1", llm: b }), head({ id: "1-3", everyTurn: true })]);
   assert.deepEqual(cols.map((c) => c.runs.length), [2, 1, 1]);
-  const [row] = byScenario(cols);
+  const [row] = byConversation(cols);
   assert.deepEqual(row.cells[0].map((r) => r.attempt), [1, 2]);
-  assert.equal(row.versions, 1);
-  assert.equal(byScenario(columns([head(), head({ id: "2", batch: "2", scenario: { id: "s", title: "S", lang: "ru", version: "v2" } })]))[0].versions, 2);
+});
+
+test("only runs of the same conversation are compared; an edited one is another", () => {
+  const talk = (id, version, title = id.toUpperCase()) => ({ id, title, lang: "ru", version });
+  const both = [head({ scenario: talk("s", "v1") }), head({ id: "2-0", batch: "2", llm: b, scenario: talk("s", "v1") })];
+  const more = [...both, head({ id: "1-1", passed: 4, scenario: talk("x", "v7") }), head({ id: "2-1", batch: "2", at: "u", llm: b, scenario: talk("s", "v2") })];
+  const { cols, left } = comparable(columns(more));
+  assert.deepEqual(cols.map((c) => c.runs.map((r) => r.id)), [["1-0"], ["2-0"]]);
+  assert.deepEqual(left, ["X", "S"]);
+  assert.equal(overview(cols)[0].text[0], "50% (2 of 4)"); // without the run of X
+  assert.deepEqual(comparable(columns([head()])).left, []);
+  assert.deepEqual(conversations(more), [{ key: "v1", title: "S", edited: "t" }, { key: "v2", title: "S", edited: "u" }, { key: "v7", title: "X", edited: "" }]);
+  // The same text under another id, as in one's own conversation written in both simulators.
+  assert.equal(byConversation(columns([head(), head({ id: "2-0", batch: "2", scenario: talk("own-1", "v1") })])).length, 1);
 });
 
 test("the best is marked only where there is a difference", () => {

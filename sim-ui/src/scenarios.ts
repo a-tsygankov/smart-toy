@@ -1,5 +1,5 @@
 import { h, icon, keep } from "./dom.js";
-import { batches, byScenario, columns, isRecord, overview, ownScenario, seconds, sideBySide } from "./runs.js";
+import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, seconds, sideBySide } from "./runs.js";
 import type { Column, RunHead, RunModel, RunPlan, RunRecord, RunTurn, Scenario } from "./runs.js";
 
 /** What the simulator does for the panel. A rejection's message is shown. */
@@ -37,7 +37,9 @@ export type RunEvent =
   | { ev: "run"; index: number; scenario: string; title: string; llm: string; attempt: number }
   | { ev: "turn"; index: number; turn: RunTurn }
   | { ev: "result"; index: number; record: RunRecord }
-  | { ev: "done"; stopped: boolean };
+  | { ev: "done"; stopped: boolean }
+  /** Where the runs are kept. changed: the list is another now. */
+  | { ev: "runs"; changed: boolean; note: string };
 
 const shortName = (id: string): string => id.replace(/^([^/]+)\/(?:.*\/)?/, "$1 · ").replace(/:free$|\.gguf$/i, "");
 const when = (iso: string): string => { const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
@@ -56,6 +58,8 @@ export class ScenarioPanel {
   private readonly progress = h("div", { class: "su-lab-progress", hidden: true });
   private readonly problem = h("p", { class: "su-problem", role: "alert" });
   private readonly batchBox = h("div", { class: "su-lab-batches" });
+  private readonly place = h("p", { class: "su-small", role: "status" });
+  private readonly which = h("select", { "aria-label": "Conversation to compare", onchange: () => this.drawResults() });
   private readonly table = h("div", {});
   private readonly detail = h("div", {});
   private readonly own: Scenario[];
@@ -69,9 +73,10 @@ export class ScenarioPanel {
   private running = false;
   private heads: RunHead[] = [];
   private readonly records = new Map<string, RunRecord>();
+  private readonly unsaved = new Set<string>();
   private readonly saving = new Set<Promise<void>>();
   private readonly shown = new Set<string>();  // batches being compared
-  private openScenario = "";
+  private opened_ = "";  // the conversation shown line by line
   private onlyDifferent = false;
   private batch = "";
   private total = 0;
@@ -108,6 +113,7 @@ export class ScenarioPanel {
       h("div", { class: "su-row" },
         h("button", { type: "button", class: "su-button", "data-hint": "Saves the chosen runs with everything recorded, to compare them on another computer.", onclick: () => void this.save() }, "Save to a file"),
         h("button", { type: "button", class: "su-button", "data-hint": "Adds runs saved by another simulator.", onclick: () => file.click() }, "Open a file"), file),
+      this.place, h("label", { class: "su-toggle", "data-hint": "Runs can be compared only when they played the same conversation. An edited one counts as another." }, h("span", {}, "Conversation"), this.which),
       this.batchBox, this.table, h("label", { class: "su-toggle su-lab-different" }, h("span", {}, "Only lines where they differ"), different), this.detail);
     this.drawList();
     this.drawModels();
@@ -138,15 +144,18 @@ export class ScenarioPanel {
       const r = e.record;
       this.records.set(r.head.id, r);
       this.heads = [r.head, ...this.heads.filter((x) => x.id !== r.head.id)];
-      const saved = this.o.host.keep(r).catch((error) => { this.problem.textContent = `“${r.head.scenario.title}” was not saved: ${message(error)}. Use Save to a file to keep it.`; });
+      const saved = this.o.host.keep(r).catch((error) => { this.unsaved.add(r.head.id); this.problem.textContent = `“${r.head.scenario.title}” was not saved: ${message(error)}. Use Save to a file to keep it.`; });
       this.saving.add(saved);
       void saved.finally(() => this.saving.delete(saved));
+    } else if (e.ev === "runs") {
+      this.place.textContent = e.note;
+      if (e.changed && !this.running) void this.load();
     } else if (e.ev === "done") {
       this.over();
       if (!this.heads.some((r) => r.batch === this.batch)) return;
       this.shown.clear();
       this.shown.add(this.batch);
-      this.openScenario = "";
+      this.opened_ = this.which.value = "";
       this.show(true);
       this.drawResults();
     }
@@ -314,7 +323,11 @@ export class ScenarioPanel {
     this.drawResults();
   }
 
-  private chosen(): Column[] { return columns(this.heads.filter((r) => this.shown.has(r.batch))); }
+  private chosenRuns(): RunHead[] { return this.heads.filter((r) => this.shown.has(r.batch) && (!this.which.value || conversation(r) === this.which.value)); }
+
+  private chosen(): { cols: Column[]; left: string[] } { return comparable(columns(this.chosenRuns())); }
+
+  private name(c: { title: string; edited: string }): string { return c.edited ? `${c.title} (text of ${when(c.edited)})` : c.title; }
 
   private label(id: string): string { return this.o.special.find((s) => s.id === id)?.label ?? shortName(id); }
 
@@ -325,7 +338,10 @@ export class ScenarioPanel {
   }
 
   private drawResults(): void {
-    const all = batches(this.heads);
+    const talks = conversations(this.heads), one = talks.some((t) => t.key === this.which.value) ? this.which.value : "";
+    this.which.replaceChildren(h("option", { value: "" }, "All that the ticked runs share"), ...talks.map((t) => h("option", { value: t.key }, this.name(t))));
+    this.which.value = one;
+    const all = batches(one ? this.heads.filter((r) => conversation(r) === one) : this.heads);
     for (const id of [...this.shown]) if (!all.some((b) => b.id === id)) this.shown.delete(id);
     if (!this.shown.size && all[0]) this.shown.add(all[0].id);
     this.batchBox.replaceChildren(...(all.length ? [h("p", { class: "su-small" }, "Tick one or more to compare.")] : [h("p", {}, "No runs yet. Choose conversations and models under Run.")]),
@@ -342,30 +358,34 @@ export class ScenarioPanel {
   }
 
   private drawTable(): void {
-    const cols = this.chosen(), rows = byScenario(cols);
+    const { cols, left } = this.chosen(), rows = byConversation(cols);
     this.resultPage.querySelector<HTMLElement>(".su-lab-different")!.hidden = !cols.length;
+    if (cols.length && !rows.length) {
+      this.table.replaceChildren(h("p", {}, "These runs have no conversation in common, so there is nothing to compare. Tick others, or choose a conversation above."));
+      this.detail.replaceChildren();
+      return;
+    }
     if (!cols.length) { this.table.replaceChildren(); this.detail.replaceChildren(); return; }
-    if (!rows.some((r) => r.id === this.openScenario)) this.openScenario = rows[0]!.id;
+    if (!rows.some((r) => r.key === this.opened_)) this.opened_ = rows[0]!.key;
     const score = (runs: RunHead[]) => {
       const passed = runs.reduce((n, r) => n + r.passed, 0), checks = runs.reduce((n, r) => n + r.checks, 0);
       return { value: checks ? passed / checks : null, text: !runs.length ? "–" : (checks ? `${passed} of ${checks}` : "played") + (runs.some((r) => r.stopped) ? ", cut short" : "") };
     };
-    this.table.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table" },
-      h("caption", {}, "Overview"),
+    this.table.replaceChildren(left.length ? h("p", { class: "su-small" }, `Left out, because not all of these played it: ${left.join(", ")}.`) : "", h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table" },
+      h("caption", {}, cols.length > 1 ? `Overview of ${rows.length === 1 ? "one conversation" : rows.length + " conversations"} they all played` : "Overview"),
       h("thead", {}, h("tr", {}, h("td", {}), ...cols.map((c) => this.head(c, cols)))),
       h("tbody", {}, ...overview(cols).filter((m) => m.label !== "Runs cut short" || m.values.some(Boolean)).map((m) => h("tr", {}, h("th", { scope: "row", "data-hint": m.hint }, m.label),
         ...m.text.map((t, i) => h("td", { "data-best": m.best.includes(i) }, t, m.best.includes(i) ? h("small", {}, "best") : ""))))),
       h("tbody", {}, ...rows.map((r) => {
         const cells = r.cells.map(score), top = Math.max(...cells.map((c) => c.value ?? -1)), same = cells.every((c) => c.value === cells[0]!.value);
-        return h("tr", { "data-open": r.id === this.openScenario }, h("th", { scope: "row" }, h("button", { type: "button", class: "su-link", "aria-pressed": String(r.id === this.openScenario), onclick: () => { this.openScenario = r.id; this.drawTable(); this.detail.scrollIntoView({ block: "start" }); } }, r.title),
-          r.versions > 1 ? h("small", {}, "the conversation was changed between these runs") : ""),
+        return h("tr", { "data-open": r.key === this.opened_ }, h("th", { scope: "row" }, h("button", { type: "button", class: "su-link", "aria-pressed": String(r.key === this.opened_), onclick: () => { this.opened_ = r.key; this.drawTable(); this.detail.scrollIntoView({ block: "start" }); } }, this.name(r))),
           ...cells.map((c) => h("td", { "data-best": !same && c.value === top }, c.text)));
       })))));
     void this.drawDetail();
   }
 
   private async drawDetail(): Promise<void> {
-    const mine = ++this.drawn, cols = this.chosen(), row = byScenario(cols).find((r) => r.id === this.openScenario);
+    const mine = ++this.drawn, { cols } = this.chosen(), row = byConversation(cols).find((r) => r.key === this.opened_);
     if (!row) { this.detail.replaceChildren(); return; }
     // Every try is a side of its own.
     const sides = row.cells.flatMap((runs, i) => runs.map((r) => ({ col: cols[i]!, run: r, many: runs.length > 1 })));
@@ -375,7 +395,7 @@ export class ScenarioPanel {
     if (mine !== this.drawn) return;
     const lines = sideBySide(records), seen = lines.filter((l) => !this.onlyDifferent || l.differs);
     this.detail.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table su-lab-talk" },
-      h("caption", {}, row.title),
+      h("caption", {}, this.name(row)),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, this.o.person), ...sides.map((s) => {
         const th = this.head(s.col, cols);
         if (s.many) th.append(h("small", {}, `try ${s.run.attempt}`));
@@ -410,7 +430,7 @@ export class ScenarioPanel {
   private async forget(runs: RunHead[]): Promise<void> {
     for (const r of runs) {
       try { await this.o.host.forget(r.id); }
-      catch (e) { if (!this.records.has(r.id)) { this.problem.textContent = "Not deleted: " + message(e); continue; } }
+      catch (e) { if (!this.unsaved.has(r.id)) { this.problem.textContent = "Not deleted: " + message(e); continue; } }
       this.records.delete(r.id);
       this.heads = this.heads.filter((x) => x.id !== r.id);
     }
@@ -418,7 +438,7 @@ export class ScenarioPanel {
   }
 
   private async save(): Promise<void> {
-    const ids = this.heads.filter((r) => this.shown.has(r.batch)).map((r) => r.id);
+    const ids = this.chosenRuns().map((r) => r.id);
     if (!ids.length) return;
     try {
       const url = URL.createObjectURL(new Blob([JSON.stringify(await Promise.all(ids.map((id) => this.record(id))))], { type: "application/json" }));

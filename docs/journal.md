@@ -596,6 +596,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found in the toy.** "Дя" and "ммм эээ" become names, the filter for ages 3–4 refuses every answer about snow, "по-русски" switches the language, and "давай" starts a riddle where the model had warned about matches.
 - **Pending.** Gemini's terms on users under 18. Groq, OpenRouter and Ollama were not run.
 
+## December 23, 2026 · Every recorded run on the server, compared only with its like
+
+- **Asked.** Andrey: "keep test run results on server side along with test conversation. Test runs are comparable only for the same conversation."
+- **Built (architecture handoff revision 67).** The desktop simulator sends its runs to D1, conversation included, and lists the server's runs beside its own. `toy-sim --scenarios` sends too, and `--scenarios send` only sends. Compare takes in only conversations that every chosen side has played, and can show a single one. An edited text, or changed expectations, make another conversation. UI 0.8.0, `sim-ui` 0.5.0.
+- **Tested.** 43 of 43 `ctest` on Linux with a stand-in for D1: sending, waiting, a refused run, deleting. `sim-ui` 33 and web 37 tests. The desktop page in Chromium with the 289 runs of today, without a connection.
+- **Limits.** Not tried yet against the real database. A run sent from the PC can be deleted only there. The list holds the newest 1,000 runs.
+
 ## December 23, 2026 · Your own model server in the hosted simulator
 
 - **Asked.** Anastas: let the online simulator switch to an OpenAI-compatible endpoint on the local network (Chrome or Edge, plain http).
@@ -607,6 +614,6 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 ## December 23, 2026 · Changing the model from either simulator's window
 
 - **Asked.** Anastas: switch to a custom model server from the LLM light on the main view and from Settings.
-- **Built.** The LLM light's popup has "Change model" in both simulators, and the desktop has the hosted "Language model" panel. `toy-sim` changes models while it runs (`sim_models.*`), keeps the choice in `.toy-sim/llm.json` and never sends the key to the page. The panel lists the default models with their state, and on the desktop one of them can be asked first. Local servers may answer with 1500 tokens, online ones still 600. An idle drawn face is redrawn less often, so an open window uses less of the processor. UI 0.8.0, `sim-ui` 0.5.0. [Design](superpowers/specs/2026-12-23-switch-model-in-simulator-design.md).
-- **Tested.** New group `models`; `ctest` 43/43, `web` 48/48, `sim-ui` 32/32, after merging `main`. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
+- **Built.** The LLM light's popup has "Change model" in both simulators, and the desktop has the hosted "Language model" panel. `toy-sim` changes models while it runs (`sim_models.*`), keeps the choice in `.toy-sim/llm.json` and never sends the key to the page. The panel lists the default models with their state, and on the desktop one of them can be asked first. Local servers may answer with 1500 tokens, online ones still 600. An idle drawn face is redrawn less often, so an open window uses less of the processor. UI 0.9.0, `sim-ui` 0.6.0. [Design](superpowers/specs/2026-12-23-switch-model-in-simulator-design.md).
+- **Tested.** New group `models`; `ctest` 44/44, `web` 48/48, `sim-ui` 33/33, after merging `main`. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
 - **Pending.** A real model server through the panel, the WebAssembly build, and Windows (redirects are now refused there too, not compiled here).

@@ -430,6 +430,7 @@ int main(int argc, char** argv) {
         scenarioHttp = sim::makeHttpClient();
         scenarios = std::make_unique<sim::ScenarioPage>(scenarioHttp.get(), llmProviders(opt, keysFrom), sim::simBuildSha(),
                                                         opt.storageDir.empty() ? "" : opt.storageDir + "/runs");
+        if (opt.cloudMarks != "off") scenarios->useCloud(opt);
     }
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);

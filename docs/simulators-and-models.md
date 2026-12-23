@@ -173,7 +173,7 @@ flowchart TB
 | `OPENROUTER_API_KEY` | OpenRouter, `:free` models only | `sim_llm.cpp` | `worker.ts` (optional) |
 | `GEMINI_API_KEY` | Gemini. Locally `GOOGLE_API_KEY` works too | `sim_llm.cpp` | `worker.ts` (optional) |
 | `CLOUDFLARE_AI_TOKEN` or `CLOUDFLARE_API_KEY`, with `CLOUDFLARE_ACCOUNT_ID` | Workers AI | `sim_llm.cpp` | Not needed: `AI` binding |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` in `cloud-secrets.local.env` | Sending marks to D1 | `sim_cloud_marks.cpp` | Not needed: `DB` binding |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` in `cloud-secrets.local.env` | Sending marks and recorded runs to D1, reading runs back | `sim_cloud_marks.cpp`, `sim_cloud_runs.cpp` | Not needed: `DB` binding |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` in GitHub | Deploying | | `web.yml` only |
 | `SIM_PASSCODE` | Reviewers' sign-in | | `worker.ts` |
 
@@ -277,7 +277,7 @@ One online request may take 4.5 s, and all of them together 6 s. A local model h
 | **Use the LLM** | Switches models on or off | Not there | No |
 | **Voice, pitch** | Any installed voice, −4 to +12 | Browser voice, babble or captions; no pitch | No |
 | **Mark** | Toy's memory, and D1 if its credentials are there | Toy's memory and D1 | Not at once. For a toy line it still remembers, the mark goes with later requests |
-| **Conversations** | Written talks played to chosen models; saved in `.toy-sim/runs` | The same; saved in D1 for all reviewers, and counted in the daily limit | Yes, a separate toy asks one chosen model |
+| **Conversations** | Written talks played to chosen models; saved in `.toy-sim/runs`, and in D1 when `cloud-secrets.local.env` is there. Shows the runs of both simulators | The same; saved in D1 for all reviewers, and counted in the daily limit | Yes, a separate toy asks one chosen model |
 | **Performance** | Reads `.toy-sim/perf` | Reads D1 | No |
 
 - **The light for Workers AI says less online.** The Worker answers that model list itself, so green means that the Worker is reachable, not that Workers AI has quota left.
@@ -355,6 +355,7 @@ classDiagram
 | The child's words and profile | To the online provider that is asked, through none of our servers. Nowhere with `--llm-order local` or `--llm off` | Through our Worker to the provider |
 | The toy's memory | `.toy-sim` | D1, by reviewer name |
 | Marks, comments and their context (recent talk, model requests, pictures) | D1, when `cloud-secrets.local.env` is there | D1 |
+| Recorded runs of written conversations, with the conversation | `.toy-sim/runs`, and D1 when `cloud-secrets.local.env` is there | D1 |
 | Performance log, without words | `.toy-sim/perf` | D1, 90 days |
 
 Gemini's free tier lets Google use requests to improve its products ([toy/README](../toy/README.md)). The online simulator is for grown-up reviewers only.

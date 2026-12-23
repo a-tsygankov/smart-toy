@@ -2771,7 +2771,8 @@ void Window::pageCommand(const brain::json::Value& m) {
         server_->send("{\"t\":\"perf\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"on\":" +
                       (app_.perf ? "true" : "false") + ",\"rows\":[" + (app_.perf ? app_.perf->rows(days) : "") + "]}");
     } else if (t == "scenarios") {
-        if (app_.scenarios) server_->send(app_.scenarios->command(m));
+        if (app_.scenarios)
+            if (const std::string answer = app_.scenarios->command(m); !answer.empty()) server_->send(answer);
     } else if (t == "note" && app_.feedback) {
         // Switches one of the saved marks off or on, or deletes it. The line guards against an old list.
         auto& notes = app_.feedback->notes();
