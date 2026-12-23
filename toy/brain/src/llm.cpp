@@ -223,6 +223,24 @@ std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string
     return "";
 }
 
+std::vector<std::string> suitableModels(HttpClient& http, const ProviderConfig& cfg, std::string& error) {
+    HttpClient::Headers headers;
+    if (!cfg.apiKey.empty()) headers.emplace_back("Authorization", "Bearer " + cfg.apiKey);
+    const HttpResponse r = http.request("GET", cfg.modelsUrl, headers, "", cfg.local ? 3000 : 8000);
+    if (r.status != 200) {
+        error = errorText(r);
+        return {};
+    }
+    std::vector<std::string> ids = modelIds(r.body), out;
+    // The best one, then the best of the rest, and so on: chooseModel's order.
+    for (std::string best = chooseModel(cfg, ids); !best.empty(); best = chooseModel(cfg, ids)) {
+        out.push_back(best);
+        ids.erase(std::remove(ids.begin(), ids.end(), best), ids.end());
+    }
+    if (out.empty()) error = "no suitable free model in its list";
+    return out;
+}
+
 namespace {
 std::string basePrompt() {
     return std::string(
@@ -639,15 +657,11 @@ void LlmChain::record(const State& s, LlmCall call, const std::string& system) {
         h.lastError = call.outcome;
     }
     if (!system.empty()) {
-        // FNV-1a: only to tell prompts apart.
-        uint64_t f = 1469598103934665603ULL;
-        for (unsigned char c : system) f = (f ^ c) * 1099511628211ULL;
-        char id[20];
-        std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(f));
-        call.system = id;
+        call.system = fingerprint(system);
         if (std::none_of(prompts_.begin(), prompts_.end(), [&](const auto& p) { return p.first == call.system; }))
             prompts_.emplace_back(call.system, system);
     }
+    if (onCall_) onCall_(call, system);
     calls_.push_back(std::move(call));
     if (calls_.size() > kKeepCalls) calls_.erase(calls_.begin());
     prompts_.erase(std::remove_if(prompts_.begin(), prompts_.end(),
@@ -717,21 +731,24 @@ std::string LlmChain::healthJson() const {
     return o + "]}";
 }
 
+std::string callJson(const LlmCall& c) {
+    return "{\"at\":" + json::quote(c.at) + ",\"provider\":" + json::quote(c.provider) + ",\"model\":" +
+           json::quote(c.model) + ",\"outcome\":" + json::quote(c.outcome) + ",\"status\":" + std::to_string(c.status) +
+           ",\"attempt\":" + std::to_string(c.attempt) + ",\"ms\":" + std::to_string(c.ms) + ",\"limitMs\":" +
+           std::to_string(c.limitMs) + ",\"requestBytes\":" + std::to_string(c.requestBytes) + ",\"responseBytes\":" +
+           std::to_string(c.responseBytes) + ",\"promptTokens\":" + std::to_string(c.promptTokens) +
+           ",\"completionTokens\":" + std::to_string(c.completionTokens) + ",\"system\":" + json::quote(c.system) +
+           ",\"user\":" + json::quote(c.user) + ",\"response\":" + json::quote(c.response) + ",\"error\":" +
+           json::quote(c.error) + ",\"noReaction\":" + json::quote(c.noReaction) + "}";
+}
+
 std::string LlmChain::traceJson(size_t maxBytes) const {
     std::lock_guard<std::mutex> lock(infoMutex_);
     std::string calls, prompts;
     std::vector<std::string> named;
     for (auto it = calls_.rbegin(); it != calls_.rend(); ++it) {
         const LlmCall& c = *it;
-        std::string one =
-            "{\"at\":" + json::quote(c.at) + ",\"provider\":" + json::quote(c.provider) + ",\"model\":" +
-            json::quote(c.model) + ",\"outcome\":" + json::quote(c.outcome) + ",\"status\":" + std::to_string(c.status) +
-            ",\"attempt\":" + std::to_string(c.attempt) + ",\"ms\":" + std::to_string(c.ms) + ",\"limitMs\":" +
-            std::to_string(c.limitMs) + ",\"requestBytes\":" + std::to_string(c.requestBytes) + ",\"responseBytes\":" +
-            std::to_string(c.responseBytes) + ",\"promptTokens\":" + std::to_string(c.promptTokens) +
-            ",\"completionTokens\":" + std::to_string(c.completionTokens) + ",\"system\":" + json::quote(c.system) +
-            ",\"user\":" + json::quote(c.user) + ",\"response\":" + json::quote(c.response) + ",\"error\":" +
-            json::quote(c.error) + ",\"noReaction\":" + json::quote(c.noReaction) + "}";
+        const std::string one = callJson(c);
         std::string prompt;
         if (!c.system.empty() && std::find(named.begin(), named.end(), c.system) == named.end())
             for (const auto& [id, text] : prompts_)
@@ -785,6 +802,16 @@ void LlmChain::check() {
     }
     std::lock_guard<std::mutex> lock(infoMutex_);
     checkedAt_ = isoUtcNow();
+}
+
+void LlmChain::wake() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& s : providers_) {
+        if (s.disabled) continue;
+        s.restUntil = 0;
+        s.why.clear();
+    }
+    publish();
 }
 
 int64_t LlmChain::now() const {

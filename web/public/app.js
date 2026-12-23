@@ -5,9 +5,10 @@
 // is toy-web.wasm.
 import { SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
+import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 
-const UI_VERSION = "0.5.1"; // the same as version.json
+const UI_VERSION = "0.6.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -359,6 +360,7 @@ function handleEvents() {
       const line = addLine(e.a, e.b, e);
       remember(e.a, e.b, line && { id: line.id, source: line.source });
     }
+    else if (e.type === "scenario") { if (e.event.ev === "models") modelsAsked?.(e.event); else panel.event(e.event); }
     else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.a, e.b); }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") queueWrite(e.a, b64ToBytes(e.b));
@@ -642,6 +644,31 @@ navigator.permissions?.query({ name: "microphone" }).then((p) => {
   p.onchange = () => { micPermission = p.state; };
 }).catch(() => {});
 
+// ------------------------------------------------------------------ conversations played to models
+// The toy's WebAssembly plays them on a thread of its own, with a brain and a
+// memory of their own; the records go to the server, for every reviewer to compare.
+let modelsAsked = null; // the list comes later, as an event
+async function runsApi(path = "", init) {
+  const r = await api("/api/runs" + path, init);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+  return r.json();
+}
+const deskSays = (error) => { if (error) throw new Error(error); };
+const deskReady = () => { if (!M) throw new Error("The toy is still loading."); };
+const { panel, sheet } = await scenarioLab({
+  host: {
+    models: () => new Promise((ok) => { deskReady(); modelsAsked = ok; deskSays(takeString(M._toy_scenario_models())); }),
+    async start(plan) { deskReady(); deskSays(withString(JSON.stringify(plan), (p) => takeString(M._toy_scenario_start(p)))); },
+    stop() { M?._toy_scenario_stop(); },
+    runs: () => runsApi(),
+    run: (id) => runsApi("/" + encodeURIComponent(id)),
+    async keep(record) { await runsApi("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(record) }); },
+    async forget(id) { await runsApi("/" + encodeURIComponent(id), { method: "DELETE" }); },
+  },
+  conversation: () => ({ lang, lines: [...lines.values()].filter((l) => l.role === "person" && !l.text.startsWith("(")).map((l) => l.text.replace(/ \(sang\)$/, "")).slice(-60) }),
+  ownHint: "Kept in this browser. The runs are saved on the server and every reviewer can read them: use no real child's name or details.",
+});
+
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
@@ -651,7 +678,7 @@ const ui = new SimUi(document.body, {
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }, sheet],
   talk,
   // iPhones deliver the last words late, and end a recognition on their own.
   timing: IOS ? { tailMinMs: 1200, quietMs: 1200, tailMaxMs: 4000 } : { tailMinMs: 500, quietMs: 800, tailMaxMs: 2500 },

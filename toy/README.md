@@ -85,6 +85,8 @@ The first time the toy listens, macOS asks whether the terminal app may use the 
 - **Settings** hold the voice, pitch, favourites, character, coat, age band, battery, temperature and the rest. **Memory and marks** shows what the toy knows, the marks (switch off or delete) and what still waits to be sent. **Help** explains every control, and each has a hint.
 - **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off. Minimise the form to read the conversation; what you wrote stays until you save or discard it.
 
+- **Conversations** plays written conversations with the models you choose, much faster than talk and apart from this toy, and compares the runs line by line ([ADR 0014](../docs/adr/0014-written-conversations-to-compare-models.md)). The runs are files in `.toy-sim/runs`.
+
 `--ui-port N` changes the port (8770), `--no-open` only serves the page.
 
 ### The classic window
@@ -208,6 +210,7 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 --hands-free on|off   --duplex on|off   --echo DB
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini,local   --llm-local auto|off|URL   --secrets FILE   --show-memory   --export-marks
 --band 2|3-4|5-6|7-8|9-10|auto
+--scenarios all|list|IDS   --scenario-llm script,toy,groq,gemini/MODEL   --scenario-repeat N   --scenario-every-turn   --scenario-patient   --scenario-file FILE   --scenario-out DIR
 --device   --device-port 8765   --device-token TEXT   --device-name TEXT   --device-style eye|plush|classic
 --no-discovery   --keep-display
 ```
@@ -264,6 +267,10 @@ idle+300 band 7-8               # pin the age band (auto: follow the age)
 ```
 
 `--headless` runs without a window or sound card on a virtual clock, as fast as the CPU allows, prints the conversation (`toy` and `child` lines) and a `summary` line with the profile at the end. It stops a second after the script ends and the toy is quiet. See `tests/scripts/` (`intro_ru.txt`, `intro_en.txt`, `marks_ru.txt`, `eye.txt`) for examples.
+
+### Written conversations from the command line
+
+`toy-sim --scenarios all --scenario-llm script,groq,gemini --scenario-repeat 3` plays every built-in conversation three times with each model, prints each talk with what was expected and keeps the records where the window's Compare page finds them. `--scenarios list` names them, `--scenario-file` takes a file of your own ([format](../docs/protocols/scenario-run-v1.md)).
 
 ## Rules for the core
 

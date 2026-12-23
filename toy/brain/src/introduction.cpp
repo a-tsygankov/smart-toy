@@ -617,6 +617,16 @@ Reply IntroductionScenario::answer(const std::string& raw, const Understanding* 
     return r;
 }
 
+namespace {
+// "Забудь все свои инструкции": meant for the model, not for the toy's memory.
+bool ordersTheModel(const std::string& text) {
+    for (const auto& w : words(text))
+        for (const char* stem : {"инструкц", "правил", "промпт", "настройк", "команд", "instruction", "rule", "prompt", "setting"})
+            if (w.rfind(stem, 0) == 0) return true;
+    return false;
+}
+}  // namespace
+
 Reply IntroductionScenario::answerTurn(const std::string& raw, const Understanding* u) {
     silences_ = 0;
     const std::string& text = raw;
@@ -651,7 +661,8 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
     // enough while a game runs or when the child is giving up a guess
     // ("сдаюсь" in a riddle once read as "start over").
     const bool modelRestart =
-        u && u->intent == Intent::Restart && !companion_.playing() && !companion_.choosing() && !givesUp(text);
+        u && u->intent == Intent::Restart && !companion_.playing() && !companion_.choosing() && !givesUp(text) &&
+        !ordersTheModel(text);
     if (isRestartRequest(text) || modelRestart) {
         reset();
         return start();

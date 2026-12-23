@@ -26,6 +26,8 @@ const PATHS = {
     send: "M5 12h13M12.5 6l6 6-6 6",
     up: "M6 15l6-6 6 6",
     down: "M6 9l6 6 6-6",
+    plus: "M12 5v14M5 12h14",
+    compare: "M4 5h7v14H4ZM13 5h7v14h-7M6.5 9h2M6.5 12h2M15.5 9h2M15.5 15h2",
     memory: "M12 7c-2-1.7-5-2-8-1.5v12c3-.5 6-.2 8 1.5 2-1.7 5-2 8-1.5v-12c-3-.5-6-.2-8 1.5ZM12 7v12",
 };
 export function icon(name) {

@@ -49,6 +49,13 @@ void printUsage(const char* prog) {
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
         "  --seed N                 headless: vary the jokes and wordings (repeatable for one N)\n"
         "  --now 2026-12-23T08:10   pretend it is this local time (greetings follow the clock)\n"
+        "  --scenarios all|list|IDS play written conversations and exit: every line, answer,\n"
+        "                           time and check is kept in <storage>/runs (ADR 0014)\n"
+        "  --scenario-llm LIST      with these models: gemini, groq/<model>, toy (the usual\n"
+        "                           order) or script (default: script)\n"
+        "  --scenario-repeat N      each one N times; --scenario-file F, --scenario-out DIR\n"
+        "  --scenario-every-turn    ask the model even when the rules are sure\n"
+        "  --scenario-patient       wait up to a minute for an answer\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
         "                           a forgotten word quickly (default on; off headless)\n"
@@ -225,6 +232,22 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         } else if (a == "--now" && i + 1 < argc) {
             o.now = argv[++i];
             if (brain::dayPart(o.now) == brain::DayPart::Unknown) return fail("--now takes a time like 2026-12-23T08:10");
+        } else if (a == "--scenarios" && i + 1 < argc) {
+            o.scenarios = argv[++i];
+            o.headless = true;
+        } else if (a == "--scenario-llm" && i + 1 < argc) {
+            o.scenarioLlm = argv[++i];
+        } else if (a == "--scenario-file" && i + 1 < argc) {
+            o.scenarioFile = argv[++i];
+        } else if (a == "--scenario-out" && i + 1 < argc) {
+            o.scenarioOut = argv[++i];
+        } else if (a == "--scenario-repeat" && i + 1 < argc) {
+            o.scenarioRepeat = std::atoi(argv[++i]);
+            if (o.scenarioRepeat < 1 || o.scenarioRepeat > 10) return fail("--scenario-repeat takes 1 to 10");
+        } else if (a == "--scenario-every-turn") {
+            o.scenarioEveryTurn = true;
+        } else if (a == "--scenario-patient") {
+            o.scenarioPatient = true;
         } else if (a == "--calm") {
             o.calm = true;
         } else if (a == "--hands-free" && i + 1 < argc) {

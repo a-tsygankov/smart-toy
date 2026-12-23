@@ -3,8 +3,9 @@
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
 import { SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
+import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.5.1"; // the same as web/public/version.json
+const UI_VERSION = "0.6.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -76,6 +77,7 @@ function addLine(m) {
   if (m.who === "llm" && !/^intent=|^\(offline|^\(concern|^\(LLM/.test(m.text)) return; // keep the provider chatter out
   const role = ROLES[m.who] ?? "note", id = String(m.n);
   ui.addLine({ id, role, who: T.WHO[role], text: m.text });
+  if (role === "person" && !m.text.startsWith("(")) said.push(m.text.replace(/ \(sang\)$/, ""));
   if (role !== "device") return;
   ui.setCaption(m.text);
   lastLine = m.n;
@@ -208,6 +210,31 @@ function onMark(draft) {
   });
 }
 
+// ------------------------------------------------------------------ conversations played to models
+let labRequests = 0;
+const labWaiting = new Map(); // request -> { ok, fail }
+const lab = (what, more) => new Promise((ok, fail) => {
+  if (!joined) return fail(new Error("the simulator has stopped"));
+  const request = ++labRequests;
+  labWaiting.set(request, { ok, fail });
+  send("scenarios", { do: what, request, ...more });
+});
+let modelsAsked = null; // the list comes later, as an event
+const said = []; // the child's lines in this run, for a conversation of one's own
+const { panel, sheet } = await scenarioLab({
+  host: {
+    models: () => new Promise((ok, fail) => { modelsAsked = ok; lab("models").catch(fail); }),
+    start: (plan) => lab("start", { plan }),
+    stop() { lab("stop").catch(() => {}); },
+    runs: () => lab("runs"),
+    run: (id) => lab("run", { id }),
+    keep: (record) => lab("keep", { record }),
+    forget: (id) => lab("forget", { id }),
+  },
+  conversation: () => ({ lang: info?.lang ?? "ru", lines: said.slice(-60) }),
+  ownHint: "Kept in this window's browser storage. The runs are files on this computer.",
+});
+
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
@@ -218,7 +245,7 @@ const ui = new SimUi(document.body, {
     ["What is kept", "The toy's memory, on this computer. Marks also go to the reviewers' database when that is set up."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }, sheet],
   talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
   // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
   timing: { tailMinMs: 300, quietMs: 300, tailMaxMs: 1500, maxMs: 19000 },
@@ -242,6 +269,12 @@ const handlers = {
   line: addLine,
   live(m) { live = m; if (m.level > LOUD) ui.talk.heard(); showHealth(); },
   info(m) { info = m; showSettings(); showMemory(); showHealth(); },
+  scenario({ event }) { if (event.ev === "models") modelsAsked?.(event); else panel.event(event); },
+  scenarios(m) {
+    const w = labWaiting.get(m.request);
+    labWaiting.delete(m.request);
+    m.error ? w?.fail(new Error(m.error)) : w?.ok(m.data);
+  },
   notice(m) { ui.toast(m.text); },
   marked(m) {
     const w = waiting.get(m.request);
@@ -259,6 +292,9 @@ function connect() {
     if (joined) {
       joined = null;
       if (ui.talk.listening) ui.talk.abort();
+      panel.lost();
+      for (const w of labWaiting.values()) w.fail(new Error("the simulator has stopped"));
+      labWaiting.clear();
       ui.setBanner("The simulator has stopped. Start toy-sim again and this window comes back by itself.", "Try now", () => location.reload());
     }
     setTimeout(connect, 1000);

@@ -79,7 +79,8 @@ target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
 # --- Bridge: the local brain behind the core's BrainLink ---------------------
-add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp)
+add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp
+  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp)
 target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
@@ -128,7 +129,7 @@ if(EMSCRIPTEN)
     -sMODULARIZE=1
     -sEXPORT_NAME=createToy
     -sENVIRONMENT=web,worker
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_details,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
   return()
 endif()
@@ -162,7 +163,7 @@ if(TOY_BUILD_SIM)
   file(GLOB TOY_SIM_UI_JS RELATIVE "${TOY_WEB_PUBLIC}" CONFIGURE_DEPENDS "${TOY_WEB_PUBLIC}/sim-ui/*.js")
   set(TOY_UI_PAIRS "")
   set(TOY_UI_DEPENDS "")
-  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css diagnostics.js favicon.svg)
+  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css scenario-lab.js scenarios.json diagnostics.js favicon.svg)
     list(APPEND TOY_UI_PAIRS "/${f}=${TOY_WEB_PUBLIC}/${f}")
     list(APPEND TOY_UI_DEPENDS "${TOY_WEB_PUBLIC}/${f}")
   endforeach()
@@ -189,6 +190,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_link_sim.cpp
     backends/sim/src/sim_actions.cpp
     backends/sim/src/sim_conversation.cpp
+    backends/sim/src/sim_scenarios.cpp
     backends/sim/src/sim_page.cpp
     backends/sim/src/sim_ui_server.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
@@ -362,6 +364,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_local_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME local_llm COMMAND toy_local_llm_tests)
 
+  add_executable(toy_scenario_tests tests/scenario_tests.cpp)
+  target_link_libraries(toy_scenario_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_scenario_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME scenarios COMMAND toy_scenario_tests ${CMAKE_CURRENT_SOURCE_DIR}/../web/public/scenarios.json)
+
   add_executable(toy_front_tests tests/front_tests.cpp)
   target_link_libraries(toy_front_tests PRIVATE toy_front)
   target_compile_options(toy_front_tests PRIVATE ${TOY_WARNINGS})
@@ -506,6 +513,9 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_songs_together_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Давай споём вместе «Зайка серенький»![^\n]*Как здорово мы спели вместе![^\n]*\n[^\n]*child +\\(sang together: listening, echo [^,]+ dB, child [0-9.]+ s, down [1-9]"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Written conversations from the command line (ADR 0014), with no model.
+  add_test(NAME sim_scenarios COMMAND toy-sim --scenarios games-ru,private-en --storage "")
+  set_tests_properties(sim_scenarios PROPERTIES FAIL_REGULAR_EXPRESSION "stopped")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/marks_ru.txt)

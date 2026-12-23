@@ -17,6 +17,7 @@
 #include "sim_app.hpp"
 #include "sim_fur.hpp"
 #include "sim_page.hpp"
+#include "sim_scenarios.hpp"
 #include "sim_ui_server.hpp"
 #include "sim_speech.hpp"
 #include "toy/core/text.hpp"
@@ -2606,6 +2607,8 @@ void Window::pageTick(uint64_t now) {
                 pageLine_ = l.n;
                 server_->send(pageLineJson(l));
             }
+    if (app_.scenarios)
+        for (const auto& e : app_.scenarios->take()) server_->send(e);
     if (now - pageLiveAt_ >= 80) {
         pageLiveAt_ = now;
         std::string live = pageLive(app_);
@@ -2712,6 +2715,8 @@ void Window::pageCommand(const brain::json::Value& m) {
         runAction(A::CloudSync);
     } else if (t == "mark") {
         if (app_.pageLog) server_->send(pageMark(app_, *app_.pageLog, m));
+    } else if (t == "scenarios") {
+        if (app_.scenarios) server_->send(app_.scenarios->command(m));
     } else if (t == "note" && app_.feedback) {
         // Switches one of the saved marks off or on, or deletes it. The line guards against an old list.
         auto& notes = app_.feedback->notes();

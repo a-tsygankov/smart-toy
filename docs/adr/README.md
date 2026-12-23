@@ -17,3 +17,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0011](0011-talking-over-the-toy.md) | Talking without a squeeze, and over the toy | Accepted |
 | [0012](0012-talk-that-fits-the-moment.md) | Talk that fits the moment, in more than one wording | Accepted |
 | [0013](0013-games-that-follow-the-child.md) | Games that follow the child | Accepted |
+| [0014](0014-written-conversations-to-compare-models.md) | Written conversations to compare language models | Accepted |

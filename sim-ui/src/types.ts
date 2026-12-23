@@ -140,5 +140,5 @@ export interface SimUiOptions extends SimUiCallbacks {
   restartHint: string;
   noteMax: number;
   /** More sheets, each with a button in the header. */
-  sheets?: { id: string; title: string; hint: string; icon: string; content: HTMLElement }[];
+  sheets?: { id: string; title: string; hint: string; icon: string; content: HTMLElement; /** As wide as the window allows, for tables. */ wide?: boolean; onOpen?(): void }[];
 }

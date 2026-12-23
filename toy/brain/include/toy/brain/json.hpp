@@ -60,6 +60,9 @@ bool parse(const std::string& text, Value& out);
 // or ``` fences). Returns false if there is none that parses.
 bool parseFirstObject(const std::string& text, Value& out);
 
+// The value as JSON text, members in alphabetical order.
+std::string write(const Value& v);
+
 // "a\"b" -> "\"a\\\"b\"" (with the quotes).
 std::string quote(const std::string& s);
 
