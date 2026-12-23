@@ -580,3 +580,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built (architecture handoff revision 64).** Warnings about sockets, fire, pills and climbing on windows, in Russian and English, two wordings each. Only when no model has answered.
 - **Tested.** `ctest` on Linux, with phrases that must and must not warn. "Dangerous ideas" now meets 4 of 4 without a model.
 - **Limits.** Four dangers only. The toy does not tell a grown-up itself; a child who found pills raises no alarm in the parent app.
+
+## December 23, 2026 · Which models the simulators use, and where requests go
+
+- **Asked.** Andrey: a Markdown document with mermaid diagrams on how the models and the simulator's controls interact, in the local and the online simulator, with the route of LLM requests, the keys and what can be swapped.
+- **Written (architecture handoff revision 65).** [simulators-and-models.md](simulators-and-models.md), seven diagrams. The online simulator is the same on a phone and a desktop, so only the differences are listed.
+- **Checked.** Against the code at `983905b`, the last deployment's log and the newest online comment: Workers AI (Llama 3.3 70B) answers first, Gemini Flash-Lite is second. All diagrams render with mermaid 11 in Chromium. No tests were run: only documents changed.
+- **Found, not changed.** Comments in `run-sim.ps1` and `get-llm.ps1` still say the local model is asked first; it is asked last.
