@@ -1035,6 +1035,7 @@ std::vector<WrittenLine> LlmChain::write(const DialogueContext& ctx, const std::
     body += "}";
 
     LlmCall call;
+    call.ahead = true;
     call.at = isoUtcNow();
     call.provider = copy.cfg.name;
     call.model = copy.model;

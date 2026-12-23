@@ -3,12 +3,12 @@
 // voice, turns the reviewer's speech or typing into the child's words, and
 // keeps the reviewer's toy memory on the server. The toy itself (core + brain)
 // is toy-web.wasm.
-import { SimUi, SpeechTurn } from "./sim-ui/index.js";
+import { PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 
-const UI_VERSION = "0.6.0"; // the same as version.json
+const UI_VERSION = "0.7.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -172,6 +172,85 @@ function pumpAudio() {
   M._toy_audio_pending(Math.round(pending));
 }
 
+// ------------------------------------------------------------------ performance log
+// What the toy costs this browser, how long its answers take and every request
+// to a model (docs/protocols/perf-log-v1.md). A browser does not tell a page its
+// processor load: the time the page's main thread is busy stands in for it.
+const PERF_EVERY = 30000, PERF_SEND = 60000, PERF_MAX = 400;
+const perf = { run: "", rows: [], at: 0, busy: 0, pictures: 0, last: 0, gap: 0, asking: false, memory: 0, sentAt: 0, sending: false, turn: null };
+function perfAdd(row) {
+  perf.rows.push({ ...row, run: perf.run });
+  if (perf.rows.length > PERF_MAX) perf.rows.shift();
+}
+// Runs one of the page's jobs and counts the time it takes.
+function timed(job) {
+  const from = performance.now();
+  try { job(); } finally { perf.busy += performance.now() - from; }
+}
+function perfStart(readyMs) {
+  perf.run = "web-" + new Date().toISOString().replace(/[^0-9T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+  const system = [/Android|iPhone|iPad|Windows|Mac|Linux/.exec(navigator.userAgent)?.[0], /Edg|Firefox|Chrome|Safari/.exec(navigator.userAgent)?.[0].replace("Edg", "Edge")].filter(Boolean).join(" ");
+  perfAdd({ t: "run", at: new Date().toISOString(), system, cores: navigator.hardwareConcurrency, readyMs: Math.round(readyMs) });
+  perfClear();
+}
+function perfClear() { perf.at = perf.last = performance.now(); perf.busy = perf.pictures = perf.gap = 0; }
+function perfTick(now) {
+  // A hidden page is slowed down by the browser: that is no measure of the toy.
+  if (document.hidden) return perfClear();
+  perf.gap = Math.max(perf.gap, now - perf.last);
+  perf.last = now;
+  if (now - perf.at < PERF_EVERY) return;
+  const row = { t: "use", at: new Date().toISOString(), seconds: Math.round((now - perf.at) / 100) / 10, busy: Math.round(perf.busy / (now - perf.at) * 1000) / 10,
+    memory: Math.round(Math.max(perf.memory, M.HEAPU8.length / 1048576)), pictures: Math.round(perf.pictures * 10000 / (now - perf.at)) / 10, gap: Math.round(perf.gap) };
+  perfAdd(row);
+  perfClear();
+  // Chrome and Edge count the page's memory when they next tidy it, with the
+  // toy's threads; elsewhere only the toy's own memory is known.
+  if (performance.measureUserAgentSpecificMemory && !perf.asking) {
+    perf.asking = true;
+    performance.measureUserAgentSpecificMemory().then((m) => { perf.memory = m.bytes / 1048576; }, () => {}).finally(() => { perf.asking = false; });
+  }
+  if (now - perf.sentAt > PERF_SEND) void perfSend();
+}
+async function perfSend() {
+  if (perf.sending || !perf.rows.length) return;
+  perf.sending = true;
+  perf.sentAt = performance.now();
+  const rows = perf.rows.splice(0);
+  try {
+    const r = await fetch("/api/perf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(rows), keepalive: document.hidden });
+    if (!r.ok && r.status !== 400 && r.status !== 413) throw new Error("HTTP " + r.status);
+  } catch { perf.rows.unshift(...rows); if (perf.rows.length > PERF_MAX) perf.rows.splice(0, perf.rows.length - PERF_MAX); }
+  perf.sending = false;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) void perfSend(); });
+// A turn or a request, as the toy tells it. The page adds what only it knows:
+// how long the browser took to recognise the speech and to begin to speak.
+function perfRow(row) {
+  if (row.t === "turn") {
+    const heard = parts.hearing.uses.at(-1), use = parts.voice.uses.at(-1);
+    delete row.hear;
+    if (heard?.input === "speech" && heard.recogniseMs >= 0) { row.hear = heard.recogniseMs; row.total += heard.recogniseMs; }
+    row.hearing = heard?.input === "typed" ? "typed" : row.hearing;
+    if (voiceMode === "browser" && use) {
+      row.voice = use.voice || "browser";
+      delete row.make;
+      perfAdd(row);
+      perf.turn = { use, row: perf.rows.at(-1) };
+      if (use.startMs >= 0) voiceStarted(use);
+      return;
+    }
+    row.voice = voiceMode === "babble" ? "babble" : "captions";
+  }
+  perfAdd(row);
+}
+function voiceStarted(use) {
+  if (perf.turn?.use !== use) return;
+  perf.turn.row.make = use.startMs;
+  perf.turn.row.total += use.startMs;
+  perf.turn = null;
+}
+
 // The browser's own voice says the toy's lines.
 let voices = [];
 function loadVoices() { voices = speechSynthesis.getVoices(); }
@@ -191,7 +270,7 @@ function sayLine(text, l) {
   u.rate = 1.0;
   const t0 = performance.now();
   const use = used(parts.voice, { at: new Date().toISOString(), voice: v ? v.name : "", chars: text.length, startMs: -1, ms: -1, error: "" });
-  u.onstart = () => { use.startMs = Math.round(performance.now() - t0); };
+  u.onstart = () => { use.startMs = Math.round(performance.now() - t0); voiceStarted(use); };
   u.onend = () => { use.ms = Math.round(performance.now() - t0); };
   u.onerror = (e) => { use.error = e.error || "error"; if (e.error !== "canceled" && e.error !== "interrupted") parts.voice.lastError = e.error; };
   speechSynthesis.speak(u);
@@ -301,11 +380,13 @@ canvas.addEventListener("pointerup",event=>{
   drag=null;
 });
 canvas.addEventListener("pointercancel",()=>{drag=null});
+const nextFrame = (now) => timed(() => drawFrame(now));
 function drawFrame(now=performance.now()) {
-  requestAnimationFrame(drawFrame);
+  requestAnimationFrame(nextFrame);
   if(document.hidden){fur?.pace.pause();return}
   if(now-lastDraw<32)return;
   lastDraw=now;
+  perf.pictures++;
   furShown=drawFur(now);
   if(furShown)return;
   if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
@@ -356,7 +437,8 @@ function addLine(who, text, ev = {}) {
 function handleEvents() {
   const events = JSON.parse(takeString(M._toy_take_events()));
   for (const e of events) {
-    if (e.type === "log") {
+    if (e.type === "perf") perfRow(e.row);
+    else if (e.type === "log") {
       const line = addLine(e.a, e.b, e);
       remember(e.a, e.b, line && { id: line.id, source: line.source });
     }
@@ -669,6 +751,21 @@ const { panel, sheet } = await scenarioLab({
   ownHint: "Kept in this browser. The runs are saved on the server and every reviewer can read them: use no real child's name or details.",
 });
 
+const perfPanel = new PerfPanel({
+  async rows(days) {
+    await perfSend(); // this visit too
+    const r = await api("/api/perf?days=" + days);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  },
+}, [
+  "Every visit of every reviewer, while the page is in view: a sample each 30 seconds, sent about once a minute and kept 90 days. No words and no names are in the report.",
+  "A browser does not tell a page its processor load. The share of time the page's main thread is busy stands in for it: the toy's thread for models, the browser's own drawing and the graphics chip are not in it.",
+  "Memory is the page's own count in Chrome and Edge, and only the toy's part of it in other browsers.",
+  "Recognition is timed from the release of the button to the words, the voice until the browser starts to speak. Both are the browser's services.",
+  "Queries are the toy's own. Written conversations keep their own figures under Conversations.",
+]);
+
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
@@ -678,7 +775,8 @@ const ui = new SimUi(document.body, {
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }, sheet],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }, sheet,
+    { id: "perf", title: "Performance", hint: "How fast the toy answers, what it costs this browser, and its queries to the models.", icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk,
   // iPhones deliver the last words late, and end a recognition on their own.
   timing: IOS ? { tailMinMs: 1200, quietMs: 1200, tailMaxMs: 4000 } : { tailMinMs: 500, quietMs: 800, tailMaxMs: 2500 },
@@ -724,9 +822,10 @@ async function main() {
   checkLlm();
   addLine("llm", llmOn ? "(LLM on: " + me.providers.join(", ") + ")" : "(offline: the script's own rules)");
   document.addEventListener("pointerdown", ensureAudio, { once: true });
-  setInterval(() => { M._toy_tick(); pumpAudio(); handleEvents(); }, 10);
-  setInterval(showStatus, 500);
-  requestAnimationFrame(drawFrame);
+  perfStart(performance.now());
+  setInterval(() => { timed(() => { M._toy_tick(); pumpAudio(); handleEvents(); }); perfTick(performance.now()); }, 10);
+  setInterval(() => timed(showStatus), 500);
+  requestAnimationFrame(nextFrame);
   loadMarks();
   setInterval(loadMarks, 60000);
 }

@@ -1,11 +1,11 @@
 // The desktop simulator's side of the shared interface (sim-ui/, ADR 0010).
 // The toy, its microphone and its voice are in toy-sim; this page shows what
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
-import { SimUi } from "./sim-ui/index.js";
+import { PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.6.0"; // the same as web/public/version.json
+const UI_VERSION = "0.7.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -235,6 +235,21 @@ const { panel, sheet } = await scenarioLab({
   ownHint: "Kept in this window's browser storage. The runs are files on this computer.",
 });
 
+// ------------------------------------------------------------------ performance report
+const perfWaiting = new Map(); // request -> { ok, fail }
+const perfPanel = new PerfPanel({
+  rows: (days) => new Promise((ok, fail) => {
+    if (!joined) return fail(new Error("the simulator has stopped"));
+    const request = ++requests;
+    perfWaiting.set(request, { ok, fail });
+    send("perf", { request, days });
+  }),
+}, [
+  "Written by toy-sim to perf/ in its storage folder, a file a day, kept 90 days: a sample each 30 seconds, every answer and every request to a model. No words and no names are in it. Nothing leaves this computer.",
+  "Processor and memory are toy-sim's own. This window is a browser and a local model is a server: both are separate programs, which only the whole computer's load includes.",
+  "Queries are the toy's own. Written conversations keep their own figures under Conversations.",
+]);
+
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
@@ -245,7 +260,8 @@ const ui = new SimUi(document.body, {
     ["What is kept", "The toy's memory, on this computer. Marks also go to the reviewers' database when that is set up."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }, sheet],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }, sheet,
+    { id: "perf", title: "Performance", hint: "How fast the toy answers, what it costs this computer, and its queries to the models.", icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
   // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
   timing: { tailMinMs: 300, quietMs: 300, tailMaxMs: 1500, maxMs: 19000 },
@@ -275,6 +291,11 @@ const handlers = {
     labWaiting.delete(m.request);
     m.error ? w?.fail(new Error(m.error)) : w?.ok(m.data);
   },
+  perf(m) {
+    const w = perfWaiting.get(m.request);
+    perfWaiting.delete(m.request);
+    m.on ? w?.ok(m.rows) : w?.fail(new Error("the log is off. It needs a storage folder, and --perf-log must not be off."));
+  },
   notice(m) { ui.toast(m.text); },
   marked(m) {
     const w = waiting.get(m.request);
@@ -295,6 +316,8 @@ function connect() {
       panel.lost();
       for (const w of labWaiting.values()) w.fail(new Error("the simulator has stopped"));
       labWaiting.clear();
+      for (const w of perfWaiting.values()) w.fail(new Error("the simulator has stopped"));
+      perfWaiting.clear();
       ui.setBanner("The simulator has stopped. Start toy-sim again and this window comes back by itself.", "Try now", () => location.reload());
     }
     setTimeout(connect, 1000);

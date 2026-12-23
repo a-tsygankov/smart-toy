@@ -86,6 +86,7 @@ The first time the toy listens, macOS asks whether the terminal app may use the 
 - **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off. Minimise the form to read the conversation; what you wrote stays until you save or discard it.
 
 - **Conversations** plays written conversations with the models you choose, much faster than talk and apart from this toy, and compares the runs line by line ([ADR 0014](../docs/adr/0014-written-conversations-to-compare-models.md)). The runs are files in `.toy-sim/runs`.
+- **Performance** reports the processor load, memory, answer times and every query to a language model, from a log in `.toy-sim/perf` kept 90 days and without anybody's words ([format](../docs/protocols/perf-log-v1.md)). `node web/perf-report.mjs .toy-sim/perf/*.jsonl` prints the same report.
 
 `--ui-port N` changes the port (8770), `--no-open` only serves the page.
 
@@ -210,6 +211,7 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 --hands-free on|off   --duplex on|off   --echo DB
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini,local   --llm-local auto|off|URL   --secrets FILE   --show-memory   --export-marks
 --band 2|3-4|5-6|7-8|9-10|auto
+--perf-log on|off|auto
 --scenarios all|list|IDS   --scenario-llm script,toy,groq,gemini/MODEL   --scenario-repeat N   --scenario-every-turn   --scenario-patient   --scenario-file FILE   --scenario-out DIR
 --device   --device-port 8765   --device-token TEXT   --device-name TEXT   --device-style eye|plush|classic
 --no-discovery   --keep-display

@@ -80,7 +80,7 @@ target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
 # --- Bridge: the local brain behind the core's BrainLink ---------------------
 add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp
-  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp)
+  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp bridge/src/perf_rows.cpp)
 target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
@@ -192,6 +192,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_conversation.cpp
     backends/sim/src/sim_scenarios.cpp
     backends/sim/src/sim_page.cpp
+    backends/sim/src/sim_perf.cpp
     backends/sim/src/sim_ui_server.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
     backends/sim/src/sim_cloud_marks.cpp)
@@ -368,6 +369,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_scenario_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_scenario_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME scenarios COMMAND toy_scenario_tests ${CMAKE_CURRENT_SOURCE_DIR}/../web/public/scenarios.json)
+
+  add_executable(toy_perf_tests tests/perf_tests.cpp)
+  target_link_libraries(toy_perf_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_perf_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME perf COMMAND toy_perf_tests ${CMAKE_CURRENT_BINARY_DIR})
 
   add_executable(toy_front_tests tests/front_tests.cpp)
   target_link_libraries(toy_front_tests PRIVATE toy_front)

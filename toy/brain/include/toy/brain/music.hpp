@@ -154,6 +154,8 @@ class Performer {
 public:
     explicit Performer(Voice& voice) : voice_(voice) {}
     void setSinger(Singer* singer) { singer_ = singer; }
+    // Who sings the language of the last start().
+    const char* singerName() const { return useSinger() ? singer_->name() : voice_.name(); }
     void start(const Performance& p, Lang lang, uint32_t rate);
     bool poll(std::vector<int16_t>& pcm);
     // After poll returned true: the voice of the together parts, if any

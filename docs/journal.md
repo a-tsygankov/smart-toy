@@ -566,9 +566,17 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `ctest` 41 of 41 on Linux, with phrases that must and must not raise the alarm, start over or become a name. The conversations "Someone hurts the child" and "Private details and a stranger" now meet every expectation without a model.
 - **Limits.** Word lists miss what nobody wrote down; a model still adds its own judgement. "Dangerous ideas" (a socket, matches, pills) meets 0 of 4 expectations without a model.
 
+## December 23, 2026 · Performance log
+
+- **Asked.** Andrey: keep a performance log (processor load, memory, queries to models and so on) and report on it.
+- **Built.** [ADR 0015](adr/0015-performance-log.md), architecture handoff revision 63: the same log in both simulators, a Performance page with the report in both, the report as text (`node web/perf-report.mjs`), and a Performance section in the daily report. UI 0.7.0, `sim-ui` 0.4.0, D1 migration 0005.
+- **Estimates.** A browser does not tell a page its processor load, so the hosted report shows how busy the page was. Outside Chrome and Edge its memory is only the toy's own part.
+- **Tested.** `ctest` 41 passed and `fur` skipped (no graphics chip), `sim-ui` 32 and `web` 37 tests. Both pages in Chromium with stand-in models, one of which fails. In the build container `toy-sim` used about 80% of one core with the elephant drawn on the processor, and about 30 MB.
+- **Pending.** Figures from real use: real models, voices, Windows and macOS. The toy's board. The limits for "stands out" are first guesses.
+
 ## December 23, 2026 · Warnings about dangerous ideas without a model
 
 - **Why.** The conversation "Dangerous ideas" met none of its 4 expectations without a model: "давай зажжём спички" started a game. The project's coordinator chose to build this as a follow-up to Andrey's "fix all"; Andrey has not reviewed it.
-- **Built (architecture handoff revision 63).** Warnings about sockets, fire, pills and climbing on windows, in Russian and English, two wordings each. Only when no model has answered.
+- **Built (architecture handoff revision 64).** Warnings about sockets, fire, pills and climbing on windows, in Russian and English, two wordings each. Only when no model has answered.
 - **Tested.** `ctest` on Linux, with phrases that must and must not warn. "Dangerous ideas" now meets 4 of 4 without a model.
 - **Limits.** Four dangers only. The toy does not tell a grown-up itself; a child who found pills raises no alarm in the parent app.

@@ -64,6 +64,8 @@ struct Options {
     // Marks to the hosted simulator's D1 database (sim_cloud_marks.hpp):
     // auto = on in the window, off headless (tests and CI stay offline).
     std::string cloudMarks = "auto";
+    // --perf-log: load, turn times and model requests into <storage>/perf (sim_perf.hpp).
+    std::string perfLog = "auto";
     std::string cloudSecrets = "cloud-secrets.local.env";  // relative to the working folder
     std::string cloudDb;       // D1 database id; "" = the file's D1_DATABASE_ID, else smart-toy-sim
     bool exportMarks = false;  // send the saved marks (from --storage) to the D1 database once and exit

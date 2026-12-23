@@ -71,6 +71,7 @@ struct TurnTrace {
     std::string over;          // said over the toy's talk, and what it was taken for (overheard.hpp); "" = not
     uint32_t saidId = 0;       // the toy's line this led to
     std::string replySource;
+    std::string voice;         // who made the speech: the voice or the singer
     int64_t voiceMadeMs = -1;  // making the speech
     int64_t totalMs = -1;      // from the child's turn to speech ready
     int64_t speechMs = 0;      // length of the speech
@@ -112,6 +113,8 @@ public:
     static constexpr size_t kTurnTraces = 24;
     const std::deque<TurnTrace>& turns() const { return turns_; }
     std::string turnsJson() const;
+    // Called with each turn once its answer is ready to be heard.
+    void setOnTurn(std::function<void(const TurnTrace&)> f) { onTurn_ = std::move(f); }
     // Run a slow recognizer on a worker thread (default). Headless runs on a
     // virtual clock turn this off so results do not depend on CPU speed.
     void setAsyncRecognition(bool on) { async_ = on; }
@@ -186,6 +189,7 @@ private:
     std::deque<SaidRecord> said_;
     uint32_t nextSaidId_ = 1;
     std::function<void(const SaidRecord&)> onSaid_;
+    std::function<void(const TurnTrace&)> onTurn_;
     using Clock = std::chrono::steady_clock;
     TurnTrace* turnNow() { return tracing_ && !turns_.empty() ? &turns_.back() : nullptr; }
     static int64_t since(Clock::time_point t);

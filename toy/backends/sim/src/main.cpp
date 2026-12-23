@@ -13,6 +13,7 @@
 #include "sim_app.hpp"
 #include "sim_llm.hpp"
 #include "sim_page.hpp"
+#include "sim_perf.hpp"
 #include "sim_scenarios.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
@@ -72,6 +73,7 @@ std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt, std::st
 }  // namespace
 
 int main(int argc, char** argv) {
+    const auto startedAt = std::chrono::steady_clock::now();
 #ifdef _WIN32
     static Utf8Console utf8Console;
     // argv comes in the ANSI code page; take the UTF-8 command line so
@@ -368,6 +370,7 @@ int main(int argc, char** argv) {
     sim::ChildRecognizer recognizer(board, sherpa.get());
     brain::Voice* voice = voiceOrSilence;
     // Declared before the link: it may still be waiting on the LLM when destroyed.
+    std::unique_ptr<sim::PerfLog> perf;  // the chain below writes to it
     std::unique_ptr<brain::HttpClient> http;
     std::unique_ptr<brain::LlmChain> llm;
     sim::App* appPtr = nullptr;
@@ -382,6 +385,12 @@ int main(int argc, char** argv) {
         link.setSinger(singer.get());
         // The songs are sung ahead of time (kept on disk after the first run).
         if (withBrain) sim::prerenderSongs(*singer);
+    }
+
+    // What all this costs: load, turn times and requests to models.
+    if (!opt.storageDir.empty() && (opt.perfLog == "on" || (opt.perfLog == "auto" && !opt.headless))) {
+        perf = std::make_unique<sim::PerfLog>(opt.storageDir + "/perf", sim::simBuildSha());
+        link.setOnTurn([&perf](const bridge::TurnTrace& t) { perf->turn(t); });
     }
 
     // LLM understanding: the providers whose keys are present, in order, then
@@ -402,6 +411,7 @@ int main(int argc, char** argv) {
                 std::fflush(stdout);
             });
             link.setUnderstander(llm.get());
+            if (perf) llm->setOnCall([&perf](const brain::LlmCall& c, const std::string&) { perf->call(c); });
             if (!opt.headless) llmWarmUp = std::thread([&llm] { llm->prepare(); });
         }
         std::fflush(stdout);
@@ -436,6 +446,7 @@ int main(int argc, char** argv) {
     app.pageLog = &pageLog;
     app.trail = &trail;
     app.scenarios = scenarios.get();
+    app.perf = perf.get();
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
@@ -530,11 +541,14 @@ int main(int argc, char** argv) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
         std::printf("toy-sim: age band %s%s\n", brain::toString(scenario.band()), opt.band == "auto" ? " (from the age)" : " (pinned)");
     }
+    if (perf)
+        perf->ready(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startedAt).count());
     int rc = 2;
     if (opt.headless) rc = sim::runHeadless(app);
 #if TOY_SIM_HAS_SDL
     else rc = sim::runWindow(app);
 #endif
+    if (perf) perf->sample();  // the time since the last one
     if (cloudMarks) cloudMarks->flush(10000);  // a mark made just before quitting
     if (warmUp.joinable()) warmUp.join();
     if (llmWarmUp.joinable()) llmWarmUp.join();
