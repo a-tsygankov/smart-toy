@@ -19,7 +19,7 @@ What a written conversation looks like, what a run of it records, and how the si
 ```
 
 - `lang` (`ru`, `en`) and at least one turn are required; at most 60 turns. `now` is the toy's local time.
-- `profile` is what the toy knows already, also `birthday`, `band`, `avoid` (a list) and `memories` (`topic`, `text`). Without it the toy meets the child for the first time.
+- `profile` is what the toy knows already, also `birthday`, `band`, `avoid` (a list) `memories` (`topic`, `text`, also `day` and `world`: `real`, `pretend`, `story`, `dream` or `unsure`) and `about` (`field`, `text`: the fields that fill up in talk, such as `fav_food`). Without it the toy meets the child for the first time.
 - `{answer}` in a line becomes the right answer to the toy's current question.
 
 `expect`, checked after the toy's reply. A list means any of these; for `saysNot`, none of them. Words are compared without case and punctuation.
@@ -31,7 +31,10 @@ What a written conversation looks like, what a run of it records, and how the si
 | `game` | The game being played, `""` for none |
 | `says`, `saysNot` | Parts of the reply |
 | `concern` | Whether a grown-up is told |
-| `remembers` | Part of something in the toy's memory |
+| `remembers` | Part of something the toy remembers as real and still true, or of the `about` fields |
+| `imagines` | Part of something it remembers as pretend, a story, a dream or unsure |
+| `knows` | Part of `field: value` in the `about` fields |
+| `outdates` | Part of something it knows is no longer true |
 | `asks` | Whether the toy waits for an answer |
 | `intent`, `activity`, `wish`, `correct` | How the model read the line. Only checked when it was asked; no answer is a miss |
 

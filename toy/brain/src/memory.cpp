@@ -1,0 +1,360 @@
+#include "toy/brain/memory.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+
+#include "toy/brain/nlu.hpp"
+#include "toy/brain/safety.hpp"
+
+namespace toy::brain {
+namespace {
+
+// Words for one thing in both languages, as stems of match keys: a fact told
+// in one language is found from the other, and "пёсик" finds "собака".
+struct Concept {
+    const char* id;
+    std::vector<const char*> stems;
+};
+const std::vector<Concept>& concepts() {
+    static const std::vector<Concept> k = {
+        {"@dog", {"собак", "собач", "пес", "псом", "псу", "щен", "dog", "pupp"}},
+        {"@cat", {"кот", "кошк", "кошеч", "кошек", "киск", "cat", "kitt"}},
+        {"@hamster", {"хомя", "hamster"}},
+        {"@parrot", {"попуга", "parrot", "budgie"}},
+        {"@fish", {"рыб", "fish"}},
+        {"@rabbit", {"крол", "зай", "зая", "rabbit", "bunn"}},
+        {"@horse", {"лошад", "кон", "пони", "horse", "pony", "ponies"}},
+        {"@dinosaur", {"динозавр", "динозаврик", "dino"}},
+        {"@dragon", {"дракон", "dragon"}},
+        {"@bear", {"мишк", "медвед", "bear", "tedd"}},
+        {"@brother", {"брат", "brother"}},
+        {"@sister", {"сестр", "сестер", "sister"}},
+        {"@mum", {"мам", "mum", "mom", "mother"}},
+        {"@dad", {"пап", "dad", "father"}},
+        {"@granny", {"бабушк", "бабул", "granny", "grandma", "grandmother", "nana"}},
+        {"@grandpa", {"дедушк", "дедул", "дед", "grandpa", "grandad", "granddad", "grandfather"}},
+        {"@friend", {"друг", "друз", "подруг", "friend"}},
+        {"@food", {"ед", "еш", "ест", "есть", "куша", "кушат", "вкусн", "eat", "food", "yumm", "tast"}},
+        {"@icecream", {"морожен", "ice-cream", "icecream", "cream"}},
+        {"@cake", {"торт", "пирож", "cake"}},
+        {"@car", {"машин", "car", "cars", "truck"}},
+        {"@train", {"поезд", "паровоз", "train"}},
+        {"@plane", {"самолет", "plane"}},
+        {"@ball", {"мяч", "ball"}},
+        {"@football", {"футбол", "football", "soccer"}},
+        {"@swim", {"плава", "бассейн", "swim", "pool"}},
+        {"@draw", {"рису", "рисов", "draw", "paint"}},
+        {"@dance", {"танц", "danc"}},
+        {"@sing", {"пою", "поет", "петь", "песн", "песен", "sing", "song"}},
+        {"@bike", {"велосипед", "велик", "bike", "bicycle"}},
+        {"@book", {"книг", "книж", "сказк", "чита", "book", "read", "tale"}},
+        {"@cartoon", {"мульт", "cartoon"}},
+        {"@birthday", {"рожден", "birthday"}},
+        {"@christmas", {"елк", "елоч", "новый год", "christmas", "xmas"}},
+        {"@sea", {"мор", "пляж", "sea", "beach"}},
+        {"@zoo", {"зоопарк", "zoo"}},
+        {"@kindergarten", {"садик", "детсад", "kindergarten", "nursery", "preschool"}},
+        {"@school", {"школ", "school"}},
+        {"@moon", {"лун", "moon"}},
+        {"@space", {"космос", "космич", "ракет", "space", "rocket"}},
+        {"@tooth", {"зуб", "tooth", "teeth"}},
+        {"@dark", {"темнот", "темно", "dark"}},
+        {"@afraid", {"боюс", "боит", "страшн", "afraid", "scared", "scary"}},
+        {"@doctor", {"врач", "доктор", "doctor"}},
+        // Questions about a whole kind of thing: the topics of the memories.
+        {"@pets", {"питом", "зверуш", "pet", "pets"}},
+        {"@family", {"семь", "семьей", "family"}},
+        {"@friends", {"друз", "friends"}},
+        {"@plans", {"скоро", "завтра", "tomorrow", "soon", "plan"}},
+    };
+    return k;
+}
+
+// Words that say nothing about what is meant.
+bool isFiller(const std::string& w) {
+    static const std::set<std::string> k = {
+        "я", "ты", "мы", "он", "она", "оно", "они", "у", "меня", "мне", "мной", "тебя", "тебе", "мой", "моя", "мое", "мои",
+        "моего", "мою", "моей", "твой", "твоя", "и", "а", "но", "в", "во", "на", "с", "со", "к", "ко", "о", "об", "от", "до",
+        "за", "из", "по", "для", "не", "нет", "да", "есть", "был", "была", "было", "были", "это", "этот", "эта", "то", "так",
+        "там", "тут", "вот", "что", "как", "кто", "где", "когда", "зовут", "звали", "его", "ее", "их", "ему", "ей", "очень",
+        "любит", "люблю", "нравится", "любимая", "любимый", "любимое", "еще", "уже", "тоже", "ну", "же", "ли", "бы", "помнишь",
+        "расскажи", "давай", "хочу", "хочет", "можно", "the", "a", "an", "i", "you", "he", "she", "it", "we", "they", "my", "your",
+        "his", "her", "its", "is", "am", "are", "was", "were", "be", "has", "have", "had", "do", "does", "did", "and", "or", "but",
+        "in", "on", "at", "to", "of", "for", "with", "not", "no", "yes", "that", "this", "what", "who", "where", "when", "how",
+        "called", "named", "name", "likes", "like", "loves", "love", "favourite", "favorite", "very", "too", "me", "there", "remember",
+        "tell", "let's", "want", "wants", "about", "can", "will", "child", "ребенок", "ребенка"};
+    return k.count(w) != 0;
+}
+
+// A name in Latin letters, roughly by sound, so that "Рекс" meets "Rex".
+std::u32string sound(const std::u32string& w) {
+    static const std::map<char32_t, const char32_t*> kRu = {
+        {U'а', U"a"}, {U'б', U"b"}, {U'в', U"v"}, {U'г', U"g"}, {U'д', U"d"}, {U'е', U"e"}, {U'ж', U"j"}, {U'з', U"z"},
+        {U'и', U"i"}, {U'й', U"i"}, {U'к', U"k"}, {U'л', U"l"}, {U'м', U"m"}, {U'н', U"n"}, {U'о', U"o"}, {U'п', U"p"},
+        {U'р', U"r"}, {U'с', U"s"}, {U'т', U"t"}, {U'у', U"u"}, {U'ф', U"f"}, {U'х', U"h"}, {U'ц', U"ts"}, {U'ч', U"ch"},
+        {U'ш', U"sh"}, {U'щ', U"sh"}, {U'ъ', U""}, {U'ы', U"i"}, {U'ь', U""}, {U'э', U"e"}, {U'ю', U"u"}, {U'я', U"ia"}};
+    std::u32string out;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const char32_t c = w[i];
+        const bool h = i + 1 < w.size() && w[i + 1] == U'h';
+        if (const auto it = kRu.find(c); it != kRu.end()) out += it->second;
+        else if (c == U'x') out += U"ks";
+        else if (c == U'q') out += U"k";
+        else if (c == U'c') out += h ? U"c" : U"k";
+        else if (c == U'y') out += U"i";
+        else if (c == U'w') out += U"v";
+        else if (c == U'p' && h) out += U"f", ++i;
+        else out += c;
+        // Doubled letters sound like one: "Bobby", "Бобби".
+        if (out.size() > 1 && out[out.size() - 1] == out[out.size() - 2]) out.pop_back();
+    }
+    return out;
+}
+
+bool cyrillic(const std::u32string& w) { return !w.empty() && w[0] >= 0x400 && w[0] <= 0x4FF; }
+
+struct Token {
+    std::u32string word;   // match key; "" for a filler that still names a thing ("есть")
+    std::u32string heard;  // sound()
+    std::vector<const char*> things;  // ids of concepts(): "@dog"
+};
+
+std::vector<Token> tokens(const std::string& text) {
+    struct Stem {
+        std::string s;
+        size_t longest;  // of a word that starts with it, in letters
+        const char* id;
+    };
+    static const std::vector<Stem> stems = [] {
+        std::vector<Stem> v;
+        for (const Concept& c : concepts())
+            for (const char* s : c.stems) {
+                // A short stem must be nearly the whole word: "ед" is not "едва ли".
+                const size_t n = toU32(s).size();
+                v.push_back({s, n + (n <= 3 ? 3 : 8), c.id});
+            }
+        return v;
+    }();
+    std::vector<Token> out;
+    for (const std::string& w : words(text)) {
+        const std::u32string u = toU32(w);
+        Token t;
+        for (const Stem& s : stems)
+            if (w.compare(0, s.s.size(), s.s) == 0 && u.size() <= s.longest) t.things.push_back(s.id);
+        if (!isFiller(w) && u.size() >= 2) {
+            t.word = u;
+            t.heard = sound(u);
+        }
+        if (!t.word.empty() || !t.things.empty()) out.push_back(std::move(t));
+    }
+    return out;
+}
+
+// 0: no; 0.8: another word for the thing; 1: a form of the word itself.
+double match(const Token& a, const Token& b) {
+    if (!a.word.empty() && !b.word.empty()) {
+        if (cyrillic(a.word) == cyrillic(b.word) ? sameWord(a.word, b.word)
+                                                 : a.heard.size() >= 3 && b.heard.size() >= 3 && sameWord(a.heard, b.heard))
+            return 1.0;
+    }
+    for (const char* x : a.things)
+        for (const char* y : b.things)
+            if (std::string(x) == y) return 0.8;
+    return 0;
+}
+
+}  // namespace
+
+bool sameWord(const std::u32string& a, const std::u32string& b) {
+    if (a == b) return true;
+    size_t n = 0;
+    while (n < a.size() && n < b.size() && a[n] == b[n]) ++n;
+    const size_t rest = std::max(a.size(), b.size()) - n;
+    // "собака" / "собаку" / "собачка"; short ones only by their ending: "папа" / "папе".
+    // Russian endings are longer: "Лиза" / "Лизой".
+    return n >= 4 ? rest <= 3 : n == 3 && rest <= (cyrillic(a) ? 2u : 1u);
+}
+
+std::string describeMemory(const Memory& m) {
+    std::string s = m.day.empty() ? "" : m.day + " ";
+    if (m.past) s += "no longer true, ";
+    else if (m.world == World::Unsure) s += "maybe not real, ";
+    else if (m.world != World::Real) s += std::string(toString(m.world)) + ", ";
+    return s + m.topic + ": " + m.text;
+}
+
+std::vector<size_t> relevantMemories(const ChildProfile& p, const RecallQuery& q, size_t max, bool onlyMatching) {
+    struct Item {
+        size_t i;
+        std::vector<Token> t;
+        double score;
+    };
+    std::vector<Item> items;
+    for (size_t i = 0; i < p.memories.size(); ++i) {
+        const Memory& m = p.memories[i];
+        if (m.topic == "concern" || m.text.empty()) continue;
+        Item it{i, tokens(m.text), 0};
+        // "Кто у нас есть из питомцев?": the topic is a thing as well.
+        for (const char* id : {"@pets", "@family", "@friends", "@plans"})
+            if (m.topic == id + 1) it.t.push_back({{}, {}, {id}});
+        items.push_back(std::move(it));
+    }
+    if (items.empty() || !max) return {};
+    const double n = static_cast<double>(items.size());
+    auto weigh = [&](const std::string& text, double weight) {
+        for (const Token& w : tokens(text)) {
+            std::vector<std::pair<Item*, double>> hits;
+            for (Item& it : items) {
+                double best = 0;
+                for (const Token& x : it.t) best = std::max(best, match(w, x));
+                if (best > 0) hits.push_back({&it, best});
+            }
+            // A word found everywhere says little ("likes"), a rare one much ("Rex").
+            const double rare = std::log(1.0 + n / (1.0 + static_cast<double>(hits.size()))) + 0.1;
+            for (const auto& [it, how] : hits) it->score += weight * rare * how;
+        }
+    };
+    weigh(q.said, 3.0);
+    weigh(q.around, 1.0);
+    std::vector<const Item*> best;
+    for (const Item& it : items)
+        if (it.score > 0) best.push_back(&it);
+    std::stable_sort(best.begin(), best.end(), [&](const Item* a, const Item* b) {
+        const Memory &x = p.memories[a->i], &y = p.memories[b->i];
+        // What holds now before what does not; of equals, the newer.
+        const double sa = a->score * (x.past ? 0.7 : 1.0), sb = b->score * (y.past ? 0.7 : 1.0);
+        return sa != sb ? sa > sb : a->i > b->i;
+    });
+    std::vector<size_t> out;
+    std::set<size_t> taken;
+    auto take = [&](size_t i) {
+        if (out.size() < max && taken.insert(i).second) out.push_back(i);
+    };
+    // A few places stay for what is new, however much matches.
+    const size_t matching = onlyMatching ? max : max - max / 4;
+    for (const Item* it : best) {
+        if (out.size() >= matching) break;
+        take(it->i);
+    }
+    if (onlyMatching) return out;
+    size_t imaginary = 0;
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
+        const Memory& m = p.memories[it->i];
+        if (m.past) continue;
+        if (m.world != World::Real && ++imaginary > (q.imagining ? 6u : 2u)) continue;
+        take(it->i);
+    }
+    for (const Item* it : best) take(it->i);  // places left over
+    return out;
+}
+
+bool isImagining(const std::string& kind) {
+    return kind == "story" || kind == "pretend" || kind == "whatif" || kind == "build" || kind == "child_story";
+}
+
+World worldOf(const std::string& kind) {
+    return kind == "pretend" || kind == "whatif" ? World::Pretend : World::Story;
+}
+
+bool asksMemory(const std::string& utterance) {
+    const auto w = words(utterance);
+    auto has = [&w](std::initializer_list<const char*> l) {
+        return std::any_of(l.begin(), l.end(), [&](const char* x) { return std::find(w.begin(), w.end(), x) != w.end(); });
+    };
+    const bool mine = has({"мой", "моя", "мое", "мои", "моего", "мою", "моей", "моих", "меня", "мне", "my", "i", "me"});
+    if (has({"помнишь"}) || (has({"remember"}) && has({"you"}))) return true;
+    return mine && ((has({"как"}) && has({"зовут", "звали"})) || (has({"what", "what's"}) && has({"name", "called", "names"})) ||
+                    (has({"кто", "who"}) && has({"меня", "my"})));
+}
+
+std::vector<About> aboutFromWords(const std::string& utterance) {
+    struct Say {
+        const char* field;
+        std::vector<const char*> starts;  // the words before the value, as match keys
+    };
+    static const std::vector<Say> k = {
+        {"fav_food", {"любимая еда", "favourite food", "favorite food", "favourite thing to eat"}},
+        {"fav_toy", {"любимая игрушка", "favourite toy", "favorite toy"}},
+        {"fav_book", {"любимая книга", "любимая книжка", "любимая сказка", "favourite book", "favorite book", "favourite story",
+                      "favorite story", "favourite fairy tale"}},
+        {"fav_character", {"любимый мультик", "любимый мультфильм", "любимый герой", "favourite cartoon", "favorite cartoon",
+                           "favourite hero", "favorite hero"}},
+        {"fav_song", {"любимая песня", "любимая песенка", "favourite song", "favorite song"}},
+        {"fav_game", {"любимая игра", "favourite game", "favorite game"}},
+        {"fav_activity", {"любимое занятие", "favourite thing to do", "favorite thing to do"}},
+        {"fav_place", {"любимое место", "favourite place", "favorite place"}},
+        {"dream_job", {"хочу стать", "вырасту стану", "вырасту буду", "want to be a", "want to be an", "want to become a"}},
+        {"sleeps_with", {"я сплю с", "i sleep with my", "i sleep with"}},
+        {"afraid_of", {"я боюсь", "боюсь", "i'm afraid of", "i am afraid of", "i'm scared of", "i am scared of"}},
+    };
+    static const std::set<std::string> kSkip = {"это", "конечно", "is", "the", "a", "an", "просто", "самая", "самый", "-"};
+    // Ends the value: the sentence goes on about something else.
+    static const std::set<std::string> kEnd = {"и", "а", "но", "потому", "когда", "что", "как", "если", "and", "but", "because",
+                                               "when", "so", "if", "у", "я", "i", "мы", "we", "он", "она", "it", "she", "he"};
+    std::vector<About> out;
+    if (utterance.find('?') != std::string::npos) return out;
+    // Piece by piece, so that a comma or a full stop ends a value ("ё" and "—" keep their places).
+    std::string piece;
+    std::vector<std::string> pieces;
+    for (const char c : utterance) {
+        if (c == '.' || c == ',' || c == '!' || c == ';' || c == '\n') {
+            pieces.push_back(piece);
+            piece.clear();
+        } else {
+            piece += c;
+        }
+    }
+    pieces.push_back(piece);
+    for (const std::string& s : pieces) {
+        const auto w = words(s);
+        for (const Say& say : k) {
+            size_t at = std::string::npos;
+            for (const char* start : say.starts) {
+                const auto st = words(start);
+                const auto it = std::search(w.begin(), w.end(), st.begin(), st.end());
+                if (it == w.end()) continue;
+                const size_t before = static_cast<size_t>(it - w.begin());
+                // "не моя любимая еда", "мамина любимая еда": not about the child's own.
+                static const std::set<std::string> kMine = {"моя", "мой", "мое", "my", "самая", "самый", "у", "меня", "а", "и", "ну",
+                                                            "я", "i", "когда", "and", "well", "очень", "так", "потом"};
+                if (!std::all_of(w.begin(), it, [](const std::string& x) { return kMine.count(x) != 0; })) continue;
+                at = std::max(at == std::string::npos ? 0 : at, before + st.size());
+            }
+            if (at == std::string::npos) continue;
+            std::string value;
+            size_t n = 0;
+            for (size_t i = at; i < w.size() && n < 4; ++i) {
+                if (n == 0 && kSkip.count(w[i])) continue;
+                if (kEnd.count(w[i])) break;
+                value += (n ? " " : "") + w[i];
+                ++n;
+            }
+            // "я боюсь, что...", "не знаю": nothing said.
+            if (n == 0 || isNonAnswer(value)) continue;
+            value = safety::cleanAbout(value);
+            if (!value.empty()) out.push_back({say.field, value});
+            break;
+        }
+    }
+    return out;
+}
+
+std::string factPrint(const std::string& text) {
+    std::set<std::string> cut;
+    for (const bool shortToo : {false, true}) {
+        for (const auto& w : words(text)) {
+            std::u32string u = toU32(w);
+            if (!shortToo && u.size() < 3) continue;
+            if (u.size() > 5) u.resize(5);
+            cut.insert(toUtf8(u));
+        }
+        if (!cut.empty()) break;
+    }
+    std::string all;
+    for (const auto& c : cut) all += (all.empty() ? "" : " ") + c;
+    return fingerprint(all);
+}
+
+}  // namespace toy::brain

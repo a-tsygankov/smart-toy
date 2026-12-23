@@ -41,9 +41,15 @@ std::string profileJson(const brain::ChildProfile& p, const std::string& band) {
             continue;
         }
         if (memories.size() > 1) memories += ",";
-        memories += Object().add("day", m.day).add("topic", m.topic).add("text", m.text).str();
+        memories += Object().add("day", m.day).add("topic", m.topic).add("text", m.text).add("world", brain::toString(m.world))
+                        .flag("past", m.past).flag("kept", m.kept).str();
     }
     for (const auto& a : p.avoidTopics) avoid += (avoid.size() > 1 ? "," : "") + json::quote(a);
+    std::string about = "[", games = "[";
+    for (const auto& a : p.about)
+        about += (about.size() > 1 ? "," : "") + Object().add("field", a.id).add("text", a.text).add("day", a.day).flag("kept", a.kept).str();
+    for (const auto& g : p.games)
+        games += (games.size() > 1 ? "," : "") + Object().add("game", g.id).num("times", g.times).add("day", g.day).str();
     return Object()
         .add("lang", brain::toString(p.lang))
         .add("child", p.childName)
@@ -57,6 +63,8 @@ std::string profileJson(const brain::ChildProfile& p, const std::string& band) {
         .add("animal", p.animal)
         .flag("introduced", p.introduced)
         .raw("avoid", avoid + "]")
+        .raw("about", about + "]")
+        .raw("games", games + "]")
         .raw("memories", memories + "]")
         .num("concerns", concerns)
         .str();

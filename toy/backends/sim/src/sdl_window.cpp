@@ -1309,6 +1309,13 @@ void Window::drawMemory(int x, int y) {
     field("Colour", p.colourId);
     field("Animal", p.animal);
     field("Language", brain::toString(p.lang));
+    // What talk and games filled in, as far as it fits.
+    std::string about;
+    for (const auto& a : p.about) about += (about.empty() ? "" : "; ") + std::string(brain::findAboutField(a.id)->what) + ": " + a.text;
+    if (!about.empty()) {
+        text(x, y, "About", kDim);
+        y += std::max(lh, utext(x + 90, y - 2, about, kText, kPanelW - 94, 5));
+    }
     // Not saved until the child confirms it: shown so nothing looks lost.
     std::string waiting = app_.scenario->pending();
     if (!app_.scenario->offeredToyName().empty())
@@ -1341,7 +1348,7 @@ void Window::drawMemory(int x, int y) {
         const std::string head = (m.day.size() >= 10 ? m.day.substr(5) : m.day) + " " + m.topic;
         text(x, y, head, concern ? kRed : kYellow);
         y += lh - 2;
-        y += utext(x + 12, y - 2, concern ? "\"" + m.text + "\"" : m.text, kText, kPanelW - 16, 3) + 4;
+        y += utext(x + 12, y - 2, concern ? "\"" + m.text + "\"" : m.text + memoryNote(m), kText, kPanelW - 16, 3) + 4;
     }
     y = std::max(y, bottom - 52);
     text(x, y, "F3 back   PgUp/PgDn scroll", kDim);

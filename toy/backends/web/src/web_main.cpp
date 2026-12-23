@@ -279,6 +279,7 @@ struct Toy {
     WebStorage storage;
     hal::Board board;
     bridge::HalProfileStore profileStore;
+    bridge::HalProfileStore talkStore;
     bridge::HalProfileStore feedbackStore;
     brain::FeedbackBook feedback;
     brain::IntroductionScenario scenario;
@@ -310,6 +311,7 @@ struct Toy {
         : sim(cfg),
           board{sim.clock, storage, sim.transport, sim.mic, sim.speaker, sim.eyes, sim.inputs, sim.motor, sim.camera, sim.power},
           profileStore(storage),
+          talkStore(storage, "brain.talk"),
           feedbackStore(storage, "brain.feedback"),
           scenario(profileStore, lang),
           recognizer(sim),
@@ -392,6 +394,7 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
         if (t.feedbackStore.load(text)) t.feedback = brain::FeedbackBook::parse(text);
     }
     t.scenario.setFeedback(&t.feedback);
+    t.scenario.setTalkStore(&t.talkStore);
     t.scenario.setClock(localTime);
     t.scenario.setSeed(seed);
 

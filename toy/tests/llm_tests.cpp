@@ -674,13 +674,14 @@ void testMemories() {
     CHECK_EQ(p.memories[0].text, std::string("Есть собака Бим"));
     CHECK_EQ(p.memories[0].day, std::string("2026-12-15"));
     CHECK(p.remember({"2026-12-15", "concern", "меня обижают | в саду"}));
-    for (int i = 0; i < 70; ++i) p.remember({"2026-12-16", "likes", "Likes thing number " + std::to_string(i)});
+    for (size_t i = 0; i < brain::ChildProfile::kMaxMemories + 10; ++i)
+        p.remember({"2026-12-16", "likes", "Likes thing number " + std::to_string(1000 + i)});
     CHECK_EQ(p.memories.size(), brain::ChildProfile::kMaxMemories);
     CHECK_EQ(p.memories[0].topic, std::string("concern"));
     const brain::ChildProfile back = brain::ChildProfile::parse(p.serialize());
     CHECK_EQ(back.memories.size(), p.memories.size());
     CHECK_EQ(back.memories[0].text, std::string("меня обижают | в саду"));
-    CHECK_EQ(back.memories.back().text, std::string("Likes thing number 69"));
+    CHECK_EQ(back.memories.back().text, "Likes thing number " + std::to_string(1000 + brain::ChildProfile::kMaxMemories + 9));
 
     // The scenario dates and saves what the model picked out, and keeps a
     // concern in the child's own words; concerns never go back to a model.

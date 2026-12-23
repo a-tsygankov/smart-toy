@@ -9,7 +9,20 @@ export const MARK_REASONS = ["too_hard", "too_easy", "scary", "rude", "not_funny
 // Reasons a mark applies to the whole family for (ADR 0003, owner's choice).
 export const FAMILY_REASONS = new Set(["scary", "rude", "not_funny", "wrong_fact", "other"]);
 export const MAX_AVOID = 20;
-export const MAX_MEMORIES = 60;
+export const MAX_MEMORIES = 300;
+// Where a fact is true (ADR 0017): "real" is the child's life as they tell it.
+export const WORLDS = ["real", "pretend", "story", "dream", "unsure"];
+// The part of the profile that fills up in talk and games, as aboutFields() in
+// the brain's profile.cpp. list: several values.
+export const ABOUT_FIELDS = [
+  ["fav_food", "Favourite food"], ["fav_toy", "Favourite toy"], ["fav_book", "Favourite book or fairy tale"],
+  ["fav_character", "Favourite cartoon or hero"], ["fav_song", "Favourite song"], ["fav_game", "Favourite game away from this toy"],
+  ["fav_activity", "Loves doing most"], ["fav_place", "Favourite place"], ["dream_job", "Wants to be when they grow up"],
+  ["sleeps_with", "Takes to bed"], ["family", "People in the family", true], ["friends", "Friends", true], ["pets", "Pets", true],
+  ["learning", "Is learning to", true], ["dislikes", "Does not like", true], ["afraid_of", "Is afraid of", true],
+].map(([id, label, list = false]) => ({ id, label, list }));
+export const MAX_ABOUT_LIST = 6;
+export const MAX_FORGOTTEN = 200;
 
 // Profile keys in the order the brain writes them.
 const PROFILE_KEYS = ["version", "lang", "child_name", "toy_name", "age", "age_set", "band", "colour", "animal", "introduced", "birthday"];
@@ -23,16 +36,38 @@ function cleanField(v) {
   return String(v ?? "").replace(/[\r\n\t|]/g, " ").trim();
 }
 
+// "a|b|c|d" in n parts, the last one with whatever bars it holds.
+function split(v, n) {
+  const parts = v.split("|");
+  return parts.length < n ? parts : [...parts.slice(0, n - 1), parts.slice(n - 1).join("|")];
+}
+
 export function parseProfile(text) {
-  const p = { fields: {}, memories: [], avoid: [], extra: [] };
+  const p = { fields: {}, memories: [], avoid: [], locked: [], about: [], games: [], forgotten: [], extra: [] };
   for (const raw of String(text ?? "").split("\n")) {
     const line = raw.replace(/\r$/, "");
     const eq = line.indexOf("=");
     if (eq < 0) continue;
     const k = line.slice(0, eq), v = line.slice(eq + 1);
-    if (k === "memory") {
-      const a = v.indexOf("|"), b = a < 0 ? -1 : v.indexOf("|", a + 1);
-      if (b >= 0) p.memories.push({ day: v.slice(0, a), topic: v.slice(a + 1, b), text: v.slice(b + 1) });
+    if (k === "memory" || k === "kept" || k === "was" || k === "imagined") {
+      const at = k === "imagined" ? v.indexOf("|") : -1;
+      if (k === "imagined" && at < 0) continue;
+      const world = k === "imagined" ? v.slice(0, at) : "real";
+      const [day, topic, text] = split(v.slice(at + 1), 3);
+      if (text === undefined) continue;
+      const name = world.replace(/\+$/, "");
+      p.memories.push({ day, topic, text, world: WORLDS.includes(name) ? name : "unsure", kept: k === "kept" || world.endsWith("+"), past: k === "was" });
+    } else if (k === "about") {
+      const [id, day, kept, text] = split(v, 4);
+      if (text && ABOUT_FIELDS.some((f) => f.id === id)) p.about.push({ id, text, day, kept: kept === "1" });
+      else p.extra.push(line);  // a newer toy's field
+    } else if (k === "played") {
+      const [id, times, day] = split(v, 3);
+      if (day !== undefined) p.games.push({ id, times: parseInt(times, 10) || 0, day });
+    } else if (k === "locked") {
+      p.locked.push(v);
+    } else if (k === "forgot") {
+      p.forgotten.push(v);
     } else if (k === "avoid") {
       if (v && p.avoid.length < MAX_AVOID) p.avoid.push(v);
     } else if (PROFILE_KEYS.includes(k)) {
@@ -49,9 +84,30 @@ export function serializeProfile(p) {
   let out = "";
   for (const k of PROFILE_KEYS) out += `${k}=${clean(f[k] ?? "")}\n`;
   for (const t of p.avoid) if (clean(t)) out += `avoid=${clean(t)}\n`;
-  for (const m of p.memories) out += `memory=${clean(m.day)}|${clean(m.topic)}|${clean(m.text)}\n`;
+  for (const k of p.locked) out += `locked=${clean(k)}\n`;
+  for (const a of p.about) out += `about=${clean(a.id)}|${clean(a.day)}|${a.kept ? 1 : 0}|${clean(a.text)}\n`;
+  for (const g of p.games) out += `played=${clean(g.id)}|${g.times}|${clean(g.day)}\n`;
+  for (const m of p.memories) {
+    const start = m.world !== "real" ? `imagined=${m.world}${m.kept ? "+" : ""}|` : m.kept ? "kept=" : m.past ? "was=" : "memory=";
+    out += `${start}${clean(m.day)}|${clean(m.topic)}|${clean(m.text)}\n`;
+  }
+  for (const f of p.forgotten.slice(-MAX_FORGOTTEN)) out += `forgot=${clean(f)}\n`;
   for (const line of p.extra) out += line + "\n";
   return out;
+}
+
+// What a deleted fact leaves behind, so that the toy does not learn it again
+// from the same words: a number, not the words. Must equal factPrint() in
+// toy/brain/src/memory.cpp (both tests hold the same table).
+export function factPrint(text) {
+  const words = String(text ?? "").toLowerCase().replace(/ё/g, "е").replace(/\u2019/g, "'")
+    .match(/[a-z\u0400-\u04ff0-9]+(?:[-'](?=[a-z\u0400-\u04ff])[a-z\u0400-\u04ff0-9]+)*/g) ?? [];
+  const cut = (all) => [...new Set(all.map((w) => w.slice(0, 5)))].sort();
+  const long = cut(words.filter((w) => w.length >= 3));
+  let f = 1469598103934665603n;
+  for (const c of new TextEncoder().encode((long.length ? long : cut(words)).join(" ")))
+    f = BigInt.asUintN(64, (f ^ BigInt(c)) * 1099511628211n);
+  return f.toString(16).padStart(16, "0");
 }
 
 export function parseFeedback(text) {

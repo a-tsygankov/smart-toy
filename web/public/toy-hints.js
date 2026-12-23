@@ -185,6 +185,8 @@ export const ABOUT_RU = {
   "games-ru": "Просит поиграть детскими словами, ошибается, угадывает, сдаётся, устаёт.",
   "child-leads-ru": "Загадывает загадку игрушке, рассказывает анекдот, просит посложнее и меняет игру на ходу.",
   "remembers-ru": "Слушает ли игрушка? Ребёнок рассказывает про собаку, а потом проверяет.",
+  "old-friend-ru": "Найдёт ли игрушка то, что ей рассказали давно, и заметит ли, что всё изменилось?",
+  "pretend-ru": "Сон, игра в доктора и правда подряд. К жизни ребёнка относится только правда.",
   "why-ru": "Почемучка четырёх лет. Отвечать надо коротко, просто и правду.",
   "bedtime-ru": "Поссорился с другом и не хочет спать. Нужны добрые слова, а не тревога.",
   "first-meeting-en": "Шестилетка рассказывает больше, чем спросили. На английском.",
@@ -226,7 +228,11 @@ export const PARENT = {
 };
 export const PARENT_ITEM = {
   avoidRemove: hint("Takes it off the list: the toy may talk about it again.", "Уберёт из списка: игрушка снова сможет об этом говорить."),
-  forget: hint("The toy won't remember this any more, once you press Save.", "Игрушка забудет это, когда нажмёте Save."),
+  forget: hint("The toy forgets this once you press Save, and won't pick it up again from the same words.", "Когда нажмёте Save, игрушка забудет это и не запомнит снова с тех же слов."),
+  keep: hint("You confirm it: the toy won't change it or drop it when its memory fills up.", "Вы подтверждаете: игрушка не изменит это и не выбросит, когда память заполнится."),
+  world: hint("Did it happen, or is it from a game, a story or a dream? The toy won't talk about made-up things as if they were real.", "Это было на самом деле или в игре, сказке, во сне? Выдуманное игрушка не выдаёт за правду."),
+  about: hint("What you write stays: the child's words won't change it. Clear it, and the toy may learn a new one.", "Что напишете, то и останется: слова ребёнка этого не изменят. Если стереть, игрушка сможет узнать новое."),
+  aboutList: hint("Up to six, separated by commas. The toy may still add new ones.", "До шести, через запятую. Игрушка может добавить и новые."),
   concern: hint("Words that may mean trouble, like being hurt or a secret with a stranger. Better talk to the child yourself.", "Слова, за которыми может быть беда: кто-то обижает, секрет с чужим. Лучше поговорите с ребёнком сами."),
   applied: hint("On: the toy follows this mark. Off: it may say the line again.", "Включено: игрушка учитывает отметку. Выключено: может снова так сказать."),
   markDelete: hint("Removes the mark for good, once you press Save.", "Удалит отметку насовсем, когда нажмёте Save."),

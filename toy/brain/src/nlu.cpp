@@ -279,6 +279,9 @@ std::vector<NameSpan> nameSpans(const Words& w) {
                 if (w[i + k] != m.words[k]) match = false;
             if (match && (!best || m.words.size() > best->words.size())) best = &m;
         }
+        // "у меня по правде есть хомяк": what the child has, not who they are.
+        static const Marker kHas = {{"меня"}, Role::Neutral};
+        if (best && best->words == kHas.words && i > 0 && w[i - 1] == "у") best = &kHas;
         if (best) {
             if (!inMarkerRun) {
                 spans.push_back(std::move(cur));

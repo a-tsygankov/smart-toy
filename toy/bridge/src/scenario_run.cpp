@@ -48,7 +48,7 @@ bool oneOf(const std::vector<std::string>& wanted, const std::string& got) {
 }
 
 const char* const kExpectations[] = {"child", "toy", "age", "colour", "animal", "step", "says", "saysNot", "game",
-                                     "concern", "remembers", "asks", "lang", "intent", "activity", "wish", "correct"};
+                                     "concern", "remembers", "imagines", "knows", "outdates", "asks", "lang", "intent", "activity", "wish", "correct"};
 
 brain::ChildProfile profileFrom(const Value& v, brain::Lang lang, const std::string& today) {
     brain::ChildProfile p;
@@ -63,7 +63,12 @@ brain::ChildProfile profileFrom(const Value& v, brain::Lang lang, const std::str
     p.birthday = v.getString("birthday");
     p.bandOverride = v.getString("band");
     p.avoidTopics = strings(v["avoid"]);
-    for (const auto& m : v["memories"].items()) p.memories.push_back({today, m.getString("topic", "other"), m.getString("text")});
+    for (const auto& m : v["memories"].items()) {
+        brain::Memory x{m.getString("day", today), m.getString("topic", "other"), m.getString("text")};
+        brain::parseWorld(m.getString("world", "real"), x.world);
+        p.memories.push_back(std::move(x));
+    }
+    for (const auto& a : v["about"].items()) p.tell({a.getString("field"), a.getString("text"), today});
     p.introduced = !p.childName.empty() && !p.toyName.empty() && p.age && !p.colourId.empty() && !p.animal.empty();
     return p;
 }
@@ -87,8 +92,14 @@ std::string understoodJson(const brain::Understanding& u) {
     add("reaction", u.reaction);
     add("noReaction", u.noReaction);
     std::string memories;
-    for (const auto& m : u.memories) put(memories, "{\"topic\":" + quote(m.topic) + ",\"text\":" + quote(m.text) + "}");
+    for (const auto& m : u.memories) put(memories, "{\"topic\":" + quote(m.topic) + ",\"text\":" + quote(m.text) +
+                          (m.world == brain::World::Real ? "" : ",\"world\":" + quote(brain::toString(m.world))) + "}");
     if (!memories.empty()) put(o, "\"remember\":[" + memories + "]");
+    std::string about, outdated;
+    for (const auto& a : u.about) put(about, "{\"field\":" + quote(a.id) + ",\"value\":" + quote(a.text) + "}");
+    if (!about.empty()) put(o, "\"about\":[" + about + "]");
+    for (const auto& m : u.outdated) put(outdated, quote(m.text));
+    if (!outdated.empty()) put(o, "\"outdated\":[" + outdated + "]");
     return "{" + o + "}";
 }
 
@@ -144,14 +155,25 @@ void check(const Value& expect, const After& a, Checks& out) {
         const bool got = a.reply.concern || (a.u && a.u->concern);
         out.add(expect["concern"].boolean() ? "tells a grown-up" : "no alarm for a grown-up", got == expect["concern"].boolean(), got ? "alarm" : "no alarm");
     }
-    if (const auto any = strings(expect["remembers"]); !any.empty()) {
-        std::string all;
-        for (const auto& m : p.memories) all += (all.empty() ? "" : "; ") + m.text;
-        const std::string key = brain::matchKey(all);
-        out.add("remembers: " + joined(any),
-                std::any_of(any.begin(), any.end(), [&](const auto& w) { return key.find(brain::matchKey(w)) != std::string::npos; }),
+    // Part of something the toy remembers: as real and true now, as imaginary,
+    // as true no more, or in the profile's own fields.
+    auto holds = [&](const char* key, const char* what, const std::string& all) {
+        const auto any = strings(expect[key]);
+        if (any.empty()) return;
+        const std::string in = brain::matchKey(all);
+        out.add(what + joined(any),
+                std::any_of(any.begin(), any.end(), [&](const auto& w) { return in.find(brain::matchKey(w)) != std::string::npos; }),
                 all.empty() ? "nothing" : all);
-    }
+    };
+    std::string real, imagined, past, about;
+    auto join = [](std::string& all, const std::string& s) { all += (all.empty() ? "" : "; ") + s; };
+    for (const auto& m : p.memories) join(m.past ? past : m.world == brain::World::Real ? real : imagined, m.text);
+    for (const auto& f : p.about) join(about, f.id + ": " + f.text);
+    // A fact may be kept as a sentence or in a field: both are remembered.
+    holds("remembers", "remembers: ", real + (real.empty() || about.empty() ? "" : "; ") + about);
+    holds("imagines", "remembers as imaginary: ", imagined);
+    holds("knows", "knows about the child: ", about);
+    holds("outdates", "knows it is no longer true: ", past);
     // How the model read the line. Not checked when it was not asked; no answer
     // is a failure, or a model that stays silent would look better.
     if (!a.asked) return;

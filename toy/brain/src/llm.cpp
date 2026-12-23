@@ -8,6 +8,7 @@
 #include <ctime>
 
 #include "toy/brain/json.hpp"
+#include "toy/brain/memory.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/brain/safety.hpp"
 
@@ -242,6 +243,12 @@ std::vector<std::string> suitableModels(HttpClient& http, const ProviderConfig& 
 }
 
 namespace {
+std::string aboutList() {
+    std::string s;
+    for (const auto& f : aboutFields()) s += std::string(s.empty() ? "" : ", ") + f.id + " = " + f.what;
+    return s;
+}
+
 std::string basePrompt() {
     return std::string(
                "You are the listening part of a soft talking toy for young children (two to ten years old). A speech recogniser "
@@ -249,7 +256,7 @@ std::string basePrompt() {
                "Russian and English. Work out what the child meant and answer with ONE JSON object and nothing else:\n"
                "{\"intent\":\"answer|yes|no|restart|switch_lang|chat|unclear\",\"child_name\":\"\",\"toy_name\":\"\","
                "\"age\":null,\"colour\":\"\",\"animal\":\"\",\"lang\":\"ru|en\",\"reaction\":\"\",\"concern\":false,"
-               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\"}],\"activity\":\"none\",\"wish\":\"none\",\"correct\":null,"
+               "\"remember\":[{\"topic\":\"pets\",\"fact\":\"\",\"world\":\"real\"}],\"about\":[{\"field\":\"fav_food\",\"value\":\"\"}],\"outdated\":[],\"activity\":\"none\",\"wish\":\"none\",\"correct\":null,"
                "\"mood\":\"happy\"}\n"
                "Fields:\n"
                "- intent: answer = answers the toy's question; yes / no = agrees or disagrees when the toy asks to "
@@ -280,7 +287,25 @@ std::string basePrompt() {
            "\"Named the toy Bobo\"), small talk, "
            "questions to the toy, and anything identifying or private: addresses, phone numbers, surnames, school or "
            "kindergarten names, health details. Usually the list is empty.\n"
-           "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
+           "  world says where it is true: real = the child's life; pretend = a role or make-believe (\"I'm the captain, we "
+           "fly to the moon\"); story = happens in a tale; dream = the child dreamt it; unsure = it could be either (\"a "
+           "dragon lives in our cellar\"). A real toy's name is real, its adventures are not. Never correct the child about "
+           "it.\n"
+           "- about: 0 to 3 facts for the child's profile that the child said about themselves in THIS turn, also during a "
+           "game, but never a guess, an answer to a puzzle or make-believe. field: one of [" +
+           aboutList() +
+           "]. value: 1 to 6 words in toy_language in the base form (\"пицца\", \"собака Рекс\", \"to swim\"). What fits a "
+           "field goes here and not in remember as well. Leave out what known.about already has.\n"
+           "- outdated: the numbers of known.memories that the child's words in THIS turn make untrue (\"Рекс теперь живёт у "
+           "бабушки\" ends \"Рекс живёт у нас\"); put the new fact in remember. Usually empty. Never because of a game or a "
+           "story.\n"
+           "- Use known.memories and known.about to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done. Each "
+           "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real or no "
+           "longer true: speak of those as what they are (\"in our game you were the captain\"), never as real life. If asked "
+           "about something that is not there, say you do not remember and ask the child to tell you; never make it up. "
+           "Do not bring up what the child is afraid of.\n"
+           "- could_ask: when given, something you do not know about the child yet. If you ask a question back anyway and it "
+           "fits the talk, ask about that in your own words; otherwise ignore it.\n"
            "- activity (step done only, else \"none\"): joke = asks for a joke or something funny; riddle = wants to HEAR "
            "a riddle (\"загадай загадку\"; offering to ask one is wish lead); number = wants to guess a number; animal = wants to guess an animal; word games: eat = "
            "\"edible or not\" (съедобное — несъедобное), silly = \"true or silly\" (бывает — не бывает), rhyme = "
@@ -412,8 +437,19 @@ std::string systemPrompt(const DialogueContext& ctx) {
 }
 
 namespace {
-// What the toy knows about the child, as the prompts show it.
-std::string knownJson(const ChildProfile& profile) {
+// What the talk is about, for picking the memories that go with it.
+RecallQuery recallQuery(const DialogueContext& ctx, const std::string& utterance) {
+    RecallQuery q;
+    q.said = utterance;
+    q.around = ctx.question + " " + ctx.gameQuestion + " " + ctx.gameNote;
+    for (const auto& e : ctx.recent) q.around += " " + e.child + " " + e.toy;
+    q.imagining = isImagining(ctx.gameKind);
+    return q;
+}
+
+// What the toy knows about the child, as the prompts show it. The memories'
+// numbers are their places in the profile, for "outdated".
+std::string knownJson(const ChildProfile& profile, const RecallQuery& query) {
     std::string known = "{";
     auto add = [&known](const char* k, const std::string& v) {
         if (v.empty()) return;
@@ -425,22 +461,32 @@ std::string knownJson(const ChildProfile& profile) {
     if (profile.age > 0) add("age", std::to_string(profile.age));
     add("colour", profile.colourId);
     add("animal", profile.animal);
-    // What the toy already remembers (concerns are never sent back).
-    std::string mem;
-    size_t shown = 0;
-    for (auto it = profile.memories.rbegin(); it != profile.memories.rend() && shown < 20; ++it) {
-        if (it->topic == "concern") continue;
-        if (!mem.empty()) mem += ",";
-        mem += json::quote(it->topic + ": " + it->text);
-        ++shown;
+    std::string about;
+    for (const auto& f : aboutFields()) {
+        std::string values;
+        for (const auto& v : profile.aboutOf(f.id)) values += (values.empty() ? "" : ", ") + v;
+        if (!values.empty()) about += (about.empty() ? "" : ",") + json::quote(f.id) + ":" + json::quote(values);
     }
-    if (!mem.empty()) known += std::string(known.size() > 1 ? "," : "") + "\"memories\":[" + mem + "]";
+    const auto put = [&known](const std::string& k, const std::string& v) {
+        known += (known.size() > 1 ? "," : "") + json::quote(k) + ":" + v;
+    };
+    if (!about.empty()) put("about", "{" + about + "}");
+    std::string games;
+    for (const auto& g : profile.likedGames(3)) games += (games.empty() ? "" : ",") + json::quote(g);
+    if (!games.empty()) put("plays_most", "[" + games + "]");
+    // What the toy already remembers (concerns are never sent back), newest first.
+    std::vector<size_t> shown = relevantMemories(profile, query);
+    std::sort(shown.rbegin(), shown.rend());
+    std::string mem;
+    for (const size_t i : shown)
+        mem += (mem.empty() ? "" : ",") + json::quote(std::to_string(i + 1) + ") " + describeMemory(profile.memories[i]));
+    if (!mem.empty()) put("memories", "[" + mem + "]");
     return known + "}";
 }
 }  // namespace
 
 std::string userMessage(const DialogueContext& ctx, const std::string& utterance) {
-    const std::string known = knownJson(ctx.profile);
+    const std::string known = knownJson(ctx.profile, recallQuery(ctx, utterance));
 
     std::string recent = "[";
     for (const auto& e : ctx.recent) {
@@ -459,7 +505,8 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
     const std::string now = ctx.moment.empty() ? "" : ",\"now\":" + json::quote(ctx.moment);
     return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + now + ",\"step\":" + json::quote(ctx.step) +
            ",\"toy_asked\":" + json::quote(ctx.question) + ",\"waiting_to_confirm\":" + json::quote(ctx.pending) +
-           ",\"known\":" + known + ",\"recent\":" + recent + game + ",\"child_said\":" + json::quote(utterance) + "}";
+           ",\"known\":" + known + ",\"recent\":" + recent +
+           (ctx.couldAsk.empty() ? "" : ",\"could_ask\":" + json::quote(ctx.couldAsk)) + game + ",\"child_said\":" + json::quote(utterance) + "}";
 }
 
 std::string writerPrompt(const DialogueContext& ctx) {
@@ -468,7 +515,8 @@ std::string writerPrompt(const DialogueContext& ctx) {
         "You write lines for a soft talking toy to say later to one young child it knows. Answer with ONE JSON object "
         "and nothing else: {\"lines\":[{\"id\":\"\",\"text\":\"\"}]}. For each entry of \"wanted\" write \"count\" "
         "different lines with that id, in toy_language, spoken by the toy to the child: warm, playful, simple, each "
-        "different from the others and from the usual \"Hello!\" or \"Well done!\". You may use the child's name in some "
+        "different from the others and from the usual \"Hello!\" or \"Well done!\". Speak of a memory only as what it is: some are "
+        "marked as pretend, a story, a dream or no longer true. You may use the child's name in some "
         "of them. Only use facts given in \"known\"; invent nothing about the child. The line may be said days later, so "
         "do not mention today's date, the weather or what was said just now.\n"
         "In Russian: no past tense and no gendered words about the toy or the child (no \"рад\", \"рада\", \"соскучился\", "
@@ -494,7 +542,7 @@ std::string writerMessage(const DialogueContext& ctx, const std::vector<LineOrde
     for (const auto& o : orders)
         wanted += std::string(wanted.empty() ? "" : ",") + "{\"id\":" + json::quote(o.id) + ",\"for\":" +
                   json::quote(o.what) + ",\"count\":" + std::to_string(o.count) + "}";
-    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"known\":" + knownJson(ctx.profile) +
+    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"known\":" + knownJson(ctx.profile, {}) +
            ",\"wanted\":[" + wanted + "]}";
 }
 
@@ -546,7 +594,32 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
         std::string topic = lower(item.getString("topic"));
         if (!isMemoryTopic(topic)) topic = "other";
         const std::string fact = safety::cleanMemory(item.getString("fact"));
-        if (!fact.empty()) u.memories.push_back({"", topic, fact});
+        if (fact.empty()) continue;
+        Memory m{"", topic, fact};
+        const bool named = parseWorld(lower(item.getString("world")), m.world);
+        // In a story or make-believe, what a model calls real may be the game's.
+        if (isImagining(ctx.gameKind)) {
+            if (!named) m.world = worldOf(ctx.gameKind);
+            else if (m.world == World::Real) m.world = World::Unsure;
+        }
+        u.memories.push_back(std::move(m));
+    }
+    if (!isImagining(ctx.gameKind)) {
+        for (const auto& item : v["about"].items()) {
+            if (u.about.size() == 3) break;
+            const std::string field = lower(item.getString("field"));
+            const std::string value = safety::cleanAbout(item.getString("value"));
+            if (!value.empty() && findAboutField(field)) u.about.push_back({field, value});
+        }
+        // Only a memory the model was shown can be called outdated.
+        const std::vector<size_t> shown = relevantMemories(ctx.profile, recallQuery(ctx, utterance));
+        for (const auto& item : v["outdated"].items()) {
+            if (u.outdated.size() == 3) break;
+            const double n = item.isNumber() ? item.num() : item.isString() ? std::atof(item.str().c_str()) : 0;
+            if (n < 1 || n > static_cast<double>(ctx.profile.memories.size())) continue;
+            const size_t i = static_cast<size_t>(n) - 1;
+            if (std::find(shown.begin(), shown.end(), i) != shown.end()) u.outdated.push_back(ctx.profile.memories[i]);
+        }
     }
 
     Activity act = Activity::None;

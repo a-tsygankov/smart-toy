@@ -20,7 +20,7 @@ Build the first version **on the hosted simulator**, as a second page of the sam
 |---|---|---|
 | Child | Name, toy's nickname, **birthday** (new), age, band pin (or "by age"), language; colour, animal and introduction state shown read-only | `brain.profile` |
 | Topics to avoid | Add and remove up to 20 topics (new) | `brain.profile`, `avoid=` lines |
-| What the toy remembers | Concerns first, in their own box; then memories by topic; **Forget** any of them | `brain.profile`, `memory=` lines |
+| What the toy remembers | Concerns first, in their own box; then memories by topic; **Forget** any of them. Since [ADR 0017](0017-memory-that-finds-old-facts.md) also **Keep**, whether it is real, and the fields picked up in talk | `brain.profile`, `memory=` lines |
 | Marks | Every ADR 0003 mark with reason, scope (child or family), band, note and better line; switch it off or delete it | `brain.feedback` |
 | History | The grown-up's own marks and comments, newest first, without screenshots or logs | D1 `comments` |
 
