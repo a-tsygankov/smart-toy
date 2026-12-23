@@ -1,0 +1,336 @@
+// Games that follow the child (ADR 0013): the child asks, tells or sings and
+// the toy plays along; another item, another game, harder, easier, a hint and
+// the child's own rules in every game. Offline and with a model's answers.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "toy/brain/companion.hpp"
+#include "toy/brain/introduction.hpp"
+#include "toy/brain/llm.hpp"
+
+using namespace toy;
+using brain::Activity;
+using brain::Companion;
+using brain::Intent;
+using brain::Lang;
+using brain::Understanding;
+using brain::Wish;
+
+namespace {
+
+int failures = 0;
+
+bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                          \
+        }                                                                        \
+    } while (0)
+
+// One child, one conversation.
+struct Talk {
+    Companion c{1};
+    Lang lang;
+    explicit Talk(Lang l = Lang::Ru) : lang(l) {}
+    // The child says a line; the toy's answer must hold part. "" = free talk.
+    void say(int at, const char* child, const std::string& part, const Understanding* u = nullptr) {
+        const auto r = c.turn(child, u, lang, "Маша");
+        const std::string got = r ? r->say : "";
+        if (part.empty() ? r.has_value() : !contains(got, part)) {
+            std::fprintf(stderr, "  FAIL %s:%d: \"%s\" -> \"%s\", wanted \"%s\"\n", __FILE__, at, child, got.c_str(),
+                         part.c_str());
+            ++failures;
+        }
+    }
+    std::string kind() const { return c.state().kind; }
+};
+#define SAY(talk, ...) (talk).say(__LINE__, __VA_ARGS__)
+
+Understanding model(Intent i, const char* reaction, Activity a = Activity::None, Wish w = Wish::None) {
+    Understanding u;
+    u.intent = i;
+    u.reaction = reaction;
+    u.activity = a;
+    u.wish = w;
+    u.source = "test";
+    return u;
+}
+
+void testWishes() {
+    const struct { const char* said; Wish wish; Activity what; } k[] = {
+        {"Давай я тебе загадку загадаю А ты отгадаешь", Wish::Lead, Activity::Riddle},
+        {"моя очередь Давай я тебе загадаю", Wish::Lead, Activity::None},
+        {"угадай мою загадку", Wish::Lead, Activity::Riddle},
+        {"я загадала число", Wish::Lead, Activity::Number},
+        {"давай я расскажу тебе шутку", Wish::Lead, Activity::Joke},
+        {"послушай мою сказку", Wish::Lead, Activity::Story},
+        {"я спою тебе песенку", Wish::Lead, Activity::Sing},
+        {"а теперь я", Wish::Lead, Activity::None},
+        {"can I tell you a riddle", Wish::Lead, Activity::Riddle},
+        {"I'll tell you a joke", Wish::Lead, Activity::Joke},
+        {"it's my turn", Wish::Lead, Activity::None},
+        {"теперь ты", Wish::ToyLeads, Activity::None},
+        {"your turn", Wish::ToyLeads, Activity::None},
+        {"давай другую", Wish::Another, Activity::None},
+        {"эту загадку я знаю", Wish::Another, Activity::None},
+        {"skip", Wish::Another, Activity::None},
+        {"давай другую игру", Wish::Other, Activity::None},
+        {"мне скучно", Wish::Other, Activity::None},
+        {"не хочу загадки давай в города", Wish::Other, Activity::Cities},
+        {"I don't want riddles let's play opposites", Wish::Other, Activity::Opposites},
+        {"давай посложнее", Wish::Harder, Activity::None},
+        {"too easy", Wish::Harder, Activity::None},
+        {"это слишком сложно", Wish::Easier, Activity::None},
+        {"дай подсказку", Wish::Hint, Activity::None},
+        {"давай до двадцати", Wish::OwnRule, Activity::None},
+        // Not wishes: requests, answers, talk.
+        {"загадай мне загадку", Wish::None, Activity::None},
+        {"расскажи мне шутку", Wish::None, Activity::None},
+        {"tell me a riddle", Wish::None, Activity::None},
+        {"это ёлка", Wish::None, Activity::None},
+        {"не знаю", Wish::None, Activity::None},
+        {"теперь я знаю это ёлка", Wish::None, Activity::None},
+        {"let me think", Wish::None, Activity::None},
+        {"I have a dog", Wish::None, Activity::None},
+        {"я расскажу маме", Wish::None, Activity::None},
+        {"у меня есть друг", Wish::None, Activity::None},
+        {"не хочу играть", Wish::None, Activity::None},
+        {"сдаюсь", Wish::None, Activity::None},
+    };
+    for (const auto& x : k) {
+        const brain::GameWish g = brain::gameWish(x.said);
+        if (g.wish != x.wish || g.what != x.what) {
+            std::fprintf(stderr, "  FAIL \"%s\" -> %s %s\n", x.said, brain::toString(g.wish), brain::toString(g.what));
+            ++failures;
+        }
+    }
+    Wish w;
+    CHECK(brain::parseWish("toy_leads", w) && w == Wish::ToyLeads);
+    CHECK(!brain::parseWish("dance", w));
+}
+
+void testChildAsksRiddle() {
+    Talk t;
+    SAY(t, "Давай я тебе загадку загадаю А ты отгадаешь", "Загадывай");
+    CHECK(t.kind() == "child_riddle" && t.c.playing());
+    SAY(t, "Зимой и летом одним цветом", "Ёлка! Правильно?");  // the toy knows its own riddles
+    SAY(t, "да", "Ура!");
+    SAY(t, "моя очередь Давай я тебе загадаю", "Загадывай");
+    SAY(t, "Висит на стене и тикает", "не знаю");  // honest
+    SAY(t, "часы", "Часы!");
+    SAY(t, "Висит груша нельзя скушать", "Лампочка!");  // the next one at once
+    SAY(t, "нет", "не знаю");
+    SAY(t, "не скажу", "секрет");
+    SAY(t, "теперь ты", "Слушай загадку");
+    CHECK(t.kind() == "riddle");
+
+    // In the middle of the toy's own riddle, and with the riddle in one breath.
+    SAY(t, "давай я тебе загадаю сто одёжек и все без застёжек", "Капуста!");
+    SAY(t, "нет это лук", "Лук!");
+    SAY(t, "нет", "Хорошо");
+    CHECK(!t.c.playing());
+
+    // Nothing comes to mind; silence is patient once.
+    SAY(t, "моя очередь", "Загадывай");
+    auto r = t.c.noAnswer(Lang::Ru);
+    CHECK(r && contains(r->say, "Не спеши") && t.kind() == "child_riddle");
+    SAY(t, "забыла", "загадать тебе?");
+    SAY(t, "да", "Слушай загадку");
+
+    Talk e(Lang::En);
+    SAY(e, "can I tell you a riddle", "riddle");
+    SAY(e, "what has hands but can't clap", "A clock!");
+    SAY(e, "yes", "Hooray");
+}
+
+// The two turns of the feedback report of December 23, with what the model
+// answered then, and with a model that knows about wishes.
+void testReportedTurns() {
+    Talk t;
+    const Understanding first = model(Intent::Chat, "Загадывай, я слушаю тебя!", Activity::Riddle);
+    SAY(t, "Давай я тебе загадку загадаю А ты отгадаешь", "Загадывай", &first);
+    CHECK(t.kind() == "child_riddle");
+    const Understanding guess = model(Intent::Answer, "Это арбуз?");
+    SAY(t, "Полосатый и круглый а внутри красный", "Это арбуз?", &guess);
+    CHECK(contains(t.c.state().note, "арбуз"));
+    const Understanding yes = model(Intent::Yes, "Как здорово!");
+    SAY(t, "да", "Ура!", &yes);
+    const Understanding second = model(Intent::Chat, "Здорово! Рассказывай!");
+    SAY(t, "моя очередь Давай я тебе загадаю", "Загадывай", &second);
+    CHECK(t.kind() == "child_riddle");
+
+    // A wrong guess, a hint, a better guess, then the answer.
+    const Understanding g1 = model(Intent::Answer, "Это мяч?"), g2 = model(Intent::No, "Это солнце?");
+    SAY(t, "круглое и жёлтое на небе", "Это мяч?", &g1);
+    SAY(t, "нет оно светит днём", "Это солнце?", &g2);
+    SAY(t, "нет", "не знаю", &g2);  // the same guess is not said twice
+    const Understanding told = model(Intent::Answer, "Луна! Как красиво придумано!");
+    SAY(t, "это луна", "Луна! Как красиво", &told);
+
+    // The model names the wish where the words alone do not.
+    Talk m;
+    SAY(m, "загадай загадку", "Слушай загадку");
+    const Understanding lead = model(Intent::Chat, "", Activity::Joke, Wish::Lead);
+    SAY(m, "у меня для тебя кое-что смешное", "шутк", &lead);
+    CHECK(m.kind() == "child_joke");
+    // Calling the joke itself "lead" does not start it over.
+    const Understanding again = model(Intent::Answer, "Ха-ха! Слон в холодильнике!", Activity::Joke, Wish::Lead);
+    SAY(m, "слон залез в холодильник и съел всё варенье", "Слон в холодильнике", &again);
+
+    // "Ещё?" and talk about something else: the model's words, not a new game.
+    Talk f;
+    SAY(f, "загадай загадку", "Слушай загадку");
+    SAY(f, "сдаюсь", "Сыграем ещё?");
+    const Understanding chat = model(Intent::Chat, "Собака Шарик, как весело!");
+    SAY(f, "давай я покажу мою собаку Шарика", "", &chat);
+}
+
+void testRoles() {
+    // Numbers: higher and lower find it; a range of the child's own.
+    Talk n;
+    SAY(n, "я загадала число до двадцати", "Это 10?");
+    SAY(n, "меньше", "Это 5?");
+    SAY(n, "нет", "Больше или меньше?");
+    SAY(n, "больше", "Это 7?");
+    SAY(n, "больше", "Это 8?");
+    SAY(n, "меньше", "запутались");
+    SAY(n, "семь", "7!");
+    SAY(n, "теперь ты", "от одного до двадцати");
+    SAY(n, "теперь я загадываю", "Загадай число");
+    SAY(n, "шесть", "секрет");
+    SAY(n, "готово", "Это 10?");
+
+    // A question of the running word game.
+    Talk w;
+    SAY(w, "давай играть в скажи наоборот", "наоборот?");
+    SAY(w, "теперь я спрашиваю", "Спрашивай");
+    SAY(w, "горячий", "Холодный! Правильно?");
+    SAY(w, "молодец", "Спрашивай ещё");
+    SAY(w, "теперь ты", "наоборот?");
+    SAY(w, "давай посчитаем", "Сколько будет");
+    SAY(w, "теперь я спрашиваю", "Спрашивай");
+    SAY(w, "сколько будет двадцать три плюс пять", "28!");
+
+    // Joke, story, song, moves.
+    Talk j;
+    SAY(j, "давай я расскажу тебе шутку", "шутк");
+    SAY(j, "почему слон не летает", "Не знаю!");
+    SAY(j, "потому что он тяжёлый", "Ха-ха-ха!");
+    SAY(j, "давай я расскажу сказку", "Рассказывай");
+    SAY(j, "жил был кот и кричал всем хватит шуметь дайте песенку", "дальше?");  // not a request
+    SAY(j, "потом он ушёл", "дальше?");
+    SAY(j, "вот и всё", "Спасибо!");
+    SAY(j, "я спою тебе песенку", "Пой");
+    CHECK(j.c.childSings());
+    SAY(j, "тили-тили трали-вали", "Спасибо за песенку!");
+    SAY(j, "давай повторяй за мной", "Повторяй за мной");
+    SAY(j, "теперь я показываю", "двигать не умею");  // honest about its body
+    SAY(j, "прыгай", "Представляю");
+    SAY(j, "хватит", "Хорошо");
+    CHECK(!j.c.playing());
+
+    // Animals: twenty questions, and back.
+    Talk a;
+    SAY(a, "давай я загадаю животное", "Загадай животное");
+    CHECK(a.kind() == "twenty");
+    SAY(a, "теперь ты загадай", "Угадай, кто это");
+    SAY(a, "моя очередь", "Загадай животное");
+    // Turn games are shared already.
+    SAY(a, "давай сыграем в города", "Города");
+    SAY(a, "моя очередь", "Тебе на");
+    CHECK(a.kind() == "cities");
+}
+
+void testFollowing() {
+    Talk t;
+    SAY(t, "загадай загадку", "Слушай загадку");
+    const std::string q = t.c.state().question;
+    SAY(t, "другую загадку", "Слушай загадку");
+    CHECK(t.c.state().question != q);
+    SAY(t, "сложнее", "посложнее! Слушай загадку");
+    CHECK(t.c.band() == brain::AgeBand::SevenEight);
+    t.c.setBand(brain::AgeBand::FiveSix);  // the scenario says it before every turn
+    CHECK(t.c.band() == brain::AgeBand::SevenEight);
+    SAY(t, "ещё сложнее", "Сложнее я пока не знаю");
+    SAY(t, "слишком сложно", "полегче! Слушай загадку");
+    CHECK(t.c.band() == brain::AgeBand::FiveSix);
+    t.c.setBand(brain::AgeBand::ThreeFour);
+    CHECK(t.c.band() == brain::AgeBand::ThreeFour);
+    SAY(t, "почему она там сидит", "не знаю");
+    CHECK(t.kind() == "riddle");
+    SAY(t, "давай кто проиграет тот кукарекает", "не умею");
+    SAY(t, "давай другую игру", "Во что поиграем?");
+    CHECK(t.c.choosing());
+    SAY(t, "не хочу загадки хочу число", "Угадай, какое!");
+    SAY(t, "давай до пяти", "от одного до пяти");
+    SAY(t, "подскажи", "Моё число");
+    SAY(t, "мне скучно", "Во что поиграем?");
+
+    // A rule of the child's own goes to the model, which plays along.
+    Talk r;
+    SAY(r, "загадай загадку", "Слушай загадку");
+    const Understanding ok = model(Intent::Chat, "Договорились, будем говорить шёпотом!", Activity::None, Wish::OwnRule);
+    SAY(r, "говорим только шёпотом", "шёпотом! А загадка такая", &ok);
+    CHECK(contains(r.c.state().rules, "только шёпотом"));
+    // A right answer is an answer, whatever else it sounds like.
+    Understanding right = model(Intent::Answer, "");
+    right.correct = true;
+    SAY(r, "теперь моя очередь это она", "Правильно!", &right);
+}
+
+void testModelFields() {
+    brain::DialogueContext ctx;
+    ctx.step = "done";
+    ctx.gameKind = "child_riddle";
+    ctx.gameNote = "the child asked: \"жёлтое\"";
+    ctx.gameRules = "говорим шёпотом";
+    const std::string msg = brain::userMessage(ctx, "нет");
+    CHECK(contains(msg, "\"note\":\"the child asked: \\\"жёлтое\\\"\"") && contains(msg, "\"rules\":\"говорим шёпотом\""));
+    const std::string prompt = brain::systemPrompt(ctx);
+    CHECK(contains(prompt, "toy_leads") && contains(prompt, "starts with child_"));
+    const auto u = brain::parseUnderstanding(
+        R"({"intent":"chat","reaction":"Давай!","activity":"riddle","wish":"lead"})", ctx, "у меня загадка");
+    CHECK(u && u->wish == Wish::Lead && u->activity == Activity::Riddle);
+    ctx.step = "ask_age";
+    const auto v = brain::parseUnderstanding(R"({"intent":"chat","reaction":"Давай!","wish":"lead"})", ctx, "а");
+    CHECK(v && v->wish == Wish::None);
+}
+
+// Through the whole scenario: small talk, unknown questions, silence.
+void testScenario() {
+    brain::MemoryProfileStore store;
+    brain::IntroductionScenario s(store, Lang::Ru);
+    s.start();
+    for (const char* a : {"Меня зовут Маша", "да", "я назову тебя Пушок", "да", "мне пять лет", "синий", "котики"}) s.answer(a);
+    CHECK(contains(s.answer("давай я тебе загадаю").say, "Загадывай"));
+    CHECK(s.context().gameKind == "child_riddle" && !s.context().gameNote.empty());
+    CHECK(contains(s.answer("что").say, "Загадывай"));  // "what?" says it again
+    CHECK(contains(s.answer("кто говорит мяу").say, "Кошка!"));
+    CHECK(contains(s.answer("да").say, "Загадаешь ещё?"));
+    CHECK(contains(s.answer("нет").say, "Хорошо"));
+    CHECK(contains(s.answer("почему небо голубое").say, "не знаю"));
+    // Sung without words.
+    CHECK(contains(s.answer("давай я спою тебе песенку").say, "Пой"));
+    s.setHeardSinging(true);
+    CHECK(contains(s.answer("").say, "Спасибо за песенку"));
+}
+
+}  // namespace
+
+int main() {
+    const struct { const char* name; void (*run)(); } tests[] = {
+        {"wishes", testWishes},           {"child asks a riddle", testChildAsksRiddle},
+        {"reported turns", testReportedTurns}, {"roles", testRoles},
+        {"following the child", testFollowing}, {"model fields", testModelFields},
+        {"scenario", testScenario}};
+    for (const auto& t : tests) {
+        const int before = failures;
+        t.run();
+        std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", t.name);
+    }
+    return failures ? 1 : 0;
+}

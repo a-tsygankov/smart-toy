@@ -13,6 +13,12 @@
 // number range (1-3 for a two-year-old up to 1-100 from nine) and how many
 // clues are given. Items a grown-up marked (feedback.hpp) are never picked.
 //
+// The child can turn any game round (ADR 0013, companion_leads.cpp): ask the
+// toy a riddle, a question of the running word game or a number to guess, tell
+// a joke or a story, sing; ask for another item, a different game, harder,
+// easier or a hint; or make up a rule. The toy follows, and says honestly when
+// it does not know or cannot do something.
+//
 // Item ids ("riddle.ru.3") are positions in the lists below: add new items at
 // the end of a list so stored marks keep pointing at the same item. "хватит" / "stop" ends a game; "сдаюсь" / "I give up" reveals the
 // answer. In riddles the toy says the child's guess back and gives two clues,
@@ -40,6 +46,22 @@ namespace toy::brain {
 Activity activityRequest(const std::string& utterance, bool choosing = false);
 // "не знаю", "сдаюсь", "I give up", "tell me".
 bool givesUp(const std::string& utterance);
+
+// What the child wants to do with the game itself, from the words alone.
+struct GameWish {
+    Wish wish = Wish::None;
+    // Lead: what the child will ask or tell (Riddle, Number, Twenty for an
+    // animal, Joke, Story, Sing; None: whatever is being played). Other: the
+    // game named instead of the one refused, if any.
+    Activity what = Activity::None;
+    // Lead: said with an ask-or-think verb or "my turn", so it means a game
+    // even when none is running.
+    bool plain = false;
+    // Lead: the riddle or joke itself when it came along with the offer
+    // ("я загадаю: сто одёжек..."), as match keys.
+    std::string content;
+};
+GameWish gameWish(const std::string& utterance);
 
 struct Riddle {
     const char* question;
@@ -171,9 +193,11 @@ struct CompanionReply {
 
 // The game in progress, for the LLM ("toy asked a riddle, answer: ёлка").
 struct GameState {
-    std::string kind;      // "riddle", "number", "animal", a word game id ("eat"), "song", "tune", or "" (none)
+    std::string kind;      // "riddle", "number", "animal", a word game id ("eat"), "song", "tune", "child_riddle" (and the other LeadKinds), or "" (none)
     std::string question;  // what the toy asked last
     std::string answer;    // the expected answer (never said to the child early)
+    std::string note = {};   // the child leads: where the game is, for the model
+    std::string rules = {};  // rules the child made up
 };
 
 class Companion {
@@ -197,7 +221,8 @@ public:
 
     // The child's age band (default 5-6) and the built-in items a grown-up
     // marked (feedback.hpp), set by the scenario before each turn.
-    void setBand(AgeBand band) { band_ = band; }
+    // A child who asked for harder or easier games gets the band next to it.
+    void setBand(AgeBand band);
     AgeBand band() const { return band_; }
     void setBlocked(std::set<std::string> ids) { blocked_ = std::move(ids); }
     // The toy can listen without a squeeze in a song's gaps (a real mic on the
@@ -207,6 +232,8 @@ public:
     // it counts as filling a gap even when the words were not recognised.
     void setHeardSinging(bool sang) { heardSinging_ = sang; }
     bool singing() const { return game_ == Game::Song; }
+    // The child is singing to the toy (sung counts even without words).
+    bool childSings() const { return game_ == Game::Lead && lead_ == LeadKind::Song; }
     // How the last song sung together went (the core's report, ADR 0009): if
     // the toy could not listen while it sang, later "sing together" requests
     // become finish-the-line songs, which only need listening in turns.
@@ -216,7 +243,7 @@ public:
     // A guessing game is running (a riddle, a number or an animal).
     bool playing() const {
         return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Word ||
-               game_ == Game::Song || game_ == Game::Tune;
+               game_ == Game::Song || game_ == Game::Tune || game_ == Game::Lead;
     }
     // Waiting for "ещё?" or for the child to pick a game.
     bool choosing() const { return game_ == Game::AskMore || game_ == Game::Choosing; }
@@ -230,7 +257,12 @@ private:
     using Well = std::function<std::string()>;
     std::string line(Line l, Lang lang, const Slots& slots = {}) const;
 
-    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke, Word, Song, Tune };
+    enum class Game : uint8_t { None, Riddle, Number, Animal, AskMore, Choosing, Joke, Word, Song, Tune, Lead };
+    // Lead: the child asks, tells or sings, and the toy plays along.
+    enum class LeadKind : uint8_t { Riddle, Number, Question, Joke, Story, Song, Move };
+    // Ask: the toy waits for the child's riddle (joke, story...); Check: it has
+    // guessed and waits for yes or no; Reveal: it asked for the answer.
+    enum class LeadStep : uint8_t { Ask, Check, Reveal };
     // What an offer or "давай поиграем" names: a classic game or a word game.
     struct Choice {
         Game game;
@@ -243,7 +275,8 @@ private:
     // band and is not blocked, avoiding recent ones.
     size_t pickItem(const char* kind, Lang lang, size_t count, const std::vector<std::pair<int, int>>& ages,
                     std::vector<size_t>& used);
-    int numberMax() const { return rules(band_).numberMax; }
+    int numberMax() const { return ownMax_ ? ownMax_ : rules(band_).numberMax; }
+    int numberTries() const;
     CompanionReply startRiddle(Lang lang, const std::string& lead);
     std::optional<CompanionReply> riddleTurn(const std::string& utterance, const Understanding* u, Lang lang,
                                              const Well& well);
@@ -267,7 +300,8 @@ private:
                                             const Well& well);
     std::optional<CompanionReply> playThree(const std::string& utterance, const Understanding* u, Lang lang,
                                             const Well& well);
-    std::optional<CompanionReply> playPicnic(const std::string& utterance, Lang lang, const Well& well);
+    std::optional<CompanionReply> playPicnic(const std::string& utterance, const Understanding* u, Lang lang,
+                                             const Well& well);
     // The toy's word for the chain starting with letter, not said yet ("" if none).
     std::string chainWord(const std::string& letter);
     std::string picnicList(Lang lang) const;
@@ -288,13 +322,33 @@ private:
                                            const Well& well);
     CompanionReply moveItem(Lang lang, const std::string& lead);
     CompanionReply freezeItem(Lang lang, const std::string& lead);
-    std::optional<CompanionReply> playMove(Lang lang, const Well& well);
+    std::optional<CompanionReply> playMove(const Understanding* u, Lang lang, const Well& well);
     std::optional<CompanionReply> playSpell(const std::string& utterance, const Understanding* u, Lang lang,
                                             const Well& well);
     // Games that suit the band, riddles first; the offer names a few of them.
     std::vector<Choice> choices(Lang lang) const;
     std::string choiceName(const Choice& c, Lang lang) const;
-    std::string listChoices(Lang lang, size_t n);
+    // without: the game the child is tired of.
+    std::string listChoices(Lang lang, size_t n, const Choice* without = nullptr);
+    // The child leads or changes the game (companion_leads.cpp).
+    std::optional<CompanionReply> followWish(const std::string& utterance, const Understanding* u, Lang lang);
+    std::optional<CompanionReply> letChildLead(const GameWish& w, const std::string& utterance, const Understanding* u,
+                                               Lang lang);
+    CompanionReply startLead(LeadKind kind, Lang lang);
+    CompanionReply leadPrompt(Lang lang);
+    std::optional<CompanionReply> leadTurn(const std::string& utterance, const Understanding* u, Lang lang);
+    std::optional<CompanionReply> leadQuestion(const std::string& utterance, const Understanding* u, Lang lang);
+    std::optional<CompanionReply> leadNumber(const std::string& utterance, const Understanding* u, Lang lang);
+    CompanionReply leadGuess(const Understanding* u, Lang lang, const std::string& lead);
+    CompanionReply leadDone(Lang lang, const std::string& lead);
+    CompanionReply numberGuess(Lang lang, const std::string& lead);
+    CompanionReply toyLeadsAgain(Lang lang);
+    CompanionReply anotherItem(Lang lang, const std::string& lead);
+    // What the toy knows about the child's question, without a model ("" if nothing).
+    std::string knownAnswer(const std::string& question, Lang lang) const;
+    // "до двадцати": the child's own range for the number game.
+    bool takeRange(const std::string& utterance);
+    Choice current() const;
     // Songs (companion_songs.cpp).
     CompanionReply startSong(const SongRequest& req, Lang lang, const std::string& lead);
     CompanionReply startTune(Lang lang, const std::string& lead);
@@ -323,6 +377,17 @@ private:
     int firstClue_ = 0;           // younger children get only the easiest clues
     int silences_ = 0;
     AgeBand band_ = AgeBand::FiveSix;
+    AgeBand childBand_ = AgeBand::FiveSix;  // setBand; band_ is this moved by level_
+    int level_ = 0;                         // -1 easier, 1 harder, as the child asked
+    int ownMax_ = 0;                        // the child's range in the number game (0: by age)
+    std::string ownRules_;                  // rules the child made up, for the model
+    // The child leads.
+    LeadKind lead_ = LeadKind::Riddle;
+    LeadStep leadStep_ = LeadStep::Ask;
+    const WordGame* leadWord_ = nullptr;  // Question, Move: the game turned round
+    std::string leadText_;                // what the child asked, with later hints
+    std::string leadGuesses_;             // the toy's guesses so far
+    int low_ = 1, high_ = 10;             // Number: what is still possible
     // Songs.
     std::string childName_;
     SongRequest lastSong_;

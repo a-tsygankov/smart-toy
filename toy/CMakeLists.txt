@@ -64,6 +64,7 @@ add_library(toy_brain STATIC
   brain/src/chain_games.cpp
   brain/src/facts_games.cpp
   brain/src/companion_songs.cpp
+  brain/src/companion_leads.cpp
   brain/src/music.cpp
   brain/src/sing_phonemes.cpp
   brain/src/songs.cpp
@@ -347,6 +348,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_wording_tests PRIVATE toy_brain)
   target_compile_options(toy_wording_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME wording COMMAND toy_wording_tests)
+
+  add_executable(toy_leads_tests tests/leads_tests.cpp)
+  target_link_libraries(toy_leads_tests PRIVATE toy_brain)
+  target_compile_options(toy_leads_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME leads COMMAND toy_leads_tests)
 
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)

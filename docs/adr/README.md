@@ -16,3 +16,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0010](0010-one-interface-for-both-simulators.md) | One interface for both simulators | Accepted |
 | [0011](0011-talking-over-the-toy.md) | Talking without a squeeze, and over the toy | Accepted |
 | [0012](0012-talk-that-fits-the-moment.md) | Talk that fits the moment, in more than one wording | Accepted |
+| [0013](0013-games-that-follow-the-child.md) | Games that follow the child | Accepted |
