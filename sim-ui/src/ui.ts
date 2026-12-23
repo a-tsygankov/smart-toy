@@ -1,0 +1,351 @@
+import { captureWindow } from "./capture.js";
+import { h, icon, keep } from "./dom.js";
+import { Hints } from "./hints.js";
+import { MarkForm } from "./mark.js";
+import { SettingsView } from "./settings.js";
+import { TalkController } from "./talk.js";
+import type { ChatLine, HealthItem, SettingGroup, SimUiOptions, TalkPhase } from "./types.js";
+
+const TALK_LABEL: Record<TalkPhase, [string, string]> = {
+  idle: ["Hold to talk", "or tap to start"],
+  holding: ["Listening", "let go when done"],
+  latched: ["Listening", "tap to stop"],
+  finishing: ["Listening", "catching the last words"],
+  closing: ["Sending", ""],
+};
+const MAX_LINES = 300;
+
+/**
+ * The whole interface of a simulator. The page never scrolls: the picture, the
+ * indicators and the main buttons stay put, only the chat log moves.
+ */
+export class SimUi {
+  /** Put the device's picture here. */
+  readonly stage = h("div", { class: "su-stage" });
+  readonly talk: TalkController;
+  private readonly root: HTMLElement;
+  private readonly caption = h("p", { class: "su-caption", "aria-live": "polite" });
+  private readonly health = h("div", { class: "su-health", role: "group", "aria-label": "Status" });
+  private readonly healthNodes = new Map<string, { button: HTMLButtonElement; label: HTMLElement; value: HTMLElement; bar: HTMLElement }>();
+  private healthItems: HealthItem[] = [];
+  private readonly healthBox = h("div", { class: "su-details", popover: "auto", role: "dialog", "aria-label": "Status details" });
+  private healthOpen = "";
+  private readonly log = h("ol", { class: "su-log", tabindex: 0, "aria-label": "Conversation" });
+  private readonly latest: HTMLButtonElement;
+  private readonly empty = h("p", { class: "su-empty" }, "Nothing said yet. Hold the button and talk, or type above.");
+  private readonly lines = new Map<string, { line: ChatLine; node: HTMLLIElement }>();
+  private readonly text = h("input", { class: "su-words", enterkeyhint: "send", autocomplete: "off", maxlength: 200 });
+  private readonly talkButton: HTMLButtonElement;
+  private readonly talkText = h("strong", {});
+  private readonly talkMore = h("small", {});
+  private readonly muteButton: HTMLButtonElement;
+  private muted = false;
+  private readonly toasts = h("div", { class: "su-toasts", role: "status" });
+  private readonly banner = h("div", { class: "su-banner", role: "status", hidden: true });
+  private readonly settings: SettingsView;
+  private readonly sheets = new Map<string, HTMLDialogElement>();
+  private readonly mark: MarkForm;
+  private groups: SettingGroup[] = [];
+
+  constructor(mount: HTMLElement, private readonly o: SimUiOptions) {
+    this.settings = new SettingsView((id, value) => this.set(id, value), o.storageKey);
+    this.mark = new MarkForm({
+      topics: o.topics, noteMax: o.noteMax, save: o.onMark,
+      saved: (line, topic, message) => {
+        if (line) this.patchLine(line.id, { marked: topic.label });
+        this.toast(message);
+      },
+    });
+
+    this.talkButton = h("button", { type: "button", class: "su-talk", "data-hold": true, "data-hint": "Hold it while you talk and let go when done. Or tap once to start and once more to stop. Keyboard: Space." },
+      icon("mic"), h("span", {}, this.talkText, this.talkMore));
+    this.talk = new TalkController(o.talk, o.timing, (phase) => this.talkChanged(phase));
+    this.wireTalk();
+    this.talkChanged("idle");
+    setInterval(() => this.talk.tick(), 50);
+
+    this.muteButton = this.control("mic", "Mute", "Switches the microphone off, like the switch on the toy. It hears nothing until you switch it on again.", () => { this.setMuted(!this.muted); o.onMute(this.muted); });
+    const stop = this.control("stop", "Stop", "Stops the voice and whatever is going on, at once.", () => { this.talk.abort(); o.onStop(); });
+    const mark = this.control("flag", "Mark", "Reports this moment, with a picture of the window, the log and the state. To mark one line, use the flag beside it.", () => this.openMark(null));
+    mark.id = "su-mark-now";
+
+    const words = h("form", { class: "su-type", autocomplete: "off", onsubmit: (e: Event) => { e.preventDefault(); this.submitText(); } },
+      this.text, h("button", { type: "submit", class: "su-tool su-send", "aria-label": "Say it", "data-hint": "Says the typed words as if they were spoken. Keyboard: Enter." }, icon("send")));
+    this.text.placeholder = o.textPlaceholder;
+    this.text.setAttribute("aria-label", o.textPlaceholder);
+    this.text.setAttribute("data-hint", "Type instead of talking. Works without a microphone.");
+
+    this.latest = h("button", { type: "button", class: "su-latest", hidden: true, onclick: () => this.toEnd() }, "Newest ", icon("down"));
+    this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
+
+    const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", "data-hint": "Makes the picture small to give the conversation more room.", onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
+
+    const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content));
+    this.root = h("div", { class: "su" },
+      h("header", { class: "su-top" }, h("h1", {}, o.title), this.health,
+        h("nav", { "aria-label": "Pages" }, ...extra,
+          this.sheetButton("settings", "Settings", "Voice, looks and everything else that can be changed.", "gear", this.settings.node),
+          this.sheetButton("help", "Help", "What each control does, and the keys.", "help", this.helpView()))),
+      this.banner,
+      h("main", { class: "su-main" },
+        h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption),
+        h("section", { class: "su-chat", "aria-label": "Conversation" }, words, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
+        h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))),
+      this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
+    mount.append(this.root);
+
+    new Hints(document.body, () => keep.get(o.storageKey + ".hints") !== "0");
+    this.healthBox.addEventListener("toggle", (e) => { if ((e as ToggleEvent).newState === "closed") this.healthOpen = ""; });
+    this.fold(keep.get(o.storageKey + ".folded") === "1");
+    this.theme(keep.get(o.storageKey + ".theme") ?? "auto");
+    this.setSettings([]);
+    this.fitScreen();
+  }
+
+  // ---------------------------------------------------------------- output
+
+  setCaption(text: string): void { if (this.caption.textContent !== text) this.caption.textContent = text; }
+
+  setMuted(muted: boolean): void {
+    if (muted === this.muted && this.muteButton.hasAttribute("aria-pressed")) return;
+    this.muted = muted;
+    this.muteButton.setAttribute("aria-pressed", String(muted));
+    this.muteButton.replaceChildren(icon(muted ? "micOff" : "mic"), h("span", {}, muted ? "Muted" : "Mute"));
+  }
+
+  /** What the device is doing, for the colour around its picture: any word, styled by [data-mode]. */
+  setMode(mode: string): void { if (this.root.dataset.mode !== mode) this.root.dataset.mode = mode; }
+
+  setHealth(items: HealthItem[]): void {
+    this.healthItems = items;
+    if (items.length !== this.healthNodes.size || items.some((i) => !this.healthNodes.has(i.id))) {
+      this.healthNodes.clear();
+      this.health.replaceChildren(...items.map((i) => {
+        const label = h("span", { class: "su-h-label" }), value = h("span", { class: "su-h-value" }), bar = h("span", { class: "su-h-bar" });
+        const button = h("button", { type: "button", class: "su-h", "data-id": i.id, onclick: () => this.showHealth(i.id, button) }, h("span", { class: "su-dot" }), h("span", { class: "su-h-text" }, label, value), bar);
+        this.healthNodes.set(i.id, { button, label, value, bar });
+        return button;
+      }));
+    }
+    for (const i of items) {
+      const n = this.healthNodes.get(i.id)!;
+      if (n.label.textContent !== i.label) n.label.textContent = i.label;
+      if (n.value.textContent !== i.value) n.value.textContent = i.value;
+      n.button.dataset.level = i.level;
+      if (i.hint) n.button.setAttribute("data-hint", i.hint);
+      n.bar.hidden = i.meter === undefined;
+      if (i.meter !== undefined) n.bar.style.setProperty("--level", String(Math.max(0, Math.min(1, i.meter))));
+    }
+    if (this.healthOpen) this.fillHealth();
+  }
+
+  addLine(line: ChatLine): void {
+    const follow = this.atEnd(), node = h("li", { class: "su-line", "data-role": line.role });
+    this.lines.set(line.id, { line, node });
+    this.drawLine(line.id);
+    this.log.append(node);
+    this.empty.hidden = true;
+    if (this.lines.size > MAX_LINES) {
+      const [oldest, old] = this.lines.entries().next().value!;
+      old.node.remove();
+      this.lines.delete(oldest);
+    }
+    if (follow) this.toEnd(); else this.latest.hidden = false;
+  }
+
+  patchLine(id: string, change: Partial<ChatLine>): void {
+    const had = this.lines.get(id);
+    if (!had) return;
+    Object.assign(had.line, change);
+    this.drawLine(id);
+  }
+
+  clearLines(): void {
+    this.lines.clear();
+    this.log.replaceChildren();
+    this.empty.hidden = false;
+  }
+
+  setSettings(groups: SettingGroup[]): void {
+    this.groups = groups;
+    const own: SettingGroup = { id: "window", title: "This window", items: [
+      { id: "su.theme", label: "Colours", kind: "select", value: keep.get(this.o.storageKey + ".theme") ?? "auto", hint: "Light, dark, or as this device is set.",
+        options: [{ value: "auto", label: "As this device" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }] },
+      { id: "su.hints", label: "Popup hints", kind: "toggle", value: keep.get(this.o.storageKey + ".hints") !== "0", hint: "Short explanations when you point at a control, or touch it and wait." },
+      { id: "su.version", label: "Version", kind: "info", value: this.o.version },
+    ] };
+    this.settings.show([...groups, own]);
+  }
+
+  toast(message: string, level: "ok" | "bad" = "ok"): void {
+    const t = h("p", { "data-level": level }, message);
+    this.toasts.append(t);
+    while (this.toasts.childElementCount > 3) this.toasts.firstElementChild!.remove();
+    setTimeout(() => t.remove(), level === "bad" ? 9000 : 4500);
+  }
+
+  /** A message that stays until its button is used. Null hides it. */
+  setBanner(message: string | null, action = "", run: () => void = () => {}): void {
+    this.banner.hidden = message === null;
+    this.banner.replaceChildren(...(message === null ? [] : [h("span", {}, message), h("button", { type: "button", class: "su-button", onclick: run }, action)]));
+  }
+
+  openSheet(id: string): void {
+    const s = this.sheets.get(id);
+    if (s && !s.open) s.showModal();
+  }
+
+  openMark(line: ChatLine | null): void { this.mark.open(line, captureWindow()); }
+
+  /** True while something typed would be lost by a reload. */
+  get busy(): boolean { return this.mark.dialog.open || this.talk.phase !== "idle" || this.text.value.trim() !== ""; }
+
+  // ---------------------------------------------------------------- parts
+
+  private set(id: string, value: string | number | boolean): void {
+    if (id === "su.theme") this.theme(String(value));
+    else if (id === "su.hints") keep.set(this.o.storageKey + ".hints", value ? "1" : "0");
+    else { this.o.onSetting(id, value); return; }
+    this.setSettings(this.groups);
+  }
+
+  private theme(name: string): void {
+    keep.set(this.o.storageKey + ".theme", name);
+    if (name === "light" || name === "dark") document.documentElement.dataset.theme = name;
+    else delete document.documentElement.dataset.theme;
+  }
+
+  private fold(on: boolean): void {
+    this.root.toggleAttribute("data-folded", on);
+    keep.set(this.o.storageKey + ".folded", on ? "1" : "0");
+    const b = this.root.querySelector(".su-fold")!;
+    b.setAttribute("aria-label", on ? "Unfold the picture" : "Fold the picture");
+    b.setAttribute("aria-expanded", String(!on));
+  }
+
+  private control(name: string, label: string, hint: string, run: () => void): HTMLButtonElement {
+    return h("button", { type: "button", class: "su-control", "data-hint": hint, onclick: run }, icon(name), h("span", {}, label));
+  }
+
+  // Starting over forgets the conversation, so it takes a second press.
+  private restart(): HTMLButtonElement {
+    const label = h("span", {}, "Restart");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const calm = () => { clearTimeout(timer); timer = undefined; label.textContent = "Restart"; delete b.dataset.sure; };
+    const b = h("button", { type: "button", class: "su-control", "data-hint": this.o.restartHint + " Press twice.", onclick: () => {
+      if (timer) { calm(); this.talk.abort(); this.o.onRestart(); return; }
+      label.textContent = "Sure?";
+      b.dataset.sure = "";
+      timer = setTimeout(calm, 3000);
+    } }, icon("restart"), label);
+    return b;
+  }
+
+  private sheetButton(id: string, title: string, hint: string, iconName: string, content: HTMLElement): HTMLElement {
+    const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close" }, icon("close"));
+    const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
+    close.addEventListener("click", () => d.close());
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // beside the sheet
+    this.sheets.set(id, d);
+    return h("button", { type: "button", class: "su-tool", "aria-label": title, "data-hint": `${title}: ${hint}`, "data-open": id, onclick: () => this.openSheet(id) }, icon(iconName));
+  }
+
+  private helpView(): HTMLElement {
+    return h("div", { class: "su-help" }, ...this.o.help.map((s, i) => h("details", { class: "su-group", open: s.open ?? i === 0 }, h("summary", {}, s.title),
+      h("dl", {}, ...s.items.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))))));
+  }
+
+  private showHealth(id: string, from: HTMLElement): void {
+    this.healthOpen = id;
+    this.fillHealth();
+    this.healthBox.showPopover();
+    const r = from.getBoundingClientRect(), b = this.healthBox.getBoundingClientRect();
+    this.healthBox.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, r.left)) + "px";
+    this.healthBox.style.top = r.bottom + 6 + "px";
+  }
+
+  private fillHealth(): void {
+    const i = this.healthItems.find((x) => x.id === this.healthOpen);
+    if (!i) return;
+    const now = JSON.stringify([i.id, i.value, i.hint, i.details, i.action]);
+    if (this.healthBox.dataset.shown === now) return;
+    this.healthBox.dataset.shown = now;
+    this.healthBox.replaceChildren(h("h2", {}, `${i.label}: ${i.value}`), i.hint ? h("p", { class: "su-small" }, i.hint) : "",
+      i.details?.length ? h("ul", {}, ...i.details.map((d) => h("li", {}, d))) : "",
+      i.action ? h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id) }, i.action) : "");
+  }
+
+  private drawLine(id: string): void {
+    const { line, node } = this.lines.get(id)!;
+    const flag = line.markable === false ? "" : h("button", { type: "button", class: "su-tool su-flag", "aria-label": `Mark: ${line.text.slice(0, 60)}`, "aria-pressed": line.marked ? "true" : undefined,
+      "data-hint": line.marked ? `Marked: ${line.marked}. Press to mark it again.` : "Marks this line: wrong, too hard, misheard… with a picture of the window.", onclick: () => this.openMark(line) }, icon("flag"));
+    const small = [line.marked ? `marked: ${line.marked}` : "", line.meta ?? ""].filter(Boolean).join(" · ");
+    node.toggleAttribute("data-marked", !!line.marked);
+    node.replaceChildren(h("span", { class: "su-who" }, line.who), h("p", {}, line.text, small ? h("small", {}, small) : ""), flag);
+  }
+
+  private atEnd(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40; }
+  private toEnd(): void { this.log.scrollTop = this.log.scrollHeight; this.latest.hidden = true; }
+
+  private submitText(): void {
+    const words = this.text.value.trim();
+    if (!words) return;
+    this.text.value = "";
+    this.toEnd();
+    this.o.onText(words);
+  }
+
+  private talkChanged(phase: TalkPhase): void {
+    const [title, more] = TALK_LABEL[phase];
+    this.talkText.textContent = title;
+    this.talkMore.textContent = more;
+    this.talkButton.dataset.phase = phase;
+    this.talkButton.setAttribute("aria-pressed", String(phase !== "idle" && phase !== "closing"));
+  }
+
+  private wireTalk(): void {
+    const b = this.talkButton;
+    let pointer = -1;
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button || pointer >= 0) return;
+      e.preventDefault();
+      pointer = e.pointerId;
+      // The finger may slide off the button without ending the turn.
+      try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+      this.talk.press();
+    });
+    b.addEventListener("pointerup", (e) => { if (e.pointerId === pointer) { pointer = -1; this.talk.release(); } });
+    for (const type of ["pointercancel", "lostpointercapture"] as const)
+      b.addEventListener(type, (e) => { if (e.pointerId === pointer) { pointer = -1; this.talk.lost(); } });
+    // A long touch must not select text, open a menu or start a drag.
+    for (const type of ["contextmenu", "selectstart", "dragstart"]) b.addEventListener(type, (e) => e.preventDefault());
+    b.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+
+    let key = "";
+    const talks = (e: KeyboardEvent) => e.code === "Space" ? e.target === document.body || e.target === b || e.target === this.log : e.code === "Enter" && e.target === b;
+    addEventListener("keydown", (e) => {
+      if (!talks(e) || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      if (!e.repeat && !key) { key = e.code; this.talk.press(); }
+    });
+    addEventListener("keyup", (e) => { if (e.code === key) { key = ""; e.preventDefault(); this.talk.release(); } });
+    addEventListener("blur", () => { if (key) { key = ""; this.talk.lost(); } });
+    // A screen reader's press has no pointer or key behind it.
+    b.addEventListener("click", (e) => { if (e.detail === 0 && pointer < 0 && !key && !(e as PointerEvent).pointerType) { this.talk.press(); this.talk.release(); } });
+  }
+
+  // Phones: the keyboard covers part of the page instead of shrinking it.
+  private fitScreen(): void {
+    const v = window.visualViewport;
+    if (!v) return;
+    const fit = () => {
+      if (v.scale > 1.01) return; // zoomed in: leave the layout alone
+      document.documentElement.style.setProperty("--su-height", v.height + "px");
+      this.root.toggleAttribute("data-typing", innerHeight - v.height > 120);
+      if (v.offsetTop) scrollTo(0, 0);
+    };
+    v.addEventListener("resize", fit);
+    v.addEventListener("scroll", fit);
+    fit();
+  }
+}

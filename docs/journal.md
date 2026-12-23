@@ -502,3 +502,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** Typed words were lost while muted; they now reach the toy in both simulators.
 - **Tested.** `ctest` on Linux with warnings as errors (new group `sim_page`: files, who may connect, messages, pictures), headless-only build; `npm test` and `tsc`; `sim-ui` tests. Both pages in Chromium: every control and setting, marks on the toy's line, the child's line and none down to the saved rows, phone and desktop sizes, the simulator stopping and coming back.
 - **Pending.** A real iPhone (the test browser has no speech recognition; a stand-in that ends early was used), and the window, microphone and graphics chip on Andrey's Windows PC.
+
+## December 23, 2026 · The simulators' interface lives in this repository
+
+- **Asked.** Andrey: keep the simulators' interface in their own repository, not in `tools`.
+- **Done.** The source moved to [`sim-ui/`](../sim-ui/README.md) with its tests and demo, unchanged. `web/sync-sim-ui.sh` needs no other checkout now, and the `web` workflow runs the tests and fails when the copy in `web/public/sim-ui/` is out of date. Architecture handoff revision 56, [ADR 0010](adr/0010-one-interface-for-both-simulators.md) updated.
+- **Tested.** The rebuilt copy is identical to the deployed one; `sim-ui` tests 14 of 14.

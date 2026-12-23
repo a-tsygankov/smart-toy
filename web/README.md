@@ -15,7 +15,7 @@ web/
 
 ## The interface (UI 0.4.0)
 
-Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The controls come from `sim-ui` in [a-tsygankov/tools](https://github.com/a-tsygankov/tools/tree/main/sim-ui). To change one, edit it there, then run `web/sync-sim-ui.sh ../tools` and commit the copy.
+Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The controls come from [`sim-ui/`](../sim-ui/README.md) in this repository. To change one, edit it there, run `web/sync-sim-ui.sh` and commit the copy in `public/sim-ui/` too.
 
 - The talk button, Stop, Mute, Restart, Mark and the six indicators never scroll away; only the conversation does.
 - **Hold or tap to talk.** After the release the page listens until no new words came for 0.8 s (1.2 s on an iPhone), at most 2.5 s (4 s). When a browser ends a recognition early, as iPhones do, another starts and the parts are joined.

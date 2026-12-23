@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Copies the built shared interface from a checkout of a-tsygankov/tools into
-# public/sim-ui/. Edit it there (sim-ui/src), never here.
-#   web/sync-sim-ui.sh ../tools
+# Builds the simulators' interface (sim-ui/src) into public/sim-ui/, the copy
+# the hosted page and toy-sim use. The copy is committed, so building toy-sim
+# needs no Node.js. Edit sim-ui/src, never the copy; CI checks they match.
 set -euo pipefail
-from="${1:?usage: web/sync-sim-ui.sh <checkout of a-tsygankov/tools>}/sim-ui"
-to="$(cd "$(dirname "$0")" && pwd)/public/sim-ui"
-(cd "$from" && npm ci --silent && npm run build --silent)
+root="$(cd "$(dirname "$0")/.." && pwd)"
+from="$root/sim-ui" to="$root/web/public/sim-ui"
+(cd "$from" && npm ci --silent && rm -rf dist && npm run build --silent)
 rm -rf "$to"
 mkdir -p "$to"
 cp "$from"/dist/*.js "$from"/dist/sim-ui.css "$from"/dist/VERSION "$to"/
