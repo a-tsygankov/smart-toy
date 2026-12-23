@@ -544,6 +544,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `ctest` 38/38 on Linux, headless build, warnings as errors, with the new group `leads`: both reported turns with stand-in model answers, 37 phrases that are or are not wishes, every kind of leading in Russian, riddles in English.
 - **Pending.** No real model has used the new `wish` field yet. Andrey's read of the new Russian lines.
 
+## December 23, 2026 · Needed: show when and what the toy hears
+
+- **Asked.** Andrey, after talking without a squeeze was merged: the toy needs an indication of when it hears and what it heard. Recorded in [ADR 0011](adr/0011-talking-over-the-toy.md) and the architecture handoff; not built.
+- **macOS.** The check that was not waited for when pull request 76 was merged has passed on the same code.
+- **Pending.** Andrey will try interruption on a real speaker and microphone later.
+
 ## December 23, 2026 · Written conversations to compare models
 
 - **Asked.** Andrey: conversation scenarios from the child's side; the simulators run or offer them, record everything and compare runs, to test and choose language models for the toy and to check corner cases.
