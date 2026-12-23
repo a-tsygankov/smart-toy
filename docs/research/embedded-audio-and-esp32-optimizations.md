@@ -3,7 +3,9 @@
 Date: 2026-12-23. Research proposal; no firmware changes, device flashes or physical measurements. Smart-toy baseline [84b09dc](https://github.com/a-tsygankov/smart-toy/tree/84b09dcdf09a760b2b32c34def0d249ecfec0fe6). Preserve C++17 core, HAL, BrainLink, front-link v1 and offline reflexes. Focus on the existing round Waveshare ESP32-S3-Touch-AMOLED-1.75 (not the 1.75C); verify actual board revision before changes. XIAO ESP32S3 Sense is a separate hardware profile, not assumed to expose the same reference.
 
 ## 1. Executive findings
-- First priority: enable and verify the existing board's analog playback-reference input, then compare ESP-SR AFE with existing DuplexEar and desktop AEC alternatives. Do not advertise AEC capability until verified.
+
+**Follow-up decision proposal:** [Dedicated AEC research](acoustic-echo-cancellation.md) and [AEC implementation plan](../handoffs/aec.md) refine AUD-01/02/03/07/08. Start with standalone ESP-SR FD (one microphone plus verified reference), then compare complete AFE, two-mic FD and AECNet1. The more detailed AEC handoff takes precedence over the preliminary AFE-first ordering below; no accepted ADR is changed.
+- First priority: enable and verify the existing board's analog playback-reference input, then compare standalone ESP-SR FD, complete AFE, existing DuplexEar and desktop AEC alternatives. Do not advertise AEC capability until verified.
 - Second priority: instrument and harden existing queues, local stop, mic privacy and sample-clock alignment; do not increase latency by simply enlarging queues.
 - Third: test WakeNet integrated with AFE, then microWakeWord for a custom RU/EN phrase. A child-configurable arbitrary nickname is not automatically a trained wake word.
 - Fourth: negotiate optional 16 kHz mono Opus (front-link already reserves kind 2); PCM remains default until quality, CPU, latency and battery measurements favor compression. Keep WebSocket.
@@ -45,7 +47,8 @@ flowchart LR
 ### Candidates
 | Candidate | Location | Strength | Limitations / disposition |
 |---|---|---|---|
-| ESP-SR AFE FD | S3 | integrated AEC/VAD/WakeNet; hardware-aligned reference | first choice, benchmark one vs two microphones, memory and contention |
+| ESP-SR standalone FD | S3 | lightweight AEC with hardware-aligned reference | first experiment, one microphone; see dedicated AEC report |
+| ESP-SR AFE FD | S3 | integrated AEC/VAD/WakeNet; hardware-aligned reference | follow-up comparison, memory and contention |
 | Existing DuplexEar | desktop | already integrated; deterministic simulator tests | retain baseline and fallback for non-AEC devices; sensitive to clipping/clock drift |
 | WebRTC APM/AEC3 | house/desktop | mature real-time echo processing with render reference | larger native dependency; network playout timing must be known; not first S3 candidate |
 | SpeexDSP echo canceller | house or embedded experiment | lightweight C library, explicit reference, fixed-point option | integration/quality needs comparison; no proven board result |
@@ -121,7 +124,7 @@ Extend bench/duplex and bench/voice-eval; retain deterministic fixtures and add 
 |---|---|---|
 | AUD-01 | Capture/queue metrics, test fixtures, local stop/mute and stale frame tests | start now; baseline PCM behavior unchanged |
 | AUD-02 | Verify ES7210 four-slot mapping, analog reference waveform, sample clock and levels | physical board; correct MMR mapping and stable capture/playback |
-| AUD-03 | ESP-SR AFE MR then MMR; compare raw, DuplexEar, AFE and house AEC | 02; reliable double-talk, no false self-turns, measured resource budget |
+| AUD-03 | Standalone ESP-SR FD one mic first; compare raw, DuplexEar, AFE and house AEC | 02; reliable double-talk, no false self-turns, measured resource budget |
 | AUD-04 | Adaptive bounded playout and network impairment bench | 01; no silent frame loss, stop latency not regressed |
 | AUD-05 | WakeNet and microWakeWord experiments, local permission/indicator | 03; RU/EN accuracy and idle energy reported |
 | AUD-06 | Optional Opus negotiation and codec interop/quality | 01; both directions pass, PCM backward compatibility |
@@ -153,7 +156,7 @@ flowchart TD
 - Proposed commands: existing native CTest per toy/README; bench/duplex/README build and room.py fixtures; ESP-IDF pinned build using repo instructions, idf.py size-components; new hardware capture/test scripts with anonymized metrics. Run actual hardware bench before marking success. Keep release versioning and feature flags; document exact commands, failures and firmware hash.
 
 ## 9. Recommended decision
-Do not migrate firmware wholesale to XiaoZhi. Reuse architecture lessons: one shared AFE for wake and speech, separate codec/network tasks, bounded pre-roll, generation-based cancellation and local reference. The most valuable change is exposing the existing analog reference and running AFE with one microphone first. Opus is independently useful but lower priority on healthy LAN. Add features under explicit flags until measured together. Board-side full duplex is a different feature from desktop duplex and must not be represented as already complete. No accepted ADR or front-link version changed in this report.
+Do not migrate firmware wholesale to XiaoZhi. Reuse architecture lessons: one shared AFE for wake and speech, separate codec/network tasks, bounded pre-roll, generation-based cancellation and local reference. The most valuable change is exposing the existing analog reference and running standalone FD with one microphone first. Opus is independently useful but lower priority on healthy LAN. Add features under explicit flags until measured together. Board-side full duplex is a different feature from desktop duplex and must not be represented as already complete. No accepted ADR or front-link version changed in this report.
 
 ## References (primary unless noted; consulted 2026-12-23)
 - Smart-toy [front-link v1](../protocols/front-link-v1.md), [ADR 0011](../adr/0011-talking-over-the-toy.md), [ADR 0015](../adr/0015-performance-log.md), [duplex bench](../../bench/duplex/README.md), [ESP32 board code](../../toy/backends/esp32/main/board.cpp), [task code](../../toy/backends/esp32/main/app_main.cpp).
