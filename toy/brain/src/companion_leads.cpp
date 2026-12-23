@@ -94,6 +94,13 @@ bool asksToy(const std::vector<std::string>& ws, const std::string& j) {
            hasPhrase(j, {"tell me", "ask me", "give me", "sing me", "i want you", "can you", "could you", "will you"});
 }
 
+// The child speaks of doing it: "я", "тебе", "my". "Загадку давай" and "ещё
+// одну" want one from the toy.
+bool namesSelf(const std::vector<std::string>& ws) {
+    return hasWord(ws, {"я", "моя", "мою", "мое", "мой", "мне", "меня", "сам", "сама", "буду", "тебе", "тебя", "ты", "загадать", "рассказать", "спеть", "отгадай",
+                        "угадай", "слушай", "послушай", "i", "i'll", "i'm", "i've", "i'd", "my", "me", "mine", "listen", "guess"});
+}
+
 bool offersToLead(const std::vector<std::string>& ws, const std::string& j, GameWish& out) {
     out.what = leadNoun(ws);
     const bool noun = out.what != Activity::None;
@@ -356,7 +363,7 @@ std::optional<CompanionReply> Companion::followWish(const std::string& utterance
     if (w.wish == Wish::None && u && u->wish != Wish::None && u->intent != Intent::Yes && u->intent != Intent::No &&
         !u->correct) {
         // "Загадай загадку" asks the toy, whatever the model made of it.
-        if (u->wish == Wish::Lead && asksToy(words(utterance), joined(words(utterance)))) return std::nullopt;
+        if (const auto ws = words(utterance); u->wish == Wish::Lead && (asksToy(ws, joined(ws)) || !namesSelf(ws))) return std::nullopt;
         w.wish = u->wish;
         w.what = u->activity;
         w.plain = true;

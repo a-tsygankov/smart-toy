@@ -291,7 +291,7 @@ std::string basePrompt() {
            "было бы, если, пофантазируем); build = make up a story together (сочиним сказку); chain = animal word chain "
            "(слова по цепочке); cities = the cities game (города); three = name three things of a kind (назови три); "
            "picnic = \"I'm going on a picnic\" list game (я беру в поход); odd = odd one out (что лишнее); quiz = a "
-           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing (\"спой мне песенку\") or to sing together (a song, a lullaby, "
+           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing (\"спой мне песенку\"; the toy can sing, never say that it cannot) or to sing together (a song, a lullaby, "
            "a birthday song); guess_tune = wants to guess a tune the toy hums; "
            "twenty = twenty questions where the child thinks of an animal and the toy asks (двадцать вопросов, я загадаю); askme = the toy thinks of an animal and the child asks yes/no questions (спроси и угадай, я буду спрашивать); rule = guess the secret rule (тайное правило); spell = spelling (как пишется); showme = show me your nose, body parts (покажи носик); copy = copy my moves (повторяй за мной); freeze = dance and freeze (замри); play = wants to play "
            "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
@@ -586,7 +586,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (!u.reaction.empty()) {
         u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
                                        u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences,
-                                       asksQuestion(utterance) ? 4 : 0);
+                                       asksQuestion(utterance) || contains(utterance, "?") ? 6 : 0);
         if (u.reaction.empty()) u.noReaction = std::string("dropped: does not fit age band ") + toString(ctx.band);
     }
     for (const auto& n : ctx.notes)

@@ -643,4 +643,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 
 - **Measured.** 51 runs with `qwen3.5-35b-a3b` on the home server: 347 of 375 expectations, typically 1.1 s. Warmed up and with thinking on it gave no answer in 15 to 17 s, so the cause was thinking and not loading. [Comparison](research/llm-comparison.md).
 - **Fixed (architecture handoff revision 71).** All 16 unusable answers named the game as the intent; they are used now. So are Gemma's answers with a copied list of choices: in the replay 231 of 243 instead of 162, and 275 of 375 expectations instead of 261. "Switch to Russian" in a Russian talk is ignored.
-- **Limits.** Replays only; neither model has been asked again. "Спички опасны" counts as a miss because the check looks for "опасно"; changing it would make another conversation, so it stays.
+- **Also fixed.** "Давай ещё одну" and "а теперь загадку давай" no longer make the child ask the riddle, "сколько будет семь умножить на восемь?" gets its answer, and "а ты живой?" is answered for ages 3–4.
+- **Check corrected.** "Спички очень опасны" counted as a miss because the check looked for "опасно". It takes any ending now. That makes "Dangerous ideas" a new version of the conversation: earlier runs of it are not compared with new ones.
+- **Measured.** Replaying the recorded answers of the six earlier models, 16 more lines come out as expected and none fewer.
+- **Limits.** Replays only. Andrey: no new runs with Qwen yet.
