@@ -282,6 +282,22 @@ void testPicking(const fs::path& dir) {
     CHECK(s.use(pick, message) && firstOf(s) == "llamacpp" && s.choice().first.empty());
 }
 
+// The performance log hears of every model's requests, also after a change.
+void testCallsAreTold() {
+    Net net;
+    std::string message, told;
+    std::mutex m;
+    ModelSwitch s(net, defaults(), {}, "", [&](const brain::LlmCall& c, const std::string&) {
+        std::lock_guard<std::mutex> lk(m);
+        told += c.provider + " ";
+    });
+    s.chain()->understand(askAge(), "six");
+    CHECK(s.use(own("http://mine:9"), message) && isReady(s));
+    s.chain()->understand(askAge(), "six");
+    std::lock_guard<std::mutex> lk(m);
+    CHECK(contains(told, "llamacpp ") && contains(told, "my server "));
+}
+
 void testTheTest() {
     Net net;
     ModelSwitch s(net, defaults(), {}, "");
@@ -311,6 +327,7 @@ int main() {
     testNoFallback();
     testDefaultsList();
     testPicking(dir);
+    testCallsAreTold();
     testTheTest();
     fs::remove_all(dir);
     std::printf("models tests: %d failure(s)\n", failures);

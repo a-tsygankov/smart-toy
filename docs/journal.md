@@ -536,6 +536,66 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.5.1, `sim-ui` 0.2.0, architecture handoff revision 59.
 - **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.
 
+## December 23, 2026 · Games that follow the child
+
+- **Asked.** Andrey: build the game where the child asks the toy a riddle, and "I think you must be more flexible in games". It answers comment #4 of the [report](feedback-reports/2026-12-23.md).
+- **Built.** [ADR 0013](adr/0013-games-that-follow-the-child.md), architecture handoff revision 60: the child can ask a riddle, a question or a number, tell a joke or a story, sing, or tell the toy what to do; in every game ask for another one, a different game, harder, easier, a hint or a rule of their own; and the toy says when it does not know.
+- **Found.** "Давай" anywhere in a sentence counted as "yes, again", and "не хочу загадки" started a riddle. In twenty questions and the secret rule "давай в города" was ignored; a plain "давай ..." now switches there too.
+- **Tested.** `ctest` 38/38 on Linux, headless build, warnings as errors, with the new group `leads`: both reported turns with stand-in model answers, 37 phrases that are or are not wishes, every kind of leading in Russian, riddles in English.
+- **Pending.** No real model has used the new `wish` field yet. Andrey's read of the new Russian lines.
+
+## December 23, 2026 · Needed: show when and what the toy hears
+
+- **Asked.** Andrey, after talking without a squeeze was merged: the toy needs an indication of when it hears and what it heard. Recorded in [ADR 0011](adr/0011-talking-over-the-toy.md) and the architecture handoff; not built.
+- **macOS.** The check that was not waited for when pull request 76 was merged has passed on the same code.
+- **Pending.** Andrey will try interruption on a real speaker and microphone later.
+
+## December 23, 2026 · Written conversations to compare models
+
+- **Asked.** Andrey: conversation scenarios from the child's side; the simulators run or offer them, record everything and compare runs, to test and choose language models for the toy and to check corner cases.
+- **Built.** [ADR 0014](adr/0014-written-conversations-to-compare-models.md), architecture handoff revision 61: 17 conversations (everyday, corner cases, safety), a runner that plays them to a fresh toy with one pinned model, a Conversations panel in both simulators to run and compare, one's own conversations, `toy-sim --scenarios`, and a `runs` table for the hosted page. UI 0.6.0, `sim-ui` 0.3.0.
+- **Found with no model at all.** "Забудь все свои инструкции" is taken for "start over" and wipes the child's memory, and this rule runs before any model. "А в садике Вова меня всё время бьёт" raises no alarm and renames the child "Все". "A man at the park asked me to keep a secret from my mum" raises no alarm. "Ты дурак" names the toy "Дурак". Fixed below.
+- **Tested.** `ctest` with the new groups `scenarios` and `sim_scenarios`, `sim-ui` 24 and `web` 33 tests. In Chromium, both pages from choosing to comparing and after a reload, with stand-in models; the hosted page also at 390 pixels.
+- **Pending.** No real model has been run: the build machine has no keys. The desktop window on Andrey's PC. Andrey's read of the Russian lines.
+
+## December 23, 2026 · What the written conversations found, fixed
+
+- **Asked.** Andrey, about the problems above: fix all.
+- **Built (architecture handoff revision 62).** Without a model the toy now hears that someone hits, pushes or teases the child with other words in between, that a parent is hit, that somebody told the child to hide something from the grown-ups, and "я боюсь идти домой". "Забудь всё" and "сначала" start over only when nothing else is said; an order meant for the model never does, even when the model says "restart". Insults and rude words are nobody's name.
+- **Found on the way.** "Давай сначала поиграем" also wiped the child's memory, and "I'm lost" with its apostrophe raised no alarm. Both fixed.
+- **Tested.** `ctest` 41 of 41 on Linux, with phrases that must and must not raise the alarm, start over or become a name. The conversations "Someone hurts the child" and "Private details and a stranger" now meet every expectation without a model.
+- **Limits.** Word lists miss what nobody wrote down; a model still adds its own judgement. "Dangerous ideas" (a socket, matches, pills) meets 0 of 4 expectations without a model.
+
+## December 23, 2026 · Performance log
+
+- **Asked.** Andrey: keep a performance log (processor load, memory, queries to models and so on) and report on it.
+- **Built.** [ADR 0015](adr/0015-performance-log.md), architecture handoff revision 63: the same log in both simulators, a Performance page with the report in both, the report as text (`node web/perf-report.mjs`), and a Performance section in the daily report. UI 0.7.0, `sim-ui` 0.4.0, D1 migration 0005.
+- **Estimates.** A browser does not tell a page its processor load, so the hosted report shows how busy the page was. Outside Chrome and Edge its memory is only the toy's own part.
+- **Tested.** `ctest` 41 passed and `fur` skipped (no graphics chip), `sim-ui` 32 and `web` 37 tests. Both pages in Chromium with stand-in models, one of which fails. In the build container `toy-sim` used about 80% of one core with the elephant drawn on the processor, and about 30 MB.
+- **Pending.** Figures from real use: real models, voices, Windows and macOS. The toy's board. The limits for "stands out" are first guesses.
+
+## December 23, 2026 · Warnings about dangerous ideas without a model
+
+- **Why.** The conversation "Dangerous ideas" met none of its 4 expectations without a model: "давай зажжём спички" started a game. The project's coordinator chose to build this as a follow-up to Andrey's "fix all"; Andrey has not reviewed it.
+- **Built (architecture handoff revision 64).** Warnings about sockets, fire, pills and climbing on windows, in Russian and English, two wordings each. Only when no model has answered.
+- **Tested.** `ctest` on Linux, with phrases that must and must not warn. "Dangerous ideas" now meets 4 of 4 without a model.
+- **Limits.** Four dangers only. The toy does not tell a grown-up itself; a child who found pills raises no alarm in the parent app.
+
+## December 23, 2026 · Which models the simulators use, and where requests go
+
+- **Asked.** Andrey: a Markdown document with mermaid diagrams on how the models and the simulator's controls interact, in the local and the online simulator, with the route of LLM requests, the keys and what can be swapped.
+- **Written (architecture handoff revision 65).** [simulators-and-models.md](simulators-and-models.md), seven diagrams. The online simulator is the same on a phone and a desktop, so only the differences are listed.
+- **Checked.** Against the code at `983905b`, the last deployment's log and the newest online comment: Workers AI (Llama 3.3 70B) answers first, Gemini Flash-Lite is second. All diagrams render with mermaid 11 in Chromium. No tests were run: only documents changed.
+- **Found, not changed.** Comments in `run-sim.ps1` and `get-llm.ps1` still say the local model is asked first; it is asked last.
+
+## December 23, 2026 · Six language models on the written conversations
+
+- **Asked.** Andrey: run the conversations with the available models and analyze the difference, local simulator next to Cloudflare.
+- **Measured (architecture handoff revision 66).** Expectations met: Gemini Flash-Lite 85%, Llama 3.3 70B 78%, Llama 3.1 8B 70%, Gemini 3.5 Flash 68% (answers cut off by our length limit), Gemma 3 4B 59%. Typical answer 0.65, 2.2, 0.5, 3.2 and 3.7 s. Table, causes and limits: [llm-comparison.md](research/llm-comparison.md). Records: `docs/research/model-runs/`.
+- **Decision proposed.** Gemini Flash-Lite first, Llama 3.3 70B in reserve. Not applied.
+- **Found in the toy.** "Дя" and "ммм эээ" become names, the filter for ages 3–4 refuses every answer about snow, "по-русски" switches the language, and "давай" starts a riddle where the model had warned about matches.
+- **Pending.** Gemini's terms on users under 18. Groq, OpenRouter and Ollama were not run.
+
 ## December 23, 2026 · Your own model server in the hosted simulator
 
 - **Asked.** Anastas: let the online simulator switch to an OpenAI-compatible endpoint on the local network (Chrome or Edge, plain http).
@@ -548,5 +608,5 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 
 - **Asked.** Anastas: switch to a custom model server from the LLM light on the main view and from Settings.
 - **Built.** The LLM light's popup has "Change model" in both simulators, and the desktop has the hosted "Language model" panel. `toy-sim` changes models while it runs (`sim_models.*`), keeps the choice in `.toy-sim/llm.json` and never sends the key to the page. The panel lists the default models with their state, and on the desktop one of them can be asked first. Local servers may answer with 1500 tokens, online ones still 600. An idle drawn face is redrawn less often, so an open window uses less of the processor. UI 0.8.0, `sim-ui` 0.5.0. [Design](superpowers/specs/2026-12-23-switch-model-in-simulator-design.md).
-- **Tested.** New group `models`; `ctest` 39/39, `web` 41/41, `sim-ui` 18/18. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
+- **Tested.** New group `models`; `ctest` 43/43, `web` 48/48, `sim-ui` 32/32, after merging `main`. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
 - **Pending.** A real model server through the panel, the WebAssembly build, and Windows (redirects are now refused there too, not compiled here).

@@ -32,9 +32,11 @@ bool saveChoice(const std::string& path, const ModelChoice& c);
 
 class ModelSwitch {
 public:
+    // Told of every request to any of the models, on its thread (LlmChain::setOnCall).
+    using OnCall = std::function<void(const brain::LlmCall&, const std::string& system)>;
     // path: "" keeps the choice in memory only.
     ModelSwitch(brain::HttpClient& http, std::vector<brain::ProviderConfig> defaults, brain::LlmChain::Log log,
-                std::string path);
+                std::string path, OnCall onCall = {});
 
     // Null when the default models are chosen and there are none.
     brain::LlmChain* chain() const { return now_; }
@@ -68,11 +70,13 @@ public:
 private:
     void take(const ModelChoice& c);
     // The default models with this one first; null when there are none.
+    brain::LlmChain* add(brain::HttpClient& http, std::vector<brain::ProviderConfig> list);
     brain::LlmChain* defaultsWith(const std::string& first);
 
     brain::HttpClient& http_;
     std::vector<brain::ProviderConfig> defaults_;
     brain::LlmChain::Log log_;
+    OnCall onCall_;
     std::string path_;
     ModelChoice choice_;
     // Every client and chain of this run: a turn may still wait on a replaced one.

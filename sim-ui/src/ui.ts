@@ -85,7 +85,7 @@ export class SimUi {
 
     const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", "data-hint": "Makes the picture small to give the conversation more room.", onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
 
-    const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content));
+    const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content, s.wide));
     this.root = h("div", { class: "su" },
       h("header", { class: "su-top" }, h("h1", {}, o.title), this.health,
         h("nav", { "aria-label": "Pages" }, ...extra,
@@ -198,7 +198,9 @@ export class SimUi {
 
   openSheet(id: string): void {
     const s = this.sheets.get(id);
-    if (s && !s.open) s.showModal();
+    if (!s || s.open) return;
+    s.showModal();
+    this.o.sheets?.find((x) => x.id === id)?.onOpen?.();
   }
 
   openMark(line: ChatLine | null): void { this.mark.open(line, captureWindow); }
@@ -253,9 +255,9 @@ export class SimUi {
     return b;
   }
 
-  private sheetButton(id: string, title: string, hint: string, iconName: string, content: HTMLElement): HTMLElement {
+  private sheetButton(id: string, title: string, hint: string, iconName: string, content: HTMLElement, wide = false): HTMLElement {
     const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close" }, icon("close"));
-    const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
+    const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id, "data-wide": wide }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
     close.addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // beside the sheet
     this.sheets.set(id, d);

@@ -16,8 +16,10 @@
 
 namespace toy::sim {
 
-class PageLog;      // sim_page.hpp
+class PageLog;  // sim_page.hpp
 class ModelSwitch;  // sim_models.hpp
+class PerfLog;  // sim_perf.hpp
+class ScenarioPage;  // sim_scenarios.hpp
 
 struct App {
     const Options& opt;
@@ -42,12 +44,16 @@ struct App {
     Conversation* conversation = nullptr;
     // The same and the brain's notes, for the page (sim_page.hpp).
     PageLog* pageLog = nullptr;
+    // What the toy costs this computer; null when off (--perf-log).
+    PerfLog* perf = nullptr;
     // Changes the models while the toy runs; null with --llm off or without HTTPS.
     ModelSwitch* models = nullptr;
     // The LLM chain in use (null without keys), for the menu's LLM toggle.
     brain::Understander* llm = nullptr;
     // The same chain, for its health and its last requests (null without keys).
     brain::LlmChain* chain = nullptr;
+    // Written conversations played against chosen models, for the page.
+    ScenarioPage* scenarios = nullptr;
     // Asks the providers whether they answer, on a thread; null without keys.
     std::function<void()> checkLlm = {};
     // Everything logged, for a mark's context.

@@ -39,6 +39,8 @@
 #include "toy/brain/speech.hpp"
 #include "toy/bridge/diagnostics.hpp"
 #include "toy/bridge/local_brain_link.hpp"
+#include "toy/bridge/perf_rows.hpp"
+#include "toy/bridge/scenario_desk.hpp"
 #include "toy/core/toy_core.hpp"
 
 using namespace toy;
@@ -319,6 +321,9 @@ struct Toy {
           core(board, coreConfig(), &link) {
         // Each toy line carries its id and source, so the page can mark or
         // comment on any recent line, not only the last one.
+        link.setOnTurn([](const bridge::TurnTrace& tr) {
+            pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfTurn("", tr) + "}");
+        });
         link.setOnSaid([](const bridge::SaidRecord& r) {
             pushEvent(std::string("{\"type\":\"log\",\"a\":\"toy\",\"b\":\"") + jsonEscape(r.said.text) +
                       "\",\"id\":" + std::to_string(r.id) + ",\"source\":\"" + jsonEscape(r.said.source) +
@@ -328,6 +333,8 @@ struct Toy {
 };
 
 std::unique_ptr<Toy> gToy;
+WebHttpClient gDeskHttp;
+std::unique_ptr<bridge::ScenarioDesk> gDesk;  // written conversations against chosen models
 WebStorage* gPreload = nullptr;  // blobs handed over before start
 std::vector<std::pair<std::string, std::vector<uint8_t>>> gPending;
 
@@ -411,9 +418,16 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
     if (own)
         for (auto& p : chain) p.name = "my server";
     t.warmUp = own;
+    gDesk = std::make_unique<bridge::ScenarioDesk>(&gDeskHttp, chain, "web", "", [](const std::string& e) {
+        pushEvent("{\"type\":\"scenario\",\"event\":" + e + "}");
+    });
     if (!chain.empty()) {
         t.llm = std::make_unique<brain::LlmChain>(t.http, std::move(chain),
                                                   [](const std::string& line) { event("log", "llm", line); });
+        // For the performance log; the page adds its run and its own load.
+        t.llm->setOnCall([](const brain::LlmCall& c, const std::string&) {
+            pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfCall("", c) + "}");
+        });
         t.link.setUnderstander(t.llm.get());
     }
     t.link.setAsyncRecognition(true);
@@ -662,6 +676,18 @@ EMSCRIPTEN_KEEPALIVE char* toy_details() {
     return dupString("{\"profile\":" + bridge::profileJson(t.scenario.profile(), brain::toString(t.scenario.band())) +
                      ",\"toy\":" + bridge::coreJson(t.core.status(), t.sim.power.status(), t.sim.eyes.info()) +
                      ",\"turns\":" + t.link.turnsJson() + "}");
+}
+
+// Scenario runs (docs/protocols/scenario-run-v1.md): what happens comes as
+// "scenario" events. Both return "" or why not.
+EMSCRIPTEN_KEEPALIVE char* toy_scenario_models() { return dupString(gDesk ? gDesk->listModels() : "The toy is still loading."); }
+EMSCRIPTEN_KEEPALIVE char* toy_scenario_start(const char* plan) {
+    brain::json::Value v;
+    if (!gDesk || !plan || !brain::json::parse(plan, v)) return dupString("The toy is still loading.");
+    return dupString(gDesk->start(v));
+}
+EMSCRIPTEN_KEEPALIVE void toy_scenario_stop() {
+    if (gDesk) gDesk->stop();
 }
 
 EMSCRIPTEN_KEEPALIVE int toy_set_band(const char* band) {

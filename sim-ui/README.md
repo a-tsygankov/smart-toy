@@ -31,6 +31,8 @@ ui.addLine({ id: "1", role: "device", who: "Robot", text: "Hello!" });
 | `speech.ts` | `SpeechTurn`: one turn of the browser's speech recognition; restarts it when it ends early (iPhone) and joins the parts |
 | `mark.ts`, `capture.ts` | The mark form and the picture of the window |
 | `draft.ts` | The mark that is not sent yet: kept in `localStorage` with every letter |
+| `scenarios.ts`, `runs.ts` | `ScenarioPanel`: choose written conversations and models, run them, compare; the comparing itself, without a page |
+| `perf.ts`, `perf-panel.ts` | The performance report from log rows, without a page; `PerfPanel`: shows it |
 | `settings.ts`, `hints.ts`, `dom.ts` | Settings from a list, popup hints, small helpers |
 
 ## Behaviour to keep

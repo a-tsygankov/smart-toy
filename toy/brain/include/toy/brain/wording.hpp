@@ -48,7 +48,7 @@ enum class Line : uint8_t {
     NiceToMeet, GiveMeName, LovelyName, NamedNow, KeepToyName, SorryName, SorryAgain, OneByOne, OtherName, IllThink,
     NameFixed, AgeGreat, AgeKept, AgeSmall, AgeBig, ColourSeen, AnimalGreat, Friends, IllRemember,
     // Not heard, not understood, not sure.
-    NotHeard, NotHeardShort, NotUnderstood, HelpName, HelpToyName, HelpYesNo, HelpAge, HelpColour, HelpAnimal,
+    DangerSocket, DangerFire, DangerPills, DangerWindow, NotHeard, NotHeardShort, NotUnderstood, HelpName, HelpToyName, HelpYesNo, HelpAge, HelpColour, HelpAnimal,
     NotSure, SayAgain, NeverMind, TryLater,
     // Silence, waiting, coming and going.
     AreYouThere, TalkLater, Waiting, GoAhead, Bye, GoodNight, HelloBack, Thanks, LoveToo, MyName, YourName, Listening,
@@ -57,6 +57,12 @@ enum class Line : uint8_t {
     MoreJokes, MoreSongs, MoreStories, MoreBuilding, MoreGames,
     NoPlay, NoMore, StopGame, PlayLater, StillThereMore, StillThereGame, StillThere,
     WellDone, WellDoneName, Right, ThatsRight, FunGame, GoodTry, Okay,
+    // The child leads or changes the game (ADR 0013). {max}, {again}
+    YourRiddle, YourNumber, YourQuestion, YourJoke, YourStory, YourSong, YourMove,
+    YourTurn, AskMeMore, IsItRight, TellAnswer, GotYours, FooledMe, Laugh,
+    JokeWhy, AndThen, StoryThanks, SongThanks, Imagine, WhatNext, MoreYours,
+    MoreRiddles, TakeYourTime, Another, OtherGame, Harder, Easier, NoHarder,
+    NoEasier, CantPlayThat, DontKnow, Secret, MixedUp, ThenMe,
     Count_
 };
 

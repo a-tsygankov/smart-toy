@@ -14,7 +14,9 @@ Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-f
 | `live` | `mode`, `mood`, `muted`, `micOn`, `level` (0 to 1) | On change, at most every 80 ms |
 | `info` | Settings, voices, `looks`, `llm` (health), `history` (turns), `memory`, `marks`, `cloud`, battery and the rest | On change, at most every 0.5 s, and right after a request |
 | `notice` | `text` | A short message to show |
+| `scenario`, `scenarios` | [Scenario runs](scenario-run-v1.md) | While written conversations play; the answer to `scenarios` |
 | `marked` | `request`, `ok`, `text` | The answer to `mark` |
+| `perf` | `request`, `on`, `rows` ([Performance log](perf-log-v1.md)) | The answer to `perf` |
 | `llm-tested` | `request`, `status` (0: no answer), `text` (the model list as the server sent it, or the reason) | The answer to `llm-test` |
 | `llm-used` | `request`, `ok`, `text` | The answer to `llm-use` |
 
@@ -37,4 +39,6 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `view` | `size`: device pixels of the picture's place |
 | `set` | `id`, `value`: one setting, ids as in `info` |
 | `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `lineText`, `lineRole` (used when the line is from an earlier run), `at` (when Mark was pressed), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
+| `scenarios` | [Scenario runs](scenario-run-v1.md) |
+| `perf` | `request`, `days`: rows of the performance log |
 | `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

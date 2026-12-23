@@ -24,8 +24,15 @@ namespace toy::brain::safety {
 bool concernIn(const std::string& utterance);
 std::string concernReply(Lang lang);
 
+// The child is about to do something dangerous, or just did: an object and
+// what the child wants with it. "Спички" as an answer in a game is no danger.
+enum class Danger : unsigned char { None, Socket, Fire, Pills, Window };
+Danger dangerIn(const std::string& utterance);
+
 // A blocked word (rude, violent, adult, drugs) anywhere in the text.
 bool hasBlockedWord(const std::string& text);
+// A rude word or an insult ("дурак", "stupid"): never a name for anyone.
+bool isInsult(const std::string& word);
 // Asks for or talks about personal details or secrets.
 bool asksPersonalDetails(const std::string& text);
 

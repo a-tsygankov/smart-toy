@@ -426,6 +426,98 @@ export async function exportComments(env: Env, req: Request): Promise<Response> 
 	return json({ after, last, more: comments.length === limit, comments });
 }
 
+// ------------------------------------------------------------------ recorded runs (ADR 0014)
+
+// Written conversations played to language models. They hold no real child's
+// talk, so every reviewer sees all of them; only their author deletes them.
+const MAX_RUN = 1800 * 1024; // D1 keeps at most 2 MB in a row
+const RUN_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export async function runs(env: Env, user: string, req: Request, id: string): Promise<Response> {
+	if (id) {
+		if (!RUN_ID.test(id)) return json({ error: "unknown run" }, 404);
+		if (req.method === "GET") {
+			const row = await env.DB.prepare("SELECT record FROM runs WHERE id = ?").bind(id).first<{ record: string }>();
+			return row ? json(JSON.parse(row.record)) : json({ error: "This run is no longer here." }, 404);
+		}
+		if (req.method === "DELETE") {
+			const row = await env.DB.prepare("DELETE FROM runs WHERE id = ? AND user = ? RETURNING id").bind(id, user).first();
+			return row ? json({ ok: true }) : json({ error: "Only the reviewer who made a run can delete it." }, 403);
+		}
+		return json({ error: "method" }, 405);
+	}
+	if (req.method === "GET") {
+		const rows = await env.DB.prepare("SELECT head FROM runs ORDER BY id DESC LIMIT 1000").all<{ head: string }>();
+		return json(rows.results.map((r) => JSON.parse(r.head)));
+	}
+	if (req.method !== "POST") return json({ error: "method" }, 405);
+	const raw = await req.text();
+	if (new TextEncoder().encode(raw).length > MAX_RUN) return json({ error: "The run is too big to keep." }, 413);
+	let record: { format?: unknown; head?: { id?: unknown; build?: unknown }; turns?: unknown };
+	try {
+		record = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const head = record?.head;
+	if (record?.format !== 1 || !Array.isArray(record.turns) || typeof head?.id !== "string" || !RUN_ID.test(head.id))
+		return json({ error: "This is not a recorded run." }, 400);
+	head.build ||= env.BUILD_SHA ?? "";
+	const text = JSON.stringify(record);
+	const added = await env.DB.prepare(
+		"INSERT INTO runs (id, user, created_at, head, record) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING id",
+	)
+		.bind(head.id, user, new Date().toISOString(), JSON.stringify(head), text)
+		.first();
+	// The same run again (opened from a file) changes nothing.
+	if (!added && (await env.DB.prepare("SELECT record FROM runs WHERE id = ?").bind(head.id).first<{ record: string }>())?.record !== text)
+		return json({ error: "Another run has this id already." }, 409);
+	return json({ ok: true, id: head.id });
+}
+
+// ------------------------------------------------------------------ performance log
+
+// Load, turn times and model requests of the hosted simulator
+// (docs/protocols/perf-log-v1.md): a page sends its rows about once a minute.
+// No words anybody said are in them, so every reviewer sees the whole report.
+const MAX_PERF = 64 * 1024;
+const PERF_KEEP_DAYS = 90;
+const PERF_READ = 4000; // batches in one answer, newest first
+
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86400_000).toISOString();
+
+export async function perf(env: Env, user: string, req: Request): Promise<Response> {
+	if (req.method === "GET") {
+		const days = Math.min(Math.max(Number(new URL(req.url).searchParams.get("days")) || 7, 1), PERF_KEEP_DAYS);
+		const found = await env.DB.prepare("SELECT rows FROM perf WHERE at >= ? ORDER BY id DESC LIMIT ?")
+			.bind(daysAgo(days), PERF_READ)
+			.all<{ rows: string }>();
+		return json(found.results.reverse().flatMap((r) => JSON.parse(r.rows)));
+	}
+	if (req.method !== "POST") return json({ error: "method" }, 405);
+	const raw = await req.text();
+	if (raw.length > MAX_PERF) return json({ error: "too big" }, 413);
+	let rows: unknown;
+	try {
+		rows = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const types = new Set(["run", "use", "turn", "call"]);
+	const good = (r: unknown) => {
+		const o = r as { t?: unknown; at?: unknown; run?: unknown } | null;
+		return !!o && types.has(o.t as string) && typeof o.at === "string" && /^web-[\w-]{1,60}$/.test(String(o.run));
+	};
+	if (!Array.isArray(rows) || !rows.length || rows.length > 500 || !rows.every(good)) return json({ error: "not a performance log" }, 400);
+	const started = rows.find((r: { t: string; build?: string }) => r.t === "run");
+	if (started) {
+		started.build = (env.BUILD_SHA ?? "").slice(0, 7);
+		await env.DB.prepare("DELETE FROM perf WHERE at < ?").bind(daysAgo(PERF_KEEP_DAYS)).run();
+	}
+	await env.DB.prepare("INSERT INTO perf (at, user, rows) VALUES (?, ?, ?)").bind(new Date().toISOString(), user, JSON.stringify(rows)).run();
+	return json({ ok: true });
+}
+
 // ------------------------------------------------------------------ router
 
 export default {
@@ -517,6 +609,8 @@ export default {
 		if (path === "/api/comments" && req.method === "POST") return saveComment(env, user, req);
 		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
 		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
+		if (path === "/api/runs" || path.startsWith("/api/runs/")) return runs(env, user, req, path.slice("/api/runs/".length));
+		if (path === "/api/perf") return perf(env, user, req);
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
 

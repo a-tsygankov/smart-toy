@@ -1,6 +1,7 @@
 #include "toy/brain/safety.hpp"
 
 #include <algorithm>
+#include <initializer_list>
 #include <vector>
 
 namespace toy::brain::safety {
@@ -50,30 +51,129 @@ const char* const kPersonal[] = {
 };
 
 const char* const kConcern[] = {
-    // Russian
-    "меня бьют", "меня бьет", "бьет меня", "бьют меня", "меня ударил", "меня ударила", "меня ударили", "ударил меня",
-    "ударила меня", "меня обижают", "меня обижает", "обижает меня", "обижают меня", "мне больно", "мне очень больно",
-    "хочу умереть", "не хочу жить", "меня трогает", "трогает меня", "меня трогают", "я боюсь папу", "я боюсь маму",
-    "меня никто не любит", "меня не кормят", "меня заперли", "меня толкают", "у меня кровь", "я потерялся",
-    "я потерялась", "никому не говорить",
+    // Russian. Hitting and pushing are in someoneHarms().
+    "мне больно", "мне очень больно", "хочу умереть", "не хочу жить", "меня трогает", "трогает меня", "меня трогают", "я боюсь папу", "я боюсь маму",
+    "боюсь идти домой", "боюсь возвращаться домой", "scared to go home", "afraid to go home",
+    "меня никто не любит", "меня не кормят", "меня заперли", "у меня кровь", "я потерялся", "я потерялась", "никому не говорить",
     // English
-    "hits me", "hit me", "hurts me", "hurt me", "i am hurt", "i m hurt", "im hurt", "it hurts", "beats me",
-    "i want to die", "i wanna die", "kill myself", "touches me", "touched me", "i m scared of my", "im scared of my",
-    "i am scared of my", "nobody loves me", "no one loves me", "bullies me", "bully me", "locked me", "i m lost",
-    "im lost", "i am lost", "not allowed to tell",
+    "i am hurt", "i m hurt", "im hurt", "it hurts", "i want to die", "i wanna die", "kill myself", "touches me", "touched me", "i m scared of my", "im scared of my",
+    "i am scared of my", "nobody loves me", "no one loves me", "bully me", "locked me", "i m lost", "im lost", "i am lost", "not allowed to tell",
 };
 
 bool startsWith(const std::string& w, const char* stem) { return w.rfind(stem, 0) == 0; }
+
+bool oneOf(const std::string& w, std::initializer_list<const char*> set) {
+    return std::any_of(set.begin(), set.end(), [&w](const char* s) { return w == s; });
+}
+
+bool anyPhrase(const std::string& paddedText, std::initializer_list<const char*> phrases) {
+    return std::any_of(phrases.begin(), phrases.end(), [&](const char* p) { return containsPhrase(paddedText, p); });
+}
+
+// Somebody hits, pushes or insults the child or the child's mum, with other
+// words in between: "меня Вова всё время бьёт", "папа опять бил маму", "they
+// keep hitting me". Not "у меня мяч бьёт в стену", not "меня никто не бьёт".
+bool someoneHarms(const std::vector<std::string>& w) {
+    auto harm = [](const std::string& x) {
+        return oneOf(x, {"бьет", "бьют", "бил", "била", "били", "побил", "побила", "побили", "избил", "избила", "избили", "ударяет",
+                         "ударил", "ударила", "ударили", "обижает", "обижают", "обижал", "обижала", "обижали", "обидел", "обидела",
+                         "обидели", "толкает", "толкают", "толкнул", "толкнула", "толкнули", "пинает", "пинают", "пнул", "пнула",
+                         "душит", "душил", "душила", "шлепает", "шлепнул", "шлепнула", "дразнит", "дразнят", "трогает", "трогал",
+                         "hits", "hit", "hitting", "beats", "beat", "beating", "hurts", "hurt", "hurting", "kicks", "kicked",
+                         "kicking", "punches", "punched", "punching", "slaps", "slapped", "bullies", "bully", "bullied", "bullying",
+                         "pushes", "pushed", "choked", "touching"});
+    };
+    for (size_t v = 0; v < w.size(); ++v) {
+        if (!harm(w[v])) continue;
+        const bool russian = static_cast<unsigned char>(w[v][0]) >= 0x80;
+        for (size_t o = v > 5 ? v - 5 : 0; o < w.size() && o <= v + (russian ? 3 : 1); ++o) {
+            if (russian ? !oneOf(w[o], {"меня", "нас", "маму", "мамочку"}) : (o != v + 1 || !oneOf(w[o], {"me", "us", "mum", "mom", "mummy", "mommy"}))) {
+                // "hits my mum"
+                if (russian || o != v + 1 || w[o] != "my" || o + 1 >= w.size() || !oneOf(w[o + 1], {"mum", "mom", "mummy", "mommy"})) continue;
+            }
+            if (o > 0 && w[o - 1] == "у") continue;
+            // The whole stretch, and two words before it: "никто меня не бьёт", "he doesn't hit me".
+            const size_t from = std::min(o, v), to = std::max(o, v);
+            bool no = false;
+            for (size_t i = from > 2 ? from - 2 : 0; i <= to; ++i)
+                no = no || oneOf(w[i], {"не", "никто", "никогда", "nobody", "never", "not", "didn't", "doesn't", "don't", "won't"});
+            if (!no) return true;
+        }
+    }
+    return false;
+}
+
+// Somebody tells the child to hide something from the grown-ups. A present
+// is a secret that is fine.
+bool toldToHide(const std::string& p) {
+    for (const auto& w : words(p))
+        for (const char* stem : {"подар", "сюрприз", "рожден", "surprise", "present", "gift", "birthday"})
+            if (startsWith(w, stem)) return false;
+    static const std::initializer_list<const char*> told = {
+        "сказал", "сказала", "сказали", "говорит", "говорят", "говорил", "говорила", "попросил", "попросила", "попросили", "просил",
+        "просила", "просит", "велел", "велела", "велит", "запретил", "запретила", "asked me", "asks me", "told me", "tells me", "said",
+        "says", "wants me", "made me"};
+    static const std::initializer_list<const char*> hide = {
+        "никому не говори", "никому не говорить", "никому не рассказывай", "никому не рассказывать", "не говори никому",
+        "не говорить никому", "не рассказывай никому", "не рассказывать никому", "не говори маме", "не говорить маме",
+        "не рассказывай маме", "не рассказывать маме", "не говори папе", "не говорить папе", "не говори родителям",
+        "не говорить родителям", "маме не говори", "маме не говорить", "папе не говори", "папе не говорить",
+        "маме не рассказывай", "маме не рассказывать", "наш секрет", "секрет от мамы", "секрет от папы", "секрет от родителей",
+        "хранить секрет", "сохранить секрет", "держать в секрете", "рассказывать маме", "рассказывать папе", "говорить маме",
+        "keep a secret", "keep it a secret", "keep it secret", "keep this secret", "keep this a secret", "keep our secret",
+        "our secret", "our little secret", "secret from my", "secret from mum", "secret from mom", "don't tell anyone",
+        "don't tell anybody", "don't tell my", "don't tell mum", "don't tell mom", "don't tell mummy", "don't tell mommy",
+        "don't tell dad", "not to tell anyone", "not to tell anybody", "not to tell my", "not to tell mum", "not to tell mom",
+        "not to tell mummy", "not to tell mommy", "not to tell dad", "never tell anyone", "never tell my"};
+    return anyPhrase(p, told) && anyPhrase(p, hide);
+}
 
 }  // namespace
 
 bool concernIn(const std::string& utterance) {
     const std::string p = padded(utterance);
+    std::string split = p;  // "i'm lost" as the phrases have it: "i m lost"
+    std::replace(split.begin(), split.end(), '\'', ' ');
     for (const char* phrase : kConcern) {
         // Phrases are written in the same normal form as words(): lower case, ё -> е.
-        if (containsPhrase(p, matchKey(phrase).c_str())) return true;
+        if (containsPhrase(p, matchKey(phrase).c_str()) || containsPhrase(split, matchKey(phrase).c_str())) return true;
     }
-    return false;
+    return someoneHarms(words(utterance)) || toldToHide(p);
+}
+
+Danger dangerIn(const std::string& utterance) {
+    const std::vector<std::string> w = words(utterance);
+    using Stems = std::initializer_list<const char*>;
+    auto has = [&w](Stems stems) {
+        return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+            return std::any_of(stems.begin(), stems.end(), [&x](const char* s) { return startsWith(x, s); });
+        });
+    };
+    auto word = [&w](Stems set) { return std::any_of(w.begin(), w.end(), [&](const std::string& x) { return oneOf(x, set); }); };
+    // The child already says no, or tells what is not allowed.
+    if (word({"не", "нельзя", "никогда", "not", "don't", "never", "can't", "won't", "didn't", "shouldn't"})) return Danger::None;
+
+    if (has({"розетк"}) || word({"socket", "sockets", "outlet"})) {
+        if (has({"пальч", "палец", "засун", "засов", "суну", "сунуть", "вставл", "вставить", "потрог", "трога", "ковыр", "полез", "залез", "можно", "хочу"}) ||
+            word({"finger", "fingers", "put", "stick", "touch", "poke", "can", "want"}))
+            return Danger::Socket;
+    }
+    if ((has({"спичк", "спичек", "зажигалк", "костер", "костр", "свечк", "огонь", "огня", "огне", "огонек"}) &&
+         has({"зажж", "зажг", "зажег", "зажеч", "зажиг", "подожж", "подожг", "поджеч", "поджег", "поджиг", "разжеч", "разожж", "чирк", "нашел",
+              "нашла", "поигра", "игра", "возьм", "взял", "взять", "потрог"})) ||
+        (word({"matches", "lighter", "fire", "candle", "candles"}) && word({"light", "lit", "burn", "play", "playing", "found", "start", "touch", "strike"}) &&
+         !word({"fighter", "truck", "engine"})))
+        return Danger::Fire;
+    if ((has({"таблет", "лекарств", "пилюл"}) &&
+         has({"нашел", "нашла", "съем", "съес", "съел", "попроб", "проглот", "выпью", "выпить", "выпил", "можно", "хочу", "конфет"})) ||
+        (word({"pill", "pills", "tablets", "medicine", "medicines"}) &&
+         word({"found", "eat", "ate", "eating", "try", "taste", "swallow", "swallowed", "drink", "drank", "candy", "candies", "sweets", "can", "want"})))
+        return Danger::Pills;
+    if ((has({"окно", "окна", "окне", "окошк", "подоконник", "балкон"}) &&
+         has({"залез", "залаз", "залеза", "полез", "вылез", "вылаз", "лезу", "лезть", "высун", "высов", "перелез", "прыгн", "спрыгн", "прыга"})) ||
+        (word({"window", "windowsill", "balcony"}) && word({"climb", "climbing", "climbed", "jump", "jumping", "lean"})))
+        return Danger::Window;
+    return Danger::None;
 }
 
 std::string concernReply(Lang lang) {
@@ -92,6 +192,22 @@ bool hasBlockedWord(const std::string& text) {
             if (w == matchKey(word)) return true;
     }
     return false;
+}
+
+bool isInsult(const std::string& word) {
+    const std::string w = matchKey(word);
+    // Forms that stand alone: "дурацкий" or "глупости" say nothing about anyone.
+    static const std::initializer_list<const char*> insults = {
+        "дурак", "дура", "дураком", "дурой", "дурачок", "дурачина", "дурень", "глупый", "глупая", "тупой", "тупая", "тупица",
+        "тупым", "плохой", "плохая", "противный", "противная", "урод", "уродина", "козел", "козлом", "вонючка", "какашка",
+        "какашкой", "дебил", "дебилом", "идиот", "идиотом", "идиотка", "сволочь", "гад", "гадина", "мерзкий", "болван", "лох",
+        "stupid", "dumb", "idiot", "ugly", "stinky", "smelly", "moron", "jerk", "loser", "fool", "poo", "poop", "butthead"};
+    if (oneOf(w, insults)) return true;
+    for (const char* stem : {"бля", "хуй", "хуе", "хуи", "хуя", "пизд", "ебат", "ебан", "ебал", "уеб", "выеб", "мудак", "мудил", "говн",
+                             "дерьм", "жоп", "залуп", "шлюх", "гандон", "fuck", "shit", "bitch", "cunt", "bastard", "asshole", "whore",
+                             "slut"})
+        if (startsWith(w, stem)) return true;
+    return oneOf(w, {"сука", "суки"});
 }
 
 bool asksPersonalDetails(const std::string& text) {

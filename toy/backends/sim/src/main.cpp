@@ -14,6 +14,8 @@
 #include "sim_llm.hpp"
 #include "sim_models.hpp"
 #include "sim_page.hpp"
+#include "sim_perf.hpp"
+#include "sim_scenarios.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
 #include "sim_sing.hpp"
@@ -55,7 +57,24 @@ struct Utf8Console {
 }  // namespace
 #endif
 
+namespace {
+// The providers whose keys (or local servers) this computer has, in --llm-order.
+std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt, std::string& keysFrom) {
+    const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
+    keysFrom = secrets.path().empty() ? "environment" : secrets.path();
+    std::vector<std::string> order;
+    for (size_t at = 0; at < opt.llmOrder.size();) {
+        size_t comma = opt.llmOrder.find(',', at);
+        if (comma == std::string::npos) comma = opt.llmOrder.size();
+        if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
+        at = comma + 1;
+    }
+    return brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+}
+}  // namespace
+
 int main(int argc, char** argv) {
+    const auto startedAt = std::chrono::steady_clock::now();
 #ifdef _WIN32
     static Utf8Console utf8Console;
     // argv comes in the ANSI code page; take the UTF-8 command line so
@@ -94,6 +113,12 @@ int main(int argc, char** argv) {
                     opt.display.width, opt.display.height, opt.faceGallery.c_str(),
                     opt.face == "eye" ? "eye" : "plush", ms);
         return 0;
+    }
+
+    if (!opt.scenarios.empty()) {
+        const auto web = sim::makeHttpClient();
+        std::string keysFrom;
+        return sim::runScenarioCommand(opt, web.get(), llmProviders(opt, keysFrom), sim::simBuildSha());
     }
 
 #if !TOY_SIM_HAS_SDL
@@ -346,6 +371,7 @@ int main(int argc, char** argv) {
     sim::ChildRecognizer recognizer(board, sherpa.get());
     brain::Voice* voice = voiceOrSilence;
     // Declared before the link: it may still be waiting on the LLM when destroyed.
+    std::unique_ptr<sim::PerfLog> perf;  // the chain below writes to it
     std::unique_ptr<brain::HttpClient> http;
     sim::Trail trail;  // before the models: their threads may still write to it
     std::unique_ptr<sim::ModelSwitch> models;
@@ -362,20 +388,19 @@ int main(int argc, char** argv) {
         if (withBrain) sim::prerenderSongs(*singer);
     }
 
+    // What all this costs: load, turn times and requests to models.
+    if (!opt.storageDir.empty() && (opt.perfLog == "on" || (opt.perfLog == "auto" && !opt.headless))) {
+        perf = std::make_unique<sim::PerfLog>(opt.storageDir + "/perf", sim::simBuildSha());
+        link.setOnTurn([&perf](const bridge::TurnTrace& t) { perf->turn(t); });
+    }
+
     // LLM understanding: the providers whose keys are present, in order, then
     // the offline rules. Keys are never printed.
     if (withBrain && opt.llm == "auto") {
-        const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
-        std::vector<std::string> order;
-        for (size_t at = 0; at < opt.llmOrder.size();) {
-            size_t comma = opt.llmOrder.find(',', at);
-            if (comma == std::string::npos) comma = opt.llmOrder.size();
-            if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
-            at = comma + 1;
-        }
-        auto providers = brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+        std::string keysFrom;
+        auto providers = llmProviders(opt, keysFrom);
         http = sim::makeHttpClient();
-        std::printf("toy-sim: llm keys from %s; providers:", secrets.path().empty() ? "environment" : secrets.path().c_str());
+        std::printf("toy-sim: llm keys from %s; providers:", keysFrom.c_str());
         for (const auto& p : providers) std::printf(" %s", p.name.c_str());
         std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
         if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
@@ -386,13 +411,25 @@ int main(int argc, char** argv) {
                 trail.add("llm", line);
                 std::printf("toy-sim: %s\n", line.c_str());
                 std::fflush(stdout);
-            }, keepsChoice ? opt.storageDir + "/llm.json" : std::string());
+            }, keepsChoice ? opt.storageDir + "/llm.json" : std::string(),
+            [&perf](const brain::LlmCall& c, const std::string&) {
+                if (perf) perf->call(c);
+            });
             models->restore(opt.llmLocal != "auto" || !opt.llmOrder.empty());
             if (models->choice().own) std::printf("toy-sim: llm: your own server, as chosen in the window\n");
             link.setUnderstander(models->chain());
             if (!opt.headless) models->prepare();
         }
         std::fflush(stdout);
+    }
+    // Written conversations against any of the models (the page's Scenarios), apart from the toy itself.
+    std::unique_ptr<sim::ScenarioPage> scenarios;
+    std::unique_ptr<brain::HttpClient> scenarioHttp;
+    if (!opt.headless && !opt.classicWindow) {
+        std::string keysFrom;
+        scenarioHttp = sim::makeHttpClient();
+        scenarios = std::make_unique<sim::ScenarioPage>(scenarioHttp.get(), llmProviders(opt, keysFrom), sim::simBuildSha(),
+                                                        opt.storageDir.empty() ? "" : opt.storageDir + "/runs");
     }
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);
@@ -415,6 +452,8 @@ int main(int argc, char** argv) {
     sim::PageLog pageLog;
     app.pageLog = &pageLog;
     app.trail = &trail;
+    app.scenarios = scenarios.get();
+    app.perf = perf.get();
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
@@ -504,11 +543,14 @@ int main(int argc, char** argv) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
         std::printf("toy-sim: age band %s%s\n", brain::toString(scenario.band()), opt.band == "auto" ? " (from the age)" : " (pinned)");
     }
+    if (perf)
+        perf->ready(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startedAt).count());
     int rc = 2;
     if (opt.headless) rc = sim::runHeadless(app);
 #if TOY_SIM_HAS_SDL
     else rc = sim::runWindow(app);
 #endif
+    if (perf) perf->sample();  // the time since the last one
     if (cloudMarks) cloudMarks->flush(10000);  // a mark made just before quitting
     if (warmUp.joinable()) warmUp.join();
     return rc;

@@ -102,8 +102,8 @@ bool saveChoice(const std::string& path, const ModelChoice& c) {
 }
 
 ModelSwitch::ModelSwitch(brain::HttpClient& http, std::vector<brain::ProviderConfig> defaults, brain::LlmChain::Log log,
-                         std::string path)
-    : http_(http), defaults_(std::move(defaults)), log_(std::move(log)), path_(std::move(path)) {
+                         std::string path, OnCall onCall)
+    : http_(http), defaults_(std::move(defaults)), log_(std::move(log)), onCall_(std::move(onCall)), path_(std::move(path)) {
     take({});
 }
 
@@ -116,14 +116,19 @@ std::string ModelSwitch::defaultsJson() const {
     return default_ ? default_->healthJson() : "{\"state\":\"none\",\"providers\":[]}";
 }
 
+brain::LlmChain* ModelSwitch::add(brain::HttpClient& http, std::vector<brain::ProviderConfig> list) {
+    chains_.push_back(std::make_unique<brain::LlmChain>(http, std::move(list), log_));
+    chains_.back()->setOnCall(onCall_);
+    return chains_.back().get();
+}
+
 brain::LlmChain* ModelSwitch::defaultsWith(const std::string& first) {
     if (defaults_.empty()) return nullptr;
     brain::LlmChain*& chain = byFirst_[first];
     if (!chain) {
         auto list = defaults_;
         std::stable_partition(list.begin(), list.end(), [&first](const auto& p) { return p.name == first; });
-        chains_.push_back(std::make_unique<brain::LlmChain>(http_, std::move(list), log_));
-        chain = chains_.back().get();
+        chain = add(http_, std::move(list));
     }
     return chain;
 }
@@ -146,8 +151,7 @@ void ModelSwitch::take(const ModelChoice& c) {
     });
     for (auto& p : list) p.name = "my server";
     clients_.push_back(std::make_unique<OwnServer>(http_, c));
-    chains_.push_back(std::make_unique<brain::LlmChain>(*clients_.back(), std::move(list), log_));
-    now_ = chains_.back().get();
+    now_ = add(*clients_.back(), std::move(list));
 }
 
 void ModelSwitch::restore(bool keepDefaults) {

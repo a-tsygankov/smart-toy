@@ -1,10 +1,11 @@
 // The desktop simulator's side of the shared interface (sim-ui/, ADR 0010).
 // The toy, its microphone and its voice are in toy-sim; this page shows what
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
-import { SimUi } from "./sim-ui/index.js";
+import { PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
+import { scenarioLab } from "./scenario-lab.js";
 
 const UI_VERSION = "0.8.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
@@ -78,6 +79,7 @@ function addLine(m) {
   if (m.who === "llm" && !/^intent=|^\(offline|^\(concern|^\(LLM/.test(m.text)) return; // keep the provider chatter out
   const role = ROLES[m.who] ?? "note", id = String(m.n);
   ui.addLine({ id, role, who: T.WHO[role], text: m.text });
+  if (role === "person" && !m.text.startsWith("(")) said.push(m.text.replace(/ \(sang\)$/, ""));
   if (role !== "device") return;
   ui.setCaption(m.text);
   lastLine = m.n;
@@ -234,6 +236,46 @@ const llmPanel = ownLlmPanel({
   save: (choice) => ask("llm-use", choice).then((text) => ui.toast(text)),
 });
 
+// ------------------------------------------------------------------ conversations played to models
+let labRequests = 0;
+const labWaiting = new Map(); // request -> { ok, fail }
+const lab = (what, more) => new Promise((ok, fail) => {
+  if (!joined) return fail(new Error("the simulator has stopped"));
+  const request = ++labRequests;
+  labWaiting.set(request, { ok, fail });
+  send("scenarios", { do: what, request, ...more });
+});
+let modelsAsked = null; // the list comes later, as an event
+const said = []; // the child's lines in this run, for a conversation of one's own
+const { panel, sheet } = await scenarioLab({
+  host: {
+    models: () => new Promise((ok, fail) => { modelsAsked = ok; lab("models").catch(fail); }),
+    start: (plan) => lab("start", { plan }),
+    stop() { lab("stop").catch(() => {}); },
+    runs: () => lab("runs"),
+    run: (id) => lab("run", { id }),
+    keep: (record) => lab("keep", { record }),
+    forget: (id) => lab("forget", { id }),
+  },
+  conversation: () => ({ lang: info?.lang ?? "ru", lines: said.slice(-60) }),
+  ownHint: "Kept in this window's browser storage. The runs are files on this computer.",
+});
+
+// ------------------------------------------------------------------ performance report
+const perfWaiting = new Map(); // request -> { ok, fail }
+const perfPanel = new PerfPanel({
+  rows: (days) => new Promise((ok, fail) => {
+    if (!joined) return fail(new Error("the simulator has stopped"));
+    const request = ++requests;
+    perfWaiting.set(request, { ok, fail });
+    send("perf", { request, days });
+  }),
+}, [
+  "Written by toy-sim to perf/ in its storage folder, a file a day, kept 90 days: a sample each 30 seconds, every answer and every request to a model. No words and no names are in it. Nothing leaves this computer.",
+  "Processor and memory are toy-sim's own. This window is a browser and a local model is a server: both are separate programs, which only the whole computer's load includes.",
+  "Queries are the toy's own. Written conversations keep their own figures under Conversations.",
+]);
+
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
@@ -245,7 +287,8 @@ const ui = new SimUi(document.body, {
     ["Language model", "Press the LLM light, or open Settings, to switch between the default models and your own server."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }, sheet,
+    { id: "perf", title: "Performance", hint: "How fast the toy answers, what it costs this computer, and its queries to the models.", icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
   // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
   timing: { tailMinMs: 300, quietMs: 300, tailMaxMs: 1500, maxMs: 19000 },
@@ -269,6 +312,17 @@ const handlers = {
   line: addLine,
   live(m) { live = m; if (m.level > LOUD) ui.talk.heard(); showHealth(); },
   info(m) { info = m; showSettings(); showMemory(); showHealth(); if (m.llmDefaults) llmPanel.refresh(); },
+  scenario({ event }) { if (event.ev === "models") modelsAsked?.(event); else panel.event(event); },
+  scenarios(m) {
+    const w = labWaiting.get(m.request);
+    labWaiting.delete(m.request);
+    m.error ? w?.fail(new Error(m.error)) : w?.ok(m.data);
+  },
+  perf(m) {
+    const w = perfWaiting.get(m.request);
+    perfWaiting.delete(m.request);
+    m.on ? w?.ok(m.rows) : w?.fail(new Error("the log is off. It needs a storage folder, and --perf-log must not be off."));
+  },
   notice(m) { ui.toast(m.text); },
   marked(m) {
     const w = answered(m.request);
@@ -287,6 +341,11 @@ function connect() {
     if (joined) {
       joined = null;
       if (ui.talk.listening) ui.talk.abort();
+      panel.lost();
+      for (const w of labWaiting.values()) w.fail(new Error("the simulator has stopped"));
+      labWaiting.clear();
+      for (const w of perfWaiting.values()) w.fail(new Error("the simulator has stopped"));
+      perfWaiting.clear();
       ui.setBanner("The simulator has stopped. Start toy-sim again and this window comes back by itself.", "Try now", () => location.reload());
     }
     setTimeout(connect, 1000);

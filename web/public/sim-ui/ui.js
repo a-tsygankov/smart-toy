@@ -76,7 +76,7 @@ export class SimUi {
         this.latest = h("button", { type: "button", class: "su-latest", hidden: true, onclick: () => this.toEnd() }, "Newest ", icon("down"));
         this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
         const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", "data-hint": "Makes the picture small to give the conversation more room.", onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
-        const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content));
+        const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content, s.wide));
         this.root = h("div", { class: "su" }, h("header", { class: "su-top" }, h("h1", {}, o.title), this.health, h("nav", { "aria-label": "Pages" }, ...extra, this.sheetButton("settings", "Settings", "Voice, looks and everything else that can be changed.", "gear", this.settings.node), this.sheetButton("help", "Help", "What each control does, and the keys.", "help", this.helpView()))), this.banner, h("main", { class: "su-main" }, h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption), h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)), h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))), this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
         mount.append(this.root);
         new Hints(document.body, () => keep.get(o.storageKey + ".hints") !== "0");
@@ -180,8 +180,10 @@ export class SimUi {
     }
     openSheet(id) {
         const s = this.sheets.get(id);
-        if (s && !s.open)
-            s.showModal();
+        if (!s || s.open)
+            return;
+        s.showModal();
+        this.o.sheets?.find((x) => x.id === id)?.onOpen?.();
     }
     openMark(line) { this.mark.open(line, captureWindow); }
     /** True while something typed would be lost by a reload. */
@@ -239,9 +241,9 @@ export class SimUi {
             } }, icon("restart"), label);
         return b;
     }
-    sheetButton(id, title, hint, iconName, content) {
+    sheetButton(id, title, hint, iconName, content, wide = false) {
         const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close" }, icon("close"));
-        const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
+        const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id, "data-wide": wide }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
         close.addEventListener("click", () => d.close());
         d.addEventListener("click", (e) => { if (e.target === d)
             d.close(); }); // beside the sheet

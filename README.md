@@ -29,6 +29,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 |---|---|
 | [Electronics and mechanical parts](docs/research/components.md) | Board selection, US sourcing, incremental budget and integration risks |
 | [Bodies and kits](docs/research/bodies.md) | Buy a shell, sew one, or borrow a robot mechanism |
+| [Which language model understands a child best](docs/research/llm-comparison.md) | Six models on 17 written conversations: understanding, safety, speed, cost |
 | [Software and voice options](docs/research/software.md) | Firmware, local and cloud companions, RU/EN speech, vision and memory |
 | [Russian and English speech engines](docs/research/speech-engines-ru-en.md) | Offline STT, TTS and wake word for the simulator, ESP32-S3 and Arm/Pi, with a pick per target |
 | [Electronics and body handoff](docs/handoffs/hardware.md) | Turn the shortlist into a tested, dimensioned assembly |
@@ -41,6 +42,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Architecture decisions](docs/adr/README.md) | Hardware abstraction layer so the same toy logic runs on ESP32 or Arm Linux (ADR 0001), and the desktop hardware simulator (ADR 0002) |
 | [Hosted simulator](web/README.md) | The toy in the browser on Cloudflare for grown-up reviewers: sign in, talk or type, mark lines; each reviewer's toy memory is kept online ([ADR 0004](docs/adr/0004-hosted-simulator.md)) |
 | [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker, and the RU/EN introduction scenario (name, toy nickname, age, favourite colour, favourite animal) |
+| [Simulators, controls and models](docs/simulators-and-models.md) | Where LLM requests go and where the keys are, which models hear, speak and sing, and what can be swapped, for the local and the online simulator |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
 
 ## Implementation

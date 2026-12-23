@@ -138,4 +138,12 @@ ScriptCount countScripts(const std::string& s) {
     return n;
 }
 
+std::string fingerprint(const std::string& text) {
+    uint64_t f = 1469598103934665603ULL;
+    for (unsigned char c : text) f = (f ^ c) * 1099511628211ULL;
+    char id[20];
+    std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(f));
+    return id;
+}
+
 }  // namespace toy::brain

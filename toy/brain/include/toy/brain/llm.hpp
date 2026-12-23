@@ -96,6 +96,11 @@ std::vector<ProviderConfig> knownProviders(const std::function<std::string(const
 // Picks the model from a list of ids, by cfg.prefer / cfg.avoid. "" if none.
 std::string chooseModel(const ProviderConfig& cfg, const std::vector<std::string>& ids);
 
+// The models of a provider that suit the toy (cfg.prefer / cfg.avoid), the one
+// it would take itself first, for comparing them. Asks the provider for its
+// list (no quota used). Empty with a reason in error when there is none.
+std::vector<std::string> suitableModels(HttpClient& http, const ProviderConfig& cfg, std::string& error);
+
 // The instructions and the per-turn message (exposed for tests and tuning).
 // The instructions end with how to talk at the child's age band and the
 // grown-ups' notes (ctx.band, ctx.notes).
@@ -127,7 +132,10 @@ struct LlmCall {
     std::string response;    // the body, capped
     std::string error;       // transport error text
     std::string noReaction;  // Understanding::noReaction
+    bool ahead = false;      // lines written for later (write()), not an answer to a turn
 };
+
+std::string callJson(const LlmCall& c);
 
 // How a provider is doing now, for the status light.
 struct ProviderHealth {
@@ -168,6 +176,12 @@ public:
         requestMs_ = perRequestMs;
     }
     size_t providerCount() const { return providers_.size(); }
+    // Called with every request made and its system prompt, on the thread that
+    // made it. Set before the first request; must not call back into the chain.
+    void setOnCall(std::function<void(const LlmCall&, const std::string& system)> f) { onCall_ = std::move(f); }
+    // Forgets the rests (not a refused key), so that one slow answer does not
+    // cost a model under test its next turns.
+    void wake();
     // "groq:openai/gpt-oss-20b cloudflare:off(key refused)" for status lines.
     std::string describe();
     std::string lastProblem() const override;
@@ -219,6 +233,7 @@ private:
     std::vector<State> providers_;
     Log log_;
     Clock clock_;
+    std::function<void(const LlmCall&, const std::string&)> onCall_;
     int budgetMs_ = 6000;
     int requestMs_ = 4500;
     std::mutex mutex_;                // held during a whole turn

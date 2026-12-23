@@ -19,6 +19,8 @@
 #include "sim_fur.hpp"
 #include "sim_models.hpp"
 #include "sim_page.hpp"
+#include "sim_perf.hpp"
+#include "sim_scenarios.hpp"
 #include "sim_ui_server.hpp"
 #include "sim_speech.hpp"
 #include "toy/brain/text.hpp"
@@ -2625,6 +2627,8 @@ void Window::pageTick(uint64_t now) {
             // Through toU32: a page drops its connection at broken UTF-8.
             server_->send("{\"t\":\"llm-tested\",\"request\":" + std::to_string(r.request) + ",\"status\":" + std::to_string(r.answer.status) +
                           ",\"text\":" + brain::json::quote(brain::toUtf8(brain::toU32(r.answer.status ? r.answer.body.substr(0, 1 << 20) : r.answer.error))) + "}");
+    if (app_.scenarios)
+        for (const auto& e : app_.scenarios->take()) server_->send(e);
     if (now - pageLiveAt_ >= 80) {
         pageLiveAt_ = now;
         std::string live = pageLive(app_);
@@ -2648,6 +2652,7 @@ void Window::pageTick(uint64_t now) {
     if (now - pagePictureAt_ >= 30 && !sameFace && server_->pictureWanted()) {
         pagePictureAt_ = now;
         pagePicture();
+        if (app_.perf) app_.perf->picture();
     }
     // The window was closed: so is the simulator. A reload comes back sooner.
     if (server_->clients()) pageSeen_ = now;
@@ -2761,6 +2766,12 @@ void Window::pageCommand(const brain::json::Value& m) {
         runAction(A::CloudSync);
     } else if (t == "mark") {
         if (app_.pageLog) server_->send(pageMark(app_, *app_.pageLog, m));
+    } else if (t == "perf") {
+        const int days = std::clamp(static_cast<int>(m["days"].num()), 1, 90);
+        server_->send("{\"t\":\"perf\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"on\":" +
+                      (app_.perf ? "true" : "false") + ",\"rows\":[" + (app_.perf ? app_.perf->rows(days) : "") + "]}");
+    } else if (t == "scenarios") {
+        if (app_.scenarios) server_->send(app_.scenarios->command(m));
     } else if (t == "note" && app_.feedback) {
         // Switches one of the saved marks off or on, or deletes it. The line guards against an old list.
         auto& notes = app_.feedback->notes();
@@ -2928,8 +2939,10 @@ int Window::run() {
             pageTick(now);
         } else if (now - lastRender >= (companionId_>=0?33u:16u)) {
             render();
+            if (app_.perf) app_.perf->picture();
             lastRender = now;
         }
+        if (app_.perf) app_.perf->tick();
         SDL_Delay(page_ ? 5 : 2);
     }
     shutdown();
