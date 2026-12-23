@@ -503,6 +503,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `ctest` on Linux with warnings as errors (new group `sim_page`: files, who may connect, messages, pictures), headless-only build; `npm test` and `tsc`; `sim-ui` tests. Both pages in Chromium: every control and setting, marks on the toy's line, the child's line and none down to the saved rows, phone and desktop sizes, the simulator stopping and coming back.
 - **Pending.** A real iPhone (the test browser has no speech recognition; a stand-in that ends early was used), and the window, microphone and graphics chip on Andrey's Windows PC.
 
+## December 23, 2026 · feedback report
+
+- **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
+
 ## December 23, 2026 · Talk that fits the moment
 
 - **Asked.** Andrey: all scenarios fit their context (good morning, good evening, how was your sleep, yes, no, sure, maybe, can you repeat), alternative wordings both written ahead and generated from context, and different forms of answers, including two names at once («Меня зовут Андрей, а тебя - Киса»).
