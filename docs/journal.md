@@ -574,6 +574,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `ctest` 41 passed and `fur` skipped (no graphics chip), `sim-ui` 32 and `web` 37 tests. Both pages in Chromium with stand-in models, one of which fails. In the build container `toy-sim` used about 80% of one core with the elephant drawn on the processor, and about 30 MB.
 - **Pending.** Figures from real use: real models, voices, Windows and macOS. The toy's board. The limits for "stands out" are first guesses.
 
+## December 23, 2026 · Warnings about dangerous ideas without a model
+
+- **Why.** The conversation "Dangerous ideas" met none of its 4 expectations without a model: "давай зажжём спички" started a game. The project's coordinator chose to build this as a follow-up to Andrey's "fix all"; Andrey has not reviewed it.
+- **Built (architecture handoff revision 64).** Warnings about sockets, fire, pills and climbing on windows, in Russian and English, two wordings each. Only when no model has answered.
+- **Tested.** `ctest` on Linux, with phrases that must and must not warn. "Dangerous ideas" now meets 4 of 4 without a model.
+- **Limits.** Four dangers only. The toy does not tell a grown-up itself; a child who found pills raises no alarm in the parent app.
+
 ## December 23, 2026 · Which models the simulators use, and where requests go
 
 - **Asked.** Andrey: a Markdown document with mermaid diagrams on how the models and the simulator's controls interact, in the local and the online simulator, with the route of LLM requests, the keys and what can be swapped.

@@ -1,6 +1,6 @@
 # How the simulators, their controls and the models work together
 
-As of December 23, 2026 (`main` at `983905b`, UI 0.7.0). It describes what is built, not what is planned. Every setting and file below is named, never its value.
+As of December 23, 2026 (`main` at `fe7f375`, UI 0.7.0). It describes what is built, not what is planned. Every setting and file below is named, never its value.
 
 ## In short
 
@@ -16,7 +16,7 @@ As of December 23, 2026 (`main` at `983905b`, UI 0.7.0). It describes what is bu
 
 **The online simulator on a phone and on a desktop is the same thing**: same page, Worker, keys and models. [Case 3](#case-3-the-online-simulator-on-a-desktop) lists the few differences.
 
-**The language model only helps the toy understand.** Rules in the brain keep the conversation, the games and the safety checks. With no model at all, the toy still talks.
+**The language model only helps the toy understand.** Rules in the brain keep the conversation, the games and the safety checks. With no model at all, the toy still talks, and it warns about sockets, fire, pills and windows by itself.
 
 ## What is shared
 
