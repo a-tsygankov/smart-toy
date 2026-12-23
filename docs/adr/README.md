@@ -13,3 +13,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0007](0007-character-behaviour.md) | Giving the character a life of its own | Proposed (built with defaults) |
 | [0008](0008-parent-app.md) | Parent app, first version | Accepted |
 | [0009](0009-singing-together.md) | Singing together: the toy listens while it sings | Accepted (step 1 built) |
+| [0010](0010-one-interface-for-both-simulators.md) | One interface for both simulators | Accepted |

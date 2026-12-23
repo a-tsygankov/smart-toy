@@ -22,6 +22,10 @@ struct Options {
     int scale = 2;
     uint32_t sampleRate = 16000;
     bool headless = false;
+    // The window: the page shared with the browser simulator (sim_ui_server.hpp), or the SDL one.
+    bool classicWindow = false;
+    uint16_t uiPort = 8770;      // on this computer only; 0 = any
+    bool openPage = true;        // --no-open: serve the page, open it yourself
     uint64_t durationMs = 0;  // 0: until quit (headless defaults to script end + 1 s)
     MicMode mic = MicMode::Device;
     std::string micWav;

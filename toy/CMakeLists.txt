@@ -150,6 +150,26 @@ endif()
 
 # --- Simulator backend -------------------------------------------------------
 if(TOY_BUILD_SIM)
+  # The simulator's page (ADR 0010), built into the executable: the shared
+  # interface and wording come from web/public, the rest from backends/sim/ui.
+  set(TOY_WEB_PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../web/public")
+  file(GLOB TOY_SIM_UI_JS RELATIVE "${TOY_WEB_PUBLIC}" CONFIGURE_DEPENDS "${TOY_WEB_PUBLIC}/sim-ui/*.js")
+  set(TOY_UI_PAIRS "")
+  set(TOY_UI_DEPENDS "")
+  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css diagnostics.js favicon.svg)
+    list(APPEND TOY_UI_PAIRS "/${f}=${TOY_WEB_PUBLIC}/${f}")
+    list(APPEND TOY_UI_DEPENDS "${TOY_WEB_PUBLIC}/${f}")
+  endforeach()
+  foreach(f index.html desktop.js)
+    list(APPEND TOY_UI_PAIRS "/${f}=${CMAKE_CURRENT_SOURCE_DIR}/backends/sim/ui/${f}")
+    list(APPEND TOY_UI_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/backends/sim/ui/${f}")
+  endforeach()
+  string(REPLACE ";" "|" TOY_UI_PAIRS "${TOY_UI_PAIRS}")
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
+    COMMAND ${CMAKE_COMMAND} "-DFILES=${TOY_UI_PAIRS}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed-ui.cmake"
+    DEPENDS ${TOY_UI_DEPENDS} tools/embed-ui.cmake VERBATIM)
+
   add_library(toy_sim_backend STATIC
     backends/sim/src/sim_board.cpp
     backends/sim/src/sim_support.cpp
@@ -163,6 +183,9 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_link_sim.cpp
     backends/sim/src/sim_actions.cpp
     backends/sim/src/sim_conversation.cpp
+    backends/sim/src/sim_page.cpp
+    backends/sim/src/sim_ui_server.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
     backends/sim/src/sim_cloud_marks.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
@@ -339,6 +362,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_sim_ui_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_sim_ui_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME sim_ui COMMAND toy_sim_ui_tests)
+  add_executable(toy_sim_page_tests tests/sim_page_tests.cpp)
+  target_link_libraries(toy_sim_page_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_sim_page_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME sim_page COMMAND toy_sim_page_tests)
   add_executable(toy_cloud_marks_tests tests/cloud_marks_tests.cpp)
   target_link_libraries(toy_cloud_marks_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_cloud_marks_tests PRIVATE ${TOY_WARNINGS})

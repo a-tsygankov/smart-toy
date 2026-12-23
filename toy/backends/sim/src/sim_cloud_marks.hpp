@@ -1,7 +1,7 @@
 #pragma once
 
 // Sends a grown-up's marks to the hosted simulator's D1 database (the
-// `comments` table, kind "mark": web/migrations/0002_comments.sql), where the
+// `comments` table: web/migrations/0002_comments.sql), where the
 // daily feedback analysis reads them next to the web reviewers' marks.
 //
 // Every new mark goes to an outbox first (a file in the storage folder, one
@@ -65,7 +65,8 @@ struct CloudMark {
     std::string uid;        // also in state.uid; filled by submit() when empty
     std::string createdAt;  // ISO UTC; filled by submit() when empty
     std::string user = "toy-sim-local";
-    std::string category;   // the reason: too_hard, scary, other...
+    std::string kind = "mark";  // mark | comment (on a line) | general (on none), as in web/src/worker.ts
+    std::string category;   // the reason: too_hard, scary, other... or a comment's topic
     std::string text;       // the grown-up's note
     std::string better;     // a better line
     std::string line;       // what the toy said
@@ -74,6 +75,8 @@ struct CloudMark {
     std::string state = "{}";
     std::string log = "[]";
     std::string llm = "[]";  // the last LLM requests and answers (LlmChain::traceJson)
+    // JPEG data URLs or "": the toy's face when it said the line and now, and the whole window.
+    std::string shotThen, shotNow, shotWindow;
 };
 
 // One-time export of marks made before live sending (toy-sim --export-marks).
@@ -107,7 +110,7 @@ public:
         std::string databaseId = kCloudMarksDatabaseId;
         std::string outboxPath;  // "" keeps the outbox in memory only
         std::string apiBase = "https://api.cloudflare.com/client/v4";
-        int timeoutMs = 8000;
+        int timeoutMs = 20000;    // a mark with pictures is half a megabyte
         int firstRetrySec = 30;   // after a failed attempt; doubles up to maxRetrySec
         int maxRetrySec = 600;
     };

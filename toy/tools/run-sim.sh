@@ -25,10 +25,7 @@ if [ -z "$EXE" ]; then
 fi
 
 # The voice always plays on this computer too (--laptop-speaker), board or not.
-# macOS: no --scale 2, its Retina screen already doubles the window.
-ARGS=(--preset gc9a01)
-[ "$(uname -s)" = Darwin ] || ARGS+=(--scale 2)
-ARGS+=(--llm auto --laptop-speaker "$@")
+ARGS=(--llm auto --laptop-speaker "$@")
 # The local model (toy/tools/get-llm.sh), if downloaded: started now and
 # stopped when the simulator closes (TOY_NO_LOCAL_LLM=1 skips it). With
 # Ollama nothing is started here: Ollama runs on its own.

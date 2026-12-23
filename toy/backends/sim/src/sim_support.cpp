@@ -25,6 +25,7 @@ const std::vector<Preset>& presets() {
         {"st7789", {240, 320, hal::DisplayShape::Rectangle}, "2.0in ST7789 240x320 rectangle"},
         {"square240", {240, 240, hal::DisplayShape::Rectangle}, "1.3/1.54in 240x240 square"},
         {"pi-hdmi", {480, 320, hal::DisplayShape::Rectangle}, "3.5in 480x320 Pi screen"},
+        {"round480", {480, 480, hal::DisplayShape::Round}, "480x480 round, the sharpest"},
     };
     return p;
 }
@@ -34,10 +35,15 @@ void printUsage(const char* prog) {
         "Usage: %s [options]\n\n"
         "Display\n"
         "  --preset NAME            display preset (see below)\n"
-        "  --width N --height N     resolution in pixels (default 240x240)\n"
+        "  --width N --height N     resolution in pixels (default 480x480; 240x240 headless and\n"
+        "                           in the classic window)\n"
         "  --size WxH               same, in one argument\n"
         "  --shape round|rect       panel shape (default round)\n"
-        "  --scale N                window zoom (default 2)\n"
+        "  --classic-window         the earlier window instead of the page shared with the\n"
+        "                           browser simulator (toy/README.md)\n"
+        "  --ui-port N              the page's port on this PC (default 8770, or any free one)\n"
+        "  --no-open                serve the page without opening a window for it\n"
+        "  --scale N                zoom of the classic window (default 2)\n"
         "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
@@ -171,6 +177,7 @@ bool parseShape(const std::string& s, hal::DisplayShape& shape) {
 std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     Options o;
     bool micSet = false;
+    bool displaySet = false;
     bool llmSet = false;
     exitCode = 0;
     auto fail = [&](const std::string& msg) -> std::optional<Options> {
@@ -191,6 +198,10 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             return std::nullopt;
         } else if (a == "--headless") {
             o.headless = true;
+        } else if (a == "--classic-window") {
+            o.classicWindow = true;
+        } else if (a == "--no-open") {
+            o.openPage = false;
         } else if (a == "--no-sound") {
             o.muteAudioOut = true;
         } else if (a == "--status") {
@@ -254,16 +265,24 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             auto it = std::find_if(presets().begin(), presets().end(), [&](const Preset& p) { return v == p.name; });
             if (it == presets().end()) return fail("unknown preset " + v);
             o.display = it->display;
+            displaySet = true;
+        } else if (a == "--ui-port") {
+            const long p = std::atol(v.c_str());
+            if (p < 0 || p > 65535) return fail("--ui-port must be 0..65535");
+            o.uiPort = static_cast<uint16_t>(p);
         } else if (a == "--width") {
             int n = std::atoi(v.c_str());
             if (n < 16 || n > 2048) return fail("bad width");
             o.display.width = static_cast<uint16_t>(n);
+            displaySet = true;
         } else if (a == "--height") {
             int n = std::atoi(v.c_str());
             if (n < 16 || n > 2048) return fail("bad height");
             o.display.height = static_cast<uint16_t>(n);
+            displaySet = true;
         } else if (a == "--size") {
             if (!parseSize(v, o.display.width, o.display.height)) return fail("bad size " + v);
+            displaySet = true;
         } else if (a == "--shape") {
             if (!parseShape(v, o.display.shape)) return fail("bad shape " + v);
         } else if (a == "--scale") {
@@ -365,6 +384,7 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     // Headless runs (tests, CI) stay repeatable and quick: no singer unless asked.
     if (o.headless && !o.singerSet && o.sing.empty()) o.singer = "voice";
     if (o.headless && o.stt == "auto") o.stt = "typed";
+    if (!o.headless && !o.classicWindow && !displaySet) o.display.width = o.display.height = 480;
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
     if (o.headless && !o.handsFreeSet) o.handsFree = false;

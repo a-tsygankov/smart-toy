@@ -232,8 +232,18 @@ struct Toy {
     std::vector<uint8_t> rgba;
     uint64_t lastFrames = ~0ull;
     uint64_t releaseAt = 0;
+    bool muteSwitch = false;  // as the page pressed it, perhaps not yet felt by the core
+    bool muteAgain = false;   // typed words came while muted
     uint64_t fedAt = 0;  // when silence was last fed to the microphone
     uint64_t fedMs = 0;  // and how much since it opened
+
+    // The page ends a turn, not the core: a child may talk for a while, and the
+    // words come from the browser, so a full capture buffer must not cut them.
+    static core::CoreConfig coreConfig() {
+        core::CoreConfig c;
+        c.maxCaptureMs = 60000;
+        return c;
+    }
 
     Toy(const sim::SimConfig& cfg, brain::Lang lang)
         : sim(cfg),
@@ -247,7 +257,7 @@ struct Toy {
                    // The toy's own lines come from the said hook below, with their id.
                    if (std::string(who) != "toy") event("log", who, text);
                }),
-          core(board, {}, &link) {
+          core(board, coreConfig(), &link) {
         // Each toy line carries its id and source, so the page can mark or
         // comment on any recent line, not only the last one.
         link.setOnSaid([](const bridge::SaidRecord& r) {
@@ -350,6 +360,8 @@ EMSCRIPTEN_KEEPALIVE void toy_tick() {
     if (t.releaseAt && now >= t.releaseAt && (t.fedMs >= 400 || now >= t.releaseAt + 2400)) {
         t.releaseAt = 0;
         t.sim.press(hal::InputKind::SqueezeUp);
+        if (t.muteAgain) t.sim.press(hal::InputKind::MuteOn);
+        t.muteAgain = false;
     }
     // The browser recogniser gives words, not audio: the core still wants a
     // capture of at least minCaptureMs, so feed as much silence as time passed.
@@ -369,7 +381,13 @@ EMSCRIPTEN_KEEPALIVE void toy_tick() {
 // 4 mute off, 5 shutter closed, 6 shutter open, 7 tap, 8 long press, 9 shake,
 // 10 picked up.
 EMSCRIPTEN_KEEPALIVE void toy_press(int kind) {
-    if (gToy) gToy->sim.press(static_cast<hal::InputKind>(kind));
+    if (!gToy) return;
+    const auto k = static_cast<hal::InputKind>(kind);
+    if (k == hal::InputKind::MuteOn || k == hal::InputKind::MuteOff) {
+        gToy->muteSwitch = k == hal::InputKind::MuteOn;
+        gToy->muteAgain = false;
+    }
+    gToy->sim.press(k);
 }
 
 // The child's words for the next turn. hold=1: squeeze now and let go shortly
@@ -381,6 +399,11 @@ EMSCRIPTEN_KEEPALIVE void toy_child_says(const char* text, int hold) {
     t.sim.childSays.clear();
     t.sim.childSays.push_back(text ? text : "");
     if (hold) {
+        // Mute is about the microphone: typed words still reach the toy.
+        if (t.muteSwitch) {
+            t.muteAgain = true;
+            t.sim.press(hal::InputKind::MuteOff);
+        }
         t.sim.press(hal::InputKind::SqueezeDown);
         t.releaseAt = t.sim.clock.nowMs() + 600;
     }
@@ -459,7 +482,8 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
             "\",\"age\":" + std::to_string(p.age) + ",\"colour\":\"" + jsonEscape(p.colourId) + "\",\"animal\":\"" +
             jsonEscape(p.animal) + "\",\"memories\":" + std::to_string(p.memories.size()) + ",\"band\":\"" +
             brain::toString(t.scenario.band()) + "\",\"marks\":" + std::to_string(t.feedback.notes().size()) +
-            ",\"muted\":" + (c.muted ? "true" : "false") + ",\"turns\":" + std::to_string(c.turns) +
+            ",\"mood\":\"" + core::toString(c.faceMoodLevel > 0.1f ? c.faceMood : core::Mood::Neutral) +
+            "\",\"muted\":" + (t.muteSwitch ? "true" : "false") + ",\"turns\":" + std::to_string(c.turns) +
             ",\"lastSaid\":\"" + jsonEscape(t.link.lastSaid().text) + "\",\"lastSource\":\"" +
             jsonEscape(t.link.lastSaid().source) + "\"}";
     }
@@ -485,7 +509,7 @@ static companion3d::State companionState(int character,int material,int quality,
         s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
         s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
     }
-    if(preview>0) { s.bit=0; s.beat=preview==11?time*1.6f:-1.f; s.hearing=std::max(0.f,std::sin(time*2.2f))*(.6f+.4f*std::sin(time*17)); s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3||preview==11; s.resting=preview==4; s.mouth=preview==11?.2f+.5f*std::abs(std::sin(time*5.f)):s.speaking?.7f:0.f; s.mood=preview>=5&&preview<=10?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
+    companion3d::showAs(s,preview,time);
     if(companionTouch&&time-companionTouchAt>=0&&time-companionTouchAt<1.2f) { s.touch=companionTouch; s.touchAge=time-companionTouchAt; }
     return s;
 }

@@ -16,6 +16,8 @@ constexpr SocketHandle kNoSocket = -1;
 // Starts Winsock once (no-op elsewhere). Safe to call many times.
 bool netInit();
 void closeSocket(SocketHandle s);
+// Ends the connection both ways, so a thread blocked on it comes back; close it after.
+void shutdownSocket(SocketHandle s);
 
 // Listens on port (0 = any free port) on all interfaces, or 127.0.0.1 only.
 // boundPort receives the real port.

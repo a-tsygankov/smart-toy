@@ -2,128 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#172727" media="(prefers-color-scheme: dark)">
 <title>Smart toy simulator</title>
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/sim-ui/sim-ui.css">
+<link rel="stylesheet" href="/toy-ui.css">
 </head>
 <body>
-<header>
-  <h1>Smart toy simulator <small class="dim">UI 0.3.0</small></h1>
-  <button type="button" id="llmLight" class="light idle" aria-expanded="false" aria-controls="llmPanel" title="Does the LLM answer? Click for details"><span class="dot"></span><span id="llmText">LLM: checking…</span></button>
-  <span id="who" class="dim"></span>
-  <a href="/parent/" class="dim">For grown-ups</a>
-  <a href="/logout" class="dim">Sign out</a>
-</header>
-<section id="llmPanel" class="llm-panel" hidden>
-  <ul id="llmList"></ul>
-  <p id="llmTurn" class="dim"></p>
-  <div class="row"><button type="button" id="llmCheck">Check now</button><span id="llmChecked" class="dim"></span></div>
-</section>
-<p id="parentChanged" class="banner warn" role="status" hidden>A grown-up changed the toy's settings. <button id="reloadToy">Reload the toy</button> to use them; until then this page keeps them as they are.</p>
-<main class="layout">
-  <section class="toy">
-    <p id="renderWarning" role="status" hidden></p>
-    <canvas id="screen" width="240" height="240" aria-label="The toy's face"></canvas>
-    <label class="character-choice">Character <select id="character"><option value="trumbo">Trumbo · 3D</option><option value="piko">Piko · 3D</option><option value="momo">Momo · 3D</option><option value="plush">Original plush</option><option value="fox">Foxy · fox</option><option value="robot">Pip · robot</option><option value="owl">Ollie · owl</option><option value="axolotl">Bubbles · axolotl</option></select></label>
-    <div id="companionControls" class="companion-controls" hidden>
-      <label>Material <select id="material"><option value="0">Plush fabric</option><option value="1">Long fur</option><option value="2">Smooth skin</option><option value="4">Velvet</option><option value="6">Short fur</option></select></label>
-      <label>Quality <select id="quality"><option>Balanced · 30 FPS</option><option>Detailed · 30 FPS</option></select></label>
-      <label>Drawing <select id="drawing"><option>Graphics chip · soft fur</option><option>Processor</option></select></label>
-      <label>View <input id="rotation" type="range" min="-180" max="180" value="18" aria-label="Rotate character"></label>
-      <label><input id="autoRotate" type="checkbox"> Auto rotate</label>
-      <label>Movement <select id="movement"><option>Automatic</option><option>Stand on rear paws</option><option>Wave one paw</option><option>Gesture with both paws</option><option>Jump</option><option>Trumpet</option><option>Dance</option><option>Wave an ear</option><option>Peekaboo with ears</option></select></label>
-      <label>Preview <select id="preview"><option>Live toy</option><option>Listening</option><option>Thinking</option><option>Speaking</option><option>Sleepy</option><option>Happy</option><option>Excited</option><option>Surprised</option><option>Sad</option><option>Curious</option><option>Caring</option><option>Singing</option></select></label>
-    </div>
-    <p id="drawingInfo" class="dim"></p>
-    <p id="caption" class="caption"></p>
-    <div class="talk">
-      <button id="talk" class="big">Hold to talk</button>
-      <form id="typed" autocomplete="off">
-        <input id="words" placeholder="…or type what the child says" maxlength="200">
-        <button type="submit">Say</button>
-      </form>
-    </div>
-    <div class="row">
-      <button id="stop" title="Physical stop button">Stop</button>
-      <button id="mute" title="Microphone mute switch">Mute</button>
-      <button id="restart" title="The toy forgets the child and starts again">Start over</button>
-      <span class="seg" role="group" aria-label="Language">
-        <button id="langRu" title="Говорить по-русски (saved for your toy)">RU</button>
-        <button id="langEn" title="Speak English (saved for your toy)">EN</button>
-      </span>
-      <label>Voice
-        <select id="voice">
-          <option value="browser">Browser voice</option>
-          <option value="babble">Toy babble</option>
-          <option value="none">Captions only</option>
-        </select>
-      </label>
-    </div>
-    <p id="hearing" class="dim"></p>
-  </section>
-  <section class="panel">
-    <h2>Conversation</h2>
-    <ol id="log" class="log"></ol>
-    <form id="mark" class="mark" hidden>
-      <h3>Mark the toy's line</h3>
-      <p id="markLine" class="quote"></p>
-      <label>Why
-        <select id="reason">
-          <option value="too_hard">Too hard</option>
-          <option value="too_easy">Too easy</option>
-          <option value="scary">Scary</option>
-          <option value="rude">Rude</option>
-          <option value="not_funny">Not funny</option>
-          <option value="wrong_for_age">Wrong for the age</option>
-          <option value="wrong_fact">Wrong fact</option>
-          <option value="other">Other</option>
-        </select>
-      </label>
-      <label>Note <textarea id="note" rows="4"></textarea><span class="count" data-for="note" data-max="500"></span></label>
-      <label>Better line <textarea id="better" rows="2"></textarea><span class="count" data-for="better" data-max="500"></span></label>
-      <p class="dim">Sent with the same details as a comment.</p>
-      <div class="row"><button type="submit">Save mark</button><button type="button" id="markCancel">Cancel</button></div>
-    </form>
-    <div class="row"><button type="button" id="commentOpen" title="A comment not about one line: a problem, the page or an idea; the toy's state, face, log and last LLM calls go with it">General comment or problem</button>
-      <span class="dim">Mark or Comment next to any of the toy's lines to talk about that line.</span></div>
-    <form id="commentForm" class="mark" hidden>
-      <h3 id="commentTitle">Comment</h3>
-      <p id="commentLine" class="quote"></p>
-      <label>About
-        <select id="commentTopic">
-          <option value="behaviour">What the toy said or did</option>
-          <option value="bug">Something broke</option>
-          <option value="speech">Hearing or voice</option>
-          <option value="ui">This page</option>
-          <option value="idea">An idea</option>
-        </select>
-      </label>
-      <label>What happened, and what you expected <textarea id="commentText" rows="5" required></textarea><span class="count" data-for="commentText" data-max="2000"></span></label>
-      <p class="dim">Sent with it: the toy's settings and face, the child's profile and memories, the log around this line, the last LLM requests and answers, and how the microphone, voice and other parts were working.</p>
-      <div class="row"><button type="submit">Send</button><button type="button" id="commentCancel">Cancel</button></div>
-    </form>
-    <h2>What the toy knows about you</h2>
-    <dl id="profile" class="profile"></dl>
-    <label>Age band
-      <select id="band">
-        <option value="">From the age</option>
-        <option>2</option><option>3-4</option><option>5-6</option><option>7-8</option><option>9-10+</option>
-      </select>
-    </label>
-    <h2>Marks from all reviewers</h2>
-    <div id="marks" class="marks dim">Loading…</div>
-  </section>
-</main>
-<footer class="dim">
-  Grown-up reviewers only. Speech recognition uses your browser's service (Chrome and Edge send audio to Google, Safari to Apple); typing works everywhere.
-  Your toy's memory is kept per reviewer name on the server; audio is never stored.
-</footer>
+<noscript>The simulator needs JavaScript.</noscript>
 <script src="/toy-web.js"></script>
 <script src="/characters.js"></script>
 <script src="/diagnostics.js"></script>
 <script src="/fur.js"></script>
 <script src="/trumbo-fur.js"></script>
-<script src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

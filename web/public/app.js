@@ -1,22 +1,27 @@
-// The page around the toy (ADR 0004): draws the toy's screen, plays its sound,
-// speaks its lines with the browser's voice, turns the reviewer's speech or
-// typing into the child's words, and keeps the reviewer's toy memory on the
-// server. The toy itself (core + brain) is toy-web.wasm.
-"use strict";
+// The hosted simulator's side of the shared interface (sim-ui/, ADR 0010):
+// draws the toy's screen, plays its sound, speaks its lines with the browser's
+// voice, turns the reviewer's speech or typing into the child's words, and
+// keeps the reviewer's toy memory on the server. The toy itself (core + brain)
+// is toy-web.wasm.
+import { SimUi, SpeechTurn } from "./sim-ui/index.js";
+import * as T from "./toy-ui.js";
+import { watchUiVersion } from "./version-check.mjs";
 
-const $ = (id) => document.getElementById(id);
+const UI_VERSION = "0.4.0"; // the same as version.json
 const RATE = 16000;
-const DISPLAY = { width: 240, height: 240, round: 1 };
+// The drawn face is as sharp as the place it is shown in.
+const FACE = innerWidth >= 900 ? 480 : 240;
+const DISPLAY = { width: FACE, height: FACE, round: 1 };
 
 let M = null; // the WebAssembly module
 let voiceMode = localStorage.getItem("toy.voice") || "browser";
-let lang = "ru";
-// The toy's recent lines by id (the WebAssembly keeps the same last 64), so
-// a reviewer can mark or comment on any of them, not only the latest.
-const SAID_MAX = 64;
-const said = new Map(); // id -> { id, text, source, band, at, shot, li }
-let lastSaidId = 0;
-let buildSha = "";
+let lang = "ru", band = "", muted = false, user = "", buildSha = "";
+let parentChanged = false, updateReady = null;
+// Every line of the conversation by id, so any of them can be marked. The
+// toy's own lines carry the WebAssembly's id, which it keeps for the last 64.
+const LINES_MAX = 300, SAID_MAX = 64;
+const lines = new Map(); // id -> { id, n, role, text, source, band, at, shot }
+let lastSaidId = 0, lineCount = 0;
 
 // The last lines of conversation and diagnostics, sent with a reviewer's
 // comment so the daily analysis sees what led up to it.
@@ -42,7 +47,7 @@ const KEEP_USES = 12;
 const parts = {
   hearing: { uses: [], lastError: "" },
   voice: { uses: [], lastError: "" },
-  storage: { lastSavedAt: "", saves: 0, failures: 0, lastError: "" },
+  storage: { lastSavedAt: "", failedAt: "", saves: 0, failures: 0, lastError: "" },
 };
 function used(part, entry) {
   part.uses.push(entry);
@@ -104,20 +109,22 @@ async function flushWrites() {
       parts.storage.lastSavedAt = new Date().toISOString();
     } catch (e) {
       parts.storage.failures++;
+      parts.storage.failedAt = new Date().toISOString();
       parts.storage.lastError = key + ": " + e.message;
       console.warn("save failed", key, e);
     }
   }
   if (items.some(([k]) => k === "brain.feedback")) loadMarks();
+  showStatus();
 }
 addEventListener("pagehide", () => { if (pendingWrites.size) flushWrites(); });
 try {
   new BroadcastChannel("smart-toy").onmessage = (e) => {
     if (e.data?.type !== "settings-changed") return;
     for (const key of e.data.keys ?? []) { staleKeys.add(key); pendingWrites.delete(key); }
-    $("parentChanged").hidden = false;
+    parentChanged = true;
+    showBanner();
   };
-  $("reloadToy").addEventListener("click", () => location.reload());
 } catch {}
 
 // ------------------------------------------------------------------ sound
@@ -191,38 +198,49 @@ function sayLine(text, l) {
 function hush() { if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 
 // ------------------------------------------------------------------ screen
-const canvas = $("screen");
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = FACE;
+canvas.className = "toy-canvas";
 const ctx = canvas.getContext("2d");
 let character = ToyCharacters.load(localStorage), characterState = {};
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-$("character").value = character;
 const threeIds=["trumbo","piko","momo"];
+const FLAT = [["plush", "Original plush"], ["fox", "Foxy · fox"], ["robot", "Pip · robot"], ["owl", "Ollie · owl"], ["axolotl", "Bubbles · axolotl"]];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
-function labelCharacter(){ canvas.setAttribute("aria-label", "Toy character: " + $("character").selectedOptions[0].textContent); $("companionControls").hidden=!threeIds.includes(character);canvas.classList.toggle("companion3d",threeIds.includes(character)); }
 // "coat", not the older "material": everyone starts on long fur once.
-const savedMaterial=pref("coat","1");$("material").value=["0","1","2","4","6"].includes(savedMaterial)?savedMaterial:"1";$("material").onchange=()=>persist("coat",$("material").value);
-$("quality").selectedIndex=pref("quality","0")==="1"?1:0;$("quality").onchange=()=>persist("quality",$("quality").selectedIndex);
-$("rotation").value=pref("rotation","18");$("rotation").oninput=()=>persist("rotation",$("rotation").value);
-$("autoRotate").checked=pref("autoRotate","false")==="true";$("autoRotate").onchange=()=>persist("autoRotate",$("autoRotate").checked);
-labelCharacter();
-$("character").onchange = () => { character = ToyCharacters.save(localStorage, $("character").value); labelCharacter(); };
+const coat = pref("coat", "1");
+const look = {
+  material: ["0","1","2","4","6"].includes(coat) ? Number(coat) : 1,
+  quality: pref("quality","0") === "1" ? 1 : 0, drawing: pref("drawing","0") === "1" ? 1 : 0,
+  rotation: Number(pref("rotation","18")) || 0, autoRotate: pref("autoRotate","false") === "true",
+  movement: 0, preview: 0, // these two start afresh with every visit
+};
+function setLook(id, value) {
+  look[id] = id === "autoRotate" ? Boolean(value) : Number(value);
+  if (id === "movement" || id === "preview") previewEpoch = performance.now();
+  else persist(id === "material" ? "coat" : id, look[id]);
+  if (id === "drawing") { furFailures = 0; furRetryAt = 0; fur?.pace.reset(); }
+}
+function showCharacter() {
+  const name = [...T.LOOKS.character, ...FLAT].find(([id]) => id === character)?.[1] ?? character;
+  canvas.setAttribute("aria-label", "Toy character: " + name);
+  canvas.setAttribute("role", "img");
+  canvas.classList.toggle("round", !threeIds.includes(character));
+}
 let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
-for(const id of ["movement","preview"])$(id).addEventListener("change",()=>{previewEpoch=performance.now()});
-const companionAngle=now=>Number($("rotation").value)*Math.PI/180+($("autoRotate").checked&&!reducedMotion.matches?now*.00035:0);
-const companionTime=now=>($("movement").selectedIndex||$("preview").selectedIndex?Math.max(0,now-previewEpoch):now)/1000;
-$("drawing").selectedIndex=pref("drawing","0")==="1"?1:0;
-$("drawing").onchange=()=>{persist("drawing",$("drawing").selectedIndex);furFailures=0;furRetryAt=0;fur?.pace.reset()};
+const companionAngle=now=>look.rotation*Math.PI/180+(look.autoRotate&&!reducedMotion.matches?now*.00035:0);
+const companionTime=now=>(look.movement||look.preview?Math.max(0,now-previewEpoch):now)/1000;
 
 // Trumbo's layered fur on the graphics chip. Without one, after errors, or when
 // it is too slow here, the processor draws him as before.
 let fur=null,furFailures=0,furRetryAt=0,furShown=false;
 function drawFur(now) {
-  const material=Number($("material").value);
-  if(character!=="trumbo"||$("drawing").selectedIndex||!TrumboFur.has(material)||!M._toy_trumbo_pose||furFailures>2||now<furRetryAt)return false;
+  const material=look.material;
+  if(character!=="trumbo"||look.drawing||!TrumboFur.has(material)||!M._toy_trumbo_pose||furFailures>2||now<furRetryAt)return false;
   try {
     fur??=new TrumboFur(M);
-    const picture=fur.draw({material,quality:$("quality").selectedIndex,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:$("preview").selectedIndex,movement:$("movement").selectedIndex},now);
+    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now);
     if(fur.pace.lost){furFailures=9;console.warn("Fur: too slow on this device's graphics chip");return false}
     if(canvas.width!==picture.width||canvas.height!==picture.height){canvas.width=picture.width;canvas.height=picture.height}
     ctx.drawImage(picture,0,0);
@@ -233,9 +251,11 @@ function drawFur(now) {
     return false;
   }
 }
-function showDrawing() {
-  const text=character!=="trumbo"?"":furShown?`Graphics chip, ${fur.pace.fps||"…"} pictures a second. Stroke his fur; drag beside him to turn him.`:$("drawing").selectedIndex||!TrumboFur.has(Number($("material").value))?"":"The graphics chip cannot draw the fur here, so the processor draws him.";
-  if($("drawingInfo").textContent!==text)$("drawingInfo").textContent=text;
+// How he is drawn, for the settings.
+function drawingText() {
+  if (character !== "trumbo") return "Processor";
+  if (furShown) return `Graphics chip, ${fur.pace.fps || "…"} pictures a second`;
+  return look.drawing || !TrumboFur.has(look.material) ? "Processor" : "Processor (the graphics chip cannot draw his fur here)";
 }
 
 // A short touch is a tap; on Trumbo's ear, that ear answers too. A drag over
@@ -255,7 +275,7 @@ let drag=null;
 canvas.addEventListener("pointerdown",event=>{
   if(!event.isPrimary||event.button)return;
   const [x,y]=pointOn(event);
-  drag={id:event.pointerId,x,y,startX:event.clientX,startY:event.clientY,moved:false,angle:Number($("rotation").value),hit:furShown?fur.pick(x,y):null};
+  drag={id:event.pointerId,x,y,startX:event.clientX,startY:event.clientY,moved:false,angle:look.rotation,hit:furShown?fur.pick(x,y):null};
   drag.turns=furShown&&!drag.hit;
   if(furShown)canvas.setPointerCapture(event.pointerId);
 });
@@ -265,9 +285,8 @@ canvas.addEventListener("pointermove",event=>{
   if(!drag.moved||!furShown)return;
   const [x,y]=pointOn(event);
   if(drag.turns){
-    const slider=$("rotation"),angle=drag.angle+(x-drag.x)*280;
-    slider.value=((angle+180)%360+360)%360-180;
-    persist("rotation",slider.value);
+    const angle=drag.angle+(x-drag.x)*280;
+    setLook("rotation",Math.round(((angle+180)%360+360)%360-180));
   } else {
     const hit=fur.pick(x,y);
     if(!hit)return;
@@ -281,29 +300,23 @@ canvas.addEventListener("pointerup",event=>{
   drag=null;
 });
 canvas.addEventListener("pointercancel",()=>{drag=null});
-// A finger on his fur must not scroll the page; beside him it still can.
-canvas.addEventListener("touchstart",event=>{if(furShown&&event.touches.length===1&&fur.pick(...pointOn(event.touches[0])))event.preventDefault()},{passive:false});
 function drawFrame(now=performance.now()) {
   requestAnimationFrame(drawFrame);
   if(document.hidden){fur?.pace.pause();return}
   if(now-lastDraw<32)return;
   lastDraw=now;
   furShown=drawFur(now);
-  showDrawing();
-  if(furShown){$("renderWarning").hidden=true;return}
+  if(furShown)return;
   if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
     try {
-    const w=$("quality").selectedIndex?480:360,h=w;
+    const w=look.quality?480:360,h=w;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),Number($("material").value),$("quality").selectedIndex,companionTime(now),companionAngle(now),reducedMotion.matches?1:0,$("preview").selectedIndex,$("movement").selectedIndex);
+    const ptr=M._toy_companion_mesh(threeIds.indexOf(character),look.material,look.quality,companionTime(now),companionAngle(now),reducedMotion.matches?1:0,look.preview,look.movement);
     const data=new Uint8ClampedArray(M.HEAPU8.buffer,ptr,w*h*4).slice();
     ctx.putImageData(new ImageData(data,w,h),0,0);
-    $("renderWarning").hidden=true;
     return;
     } catch(error) {
       renderRetryAt=now+2000;
-      $("renderWarning").textContent="3D rendering unavailable; showing original face while retrying.";
-      $("renderWarning").hidden=false;
       console.warn("Companion renderer:",error);
     }
   }
@@ -314,178 +327,197 @@ function drawFrame(now=performance.now()) {
     if (character === "plush"||threeIds.includes(character)) {
       const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
       ctx.putImageData(img, 0, 0);
-    } else ToyCharacters.draw(ctx,w,h,character,now,{...characterState,listening:holding,speaking:voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime},reducedMotion.matches);
+    } else ToyCharacters.draw(ctx,w,h,character,now,{...characterState,listening:ui.talk.listening,speaking:speaking()},reducedMotion.matches);
   }
 }
 
 // ------------------------------------------------------------------ conversation
-const log = $("log");
-function addLine(who, text, ev) {
-  if (who === "llm" && !/^intent=|^\(offline|^\(concern/.test(text)) return; // keep the provider chatter out
-  const li = document.createElement("li");
-  li.className = who;
-  const w = document.createElement("span");
-  w.className = "who";
-  w.textContent = who === "toy" ? "Toy" : who === "child" ? "Child" : "LLM";
-  const t = document.createElement("span");
-  t.className = "text";
-  t.textContent = text;
-  li.append(w, t);
-  if (who === "toy" && ev && ev.id) {
-    const entry = { id: ev.id, text, source: ev.source || "", band: ev.band || "", at: new Date().toISOString(), shot: "", li };
-    said.set(entry.id, entry);
+// How the toy is with speech now: the browser's voice or its own babble.
+const speaking = () => voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime;
+
+function addLine(who, text, ev = {}) {
+  if (who === "llm" && !/^intent=|^\(offline|^\(concern|^\(LLM/.test(text)) return; // keep the provider chatter out
+  const role = who === "toy" ? "device" : who === "child" ? "person" : "note";
+  const entry = { id: ev.id || who + "-" + ++lineCount, n: ++lineCount, role, text, source: ev.source || (role === "device" ? "" : who), band: ev.band || "", at: new Date().toISOString(), shot: "" };
+  lines.set(String(entry.id), entry);
+  if (lines.size > LINES_MAX) lines.delete(lines.keys().next().value);
+  if (role === "device") {
     lastSaidId = entry.id;
     // The face a moment after the line starts, when the mood has settled.
     setTimeout(() => { if (lastSaidId === entry.id) entry.shot = snapshot(); }, 250);
-    while (said.size > SAID_MAX) {
-      const [oldId, old] = said.entries().next().value;
-      for (const b of old.li.querySelectorAll("button.markbtn")) b.remove();
-      said.delete(oldId);
-    }
-    const acts = document.createElement("span");
-    acts.className = "acts";
-    const mk = document.createElement("button");
-    mk.className = "markbtn";
-    mk.textContent = "Mark";
-    mk.title = "Mark this line as wrong for a child";
-    mk.onclick = () => openMark(entry);
-    const cm = document.createElement("button");
-    cm.className = "markbtn";
-    cm.textContent = "Comment";
-    cm.title = "Comment on this line; the toy's state, face, log and last LLM calls go with it";
-    cm.onclick = () => openComment(entry);
-    acts.append(mk, cm);
-    li.append(acts);
+    const said = [...lines.values()].filter((l) => l.role === "device");
+    if (said.length > SAID_MAX) said[said.length - SAID_MAX - 1].shot = "";
   }
-  log.append(li);
-  log.scrollTop = log.scrollHeight;
+  ui.addLine({ id: String(entry.id), role, who: T.WHO[role], text });
+  return entry;
 }
 
 function handleEvents() {
   const events = JSON.parse(takeString(M._toy_take_events()));
   for (const e of events) {
-    if (e.type === "log") { remember(e.a, e.b, e.id ? { id: e.id, source: e.source } : undefined); addLine(e.a, e.b, e); }
-    else if (e.type === "say") { $("caption").textContent = e.a; lang = e.b || lang; sayLine(e.a, e.b); }
+    if (e.type === "log") {
+      const line = addLine(e.a, e.b, e);
+      remember(e.a, e.b, line && { id: line.id, source: line.source });
+    }
+    else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.a, e.b); }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") queueWrite(e.a, b64ToBytes(e.b));
     else if (e.type === "remove") queueWrite(e.a, null);
   }
 }
 
-// The light by the title: does an LLM answer? A check asks for the providers'
-// model lists, which uses no quota; real turns update it too.
-let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0;
+// ------------------------------------------------------------------ indicators
+// Does an LLM answer? A check asks for the providers' model lists, which uses
+// no quota; real turns update it too.
+let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0, lastTurn = null;
 function checkLlm() {
   if (!M) return;
   llmAskedAt = performance.now();
   M._toy_llm_check();
 }
-function showLlm() {
-  llmHealth = JSON.parse(takeString(M._toy_llm_health()));
-  const light = ToyDiagnostics.llmLight(llmHealth);
-  $("llmLight").className = "light " + light.level;
-  if ($("llmText").textContent !== light.text) $("llmText").textContent = light.text;
-  const every = light.level === "bad" ? 60000 : 300000;
-  if (llmHealth.state !== "none" && !document.hidden && performance.now() - llmAskedAt > every) checkLlm();
-  if ($("llmPanel").hidden) return;
-  const rows = llmHealth.providers.map(ToyDiagnostics.describeProvider);
-  if (!rows.length) rows.push("No provider has a key on the server, so the toy follows its own script.");
-  $("llmList").replaceChildren(...rows.map((text) => { const li = document.createElement("li"); li.textContent = text; return li; }));
-  $("llmChecked").textContent = llmHealth.checkedAt ? "Checked at " + new Date(llmHealth.checkedAt).toLocaleTimeString() : "";
-  const turn = JSON.parse(takeString(M._toy_details())).turns.at(-1);
-  $("llmTurn").textContent = !turn ? "" : "Last turn: " + (turn.llm === "answered" ? "answered in " + turn.llmMs + " ms" : turn.llm === "off" ? "no LLM" : turn.llm) +
-    (turn.llmProblem ? " (" + turn.llmProblem + ")" : "") + (turn.noReaction ? "; no reply from it: " + turn.noReaction : "");
-}
-$("llmLight").onclick = () => {
-  const open = $("llmPanel").hidden;
-  $("llmPanel").hidden = !open;
-  $("llmLight").setAttribute("aria-expanded", String(open));
-  if (M) showLlm();
-};
-$("llmCheck").onclick = () => { $("llmChecked").textContent = "Checking…"; checkLlm(); };
-
-let statusTimer = 0;
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString() : "");
 function showStatus() {
-  showLlm();
+  if (!M) return;
+  llmHealth = JSON.parse(takeString(M._toy_llm_health()));
+  const every = llmHealth.state === "offline" ? 60000 : 300000;
+  if (llmHealth.state !== "none" && !document.hidden && performance.now() - llmAskedAt > every) checkLlm();
   const s = JSON.parse(takeString(M._toy_status()));
+  if (s.turns !== characterState.turns || !lastTurn) lastTurn = JSON.parse(takeString(M._toy_details())).turns?.at(-1) ?? null;
   characterState = s;
   lang = s.lang || lang;
-  const rows = [
-    ["Child", s.child || "–"], ["Toy's name", s.toy || "–"], ["Age", s.age || "–"],
-    ["Colour", s.colour || "–"], ["Animal", s.animal || "–"], ["Memories", s.memories],
-    ["Band", s.band], ["Your marks", s.marks], ["Toy is", s.mode], ["Language", s.lang],
-  ];
-  const dl = $("profile");
-  dl.replaceChildren(...rows.flatMap(([k, v]) => {
-    const dt = document.createElement("dt"); dt.textContent = k;
-    const dd = document.createElement("dd"); dd.textContent = String(v); dd.style.margin = "0";
+  // The browser's voice outlives the core's own sound.
+  const mode = ui.talk.listening ? "listening" : speaking() ? "speaking" : String(s.mode).toLowerCase();
+  ui.setMode(mode);
+  const voice = pickVoice(lang), heard = parts.hearing.uses.at(-1), denied = micPermission === "denied";
+  ui.setHealth(T.healthItems({
+    mode, mood: s.mood, muted, llm: llmHealth, llmTurn: T.turnText(lastTurn),
+    stateDetails: ["Step: " + s.step, "Turns: " + s.turns, "Age band: " + s.band],
+    mic: { listening: ui.talk.listening, available: Boolean(Recognition),
+      problem: denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
+      details: Recognition ? ["Your browser's speech recognition does the listening.", heard ? `Last turn: ${heard.input}, ${heard.chars} letters` : "Not used yet"] : ["This browser has no speech recognition: type instead."] },
+    voice: { off: voiceMode === "none", speaking: speaking(), name: voiceMode === "babble" ? "Toy babble" : voice?.name.replace(/^(Microsoft|Google) /, "").replace(/ Online.*| - .*/, ""),
+      problem: voiceMode === "browser" ? (voice ? parts.voice.lastError && "Last error: " + parts.voice.lastError : "This browser has no voice for this language.") : "",
+      details: voiceMode === "browser" && voice ? [voice.name + " (" + voice.lang + ")"] : [] },
+    saving: { waiting: pendingWrites.size > 0, failed: saveFailing(), details: [parts.storage.lastSavedAt ? "Last saved at " + clock(parts.storage.lastSavedAt) : "Nothing new to save yet", ...(saveFailing() ? [parts.storage.lastError] : [])] },
+  }));
+  showSettings(s);
+  showKnown(s);
+}
+const saveFailing = () => parts.storage.failedAt > parts.storage.lastSavedAt;
+
+// ------------------------------------------------------------------ settings
+function showSettings(s) {
+  const three = threeIds.includes(character);
+  ui.setSettings([
+    { id: "talk", title: "Voice and language", open: true, items: [
+      { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: "Asks the toy to switch, the way a child would. Saved for your toy." },
+      { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: "Who says the toy's lines. Captions only is silent.",
+        options: T.choices([["browser", "Browser voice"], ["babble", "Toy babble"], ["none", "Captions only"]]) },
+      { id: "tryVoice", label: "Hear the voice", kind: "button", hint: "Says one line with the chosen voice.", disabled: voiceMode !== "browser" },
+    ] },
+    { id: "looks", title: "Looks", open: true, items: [
+      ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
+      { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText() },
+    ] },
+    { id: "child", title: "The child", items: [
+      { id: "band", label: "Age band", kind: "select", value: band, options: T.choices(T.LOOKS.band), hint: "What the toy says and how hard it is. From the age: the toy picks it from the child's age." },
+      { id: "bandNow", label: "In use now", kind: "info", value: s.band },
+    ] },
+    { id: "account", title: "Account", items: [
+      { id: "user", label: "Signed in as", kind: "info", value: user },
+      { id: "parent", label: "Page for grown-ups", kind: "link", href: "/parent/", hint: "The child's birthday, subjects to avoid and past talks." },
+      { id: "logout", label: "Sign out", kind: "link", href: "/logout" },
+    ] },
+  ]);
+}
+function onSetting(id, value) {
+  if (id in look) setLook(id, value);
+  else if (id === "character") { character = ToyCharacters.save(localStorage, value); showCharacter(); }
+  else if (id === "voice") {
+    voiceMode = value;
+    localStorage.setItem("toy.voice", voiceMode);
+    applyVoiceMode();
+    if (voiceMode !== "browser") hush();
+  }
+  else if (id === "tryVoice") { hush(); sayLine(lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.", lang); }
+  else if (id === "band") { band = value; withString(band, (b) => M._toy_set_band(b)); }
+  // The toy is asked the way a child would ask; the brain saves it in the profile.
+  else if (id === "lang" && value !== lang) sayTyped(value === "en" ? "speak English" : "говори по-русски");
+  showStatus();
+}
+
+// The sheet with what the toy knows, and every reviewer's marks.
+const known = document.createElement("dl"), marks = document.createElement("div"), memory = document.createElement("div");
+known.className = "known";
+marks.className = "marks";
+marks.textContent = "Loading…";
+{
+  const title = (text) => { const h = document.createElement("h3"); h.textContent = text; return h; };
+  memory.append(title("About the child"), known, title("Marks from all reviewers"), marks);
+}
+function showKnown(s) {
+  const rows = [["Child", s.child], ["Toy's name", s.toy], ["Age", s.age], ["Colour", s.colour], ["Animal", s.animal], ["Memories", s.memories], ["Age band", s.band], ["Language", s.lang], ["Your marks", s.marks]];
+  const now = JSON.stringify(rows);
+  if (known.dataset.shown === now) return;
+  known.dataset.shown = now;
+  known.replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k;
+    dd.textContent = String(v || "–");
     return [dt, dd];
   }));
-  $("mute").classList.toggle("active", s.muted);
-  $("langRu").classList.toggle("active", s.lang !== "en");
-  $("langEn").classList.toggle("active", s.lang === "en");
 }
 
 // ------------------------------------------------------------------ talking
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, holding = false, heard = "", hearingUse = null, talkAt = 0, letGoAt = 0;
-function hearingNote() {
-  $("hearing").textContent = Recognition
-    ? "Hold the button and speak (your browser's speech recognition), or type."
-    : "This browser has no speech recognition: type what the child says.";
-}
-function startTalk(ev) {
-  ev.preventDefault();
-  ensureAudio();
-  if (holding) return;
-  holding = true;
-  heard = "";
-  $("talk").classList.add("on");
-  $("talk").textContent = "Listening… let go when done";
-  hush();
-  M._toy_press(0); // squeeze down
-  talkAt = performance.now();
-  letGoAt = 0;
-  hearingUse = used(parts.hearing, { at: new Date().toISOString(), input: Recognition ? "speech" : "none", lang, holdMs: 0, recogniseMs: -1, chars: 0, confidence: -1, error: "" });
-  if (Recognition) {
-    rec = new Recognition();
-    rec.lang = lang === "en" ? "en-US" : "ru-RU";
-    rec.interimResults = true;
-    rec.continuous = true;
-    rec.onresult = (e) => {
-      heard = "";
-      for (let i = 0; i < e.results.length; i++) heard += e.results[i][0].transcript;
-      hearingUse.confidence = e.results[e.results.length - 1][0].confidence;
-      $("caption").textContent = "… " + heard;
-    };
-    rec.onerror = (e) => { hearingUse.error = parts.hearing.lastError = e.error; console.warn("recognition", e.error); };
-    rec.onend = () => finishTalk();
-    try { rec.start(); } catch (e) { hearingUse.error = parts.hearing.lastError = String(e); console.warn(e); }
-  }
-}
-function endTalk(ev) {
-  if (!holding) return;
-  ev && ev.preventDefault();
-  $("talk").textContent = "…";
-  letGoAt = performance.now();
-  if (rec) { try { rec.stop(); } catch { finishTalk(); } } else finishTalk();
-}
-function finishTalk() {
-  if (!holding) return;
-  holding = false;
-  rec = null;
-  hearingUse.holdMs = Math.round((letGoAt || performance.now()) - talkAt);
-  if (Recognition) hearingUse.recogniseMs = letGoAt ? Math.round(performance.now() - letGoAt) : 0;
-  hearingUse.chars = heard.trim().length;
-  $("talk").classList.remove("on");
-  $("talk").textContent = "Hold to talk";
-  withString(heard.trim(), (p) => M._toy_child_says(p, 0));
-  M._toy_press(1); // squeeze up: the turn goes to the brain
-}
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let speech = null, hearingUse = null, talkAt = 0;
+const talk = {
+  begin() {
+    ensureAudio();
+    hush();
+    M?._toy_press(0); // squeeze down
+    talkAt = performance.now();
+    hearingUse = used(parts.hearing, { at: new Date().toISOString(), input: Recognition ? "speech" : "none", lang, holdMs: 0, recogniseMs: -1, chars: 0, confidence: -1, restarts: 0, error: "" });
+    if (muted) ui.toast("The microphone is off. Press Mute to switch it on, or type.", "bad");
+    else if (!Recognition) ui.toast("This browser has no speech recognition: type what the child says.", "bad");
+    if (muted || !Recognition) return;
+    const use = hearingUse;
+    speech = new SpeechTurn({
+      create: () => new Recognition(),
+      lang: lang === "en" ? "en-US" : "ru-RU",
+      lastWordsMs: IOS ? 2500 : 1500,
+      onWords(words) { ui.talk.heard(); ui.setCaption("“" + words + "…”"); },
+      onError(error) {
+        use.error = parts.hearing.lastError = error;
+        remember("speech.error", error);
+        if (error !== "no-speech") ui.toast(error === "not-allowed" || error === "service-not-allowed"
+          ? "The browser blocked the microphone. Allow it in the site settings, or type." : "Speech recognition: " + error + ". You can type instead.", "bad");
+      },
+    });
+    showStatus();
+  },
+  async end() {
+    const turn = speech, use = hearingUse, asked = performance.now();
+    speech = null;
+    use.holdMs = Math.round(asked - talkAt);
+    const words = turn ? await turn.stop() : "";
+    use.recogniseMs = Math.round(performance.now() - asked);
+    use.chars = words.length;
+    if (turn) { use.confidence = turn.confidence; use.restarts = turn.restarts; }
+    if (!M) return;
+    withString(words, (p) => M._toy_child_says(p, 0));
+    M._toy_press(1); // squeeze up: the turn goes to the brain
+  },
+  cancel() {
+    speech?.cancel();
+    speech = null;
+    M?._toy_press(2);
+  },
+};
 
 function sayTyped(text) {
-  text = text.trim();
-  if (!text) return;
+  if (!M) return;
   ensureAudio();
   hush();
   used(parts.hearing, { at: new Date().toISOString(), input: "typed", lang, chars: text.length });
@@ -493,69 +525,6 @@ function sayTyped(text) {
 }
 
 // ------------------------------------------------------------------ marks
-// Counts what is typed and grows the box with it, so a long note can be read
-// whole before it is sent. Too long a text is shown, not cut.
-function fitText(box) {
-  const out = document.querySelector('.count[data-for="' + box.id + '"]');
-  const c = ToyDiagnostics.counter(box.value, Number(out.dataset.max));
-  out.textContent = c.level === "over" ? c.text + ", please shorten it" : c.text;
-  out.className = "count " + c.level;
-  box.setCustomValidity(c.level === "over" ? "At most " + out.dataset.max + " characters" : "");
-  box.style.height = "auto";
-  if (box.scrollHeight) box.style.height = box.scrollHeight + 2 + "px";
-}
-for (const id of ["note", "better", "commentText"]) $(id).addEventListener("input", () => fitText($(id)));
-
-let markTarget = null;
-// Which line, said how long ago, for the form's heading and the analysis.
-function linesAgo(entry) {
-  let n = 0;
-  for (const id of said.keys()) if (id > entry.id) n++;
-  return n;
-}
-function quoteFor(entry) {
-  const ago = linesAgo(entry);
-  return "“" + entry.text + "”" + (ago ? " (" + ago + (ago === 1 ? " line" : " lines") + " ago)" : " (the latest line)");
-}
-function openMark(entry) {
-  markTarget = entry;
-  $("commentForm").hidden = true;
-  $("markLine").textContent = quoteFor(entry);
-  $("note").value = "";
-  $("better").value = "";
-  $("mark").hidden = false;
-  fitText($("note"));
-  fitText($("better"));
-  $("mark").scrollIntoView({ block: "nearest" });
-  $("reason").focus();
-}
-$("markCancel").onclick = () => { $("mark").hidden = true; markTarget = null; };
-$("mark").onsubmit = (e) => {
-  e.preventDefault();
-  const target = markTarget;
-  if (!target) return;
-  const reason = $("reason").value, note = $("note").value, better = $("better").value;
-  const msg = withString(reason, (r) => withString(note, (n) =>
-    withString(better, (b) => takeString(M._toy_mark_line(target.id, r, n, b)))));
-  $("mark").hidden = true;
-  markTarget = null;
-  addLine("llm", "(" + msg + ")");
-  $("hearing").textContent = msg;
-  if (msg.startsWith("Marked")) {
-    target.li.classList.add("marked");
-    // The mark is already in the toy's memory; this copy carries the context
-    // for the daily analysis, so try again once before giving up.
-    const fields = { kind: "mark", category: reason, text: note, better };
-    sendComment(fields, target)
-      .catch(() => new Promise((ok) => setTimeout(ok, 3000)).then(() => sendComment(fields, target)))
-      .catch((err) => {
-        console.warn("mark context not saved", err);
-        $("hearing").textContent = msg + " (its context could not be saved: " + err.message + ")";
-      });
-  }
-};
-
-// ------------------------------------------------------------------ comments
 // Everything the daily analysis needs to judge a comment: the toy's state,
 // its face, the conversation and diagnostics, and the last LLM exchanges.
 function snapshot() {
@@ -578,9 +547,7 @@ function toyContext() {
       origin: "web",
       ...status,
       settings: {
-        voiceMode, bandOverride: $("band").value, lang, character,
-        material: Number($("material").value), quality: $("quality").selectedIndex,
-        movement: $("movement").selectedIndex, preview: $("preview").selectedIndex,
+        voiceMode, bandOverride: band, lang, character, muted, ...look, ui: UI_VERSION,
       },
       profile: details.profile,
       turns: details.turns,
@@ -609,65 +576,42 @@ function toyContext() {
     screenshotNow: snapshot(),
   };
 }
-// target: the toy's line it is about, or null for a general comment.
-async function sendComment(fields, target) {
+// Which line, said how many of the toy's lines ago, for the analysis.
+const linesAgo = (entry) => [...lines.values()].filter((l) => l.role === "device" && l.n > entry.n).length;
+// draft: from the shared form; its line is any line of the conversation, or none.
+async function onMark(draft) {
+  const kind = T.markKind(draft), target = draft.line ? lines.get(draft.line.id) : null;
+  let note = "";
+  if (kind === "mark") {
+    // The toy itself learns from a reason on one of its recent lines.
+    note = withString(draft.topic, (r) => withString(draft.note, (n) => withString(draft.better, (b) =>
+      takeString(M._toy_mark_line(Number(target?.id) || 0xffffffff, r, n, b)))));
+    if (note.startsWith("Marked")) remember("mark", note);
+  }
   const ctx = toyContext();
   ctx.state.about = target
-    ? { line: target.id, lineAt: target.at, band: target.band, linesAgo: linesAgo(target), latest: target.id === lastSaidId }
-    : "general";
+    ? { line: target.id, role: target.role, lineAt: target.at, band: target.band, linesAgo: linesAgo(target), latest: target.id === lastSaidId }
+    : draft.line ? { line: draft.line.id, role: draft.line.role } : "general";
   ctx.log = ToyDiagnostics.sectionOf(trail, target ? target.id : 0);
   ctx.state.sizes = { log: JSON.stringify(ctx.log).length, llm: JSON.stringify(ctx.llm).length };
-  const body = { ...fields, ...ctx, line: target ? target.text : "", source: target ? target.source : "", screenshot: target ? target.shot : "" };
-  const r = await api("/api/comments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return (await r.json()).id;
+  const body = JSON.stringify({ kind, category: draft.topic, text: draft.note, better: draft.better, ...ctx,
+    line: draft.line?.text ?? "", source: target?.source ?? "", screenshot: target?.shot ?? "", screenshotWindow: draft.windowShot });
+  const send = async () => {
+    const r = await api("/api/comments", { method: "POST", headers: { "content-type": "application/json" }, body });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return (await r.json()).id;
+  };
+  let id;
+  try { id = await send(); } catch { await new Promise((ok) => setTimeout(ok, 2000)); id = await send(); }
+  return `Saved as #${id}. ` + (note.startsWith("Marked") ? note : kind === "mark" ? "The toy no longer remembers this line, so only the reviewers see it." : "Thank you!");
 }
-
-let commentTarget = null;
-// entry: a toy line from the conversation, or null for a general comment.
-function openComment(entry) {
-  commentTarget = entry;
-  $("mark").hidden = true;
-  $("commentTitle").textContent = entry ? "Comment on the toy's line" : "General comment";
-  $("commentLine").textContent = entry ? quoteFor(entry) : "Not about one line: the toy, the conversation, this page or an idea.";
-  $("commentTopic").value = entry ? "behaviour" : "idea";
-  $("commentText").value = "";
-  $("commentForm").hidden = false;
-  fitText($("commentText"));
-  $("commentForm").scrollIntoView({ block: "nearest" });
-  $("commentText").focus();
-}
-$("commentOpen").onclick = () => openComment(null);
-$("commentCancel").onclick = () => { $("commentForm").hidden = true; commentTarget = null; };
-$("commentForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const text = $("commentText").value.trim();
-  if (!text) return;
-  const target = commentTarget;
-  $("commentForm").hidden = true;
-  commentTarget = null;
-  try {
-    const id = await sendComment({ kind: target ? "comment" : "general", category: $("commentTopic").value, text }, target);
-    if (target) target.li.classList.add("commented");
-    $("hearing").textContent = "Comment #" + id + " saved with the toy's state, face, log and last LLM calls. Thank you!";
-  } catch (err) {
-    console.warn("comment not saved", err);
-    $("hearing").textContent = "The comment could not be saved: " + err.message + ". Your text is still in the form; try again.";
-    // Nothing typed is lost, unless another form was opened meanwhile.
-    if ($("commentForm").hidden && $("mark").hidden) {
-      commentTarget = target;
-      $("commentForm").hidden = false;
-      fitText($("commentText"));
-    }
-  }
-};
 
 const REASONS = { too_hard: "too hard", too_easy: "too easy", scary: "scary", rude: "rude", not_funny: "not funny",
   wrong_for_age: "wrong for the age", wrong_fact: "wrong fact", other: "other" };
 async function loadMarks() {
   try {
     const list = await (await api("/api/marks")).json();
-    const box = $("marks");
+    const box = marks;
     box.replaceChildren();
     let count = 0;
     for (const m of list) {
@@ -686,8 +630,8 @@ async function loadMarks() {
         count++;
       }
     }
-    if (!count) box.textContent = "No marks yet. Use Mark next to any of the toy's lines.";
-  } catch (e) { $("marks").textContent = "Could not load marks."; }
+    if (!count) box.textContent = "No marks yet. Use the flag beside any of the toy's lines.";
+  } catch (e) { marks.textContent = "Could not load marks."; }
 }
 
 // Whether the browser may use the microphone, where it tells.
@@ -698,23 +642,42 @@ navigator.permissions?.query({ name: "microphone" }).then((p) => {
 }).catch(() => {});
 
 // ------------------------------------------------------------------ start
+const ui = new SimUi(document.body, {
+  title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT,
+  help: T.help([{ title: "About this page", items: [
+    ["Who it is for", "Grown-up reviewers only."],
+    ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
+    ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
+  ] }]),
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }],
+  talk,
+  // iPhones deliver the last words late, and end a recognition on their own.
+  timing: IOS ? { tailMinMs: 1200, quietMs: 1200, tailMaxMs: 4000 } : { tailMinMs: 500, quietMs: 800, tailMaxMs: 2500 },
+  onText: sayTyped,
+  onStop() { hush(); M?._toy_press(2); },
+  onMute(on) { muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
+  onRestart() { sayTyped(lang === "en" ? "start over" : "давай заново"); },
+  onSetting, onMark,
+  onHealthAction(id) { if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
+});
+ui.stage.append(canvas);
+showCharacter();
+ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
+
+// One thing at a time: a grown-up's change first, then a new version.
+function showBanner() {
+  if (parentChanged) ui.setBanner("A grown-up changed the toy's settings. Until you reload, this page keeps them as they were.", "Reload the toy", () => location.reload());
+  else if (updateReady) ui.setBanner("A new version of the simulator is ready.", "Update", () => { versions.markUpdateReload(updateReady); location.reload(); });
+}
+const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.json", onUpdate(v) { updateReady = v; showBanner(); } });
+
 async function main() {
-  hearingNote();
-  $("voice").value = voiceMode;
-  $("voice").onchange = () => {
-    voiceMode = $("voice").value;
-    localStorage.setItem("toy.voice", voiceMode);
-    applyVoiceMode();
-    if (voiceMode !== "browser") hush();
-  };
   const me = await (await api("/api/me")).json();
-  $("who").textContent = "Signed in as " + me.user;
+  user = me.user;
   buildSha = me.build || "";
   const blobs = await (await api("/api/storage")).json();
-
-  if (!window.crossOriginIsolated) {
-    $("caption").textContent = "This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.";
-  }
+  if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
   M = await createToy({ locateFile: (f) => "/" + f });
   for (const [key, b64] of Object.entries(blobs)) {
     const bytes = b64ToBytes(b64);
@@ -728,29 +691,13 @@ async function main() {
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const llmOn = withString(startLang, (l) => withString(me.providers.join(","), (p) =>
     M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, seed)));
+  band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || "";
+  if (muted) M._toy_press(3); // pressed while the toy was loading
   checkLlm();
   addLine("llm", llmOn ? "(LLM on: " + me.providers.join(", ") + ")" : "(offline: the script's own rules)");
-
-  const talk = $("talk");
-  talk.addEventListener("pointerdown", startTalk);
-  talk.addEventListener("pointerup", endTalk);
-  talk.addEventListener("pointerleave", endTalk);
-  talk.addEventListener("pointercancel", endTalk);
-  addEventListener("keydown", (e) => { if (e.code === "Space" && e.target === document.body && !e.repeat) startTalk(e); });
-  addEventListener("keyup", (e) => { if (e.code === "Space" && e.target === document.body) endTalk(e); });
-  $("typed").onsubmit = (e) => { e.preventDefault(); sayTyped($("words").value); $("words").value = ""; };
-  $("stop").onclick = () => { hush(); M._toy_press(2); };
-  let muted = false;
-  $("mute").onclick = () => { muted = !muted; M._toy_press(muted ? 3 : 4); };
-  $("restart").onclick = () => sayTyped(lang === "en" ? "start over" : "давай заново");
-  // The language buttons ask the toy the way a child would; the brain saves it in the profile.
-  $("langRu").onclick = () => { if (lang !== "ru") sayTyped("говори по-русски"); };
-  $("langEn").onclick = () => { if (lang !== "en") sayTyped("speak English"); };
-  $("band").onchange = () => withString($("band").value, (b) => M._toy_set_band(b));
   document.addEventListener("pointerdown", ensureAudio, { once: true });
-
   setInterval(() => { M._toy_tick(); pumpAudio(); handleEvents(); }, 10);
-  statusTimer = setInterval(showStatus, 500);
+  setInterval(showStatus, 500);
   requestAnimationFrame(drawFrame);
   loadMarks();
   setInterval(loadMarks, 60000);
@@ -758,5 +705,5 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
-  $("caption").textContent = "The toy could not start: " + e.message;
+  ui.setCaption("The toy could not start: " + e.message);
 });

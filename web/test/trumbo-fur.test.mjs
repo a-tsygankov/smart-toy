@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {LOOKS} from '../public/toy-ui.js';
 import '../public/trumbo-fur.js';
 const {Pace,COATS,STEPS,colours,has}=globalThis.TrumboFur;
 // Feeds a steady time between pictures for some seconds; returns the clock.
@@ -23,14 +24,13 @@ test('a single hiccup or a hidden page costs nothing',()=>{
  assert.equal(pace.step,0);
 });
 test('every furry material of the page has a coat, smooth skin has none',()=>{
- const page=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
- const material=page.match(/<select id="material">(.*?)<\/select>/s)[1];
- for(const [,value,name] of material.matchAll(/value="(\d)">([^<]+)/g))assert.equal(has(Number(value)),name!=='Smooth skin',name);
+ assert.ok(LOOKS.material.length>3);
+ for(const [value,name] of LOOKS.material)assert.equal(has(Number(value)),name!=='Smooth skin',name);
  for(const coat of Object.values(COATS))for(const [name,value] of Object.entries(coat))assert.ok(Number.isFinite(value),name);
 });
 test('long fur is the default and wears the fur lab colours',()=>{
  const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
- assert.match(app,/pref\("coat","1"\)/);
+ assert.match(app,/pref\("coat", "1"\)/);
  const lab=readFileSync(new URL('../../bench/fur-lab/page/lab.js',import.meta.url),'utf8');
  const long=lab.match(/Long: \{(.*?)\}/)[1];
  for(const [,name,value] of long.matchAll(/(\w+): ([\d.]+)/g))assert.equal(COATS[1][name],Number(value),name);

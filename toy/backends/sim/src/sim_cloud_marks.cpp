@@ -145,6 +145,7 @@ std::string encodeOutboxLine(const CloudMark& m) {
     add("uid", m.uid);
     add("created_at", m.createdAt);
     add("user", m.user);
+    add("kind", m.kind);
     add("category", m.category);
     add("text", m.text);
     add("better", m.better);
@@ -154,6 +155,9 @@ std::string encodeOutboxLine(const CloudMark& m) {
     add("state", m.state);
     add("log", m.log);
     add("llm", m.llm);
+    add("shot_then", m.shotThen);
+    add("shot_now", m.shotNow);
+    add("shot_window", m.shotWindow);
     return s + "}";
 }
 
@@ -164,6 +168,7 @@ bool decodeOutboxLine(const std::string& line, CloudMark& out) {
     if (out.uid.empty()) return false;
     out.createdAt = v.getString("created_at");
     out.user = v.getString("user", "toy-sim-local");
+    out.kind = v.getString("kind", "mark");
     out.category = v.getString("category");
     out.text = v.getString("text");
     out.better = v.getString("better");
@@ -173,6 +178,9 @@ bool decodeOutboxLine(const std::string& line, CloudMark& out) {
     out.state = v.getString("state", "{}");
     out.log = v.getString("log", "[]");
     out.llm = v.getString("llm", "[]");
+    out.shotThen = v.getString("shot_then");
+    out.shotNow = v.getString("shot_now");
+    out.shotWindow = v.getString("shot_window");
     return true;
 }
 
@@ -233,19 +241,19 @@ CloudMark exportedMark(const brain::FeedbackNote& n, const std::string& build) {
 }
 
 std::string d1InsertBody(const CloudMark& m) {
-    // Same columns as the Worker's saveComment (web/src/worker.ts); no
-    // screenshots from the native simulator.
+    // Same columns as the Worker's saveComment (web/src/worker.ts).
     static const std::string insert =
         "INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, "
-        "llm, screenshot, screenshot_now) "
-        "SELECT ?, ?, 'mark', ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '' "
-        "WHERE NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' AND json_extract(state, '$.uid') = ?)";
+        "llm, screenshot, screenshot_now, screenshot_window) "
+        "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+        "WHERE NOT EXISTS (SELECT 1 FROM comments WHERE json_extract(state, '$.uid') = ?)";
     // An exported note (uid "note-..."): also skip it when the same user
     // already has a mark row for that line and reason (sent live, other uid).
     static const std::string exported = insert + " AND NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' "
                                                  "AND user = ? AND category = ? AND line = ?)";
-    std::vector<std::string> params = {m.createdAt, m.user, m.category, m.text,  m.better, m.line,
-                                       m.source,    m.build, withUid(m.state, m.uid), m.log, m.llm, m.uid};
+    std::vector<std::string> params = {m.createdAt, m.user, m.kind, m.category, m.text, m.better, m.line,
+                                       m.source, m.build, withUid(m.state, m.uid), m.log, m.llm,
+                                       m.shotThen, m.shotNow, m.shotWindow, m.uid};
     const bool isExport = m.uid.rfind("note-", 0) == 0;
     if (isExport) {
         params.push_back(m.user);

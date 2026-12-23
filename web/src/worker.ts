@@ -333,7 +333,8 @@ async function llmProxy(env: Env, req: Request, user: string): Promise<Response>
 
 const MAX_COMMENT = 1400 * 1024; // the whole JSON body, screenshots included
 const MAX_SHOT = 300 * 1024;
-// mark: an ADR 0003 mark on a toy line; comment: a comment on a toy line;
+// mark: an ADR 0003 mark on a toy line; comment: a comment on any line of the
+// conversation (source "child": what the child said, "llm": the brain's note);
 // general: a comment not about one line (line and source empty).
 const KINDS = new Set(["mark", "comment", "general"]);
 
@@ -367,8 +368,8 @@ export async function saveComment(env: Env, user: string, req: Request): Promise
 	const text = str(b.text, 2000);
 	if (kind !== "mark" && !text.trim()) return json({ error: "empty comment" }, 400);
 	const row = await env.DB.prepare(
-		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now, screenshot_window)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 	)
 		.bind(
 			new Date().toISOString(),
@@ -385,6 +386,7 @@ export async function saveComment(env: Env, user: string, req: Request): Promise
 			jsonField(b.llm, 200 * 1024, "[]"),
 			shot(b.screenshot),
 			shot(b.screenshotNow),
+			shot(b.screenshotWindow),
 		)
 		.first<{ id: number }>();
 	return json({ ok: true, id: row?.id });
