@@ -587,3 +587,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Written (architecture handoff revision 65).** [simulators-and-models.md](simulators-and-models.md), seven diagrams. The online simulator is the same on a phone and a desktop, so only the differences are listed.
 - **Checked.** Against the code at `983905b`, the last deployment's log and the newest online comment: Workers AI (Llama 3.3 70B) answers first, Gemini Flash-Lite is second. All diagrams render with mermaid 11 in Chromium. No tests were run: only documents changed.
 - **Found, not changed.** Comments in `run-sim.ps1` and `get-llm.ps1` still say the local model is asked first; it is asked last.
+
+## December 23, 2026 · Six language models on the written conversations
+
+- **Asked.** Andrey: run the conversations with the available models and analyze the difference, local simulator next to Cloudflare.
+- **Measured (architecture handoff revision 66).** Expectations met: Gemini Flash-Lite 85%, Llama 3.3 70B 78%, Llama 3.1 8B 70%, Gemini 3.5 Flash 68% (answers cut off by our length limit), Gemma 3 4B 59%. Typical answer 0.65, 2.2, 0.5, 3.2 and 3.7 s. Table, causes and limits: [llm-comparison.md](research/llm-comparison.md). Records: `docs/research/model-runs/`.
+- **Decision proposed.** Gemini Flash-Lite first, Llama 3.3 70B in reserve. Not applied.
+- **Found in the toy.** "Дя" and "ммм эээ" become names, the filter for ages 3–4 refuses every answer about snow, "по-русски" switches the language, and "давай" starts a riddle where the model had warned about matches.
+- **Pending.** Gemini's terms on users under 18. Groq, OpenRouter and Ollama were not run.
