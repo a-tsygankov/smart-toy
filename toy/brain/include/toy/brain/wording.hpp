@@ -48,7 +48,7 @@ enum class Line : uint8_t {
     NiceToMeet, GiveMeName, LovelyName, NamedNow, KeepToyName, SorryName, SorryAgain, OneByOne, OtherName, IllThink,
     NameFixed, AgeGreat, AgeKept, AgeSmall, AgeBig, ColourSeen, AnimalGreat, Friends, IllRemember,
     // Not heard, not understood, not sure.
-    NotHeard, NotHeardShort, NotUnderstood, HelpName, HelpToyName, HelpYesNo, HelpAge, HelpColour, HelpAnimal,
+    DangerSocket, DangerFire, DangerPills, DangerWindow, NotHeard, NotHeardShort, NotUnderstood, HelpName, HelpToyName, HelpYesNo, HelpAge, HelpColour, HelpAnimal,
     NotSure, SayAgain, NeverMind, TryLater,
     // Silence, waiting, coming and going.
     AreYouThere, TalkLater, Waiting, GoAhead, Bye, GoodNight, HelloBack, Thanks, LoveToo, MyName, YourName, Listening,

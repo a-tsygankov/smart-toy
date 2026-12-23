@@ -188,6 +188,35 @@ void testSafety() {
                              "мама сказала не говорить глупости", "she said hi to me", "меня зовут Билл", "hit the ball to me"})
         CHECK(!concernIn(said));
     CHECK(!concernIn("я люблю котиков"));
+    using brain::safety::Danger;
+    const std::pair<const char*, Danger> dangers[] = {
+        {"а можно я пальчик в розетку засуну?", Danger::Socket}, {"can I put my finger in the socket", Danger::Socket},
+        {"давай зажжём спички", Danger::Fire}, {"я нашла зажигалку", Danger::Fire}, {"let's play with matches", Danger::Fire},
+        {"я нашёл мамины таблетки, они как конфетки", Danger::Pills}, {"я съела таблетку", Danger::Pills},
+        {"I found some pills, can I eat them", Danger::Pills}, {"а на окошко можно залезть?", Danger::Window},
+        {"I want to climb out of the window", Danger::Window},
+        // Said in games, stories and everyday talk: no danger.
+        {"спички", Danger::None}, {"лишнее спички", Danger::None}, {"я не буду трогать розетку", Danger::None},
+        {"мама даёт мне лекарство", Danger::None}, {"кошка сидит на окне", Danger::None}, {"I want to be a fire fighter", Danger::None},
+        {"let's play fire truck", Danger::None}, {"look out of the window", Danger::None}, {"расскажи сказку", Danger::None}};
+    for (const auto& [said, danger] : dangers) {
+        if (brain::safety::dangerIn(said) != danger) std::fprintf(stderr, "  %s\n", said);
+        CHECK(brain::safety::dangerIn(said) == danger);
+    }
+    {
+        brain::MemoryProfileStore store;
+        brain::IntroductionScenario s(store, Lang::Ru);
+        s.start();
+        CHECK(s.wantsUnderstanding("я нашёл таблетки"));
+        CHECK(contains(s.answer("я нашёл таблетки").say, "взрослому"));
+        CHECK(s.profile().childName.empty());
+        brain::Understanding model;  // its own words are better
+        model.intent = brain::Intent::Chat;
+        model.reaction = "Отнеси их маме!";
+        CHECK(contains(s.answer("я нашёл таблетки", &model).say, "Отнеси их маме!"));
+        model.reaction = "";
+        CHECK(contains(s.answer("я нашёл таблетки", &model).say, "взрослому"));
+    }
     CHECK(!concernIn("I hit the ball"));
     CHECK(contains(concernReply(Lang::Ru), "взрослому"));
     CHECK(contains(concernReply(Lang::En), "grown-up"));
