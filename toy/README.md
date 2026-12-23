@@ -83,7 +83,7 @@ The first time the toy listens, macOS asks whether the terminal app may use the 
 - **Hold to talk**, or tap once to start and once more to stop. Space does the same. **Type** above the conversation instead, also while muted.
 - **Stop, Mute, Restart, Mark** are beside it and never scroll away. The six indicators on top (toy, mood, LLM, microphone, voice, memory) open for details.
 - **Settings** hold the voice, pitch, favourites, character, coat, age band, battery, temperature and the rest. **Memory and marks** shows what the toy knows, the marks (switch off or delete) and what still waits to be sent. **Help** explains every control, and each has a hint.
-- **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off.
+- **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off. Minimise the form to read the conversation; what you wrote stays until you save or discard it.
 
 `--ui-port N` changes the port (8770), `--no-open` only serves the page.
 

@@ -503,6 +503,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `ctest` on Linux with warnings as errors (new group `sim_page`: files, who may connect, messages, pictures), headless-only build; `npm test` and `tsc`; `sim-ui` tests. Both pages in Chromium: every control and setting, marks on the toy's line, the child's line and none down to the saved rows, phone and desktop sizes, the simulator stopping and coming back.
 - **Pending.** A real iPhone (the test browser has no speech recognition; a stand-in that ends early was used), and the window, microphone and graphics chip on Andrey's Windows PC.
 
+## December 23, 2026 · The simulators' interface lives in this repository
+
+- **Asked.** Andrey: keep the simulators' interface in their own repository, not in `tools`.
+- **Done.** The source moved to [`sim-ui/`](../sim-ui/README.md) with its tests and demo, unchanged. `web/sync-sim-ui.sh` needs no other checkout now, and the `web` workflow runs the tests and fails when the copy in `web/public/sim-ui/` is out of date. Architecture handoff revision 58, [ADR 0010](adr/0010-one-interface-for-both-simulators.md) updated.
+- **Tested.** The rebuilt copy is identical to the deployed one; `sim-ui` tests 14 of 14.
+
 ## December 23, 2026 · feedback report
 
 - **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
@@ -523,3 +529,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** The random generator behind the choice answered alike for small seeds; the seed is now mixed first.
 - **Tested.** New group `wording` and headless run `sim_talk_ru`; tests that expected two confirmations for two names now expect one. No real model has written lines yet: the writer was tested with a stand-in.
 - **Pending.** Andrey's read of the Russian wordings, and lines from a real provider in the browser or on his PC.
+
+## December 23, 2026 · A mark's draft stays until it is sent
+
+- **Asked.** Comment #5 on the hosted simulator (the form forgets its text and covers the chat), then Andrey: remember the draft during any switches or navigation until it is sent.
+- **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.5.1, `sim-ui` 0.2.0, architecture handoff revision 59.
+- **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.

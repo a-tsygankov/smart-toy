@@ -1,6 +1,6 @@
 #pragma once
 
-// Serves the simulator's page (the shared interface of tools/sim-ui, ADR 0010)
+// Serves the simulator's page (the shared interface of sim-ui/, ADR 0010)
 // to a browser on this computer and talks to it over a WebSocket: text
 // messages both ways, and the toy's picture to the page. Protocol:
 // docs/protocols/sim-ui-v1.md. No SDL here, so it is unit-tested

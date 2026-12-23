@@ -43,12 +43,17 @@ export class SimUi {
     settings;
     sheets = new Map();
     mark;
+    draftText = h("span", {});
+    draftBar = h("button", { type: "button", class: "su-draft", hidden: true, "data-hint": "Opens the mark you have not sent yet, as you left it.", onclick: () => this.mark.resume() }, icon("flag"), this.draftText, h("strong", {}, "Continue"));
     groups = [];
     constructor(mount, o) {
         this.o = o;
         this.settings = new SettingsView((id, value) => this.set(id, value), o.storageKey);
         this.mark = new MarkForm({
             topics: o.topics, noteMax: o.noteMax, save: o.onMark,
+            store: { get: () => keep.get(o.storageKey + ".mark"), set: (v) => keep.set(o.storageKey + ".mark", v) },
+            find: (id) => this.lines.get(id)?.line,
+            waiting: (draft) => this.showDraft(draft),
             saved: (line, topic, message) => {
                 if (line)
                     this.patchLine(line.id, { marked: topic.label });
@@ -72,7 +77,7 @@ export class SimUi {
         this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
         const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", "data-hint": "Makes the picture small to give the conversation more room.", onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
         const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content));
-        this.root = h("div", { class: "su" }, h("header", { class: "su-top" }, h("h1", {}, o.title), this.health, h("nav", { "aria-label": "Pages" }, ...extra, this.sheetButton("settings", "Settings", "Voice, looks and everything else that can be changed.", "gear", this.settings.node), this.sheetButton("help", "Help", "What each control does, and the keys.", "help", this.helpView()))), this.banner, h("main", { class: "su-main" }, h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption), h("section", { class: "su-chat", "aria-label": "Conversation" }, words, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)), h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))), this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
+        this.root = h("div", { class: "su" }, h("header", { class: "su-top" }, h("h1", {}, o.title), this.health, h("nav", { "aria-label": "Pages" }, ...extra, this.sheetButton("settings", "Settings", "Voice, looks and everything else that can be changed.", "gear", this.settings.node), this.sheetButton("help", "Help", "What each control does, and the keys.", "help", this.helpView()))), this.banner, h("main", { class: "su-main" }, h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption), h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)), h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))), this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
         mount.append(this.root);
         new Hints(document.body, () => keep.get(o.storageKey + ".hints") !== "0");
         this.healthBox.addEventListener("toggle", (e) => { if (e.newState === "closed")
@@ -80,6 +85,7 @@ export class SimUi {
         this.fold(keep.get(o.storageKey + ".folded") === "1");
         this.theme(keep.get(o.storageKey + ".theme") ?? "auto");
         this.setSettings([]);
+        this.showDraft(this.mark.pending);
         this.fitScreen();
     }
     // ---------------------------------------------------------------- output
@@ -177,7 +183,7 @@ export class SimUi {
         if (s && !s.open)
             s.showModal();
     }
-    openMark(line) { this.mark.open(line, captureWindow()); }
+    openMark(line) { this.mark.open(line, captureWindow); }
     /** True while something typed would be lost by a reload. */
     get busy() { return this.mark.dialog.open || this.talk.phase !== "idle" || this.text.value.trim() !== ""; }
     // ---------------------------------------------------------------- parts
@@ -198,6 +204,12 @@ export class SimUi {
             document.documentElement.dataset.theme = name;
         else
             delete document.documentElement.dataset.theme;
+    }
+    // A mark that waits stays in view above the conversation.
+    showDraft(draft) {
+        this.draftBar.hidden = !draft;
+        if (draft)
+            this.draftText.textContent = "Mark not sent yet" + (draft.note || draft.better ? ": " + (draft.note || draft.better) : "");
     }
     fold(on) {
         this.root.toggleAttribute("data-folded", on);

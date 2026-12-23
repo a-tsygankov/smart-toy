@@ -7,7 +7,7 @@ import { SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { watchUiVersion } from "./version-check.mjs";
 
-const UI_VERSION = "0.5.0"; // the same as version.json
+const UI_VERSION = "0.5.1"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -589,6 +589,7 @@ async function onMark(draft) {
     if (note.startsWith("Marked")) remember("mark", note);
   }
   const ctx = toyContext();
+  ctx.state.markedAt = draft.at; // when Mark was pressed: a draft can be sent much later
   ctx.state.about = target
     ? { line: target.id, role: target.role, lineAt: target.at, band: target.band, linesAgo: linesAgo(target), latest: target.id === lastSaidId }
     : draft.line ? { line: draft.line.id, role: draft.line.role } : "general";
