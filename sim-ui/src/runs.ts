@@ -65,6 +65,17 @@ export interface RunRecord { format: number; head: RunHead; scenario: Scenario; 
 /** Runs that were started together. */
 export interface Batch { id: string; at: string; origin: string; runs: RunHead[]; scenarios: number; models: string[]; passed: number; checks: number }
 
+/** Which conversation a run played. An edited text, or the same with other expectations, is another conversation. */
+export const conversation = (r: RunHead): string => r.scenario.version || r.scenario.id;
+
+/** The conversations of these runs. `edited`: when this text was first played, where there are several texts of one. */
+export function conversations(heads: RunHead[]): { key: string; title: string; edited: string }[] {
+  const by = new Map<string, { key: string; id: string; title: string; at: string }>();
+  for (const r of [...heads].sort((a, b) => (a.at < b.at ? -1 : 1))) if (!by.has(conversation(r))) by.set(conversation(r), { key: conversation(r), id: r.scenario.id, title: r.scenario.title, at: r.at });
+  const all = [...by.values()];
+  return all.map((c) => ({ key: c.key, title: c.title, edited: all.some((x) => x !== c && x.id === c.id) ? c.at : "" })).sort((a, b) => a.title.localeCompare(b.title));
+}
+
 /** One side of the comparison: a model with its settings in one batch. */
 export interface Column { key: string; llm: RunHead["llm"]; everyTurn: boolean; patient: boolean; batch: string; origin: string; runs: RunHead[] }
 
@@ -88,6 +99,17 @@ export function columns(heads: RunHead[]): Column[] {
     else by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, batch: r.batch, origin: r.origin, runs: [r] });
   }
   return [...by.values()];
+}
+
+/** Only what every column has played can be compared. `left`: the titles that were taken out. */
+export function comparable(cols: Column[]): { cols: Column[]; left: string[] } {
+  const has = cols.map((c) => new Set(c.runs.map(conversation))), left = new Map<string, string>();
+  const shared = cols.map((c) => ({ ...c, runs: c.runs.filter((r) => {
+    if (has.every((s) => s.has(conversation(r)))) return true;
+    left.set(conversation(r), r.scenario.title);
+    return false;
+  }) }));
+  return { cols: shared, left: [...new Set(left.values())] };
 }
 
 /** One line of the overview: a number per column, null where there is none. */
@@ -123,14 +145,10 @@ export function overview(cols: Column[]): Measure[] {
   ];
 }
 
-/** The scenarios of these columns, with each column's runs of it in order. */
-export function byScenario(cols: Column[]): { id: string; title: string; versions: number; cells: RunHead[][] }[] {
-  const ids = new Map<string, string>();
-  for (const c of cols) for (const r of c.runs) if (!ids.has(r.scenario.id)) ids.set(r.scenario.id, r.scenario.title);
-  return [...ids].map(([id, title]) => {
-    const cells = cols.map((c) => c.runs.filter((r) => r.scenario.id === id).sort((a, b) => a.attempt - b.attempt));
-    return { id, title, cells, versions: new Set(cells.flat().map((r) => r.scenario.version)).size };
-  });
+/** The conversations of these columns, with each column's runs of it in order. */
+export function byConversation(cols: Column[]): { key: string; title: string; edited: string; cells: RunHead[][] }[] {
+  const order = [...new Set(cols.flatMap((c) => c.runs.map(conversation)))], known = new Map(conversations(cols.flatMap((c) => c.runs)).map((c) => [c.key, c]));
+  return order.map((key) => ({ ...known.get(key)!, cells: cols.map((c) => c.runs.filter((r) => conversation(r) === key).sort((a, b) => a.attempt - b.attempt)) }));
 }
 
 const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

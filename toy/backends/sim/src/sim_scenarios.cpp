@@ -7,6 +7,8 @@
 #include <iterator>
 #include <map>
 
+#include "sim_cloud_runs.hpp"
+#include "sim_llm.hpp"
 #include "sim_support.hpp"
 #include "sim_ui_server.hpp"
 
@@ -56,6 +58,18 @@ std::vector<std::string> split(const std::string& list) {
     return out;
 }
 
+// Tells the page where the runs are, and whether to read the list again.
+std::string runsEvent(bool changed, const std::string& note) {
+    return std::string("{\"t\":\"scenario\",\"event\":{\"ev\":\"runs\",\"changed\":") + (changed ? "true" : "false") + ",\"note\":" + quote(note) + "}}";
+}
+
+CloudRuns::Config cloudConfig(const Options& opt) {
+    CloudRuns::Config c;
+    c.secretsPath = opt.cloudSecrets;
+    if (!opt.cloudDb.empty()) c.databaseId = opt.cloudDb;
+    return c;
+}
+
 }  // namespace
 
 std::string RunStore::keep(const std::string& record) {
@@ -94,14 +108,45 @@ bool RunStore::forget(const std::string& id) {
     if (dir_.empty() || !goodId(id)) return false;
     std::error_code ec;
     fs::remove(fs::u8path(dir_) / "heads" / (id + ".json"), ec);
+    fs::remove(fs::u8path(dir_) / "sent" / id, ec);
     return fs::remove(fs::u8path(dir_) / (id + ".json"), ec);
+}
+
+std::vector<std::string> RunStore::unsent() const {
+    std::vector<std::string> ids;
+    std::error_code ec;
+    if (dir_.empty()) return ids;
+    const fs::path dir = fs::u8path(dir_);
+    for (fs::directory_iterator it(dir / "heads", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string id = it->path().stem().u8string();
+        std::error_code missing;
+        if (it->path().extension() == ".json" && goodId(id) && !fs::exists(dir / "sent" / id, missing)) ids.push_back(id);
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+void RunStore::markSent(const std::string& id) {
+    if (!dir_.empty() && goodId(id)) save(fs::u8path(dir_) / "sent" / id, "");
 }
 
 ScenarioPage::ScenarioPage(brain::HttpClient* http, std::vector<brain::ProviderConfig> providers, std::string build, std::string dir)
     : store_(std::move(dir)), desk_(http, std::move(providers), "desktop", std::move(build), [this](const std::string& e) {
-          std::lock_guard<std::mutex> lock(m_);
-          events_.push_back("{\"t\":\"scenario\",\"event\":" + e + "}");
+          push("{\"t\":\"scenario\",\"event\":" + e + "}");
       }) {}
+
+ScenarioPage::~ScenarioPage() = default;
+
+void ScenarioPage::push(std::string event) {
+    std::lock_guard<std::mutex> lock(m_);
+    events_.push_back(std::move(event));
+}
+
+void ScenarioPage::useCloud(const Options& opt) {
+    if (store_.dir().empty() || cloud_) return;
+    cloud_ = std::make_unique<CloudRuns>(cloudConfig(opt), makeHttpClient(), store_, [this](const std::string& note) { push(runsEvent(true, note)); });
+    cloud_->start();
+}
 
 std::vector<std::string> ScenarioPage::take() {
     std::lock_guard<std::mutex> lock(m_);
@@ -109,24 +154,60 @@ std::vector<std::string> ScenarioPage::take() {
 }
 
 std::string ScenarioPage::command(const Value& m) {
-    const std::string what = m.getString("do");
+    const std::string what = m.getString("do"), id = m.getString("id");
+    const auto answer = [request = std::to_string(static_cast<long>(m["request"].num()))](const std::string& error, const std::string& data) {
+        return "{\"t\":\"scenarios\",\"request\":" + request + ",\"error\":" + quote(error) + ",\"data\":" + data + "}";
+    };
     std::string error, data = "null";
     if (what == "models") error = desk_.listModels();
     else if (what == "start") error = desk_.start(m["plan"]);
     else if (what == "stop") desk_.stop();
-    else if (what == "runs") data = store_.heads();
-    else if (what == "run") {
-        data = store_.load(m.getString("id"));
+    else if (what == "runs") {
+        data = cloud_ ? cloud_->heads() : store_.heads();
+        if (cloud_) {
+            push(runsEvent(false, cloud_->note()));
+            cloud_->wake();  // another event follows if the server knows more
+        }
+    } else if (what == "run") {
+        data = store_.load(id);
+        if (data.empty() && cloud_) {
+            cloud_->later([this, cloud = cloud_.get(), id, answer] {
+                std::string problem;
+                const std::string record = cloud->load(id, problem);
+                push(answer(problem, record.empty() ? "null" : record));
+            });
+            return "";
+        }
         if (data.empty()) error = "This run is no longer here.", data = "null";
-    } else if (what == "keep") error = store_.keep(json::write(m["record"]));
-    else if (what == "forget") {
-        if (!store_.forget(m.getString("id"))) error = "This run is no longer here.";
+    } else if (what == "keep") {
+        error = store_.keep(json::write(m["record"]));
+        if (cloud_ && error.empty()) cloud_->wake();
+    } else if (what == "forget") {
+        if (cloud_) {
+            cloud_->later([this, cloud = cloud_.get(), id, answer] { push(answer(cloud->forget(id), "null")); });
+            return "";
+        }
+        if (!store_.forget(id)) error = "This run is no longer here.";
     } else error = "unknown request";
-    return "{\"t\":\"scenarios\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"error\":" + quote(error) +
-           ",\"data\":" + data + "}";
+    return answer(error, data);
 }
 
 int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<brain::ProviderConfig> providers, const std::string& build) {
+    RunStore store(opt.scenarioOut.empty() ? opt.storageDir.empty() ? "" : opt.storageDir + "/runs" : opt.scenarioOut);
+    // Records in a folder of one's own are nobody else's.
+    const bool share = !store.dir().empty() && (opt.cloudMarks == "on" || (opt.cloudMarks == "auto" && opt.scenarioOut.empty()));
+    const auto send = [&] {
+        if (!share) return true;
+        CloudRuns cloud(cloudConfig(opt), makeHttpClient(), store);
+        const std::string problem = cloud.syncOnce();
+        std::printf("%s\n", cloud.note().c_str());
+        return problem.empty();
+    };
+    if (opt.scenarios == "send") {
+        if (share) return send() ? 0 : 1;
+        std::fprintf(stderr, "toy-sim: --scenarios send needs a storage folder and --cloud-marks on\n");
+        return 2;
+    }
     // The simulators' own scenarios, or a file of the same shape.
     std::string text;
     if (!opt.scenarioFile.empty()) text = read(fs::u8path(opt.scenarioFile));
@@ -148,7 +229,7 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
     for (const auto& s : all["scenarios"].items())
         if (opt.scenarios == "all" || std::find(wanted.begin(), wanted.end(), s.getString("id")) != wanted.end()) scenarios.push_back(s);
     if (scenarios.empty() || (opt.scenarios != "all" && scenarios.size() != wanted.size())) {
-        std::fprintf(stderr, "toy-sim: --scenarios takes all, list or ids from the list, separated by commas\n");
+        std::fprintf(stderr, "toy-sim: --scenarios takes all, list, send or ids from the list, separated by commas\n");
         return 2;
     }
     for (const auto& m : split(opt.scenarioLlm)) {
@@ -162,7 +243,6 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
         models.push_back(Value::makeObject({{"provider", Value::makeString(provider)}, {"model", Value::makeString(model)}}));
     }
 
-    RunStore store(opt.scenarioOut.empty() ? opt.storageDir.empty() ? "" : opt.storageDir + "/runs" : opt.scenarioOut);
     bool whole = true;
     bridge::ScenarioDesk desk(http, std::move(providers), "desktop", build, [&](const std::string& event) {
         Value e;
@@ -203,6 +283,7 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
     }
     desk.wait();
     if (!store.dir().empty()) std::printf("\nRecords: %s\n", store.dir().c_str());
+    send();  // what the server does not get now waits here
     return whole ? 0 : 1;
 }
 

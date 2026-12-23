@@ -195,7 +195,8 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_perf.cpp
     backends/sim/src/sim_ui_server.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/ui_files.cpp"
-    backends/sim/src/sim_cloud_marks.cpp)
+    backends/sim/src/sim_cloud_marks.cpp
+    backends/sim/src/sim_cloud_runs.cpp)
   find_package(Threads REQUIRED)
   # HTTPS for the LLM understanding: WinHTTP on Windows, libcurl elsewhere
   # (optional: without it the toy uses the offline script).
@@ -404,6 +405,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_cloud_marks_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_cloud_marks_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME cloud_marks COMMAND toy_cloud_marks_tests)
+  add_executable(toy_cloud_runs_tests tests/cloud_runs_tests.cpp)
+  target_link_libraries(toy_cloud_runs_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_cloud_runs_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME cloud_runs COMMAND toy_cloud_runs_tests)
 
   # toy-sim in device mode and the fake device as two processes, over loopback.
   add_test(NAME sim_device_fake

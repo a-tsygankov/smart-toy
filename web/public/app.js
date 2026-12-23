@@ -8,7 +8,7 @@ import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 
-const UI_VERSION = "0.7.0"; // the same as version.json
+const UI_VERSION = "0.8.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
