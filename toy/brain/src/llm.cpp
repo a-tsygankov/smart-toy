@@ -282,7 +282,7 @@ std::string basePrompt() {
            "kindergarten names, health details. Usually the list is empty.\n"
            "- Use known.memories to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done.\n"
            "- activity (step done only, else \"none\"): joke = asks for a joke or something funny; riddle = wants to HEAR "
-           "a riddle (offering to ask one is wish lead); number = wants to guess a number; animal = wants to guess an animal; word games: eat = "
+           "a riddle (\"загадай загадку\"; offering to ask one is wish lead); number = wants to guess a number; animal = wants to guess an animal; word games: eat = "
            "\"edible or not\" (съедобное — несъедобное), silly = \"true or silly\" (бывает — не бывает), rhyme = "
            "finish the rhyme (доскажи словечко), babies = baby animals (чей малыш, детёныши), opposites = say the "
            "opposite (скажи наоборот), diminutive = say it kindly (назови ласково), plural = one and many (один — "
@@ -291,7 +291,7 @@ std::string basePrompt() {
            "было бы, если, пофантазируем); build = make up a story together (сочиним сказку); chain = animal word chain "
            "(слова по цепочке); cities = the cities game (города); three = name three things of a kind (назови три); "
            "picnic = \"I'm going on a picnic\" list game (я беру в поход); odd = odd one out (что лишнее); quiz = a "
-           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing or to sing together (a song, a lullaby, "
+           "quiz (викторина); sounds = a word on a sound (слово на звук); maths = sums (посчитаем); sing = asks the toy to sing (\"спой мне песенку\") or to sing together (a song, a lullaby, "
            "a birthday song); guess_tune = wants to guess a tune the toy hums; "
            "twenty = twenty questions where the child thinks of an animal and the toy asks (двадцать вопросов, я загадаю); askme = the toy thinks of an animal and the child asks yes/no questions (спроси и угадай, я буду спрашивать); rule = guess the secret rule (тайное правило); spell = spelling (как пишется); showme = show me your nose, body parts (покажи носик); copy = copy my moves (повторяй за мной); freeze = dance and freeze (замри); play = wants to play "
            "but did not say which game; stop = wants to stop the game; none = anything else. While a game runs "
@@ -302,8 +302,8 @@ std::string basePrompt() {
            "never hold on to a game. lead = the child wants to ask, tell, think of something or sing, and the toy guesses, answers or listens (\"давай я тебе загадаю\", \"моя очередь\", "
            "\"I'll tell you a joke\"); then activity names what the child leads: riddle, number, joke, story, sing, twenty "
            "(an animal) or the running game; toy_leads = hands the turn back (\"теперь ты\"); another = a different "
-           "riddle, word or question of the same game, or skip this one; other = tired of this game, wants a different "
-           "one (activity names it if the child did); harder; easier; hint = asks for help with the answer; rule = the "
+           "riddle, word or question of the same game, or skip this one; other = wants a different game "
+           "(activity names it if the child did; just tired of playing, \"надоело\", is activity stop); harder; easier; hint = asks for help with the answer; rule = the "
            "child makes up a rule for this game; none = anything else, and always none for answers and guesses.\n"
            "- correct: only when game.answer is given (any game but number) and the child tries an answer: true if it "
            "means the same as game.answer (synonyms, diminutives, recognition slips, the other language all count; in "
@@ -532,6 +532,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     if (parseMood(lower(v.getString("mood")), mood)) u.mood = mood;
     const json::Value& concern = v["concern"];
     u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
+    if (safety::onlySad(utterance)) u.concern = false;
 
     for (const auto& item : v["remember"].items()) {
         if (u.memories.size() == 3) break;
@@ -568,11 +569,16 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     u.reaction = safety::cleanReaction(given, say, freeTalk, maxSentences);
     if (words(given).empty()) u.noReaction = "the model gave none";
     else if (u.reaction.empty()) u.noReaction = "dropped: the safety or language check";
+    if (!u.reaction.empty() && safety::repeatsAddress(utterance, u.reaction)) {
+        u.reaction.clear();
+        u.noReaction = "dropped: says the child's address back";
+    }
     // Fit the child's age (a model's joke needs its question and answer), and
     // never repeat a line a grown-up marked.
     if (!u.reaction.empty()) {
         u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
-                                       u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences);
+                                       u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences,
+                                       asksQuestion(utterance) ? 4 : 0);
         if (u.reaction.empty()) u.noReaction = std::string("dropped: does not fit age band ") + toString(ctx.band);
     }
     for (const auto& n : ctx.notes)

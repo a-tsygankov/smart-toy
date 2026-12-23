@@ -88,12 +88,18 @@ std::string contentOf(const std::vector<std::string>& ws) {
     return real >= 3 ? s : std::string();
 }
 
+// "Загадай загадку", "tell me a joke": the toy is to do it.
+bool asksToy(const std::vector<std::string>& ws, const std::string& j) {
+    return hasWord(ws, {"расскажи", "загадай", "загадывай", "рассказывай", "спой"}) ||
+           hasPhrase(j, {"tell me", "ask me", "give me", "sing me", "i want you", "can you", "could you", "will you"});
+}
+
 bool offersToLead(const std::vector<std::string>& ws, const std::string& j, GameWish& out) {
     out.what = leadNoun(ws);
     const bool noun = out.what != Activity::None;
     // Asking the toy to do it, naming a game, or saying no, is not an offer.
-    if (hasPhrase(j, {"number game", "riddle game"}) || hasWord(ws, {"расскажи", "загадай", "загадывай", "рассказывай", "спой"}) ||
-        hasPhrase(j, {"tell me", "ask me", "give me", "sing me", "i want you", "can you", "could you", "will you", "не буду",
+    if (hasPhrase(j, {"number game", "riddle game"}) || asksToy(ws, j) ||
+        hasPhrase(j, {"не буду",
                       "не хочу", "не загадаю", "не расскажу", "не спою", "don't want", "do not want"}))
         return false;
 
@@ -349,6 +355,8 @@ std::optional<CompanionReply> Companion::followWish(const std::string& utterance
     if (w.wish == Wish::ToyLeads && words(utterance).size() == 1 && !choosing()) w.wish = Wish::None;  // too little
     if (w.wish == Wish::None && u && u->wish != Wish::None && u->intent != Intent::Yes && u->intent != Intent::No &&
         !u->correct) {
+        // "Загадай загадку" asks the toy, whatever the model made of it.
+        if (u->wish == Wish::Lead && asksToy(words(utterance), joined(words(utterance)))) return std::nullopt;
         w.wish = u->wish;
         w.what = u->activity;
         w.plain = true;

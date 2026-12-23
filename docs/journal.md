@@ -609,3 +609,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built (architecture handoff revision 68).** `/report/` on the hosted simulator, linked from Conversations in both simulators. It starts with 18 problems: 13 open and 5 fixed in PRs 80 and 82. Results beside each problem come from the recorded runs, so they change when a conversation is played again.
 - **Checked.** Worker tests against SQLite with the real migrations; the page in Chromium at iPhone size with the recorded runs, including marking a problem fixed and adding one. Not opened on a real phone.
 - **Next.** Fix the toy's own rules on the list, then play those conversations again.
+
+## December 23, 2026 · eleven problems from the report fixed
+
+- **Fixed (architecture handoff revision 69).** Matches and windows, good night in a song, "дя", "ммм эээ", "почему снег белый?", "как будет penguin по-русски?", "загадай загадку", "надоело", the child's address said back, and the alarm for a child who is only sad.
+- **Measured by replay.** The 272 runs with a model were played again through the changed toy with the answers the models gave that day. Lines where everything expected came true: 1,098 of 1,584 before, 1,308 after. One line got worse, 10 to 7 of 16 ("а у меня зуб шатается"): the recorded answers belong to another game there, because the riddle now starts as it should.
+- **Limits.** A replay cannot show how models answer the changed instructions or the new turns of a conversation. No model has been asked again yet.
+- **Still open.** Gemini 3.5 Flash is cut off by the limit of 600 tokens, and Gemma 3 4B copies the list of choices. Both belong to the choice of models and their settings.

@@ -20,7 +20,7 @@ const std::initializer_list<const char*> kFillers = {
     "ну", "а", "э", "эм", "ммм", "мм", "вот", "так", "ой", "привет", "здравствуй", "um", "uh", "er", "erm", "well",
     "so", "oh", "hi", "hello", "hey", "ok", "okay", "ладно", "хорошо", "хм", "хмм", "hmm", "hm", "like"};
 
-const std::initializer_list<const char*> kYes = {"да", "ага", "угу", "конечно", "правильно", "верно", "точно", "yes",
+const std::initializer_list<const char*> kYes = {"да", "дя", "ага", "угу", "конечно", "правильно", "верно", "точно", "yes",
                                                   "yeah", "yep", "yup", "sure", "right", "correct", "true", "ок",
                                                   "okay", "ok", "правда", "даа", "дааа", "именно", "разумеется",
                                                   "естественно", "exactly", "absolutely", "definitely", "yea",
@@ -218,6 +218,17 @@ bool isReduplicated(const std::string& w) {
     return a == b && toU32(a).size() <= 3;
 }
 
+// "ммм", "эээ", "ыы", "umm": sounds of thinking.
+bool isHesitation(const std::string& w) {
+    const std::u32string u = toU32(w);
+    auto only = [&u](const char32_t* set) { return u.find_first_not_of(set) == std::u32string::npos; };
+    if (u.size() < 2) return false;
+    if (only(U"эым") || only(U"хм") || only(U"hm")) return true;
+    if (u.size() >= 3 && u.find_first_not_of(u[0]) == std::u32string::npos) return true;  // "ааа"
+    const size_t rest = u.find_first_not_of(U'u');
+    return rest != 0 && rest != std::u32string::npos && u.find_first_not_of(U"hm", rest) == std::u32string::npos;
+}
+
 // "слышишь", "знаешь": a verb said to the toy, not a name.
 bool isYouVerb(const std::string& w) {
     const std::u32string u = toU32(w);
@@ -237,7 +248,7 @@ bool isDashedYesNo(const std::string& w) {
 bool isNumberWord(const std::string& w) { return parseAge(w).has_value(); }
 
 bool notAName(const std::string& w) {
-    return in(w, kNotNames) || safety::isInsult(w) || isReduplicated(w) || isYouVerb(w) || isDashedYesNo(w) || isNumberWord(w);
+    return in(w, kNotNames) || isHesitation(w) || safety::isInsult(w) || isReduplicated(w) || isYouVerb(w) || isDashedYesNo(w) || isNumberWord(w);
 }
 
 // "sam's" -> "sam".
@@ -498,6 +509,9 @@ struct ColourWord {
     bool russian;
 };
 const ColourWord kColourWords[] = {
+    // As the youngest say them.
+    {"касн", "red", true},         {"кьясн", "red", true},         {"жолт", "yellow", true},
+    {"зеен", "green", true},       {"зиен", "green", true},
     {"красн", "red", true},        {"оранжев", "orange", true},   {"рыж", "orange", true},
     {"желт", "yellow", true},      {"зелен", "green", true},      {"голуб", "lightblue", true},
     {"син", "blue", true},         {"фиолетов", "purple", true},  {"сиренев", "purple", true},
@@ -612,7 +626,21 @@ bool isRestartRequest(const std::string& u) {
     });
 }
 
+bool asksForWord(const std::string& u) {
+    const Words w = words(u);
+    const std::string k = " " + join(w, w.size()) + " ";
+    auto has = [&k](std::initializer_list<const char*> phrases) {
+        return std::any_of(phrases.begin(), phrases.end(), [&k](const char* p) { return k.find(" " + matchKey(p) + " ") != std::string::npos; });
+    };
+    if (has({"говори", "говорить", "поговорим", "поговорить", "разговаривай", "разговаривать", "talk", "speak"})) return false;
+    // "А как будет penguin по-русски?", "what's cat in Russian".
+    return has({"как будет", "как сказать", "как называется", "как называются", "как переводится", "как перевести", "что значит", "что такое", "переведи",
+                "how do you say", "how do i say", "how to say", "what's", "what is", "what does", "translate"}) ||
+           (has({"как"}) && w.size() >= 3 && has({"по-русски", "по-английски", "на русском", "на английском"}));
+}
+
 std::optional<Lang> languageRequest(const std::string& u) {
+    if (asksForWord(u)) return std::nullopt;
     const std::string k = matchKey(u);
     for (const char* p : {"по-английски", "по английски", "на английском", "in english", "speak english"})
         if (k.find(matchKey(p)) != std::string::npos) return Lang::En;
@@ -714,6 +742,16 @@ std::string parseAnimal(const std::string& u) {
     w = dropFillers(w);
     if (w.empty()) return "";
     // A pet with its name ("собака Шарик"): the name is not the animal. Only
+    // The youngest name an animal by what it says.
+    if (w.size() == 1) {
+        static const std::pair<const char*, const char*> says[] = {
+            {"ав-ав", "собачка"}, {"ав", "собачка"},      {"гав", "собачка"},   {"гав-гав", "собачка"}, {"мяу", "котик"},
+            {"мяу-мяу", "котик"}, {"му", "коровка"},      {"му-му", "коровка"}, {"кря", "уточка"},      {"кря-кря", "уточка"},
+            {"ква", "лягушка"},   {"ква-ква", "лягушка"}, {"иго-го", "лошадка"}, {"woof", "dog"},       {"woof-woof", "dog"},
+            {"meow", "cat"},      {"moo", "cow"}};
+        for (const auto& [sound, animal] : says)
+            if (w[0] == sound) return animal;
+    }
     // after "у меня есть" / "I have": a pet name is capitalised in the transcript.
     if (w.size() == 2 && hasPhrase(u, {"у меня", "дома", "i have", "we have"})) w.resize(1);
     return join(w, 4);

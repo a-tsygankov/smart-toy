@@ -1712,6 +1712,9 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     // A word of a game's name is enough only in a short answer to the offer:
     // when the model read a longer sentence as talk, it is talk.
     if (u && a == Activity::None && choosing) a = activityRequest(utterance, words(utterance).size() <= 3);
+    // "Надоело", "хватит" as well: a model may only say something kind about it.
+    if (u && a == Activity::None && playing() && words(utterance).size() <= 3 && activityRequest(utterance) == Activity::Stop)
+        a = Activity::Stop;
     // Asking for a song is plain enough for the rules even when a model missed it.
     if (u && a == Activity::None && game_ != Game::Song && game_ != Game::Tune) {
         const Activity r = activityRequest(utterance, choosing);
