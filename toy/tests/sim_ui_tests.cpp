@@ -59,10 +59,10 @@ void testConversationRow() {
 void testAvailability() {
     const ActionContext none{};
     for (ActionId id : {ActionId::LaptopSpeaker, ActionId::Llm, ActionId::Conversation, ActionId::MarkLast, ActionId::CloudSync,
-                        ActionId::NextVoice})
+                        ActionId::NextVoice, ActionId::OpenTalk})
         CHECK(!available(*find(id), none));
     for (ActionId id : {ActionId::Mute, ActionId::Help}) CHECK(available(*find(id), none));
-    const ActionContext all{true, true, true, true, true, true, true};
+    const ActionContext all{true, true, true, true, true, true, true, true};
     for (const auto& a : simActions()) CHECK(available(a, all));
 }
 

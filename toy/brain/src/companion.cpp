@@ -529,6 +529,12 @@ bool fits(AgeBand band, int minAge, int maxAge) {
     return minAge <= r.maxAge && maxAge >= r.minAge;
 }
 
+std::string Companion::line(Line l, Lang lang, const Slots& slots) const {
+    if (wording_) return wording_->say(l, lang, slots);
+    Wording plain;
+    return plain.say(l, lang, slots);
+}
+
 uint32_t Companion::next(uint32_t n) {
     // xorshift32: small, seedable, the same on every platform.
     rng_ ^= rng_ << 13;
@@ -617,11 +623,18 @@ std::string Companion::offer(Lang lang) {
         const size_t cut = names.find(t(lang, " и ", " and "));
         if (cut != std::string::npos)
             names = names.substr(0, cut) + t(lang, " или в ", " or ") + names.substr(cut + (lang == Lang::Ru ? 4 : 5));
-        return t(lang, "Хочешь шутку? Или поиграем в ", "Want a joke? Or shall we play ") + names +
-               t(lang, "? Или споём песенку?", "? Or shall we sing a song?");
+        return line(Line::OfferYoung, lang, {{"games", names}});
     }
-    return t(lang, "Хочешь, расскажу шутку? Или поиграем: я знаю ", "Want to hear a joke? Or let's play: I know ") +
-           listChoices(lang, 3) + t(lang, ". А ещё я умею петь!", ". And I can sing!");
+    return line(Line::Offer, lang, {{"games", listChoices(lang, 3)}});
+}
+
+std::string Companion::offerSong(Lang lang, SongAsk song) {
+    game_ = Game::Choosing;
+    silences_ = 0;
+    lastSong_ = {};
+    lastSong_.ask = song;
+    offered_.assign(1, {Game::Song});
+    return line(song == SongAsk::Lullaby ? Line::OfferLullaby : Line::OfferBirthday, lang);
 }
 
 GameState Companion::state() const {
@@ -749,7 +762,7 @@ std::string Companion::riddleClue(size_t n) const {
 // kind, then helps with a clearer clue, and tells the answer only when the
 // clues are used up or the child asks for it. tries_ counts the clues given.
 std::optional<CompanionReply> Companion::riddleTurn(const std::string& utterance, const Understanding* u, Lang lang,
-                                                    const std::string& well) {
+                                                    const Well& well) {
     constexpr int kClues = 2;
     const Riddle& rd = riddles(lang_)[item_];
     const auto ws = words(utterance);
@@ -761,12 +774,13 @@ std::optional<CompanionReply> Companion::riddleTurn(const std::string& utterance
                                        : hasStem(ws, rd.stems);
     if (right) {
         const bool other = !guess.empty() && matchKey(guess) != matchKey(bareAnswer(rd.answer));
-        std::string say = other ? guess + t(lang, "? Правильно! Это ", "? Right! It's ") : t(lang, "Правильно! Это ", "Right! It's ");
+        std::string say = other ? guess + "? " : "";
+        say += line(Line::Right, lang) + t(lang, " Это ", " It's ");
         say += std::string(rd.answer) + "! ";
         if (!young)
             say += tries_ == 0 ? t(lang, "С первого раза! ", "On the first try! ")
                                : t(lang, "Подумали и отгадали! ", "You kept thinking and got it! ");
-        CompanionReply r = askMore(lang, say + well + " ", Game::Riddle);
+        CompanionReply r = askMore(lang, say + well() + " ", Game::Riddle);
         r.show = CompanionReply::Show::Celebrate;
         r.caption = rd.answer;
         return r;
@@ -990,7 +1004,7 @@ CompanionReply Companion::nextWordItem(Lang lang, const std::string& lead) {
 }
 
 std::optional<CompanionReply> Companion::playWord(const std::string& utterance, const Understanding* u, Lang lang,
-                                                  const std::string& well) {
+                                                  const Well& well) {
     if (talkGame()) return playTalk(utterance, u, lang, well);
     if (word_->engine == WordEngine::Chain) return playChain(utterance, u, lang, well);
     if (word_->engine == WordEngine::Three) return playThree(utterance, u, lang, well);
@@ -1017,7 +1031,7 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
         ++round_;
         if (round_ >= static_cast<int>(std::min<size_t>(gameRounds(band_), fitting))) {
             CompanionReply r =
-                askMore(lang, lead + " " + t(lang, "Здорово поиграли! ", "That was fun! ") + well + " ", Game::Word);
+                askMore(lang, lead + " " + line(Line::FunGame, lang) + " " + well() + " ", Game::Word);
             r.show = CompanionReply::Show::Celebrate;
             r.caption = t(lang, "Ура!", "Yay!");
             return r;
@@ -1045,7 +1059,7 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
             r.expectAnswer = true;
             return r;
         }
-        if (*said == it.yes) return advance(t(lang, "Правильно! ", "Right! ") + it.answer);
+        if (*said == it.yes) return advance(line(Line::Right, lang) + " " + it.answer);
         // Never "wrong" to the young: just the answer, kindly.
         return advance((young ? t(lang, "Хм! ", "Hmm! ") : t(lang, "А вот и нет! ", "Not quite! ")) + it.answer);
     }
@@ -1062,14 +1076,14 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
     }
     if (!right && u && u->correct && *u->correct) right = true;
     if (right) return advance(t(lang, "Да, «", "Yes, \"") + it.answer + t(lang, "»! ", "\"! ") +
-                              t(lang, "Правильно!", "That's right!"));
+                              line(Line::ThatsRight, lang));
     if (u && !u->correct && u->intent == Intent::Chat) return std::nullopt;
     // The young get the word at once; older children one hint first.
     if (young || tries_ >= 1) {
         const std::string said = g.engine == WordEngine::Colour
                                      ? t(lang, "Это ", "It's ") + std::string(it.answer) + "!"
                                      : t(lang, "Там слово «", "The word is \"") + it.answer + t(lang, "».", "\".");
-        return advance((young ? t(lang, "Хорошая попытка! ", "Good try! ") : std::string()) + said);
+        return advance((young ? line(Line::GoodTry, lang) + " " : std::string()) + said);
     }
     ++tries_;
     CompanionReply r;
@@ -1089,7 +1103,7 @@ std::optional<CompanionReply> Companion::playWord(const std::string& utterance, 
 }
 
 std::optional<CompanionReply> Companion::playTalk(const std::string& utterance, const Understanding* u, Lang lang,
-                                                  const std::string& well) {
+                                                  const Well& well) {
     const WordItem& it = wordItems(*word_, lang_)[item_];
     const bool gaveUp = givesUp(utterance);
     // The model's words about what the child said, if it has some (no
@@ -1129,7 +1143,7 @@ std::optional<CompanionReply> Companion::playTalk(const std::string& utterance, 
             ++round_;
             const std::string said = heard + " " + it.answer;
             if (round_ >= std::min(gameRounds(band_), 3)) {
-                r = askMore(lang, said + " " + well + " ", Game::Word);
+                r = askMore(lang, said + " " + well() + " ", Game::Word);
                 r.show = CompanionReply::Show::Celebrate;
                 return r;
             }
@@ -1165,7 +1179,7 @@ std::string Companion::chainWord(const std::string& letter) {
 }
 
 std::optional<CompanionReply> Companion::playChain(const std::string& utterance, const Understanding* u, Lang lang,
-                                                   const std::string& well) {
+                                                   const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const auto ws = words(utterance);
     CompanionReply r;
@@ -1173,7 +1187,7 @@ std::optional<CompanionReply> Companion::playChain(const std::string& utterance,
     r.show = CompanionReply::Show::Caption;
     r.caption = letter_ + "…";
     auto end = [&](const std::string& lead) {
-        CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+        CompanionReply e = askMore(lang, lead + " " + well() + " ", Game::Word);
         e.show = CompanionReply::Show::Celebrate;
         return e;
     };
@@ -1244,7 +1258,7 @@ std::optional<CompanionReply> Companion::playChain(const std::string& utterance,
 }
 
 std::optional<CompanionReply> Companion::playThree(const std::string& utterance, const Understanding* u, Lang lang,
-                                                   const std::string& well) {
+                                                   const Well& well) {
     const WordItem& it = wordItems(*word_, lang_)[item_];
     const auto ws = words(utterance);
     const std::string j = joined(ws);
@@ -1268,7 +1282,7 @@ std::optional<CompanionReply> Companion::playThree(const std::string& utterance,
     auto advance = [&](const std::string& lead) {
         ++round_;
         if (round_ >= std::min(gameRounds(band_), 4)) {
-            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            CompanionReply e = askMore(lang, lead + " " + well() + " ", Game::Word);
             e.show = CompanionReply::Show::Celebrate;
             return e;
         }
@@ -1295,7 +1309,7 @@ std::string Companion::picnicList(Lang lang) const {
     return listing(lang, list_);
 }
 
-std::optional<CompanionReply> Companion::playPicnic(const std::string& utterance, Lang lang, const std::string& well) {
+std::optional<CompanionReply> Companion::playPicnic(const std::string& utterance, Lang lang, const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const auto ws = words(utterance);
     const int most = band_ == AgeBand::Two || band_ == AgeBand::ThreeFour ? 3
@@ -1346,7 +1360,7 @@ std::optional<CompanionReply> Companion::playPicnic(const std::string& utterance
                                  : t(lang, "Почти! Ещё было: ", "Nearly! We also had: ") + listing(lang, missing) + ". ";
     if (static_cast<int>(list_.size()) >= most) {
         CompanionReply e = askMore(lang, lead + t(lang, "Какой большой поход у нас собрался! ", "What a big picnic! ") +
-                                             well + " ",
+                                             well() + " ",
                                    Game::Word);
         e.show = CompanionReply::Show::Celebrate;
         return e;
@@ -1365,7 +1379,7 @@ std::optional<CompanionReply> Companion::playPicnic(const std::string& utterance
 }
 
 std::optional<CompanionReply> Companion::playLetter(const std::string& utterance, const Understanding* u, Lang lang,
-                                                    const std::string& well) {
+                                                    const Well& well) {
     const WordItem& it = wordItems(*word_, lang_)[item_];
     const std::string letter = it.answer;
     // An example for the toy's turn: an animal on that letter.
@@ -1379,7 +1393,7 @@ std::optional<CompanionReply> Companion::playLetter(const std::string& utterance
     auto advance = [&](const std::string& lead) {
         ++round_;
         if (round_ >= std::min(gameRounds(band_), 6)) {
-            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            CompanionReply e = askMore(lang, lead + " " + well() + " ", Game::Word);
             e.show = CompanionReply::Show::Celebrate;
             return e;
         }
@@ -1406,7 +1420,7 @@ std::optional<CompanionReply> Companion::playLetter(const std::string& utterance
         r.caption = letter;
         return r;
     }
-    return advance(t(lang, "Хорошая попытка!", "Good try!") + mine);
+    return advance(line(Line::GoodTry, lang) + mine);
 }
 
 void Companion::makeSum(Lang lang) {
@@ -1446,11 +1460,11 @@ void Companion::makeSum(Lang lang) {
 }
 
 std::optional<CompanionReply> Companion::playMaths(const std::string& utterance, const Understanding* u, Lang lang,
-                                                   const std::string& well) {
+                                                   const Well& well) {
     auto advance = [&](const std::string& lead) {
         ++round_;
         if (round_ >= std::min(gameRounds(band_), 6)) {
-            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            CompanionReply e = askMore(lang, lead + " " + well() + " ", Game::Word);
             e.show = CompanionReply::Show::Celebrate;
             return e;
         }
@@ -1617,7 +1631,7 @@ CompanionReply Companion::guesserNext(Lang lang, const std::string& lead) {
 }
 
 std::optional<CompanionReply> Companion::playGuesser(const std::string& utterance, const Understanding* u, Lang lang,
-                                                     const std::string& well) {
+                                                     const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const auto ws = words(utterance);
     if (step_ == 2) {  // the toy gave up and asked who it was
@@ -1641,7 +1655,7 @@ std::optional<CompanionReply> Companion::playGuesser(const std::string& utteranc
     }
     if (step_ == 1) {
         if (*said) {
-            CompanionReply r = askMore(lang, t(lang, "Ура! Это ", "Yay! It's ") + items[item_].prompt + "! " + well + " ",
+            CompanionReply r = askMore(lang, t(lang, "Ура! Это ", "Yay! It's ") + items[item_].prompt + "! " + well() + " ",
                                        Game::Word);
             r.show = CompanionReply::Show::Celebrate;
             r.caption = items[item_].prompt;
@@ -1658,14 +1672,14 @@ std::optional<CompanionReply> Companion::playGuesser(const std::string& utteranc
 }
 
 std::optional<CompanionReply> Companion::playHider(const std::string& utterance, const Understanding* u, Lang lang,
-                                                   const std::string& well) {
+                                                   const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const WordItem& it = items[item_];
     const auto ws = words(utterance);
     if (givesUp(utterance)) return askMore(lang, t(lang, "Это ", "It was ") + it.prompt + "! ", Game::Word);
     bool right = (u && u->correct && *u->correct) || hasStem(ws, it.stems);
     if (right) {
-        CompanionReply r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + it.prompt + "! " + well + " ", Game::Word);
+        CompanionReply r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + it.prompt + "! " + well() + " ", Game::Word);
         r.show = CompanionReply::Show::Celebrate;
         r.caption = it.prompt;
         return r;
@@ -1700,13 +1714,13 @@ std::optional<CompanionReply> Companion::playHider(const std::string& utterance,
 }
 
 std::optional<CompanionReply> Companion::playRule(const std::string& utterance, const Understanding* u, Lang lang,
-                                                  const std::string& well) {
+                                                  const Well& well) {
     const WordItem& it = wordItems(*word_, lang_)[item_];
     const auto ws = words(utterance);
     const std::string rule = t(lang, "Правило такое: ", "The rule is: ") + it.answer;
     if (givesUp(utterance)) return askMore(lang, rule + " ", Game::Word);
     if (guessesRule(it.spec, ws) || (u && u->correct && *u->correct)) {
-        CompanionReply r = askMore(lang, t(lang, "Да, правило найдено! ", "Yes, you found it! ") + rule + " " + well + " ",
+        CompanionReply r = askMore(lang, t(lang, "Да, правило найдено! ", "Yes, you found it! ") + rule + " " + well() + " ",
                                    Game::Word);
         r.show = CompanionReply::Show::Celebrate;
         return r;
@@ -1734,7 +1748,7 @@ std::optional<CompanionReply> Companion::playRule(const std::string& utterance, 
 }
 
 std::optional<CompanionReply> Companion::playSpell(const std::string& utterance, const Understanding* u, Lang lang,
-                                                   const std::string& well) {
+                                                   const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const WordItem& it = items[item_];
     const std::string a = it.steps[0], b = it.steps[1], why = it.steps[2];
@@ -1744,7 +1758,7 @@ std::optional<CompanionReply> Companion::playSpell(const std::string& utterance,
         size_t fitting = 0;
         for (const auto& i : items) fitting += fits(band_, i.minAge, i.maxAge) ? 1 : 0;
         if (round_ >= static_cast<int>(std::min<size_t>(gameRounds(band_), std::max<size_t>(fitting, 1)))) {
-            CompanionReply e = askMore(lang, lead + " " + well + " ", Game::Word);
+            CompanionReply e = askMore(lang, lead + " " + well() + " ", Game::Word);
             e.show = CompanionReply::Show::Celebrate;
             return e;
         }
@@ -1805,7 +1819,7 @@ CompanionReply Companion::moveItem(Lang lang, const std::string& lead) {
     return r;
 }
 
-std::optional<CompanionReply> Companion::playMove(Lang lang, const std::string& well) {
+std::optional<CompanionReply> Companion::playMove(Lang lang, const Well& well) {
     const auto& items = wordItems(*word_, lang_);
     const std::string praise =
         trick_ ? t(lang, "Ага! А «пожалуйста» не было, значит, не делаем! Хитро, правда?",
@@ -1816,7 +1830,7 @@ std::optional<CompanionReply> Companion::playMove(Lang lang, const std::string& 
     for (const auto& i : items) fitting += fits(band_, i.minAge, i.maxAge) ? 1 : 0;
     ++round_;
     if (round_ >= static_cast<int>(std::min<size_t>(gameRounds(band_), std::max<size_t>(fitting, 1)))) {
-        CompanionReply r = askMore(lang, praise + " " + well + " ", Game::Word);
+        CompanionReply r = askMore(lang, praise + " " + well() + " ", Game::Word);
         r.show = CompanionReply::Show::Celebrate;
         return r;
     }
@@ -1828,11 +1842,12 @@ CompanionReply Companion::askMore(Lang lang, const std::string& lead, Game again
     lastGame_ = again;
     CompanionReply r;
     const std::string id = again == Game::Word && lastWord_ ? lastWord_->id : "";
-    r.say = lead + (again == Game::Joke                          ? t(lang, "Рассказать ещё?", "Want another one?")
-                    : again == Game::Song || again == Game::Tune ? t(lang, "Споём ещё?", "Shall we sing again?")
-                    : id == "story"                              ? t(lang, "Рассказать ещё сказку?", "Want another story?")
-                    : id == "build"                              ? t(lang, "Сочиним ещё одну?", "Shall we make up another one?")
-                                                                 : t(lang, "Сыграем ещё?", "Shall we play again?"));
+    r.say = lead + line(again == Game::Joke                          ? Line::MoreJokes
+                        : again == Game::Song || again == Game::Tune ? Line::MoreSongs
+                        : id == "story"                              ? Line::MoreStories
+                        : id == "build"                              ? Line::MoreBuilding
+                                                                     : Line::MoreGames,
+                        lang);
     r.expectAnswer = true;
     return r;
 }
@@ -1902,14 +1917,15 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
         (word_->engine == WordEngine::Guesser || word_->engine == WordEngine::Hider ||
          word_->engine == WordEngine::Rule))
         a = Activity::None;
-    const std::string well = childName.empty() ? t(lang, "Молодец!", "Well done!")
-                                               : t(lang, "Молодец, " + childName + "!", "Well done, " + childName + "!");
+    const Well well = [&] {
+        return childName.empty() ? line(Line::WellDone, lang) : line(Line::WellDoneName, lang, {{"child", childName}});
+    };
 
     switch (a) {
         case Activity::Stop:
             if (game_ == Game::None) return std::nullopt;
             game_ = Game::None;
-            return said(t(lang, "Хорошо, поиграем в другой раз!", "Okay, let's play another time!"));
+            return said(line(Line::StopGame, lang));
         case Activity::Joke: return joke(lang, u);
         case Activity::Riddle: return startRiddle(lang, "");
         case Activity::Number: return startNumber(lang, "");
@@ -1924,8 +1940,7 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
             if (playing()) break;  // already playing
             {
                 CompanionReply r;
-                r.say = t(lang, "Давай! Я знаю ", "Yes, let's! I know ") + listChoices(lang, 4) +
-                        t(lang, ". Во что поиграем?", ". Which one?");
+                r.say = line(Line::WhichGame, lang, {{"games", listChoices(lang, 4)}});
                 r.expectAnswer = true;
                 game_ = Game::Choosing;
                 return r;
@@ -1940,6 +1955,8 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     }
 
     const auto ws = words(utterance);
+    const bool offline = !u || u->reaction.empty();
+    const bool refused = saysNo(utterance, u) || isLater(utterance);
     switch (game_) {
         case Game::None:
         case Game::Joke: return std::nullopt;
@@ -1947,23 +1964,42 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
         case Game::Tune: return tuneTurn(utterance, u, lang, well);
 
         case Game::Choosing:
-            if (wantsMore(utterance, u)) {
+            if (!isLater(utterance) && wantsMore(utterance, u)) {
                 if (offered_.empty()) offered_ = choices(lang);
                 return start(offered_[next(static_cast<uint32_t>(offered_.size()))], lang, "");
             }
+            // "Сам выбери", "не знаю", "может быть": the toy picks one.
+            if (!refused && (leavesChoice(utterance) || isMaybe(utterance) || (offline && givesUp(utterance)))) {
+                if (offered_.empty()) offered_ = choices(lang);
+                const bool only = offered_.size() == 1;
+                return start(offered_[next(static_cast<uint32_t>(offered_.size()))], lang,
+                             only ? "" : line(Line::IPick, lang) + " ");
+            }
+            // "Расскажи!": what the toy offered to tell was a joke.
+            if (offline && !refused && hasStem(ws, {"расскаж", "рассказ"})) return joke(lang, u);
             game_ = Game::None;
-            if (saysNo(utterance, u))
-                return said(t(lang, "Хорошо! Захочешь поиграть — скажи.", "Okay! Tell me when you want to play."));
+            if (refused) return said(line(Line::NoPlay, lang));
             return std::nullopt;  // something else: free talk
 
         case Game::AskMore:
-            if (wantsMore(utterance, u)) {
+            if (!isLater(utterance) && wantsMore(utterance, u)) {
                 if (lastGame_ == Game::Word && lastWord_) return startWord(*lastWord_, lang, "");
                 return start(lastGame_, lang, "");
             }
+            if (!refused && isMaybe(utterance)) {
+                if (lastGame_ == Game::Word && lastWord_) return startWord(*lastWord_, lang, "");
+                return start(lastGame_, lang, "");
+            }
+            // "Не знаю", "сам выбери": maybe something else then.
+            if (!refused && (leavesChoice(utterance) || (offline && givesUp(utterance)))) {
+                CompanionReply r;
+                r.say = offer(lang);
+                r.expectAnswer = true;
+                r.source = "script";
+                return r;
+            }
             game_ = Game::None;
-            if (saysNo(utterance, u))
-                return said(t(lang, "Хорошо! Захочешь ещё — скажи.", "Okay! Just tell me if you want more."));
+            if (refused) return said(line(Line::NoMore, lang));
             return std::nullopt;
 
         case Game::Word: return playWord(utterance, u, lang, well);
@@ -1992,7 +2028,7 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
             r.show = CompanionReply::Show::Number;
             r.number = *n;
             if (*n == target_) {
-                r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + std::to_string(target_) + "! " + well + " ",
+                r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + std::to_string(target_) + "! " + well() + " ",
                             Game::Number);
                 r.show = CompanionReply::Show::Celebrate;
                 r.caption = std::to_string(target_);
@@ -2014,7 +2050,7 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
             const AnimalPuzzle& ap = animalPuzzles(lang_)[item_];
             const bool right = (u && u->correct) ? *u->correct : hasStem(ws, ap.stems);
             if (right) {
-                CompanionReply r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + ap.answer + "! " + well + " ",
+                CompanionReply r = askMore(lang, t(lang, "Да! Это ", "Yes! It's ") + ap.answer + "! " + well() + " ",
                                            Game::Animal);
                 r.show = CompanionReply::Show::Celebrate;
                 r.caption = ap.answer;
@@ -2039,19 +2075,18 @@ std::optional<CompanionReply> Companion::noAnswer(Lang lang) {
     if (game_ == Game::Song) return songNoAnswer(lang);
     // Moving, not talking: silence is the child doing it.
     if (game_ == Game::Word && word_ && (word_->engine == WordEngine::Move || word_->engine == WordEngine::Freeze))
-        return playMove(lang, t(lang, "Молодец!", "Well done!"));
+        return playMove(lang, [&] { return line(Line::WellDone, lang); });
     if (++silences_ >= 2) {
         game_ = Game::None;
         silences_ = 0;
-        return said(t(lang, "Ладно, поиграем потом. Сожми мне лапку, когда захочешь.",
-                                "Okay, let's play later. Squeeze my paw whenever you like."));
+        return said(line(Line::PlayLater, lang));
     }
     CompanionReply r;
     r.expectAnswer = true;
     const GameState s = state();
-    if (game_ == Game::AskMore) r.say = t(lang, "Ты тут? Ещё разок?", "Are you there? One more?");
-    else if (game_ == Game::Choosing) r.say = t(lang, "Ты тут? Во что поиграем?", "Are you there? What shall we play?");
-    else r.say = t(lang, "Ты тут? ", "Are you there? ") + s.question;
+    if (game_ == Game::AskMore) r.say = line(Line::StillThereMore, lang);
+    else if (game_ == Game::Choosing) r.say = line(Line::StillThereGame, lang);
+    else r.say = line(Line::StillThere, lang) + " " + s.question;
     return r;
 }
 

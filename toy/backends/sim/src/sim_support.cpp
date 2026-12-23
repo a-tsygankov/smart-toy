@@ -1,6 +1,7 @@
 #include "sim_support.hpp"
 
 #include "toy/brain/age.hpp"
+#include "toy/brain/moment.hpp"
 #include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/text.hpp"
@@ -46,9 +47,16 @@ void printUsage(const char* prog) {
         "  --scale N                zoom of the classic window (default 2)\n"
         "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
+        "  --seed N                 headless: vary the jokes and wordings (repeatable for one N)\n"
+        "  --now 2026-12-23T08:10   pretend it is this local time (greetings follow the clock)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
         "                           a forgotten word quickly (default on; off headless)\n"
+        "  --duplex on|off          talk without a squeeze: the toy pauses between phrases,\n"
+        "                           listens while it talks with its own voice filtered out,\n"
+        "                           and stops for the child (ADR 0011; default on when speech\n"
+        "                           recognition is installed; off headless)\n"
+        "  --echo DB                headless: the microphone hears the speaker this loud (-12)\n"
         "  --face-gallery FILE      write a PNG of the face in every mood and mouth shape\n"
         "                           (at the --preset / --size panel) and exit\n"
         "Audio\n"
@@ -210,6 +218,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.device = true;
         } else if (a == "--no-device") {
             o.noDevice = true;
+        } else if (a == "--seed" && i + 1 < argc) {
+            const long n = std::atol(argv[++i]);
+            if (n < 1) return fail("--seed takes a number from 1");
+            o.seed = static_cast<uint32_t>(n);
+        } else if (a == "--now" && i + 1 < argc) {
+            o.now = argv[++i];
+            if (brain::dayPart(o.now) == brain::DayPart::Unknown) return fail("--now takes a time like 2026-12-23T08:10");
         } else if (a == "--calm") {
             o.calm = true;
         } else if (a == "--hands-free" && i + 1 < argc) {
@@ -217,6 +232,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (v != "on" && v != "off") return fail("--hands-free takes on or off");
             o.handsFree = v == "on";
             o.handsFreeSet = true;
+        } else if (a == "--duplex" && i + 1 < argc) {
+            const std::string v = argv[++i];
+            if (v != "on" && v != "off") return fail("--duplex takes on or off");
+            o.duplex = v == "on";
+            o.duplexSet = true;
+        } else if (a == "--echo" && i + 1 < argc) {
+            o.echoDb = static_cast<float>(std::atof(argv[++i]));
         } else if (a == "--no-discovery") {
             o.deviceDiscovery = false;
         } else if (a == "--keep-display") {
@@ -387,7 +409,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
     if (!o.headless && !o.classicWindow && !displaySet) o.display.width = o.display.height = 480;
     if (o.headless && !llmSet) o.llm = "off";
     if (o.headless && !micSet) o.mic = MicMode::Tone;
-    if (o.headless && !o.handsFreeSet) o.handsFree = false;
+    if (o.headless && !o.duplexSet) o.duplex = false;
+    if (o.headless && !o.handsFreeSet) o.handsFree = o.duplex;
     if (o.headless && o.mic == MicMode::Device) return fail("--mic device needs a window; use tone, silence or --mic-wav");
     return o;
 }
@@ -413,6 +436,12 @@ bool Script::load(const std::string& path, std::string& error) {
             if (when.rfind("idle+", 0) == 0) {
                 ev.when = When::WhenIdle;
                 num = when.substr(5);
+            } else if (when.rfind("speaking+", 0) == 0) {
+                ev.when = When::WhenSpeaking;
+                num = when.substr(9);
+            } else if (when.rfind("listening+", 0) == 0) {
+                ev.when = When::WhenListening;
+                num = when.substr(10);
             } else if (when[0] == '+') {
                 ev.when = When::AfterPrevious;
                 num = when.substr(1);
@@ -420,7 +449,7 @@ bool Script::load(const std::string& path, std::string& error) {
             char* end = nullptr;
             ev.atMs = std::strtoull(num.c_str(), &end, 10);
             if (num.empty() || *end != 0) {
-                error = path + ":" + std::to_string(lineNo) + ": expected '<ms>|+<ms>|idle+<ms> <command> [arg]'";
+                error = path + ":" + std::to_string(lineNo) + ": expected '<ms>|+<ms>|idle+<ms>|speaking+<ms>|listening+<ms> <command> [arg]'";
                 return false;
             }
         }
@@ -460,6 +489,15 @@ bool Script::load(const std::string& path, std::string& error) {
             }
             continue;
         }
+        if (ev.command == "over") {
+            std::string ms, spoken;
+            in >> ms;
+            std::getline(in >> std::ws, spoken);
+            while (!spoken.empty() && (spoken.back() == ' ' || spoken.back() == '\t' || spoken.back() == '\r')) spoken.pop_back();
+            events_.push_back({ev.atMs, "child_says", spoken, ev.when});
+            events_.push_back({ev.when == When::At ? ev.atMs : 0, "voice", ms, ev.when == When::At ? When::At : When::AfterPrevious});
+            continue;
+        }
         in >> ev.arg;
         if (ev.command == "squeeze") {
             // Shorthand: squeeze <hold_ms> expands to down + up.
@@ -488,7 +526,7 @@ uint64_t Script::lastMs() const {
     return last;
 }
 
-std::vector<ScriptEvent> Script::due(uint64_t nowMs, bool toyIdle) {
+std::vector<ScriptEvent> Script::due(uint64_t nowMs, bool toyIdle, bool speaking, bool listening) {
     std::vector<ScriptEvent> out;
     while (next_ < events_.size()) {
         const ScriptEvent& e = events_[next_];
@@ -497,8 +535,13 @@ std::vector<ScriptEvent> Script::due(uint64_t nowMs, bool toyIdle) {
             case When::At: fire = e.atMs <= nowMs; break;
             case When::AfterPrevious: fire = lastFiredMs_ + e.atMs <= nowMs; break;
             case When::WhenIdle:
-                if (!toyIdle) {
+            case When::WhenSpeaking:
+            case When::WhenListening:
+                if (!(e.when == When::WhenIdle ? toyIdle : e.when == When::WhenSpeaking ? speaking : listening)) {
                     idleArmed_ = false;
+                    leftState_ = true;
+                } else if (e.when != When::WhenIdle && !leftState_) {
+                    break;
                 } else if (!idleArmed_) {
                     idleArmed_ = true;
                     idleSinceMs_ = nowMs;
@@ -508,9 +551,10 @@ std::vector<ScriptEvent> Script::due(uint64_t nowMs, bool toyIdle) {
         }
         if (!fire) break;
         idleArmed_ = false;
+        leftState_ = false;
         lastFiredMs_ = nowMs;
         out.push_back(events_[next_++]);
-        if (out.back().when == When::WhenIdle) break;  // let the toy react first
+        if (out.back().when != When::At && out.back().when != When::AfterPrevious) break;  // let the toy react first
     }
     return out;
 }
@@ -685,9 +729,56 @@ void WavWriter::close() {
 MicSource::MicSource(MicMode mode, uint32_t rate, float toneHz, std::vector<int16_t> wav)
     : mode_(mode), rate_(rate), toneHz_(toneHz), wav_(std::move(wav)) {}
 
+void MicSource::setEcho(float db) {
+    echo_ = db > -90.0f ? std::pow(10.0f, db / 20.0f) : 0.0f;
+    room_.assign(rate_, 0.0f);
+    roomRead_ = roomWrite_ = 0;
+}
+
+void MicSource::played(const int16_t* samples, size_t n) {
+    if (echo_ <= 0.0f || room_.empty()) return;
+    // The direct sound and a few reflections.
+    static constexpr struct { uint32_t ms; float gain; } kPaths[] = {{80, 1.0f}, {84, -0.5f}, {91, 0.4f}, {103, -0.25f}, {121, 0.15f}};
+    for (size_t i = 0; i < n; ++i, ++roomWrite_)
+        for (const auto& p : kPaths)
+            room_[(roomWrite_ + p.ms * rate_ / 1000) % room_.size()] += p.gain * echo_ * static_cast<float>(samples[i]);
+}
+
+void MicSource::say(std::vector<int16_t> voice) {
+    voice_ = std::move(voice);
+    voicePos_ = 0;
+}
+
+// A voice without words: syllables of a gliding pitch with harmonics.
+std::vector<int16_t> MicSource::syllables(uint32_t ms, uint32_t rate) {
+    std::vector<int16_t> out(static_cast<size_t>(ms) * rate / 1000);
+    double phase = 0.0;
+    const double syllable = 0.22 * rate;
+    for (size_t i = 0; i < out.size(); ++i) {
+        const double at = std::fmod(static_cast<double>(i), syllable) / syllable;
+        const double hz = 300.0 * (1.0 + 0.25 * at);
+        phase += 2.0 * 3.14159265358979 * hz / rate;
+        const double loud = 5000.0 * std::min(1.0, 6.0 * std::min(at, 1.0 - at) + 0.1);
+        out[i] = static_cast<int16_t>(loud * (0.6 * std::sin(phase) + 0.3 * std::sin(2 * phase) + 0.2 * std::sin(5 * phase)));
+    }
+    return out;
+}
+
 void MicSource::pump(SimMic& mic, uint64_t nowMs) {
     const uint64_t elapsed = nowMs - lastMs_;
     lastMs_ = nowMs;
+    // The room goes on whether or not the microphone listens.
+    std::vector<float> room(static_cast<size_t>(elapsed * rate_ / 1000), 0.0f);
+    for (float& v : room) {
+        if (voicePos_ < voice_.size()) v += static_cast<float>(voice_[voicePos_++]);
+        if (echo_ > 0.0f) {
+            float& e = room_[roomRead_++ % room_.size()];
+            v += e;
+            e = 0.0f;
+        }
+    }
+    // Sound stops being played while time goes on: keep the two in step.
+    if (roomWrite_ < roomRead_) roomWrite_ = roomRead_;
     if (!mic.started()) return;
     if (mic.startCount() != lastStart_) {
         // New capture: the WAV plays from its start, like a child starting to talk.
@@ -711,6 +802,8 @@ void MicSource::pump(SimMic& mic, uint64_t nowMs) {
     } else if (mode_ == MicMode::Wav) {
         for (size_t i = 0; i < n && wavPos_ < wav_.size(); ++i) buf[i] = wav_[wavPos_++];
     }
+    for (size_t i = 0; i < std::min(n, room.size()); ++i)
+        buf[i] = static_cast<int16_t>(std::clamp(static_cast<float>(buf[i]) + room[i], -32768.0f, 32767.0f));
     mic.feed(buf.data(), buf.size());
 }
 

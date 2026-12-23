@@ -11,12 +11,15 @@
 #include <future>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "toy/brain/feedback.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/mood.hpp"
 #include "toy/brain/music.hpp"
+#include "toy/brain/overheard.hpp"
+#include "toy/brain/phrases.hpp"
 #include "toy/brain/speech.hpp"
 #include "toy/brain/understanding.hpp"
 #include "toy/core/brain_link.hpp"
@@ -65,6 +68,7 @@ struct TurnTrace {
     std::string llmProblem;    // why nobody answered
     std::string noReaction;    // why the model's answer brought no words
     std::string understood;    // "intent=chat activity=joke correct"
+    std::string over;          // said over the toy's talk, and what it was taken for (overheard.hpp); "" = not
     uint32_t saidId = 0;       // the toy's line this led to
     std::string replySource;
     int64_t voiceMadeMs = -1;  // making the speech
@@ -114,6 +118,12 @@ public:
     // Analyse what the child says with an LLM chain (understanding.hpp) before
     // the scenario answers. Null: rules only (the offline script).
     void setUnderstander(brain::Understander* u) { understander_ = u; }
+    // Talk without a squeeze (ADR 0011; the host has a real mic and a real
+    // recogniser): replies come phrase by phrase with pauses, the core listens
+    // while they are said and after them, and what the child says over the toy
+    // is judged (overheard.hpp) before the scenario hears of it.
+    void setOpenTalk(bool on) { openTalk_ = on; }
+    bool openTalk() const { return openTalk_; }
     // Says text now, keeping the display and whether the toy waits for an
     // answer (a new voice saying hello). False if the toy is busy hearing,
     // thinking or about to speak.
@@ -123,9 +133,17 @@ public:
     void setSinger(brain::Singer* singer) { performer_.setSinger(singer); }
 
 private:
+    static constexpr uint32_t kAnswerWaitMs = 9000;   // CoreConfig::answerTimeoutMs
+    static constexpr uint32_t kListenAfterMs = 4000;  // after a statement
     void startTurn(const std::vector<int16_t>& pcm, uint32_t sampleRate, bool sang);
     void speak(const brain::Reply& r, const brain::Understanding* u = nullptr);
     void heard(std::string text);
+    // Whether what was said over the toy, or into an open window, needs no answer from the scenario.
+    bool settle(const std::string& text);
+    void hush();
+    void control(core::Talk t, bool falseAlarm = false);
+    void startVoice();
+    bool pollVoice(std::vector<int16_t>& pcm);
     // asked: whether the understander was asked (false when the rules were sure).
     void answer(const std::string& text, const std::optional<brain::Understanding>& u, bool asked = true);
     void abandonThinking();
@@ -137,6 +155,17 @@ private:
     Log log_;
     brain::Performer performer_;  // sung replies (music.hpp), through voice_
     bool performing_ = false;     // reply_ is rendered by performer_
+    bool openTalk_ = false;
+    std::vector<brain::Phrase> phrases_;       // of reply_, when it is said phrase by phrase
+    std::vector<core::PhraseSpan> spans_;      // where they are in made_
+    std::vector<int16_t> made_;
+    core::TurnInfo info_;         // of the turn being answered
+    std::deque<std::pair<core::Talk, bool>> controls_;  // for the core, before anything else
+    std::string question_;        // the last phrase of the last line that asked something
+    bool askedBefore_ = false;    // reply_ asks it again: "да" may come before it is said
+    int unclear_ = 0;             // turns without a squeeze and without words, in a row
+    bool hushed_ = false;         // the child asked for quiet: silence is what they wanted
+    std::vector<std::future<std::string>> droppedHearing_;  // recognitions nobody waits for
     bool sang_ = false;           // the core heard singing in the turn being answered
     bool pending_ = false;
     bool async_ = true;
@@ -146,6 +175,10 @@ private:
     std::string thinkingAbout_;
     // Answers nobody waits for any more (stop pressed); dropped once ready.
     std::vector<std::future<std::optional<brain::Understanding>>> abandoned_;
+    // Fresh wordings being written for later (ADR 0012), and for which child.
+    std::future<std::vector<brain::WrittenLine>> writing_;
+    std::string writingFor_;
+    void writeAhead();
     brain::Reply reply_;
     brain::Mood mood_ = brain::Mood::Neutral;  // the face for reply_
     std::string lastHeard_;

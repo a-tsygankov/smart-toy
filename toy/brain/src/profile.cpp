@@ -65,6 +65,10 @@ std::string ChildProfile::serialize() const {
         if (!t.empty()) o << "avoid=" << clean(t) << "\n";
     // memory=<day>|<topic>|<text>, one per line, oldest first.
     for (const auto& m : memories) o << "memory=" << clean(m.day) << "|" << clean(m.topic) << "|" << clean(m.text) << "\n";
+    if (!lastTalk.empty()) o << "last_talk=" << clean(lastTalk) << "\n";
+    // fresh=<id>|<lang>|<day>|<text>
+    for (const auto& f : fresh)
+        o << "fresh=" << clean(f.id) << "|" << toString(f.lang) << "|" << clean(f.day) << "|" << clean(f.text) << "\n";
     return o.str();
 }
 
@@ -87,6 +91,19 @@ ChildProfile ChildProfile::parse(const std::string& text) {
         else if (k == "animal") p.animal = v;
         else if (k == "introduced") p.introduced = v == "1";
         else if (k == "birthday") p.birthday = v;
+        else if (k == "last_talk") p.lastTalk = v;
+        else if (k == "fresh") {
+            const auto a = v.find('|');
+            const auto b = a == std::string::npos ? a : v.find('|', a + 1);
+            const auto c = b == std::string::npos ? b : v.find('|', b + 1);
+            FreshLine f;
+            if (c != std::string::npos && p.fresh.size() < kMaxFresh && parseLang(v.substr(a + 1, b - a - 1), f.lang)) {
+                f.id = v.substr(0, a);
+                f.day = v.substr(b + 1, c - b - 1);
+                f.text = v.substr(c + 1);
+                p.fresh.push_back(std::move(f));
+            }
+        }
         else if (k == "avoid") {
             if (!v.empty() && p.avoidTopics.size() < kMaxAvoidTopics) p.avoidTopics.push_back(v);
         }

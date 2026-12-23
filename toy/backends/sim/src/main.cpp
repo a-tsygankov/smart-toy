@@ -311,6 +311,9 @@ int main(int argc, char** argv) {
 
     brain::IntroductionScenario scenario(profileStore, lang);
     scenario.setToday(sim::todayString());
+    // Greetings follow the clock (ADR 0012); a headless run only has one when told the time.
+    if (!opt.now.empty()) scenario.setClock([now = opt.now] { return now; });
+    else if (!opt.headless) scenario.setClock(sim::localTimeString);
     // A grown-up's marks on what the toy said (feedback.hpp): kept apart from
     // the profile, so "start over" keeps them.
     bridge::HalProfileStore feedbackStore(board.storage, "brain.feedback");
@@ -323,6 +326,7 @@ int main(int argc, char** argv) {
     // Different jokes and riddles each run in the window; headless runs stay repeatable.
     if (!opt.headless)
         scenario.setSeed(static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()));
+    if (opt.seed) scenario.setSeed(opt.seed);
     std::unique_ptr<sim::SherpaRecognizer> sherpa;
     if (withBrain && opt.stt != "typed") {
         const std::string dir = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr);
@@ -393,6 +397,8 @@ int main(int argc, char** argv) {
     coreCfg.handsFree = opt.handsFree;
     coreCfg.together = opt.handsFree;
     scenario.setHandsFreeSongs(opt.handsFree);
+    // Talking without a squeeze needs somebody who understands speech; headless scripts give the words.
+    const bool canOpenTalk = withBrain && (sherpa || opt.headless);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
     // What the goggle eye's info panel adds to the core's own status.
@@ -407,6 +413,8 @@ int main(int argc, char** argv) {
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
+        app.canOpenTalk = canOpenTalk;
+        sim::setOpenTalk(app, opt.duplex && opt.handsFree);
         app.voice = voice;
         app.voices = &voices;
         app.favouritesStore = &favouritesStore;

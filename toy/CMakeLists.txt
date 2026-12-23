@@ -37,6 +37,7 @@ add_library(toy_core STATIC
   core/src/goggle_eye.cpp
   core/src/scene_renderer.cpp
   core/src/text.cpp
+  core/src/duplex_ear.cpp
   core/src/voice_detector.cpp)
 target_include_directories(toy_core PUBLIC core/include)
 target_link_libraries(toy_core PUBLIC toy_hal)
@@ -53,6 +54,8 @@ add_library(toy_brain STATIC
   brain/src/voices.cpp
   brain/src/voice_effects.cpp
   brain/src/introduction.cpp
+  brain/src/wording.cpp
+  brain/src/moment.cpp
   brain/src/json.cpp
   brain/src/safety.cpp
   brain/src/llm.cpp
@@ -66,6 +69,8 @@ add_library(toy_brain STATIC
   brain/src/songs.cpp
   brain/src/held_games.cpp
   brain/src/move_games.cpp
+  brain/src/phrases.cpp
+  brain/src/overheard.cpp
   brain/src/mood.cpp
   brain/src/age.cpp
   brain/src/feedback.cpp)
@@ -321,6 +326,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_core_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME core COMMAND toy_core_tests)
 
+  add_executable(toy_duplex_tests tests/duplex_tests.cpp)
+  target_link_libraries(toy_duplex_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_duplex_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME duplex COMMAND toy_duplex_tests)
+
   add_executable(toy_brain_tests tests/brain_tests.cpp)
   target_link_libraries(toy_brain_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_brain_tests PRIVATE ${TOY_WARNINGS})
@@ -330,6 +340,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_songs_tests PRIVATE toy_brain)
   target_compile_options(toy_songs_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME songs COMMAND toy_songs_tests)
+
+  add_executable(toy_wording_tests tests/wording_tests.cpp)
+  target_link_libraries(toy_wording_tests PRIVATE toy_brain)
+  target_compile_options(toy_wording_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME wording COMMAND toy_wording_tests)
 
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
@@ -440,6 +455,13 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_intro_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=ru .* age=5 colour=blue .*scene=celebrate"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Varied wordings at a given time of day (ADR 0012), repeatable by seed.
+  add_test(NAME sim_talk_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --seed 5 --now 2026-12-23T08:10
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/talk_ru.txt)
+  set_tests_properties(sim_talk_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "утр.*child +пока, Киса.*Андрей.*child=\"Андрей\" toy=\"Киса\"")
+
   add_test(NAME sim_games_ru
     COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
   set_tests_properties(sim_games_ru PROPERTIES
@@ -450,6 +472,14 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/songs_ru.txt)
   set_tests_properties(sim_songs_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Споём «Зайка серенький».*toy +Да! И ушами.*toy +Спою тебе колыбельную.*Сладких снов.*toy +Слушай мелодию!.*toy +Споём песенку маме!"
+    FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Talking without a squeeze (ADR 0011): answers in the open window, a word
+  # over the toy, a sound with no words, an early answer and "подожди".
+  add_test(NAME sim_duplex_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --duplex on --mic silence
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/duplex_ru.txt)
+  set_tests_properties(sim_duplex_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "it stopped: go on.*Повтори, пожалуйста.*it stopped: turn.*Ура!.*it stopped: turn.*5 лет!.*it stopped: hush.*Хорошо, слушаю тебя.*Синий!.*Котики.*it stopped: hush"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
   # Singing together, step 1 (ADR 0009): gaps heard without a squeeze.
   add_test(NAME sim_songs_hands_free_silent_ru

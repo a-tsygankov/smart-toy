@@ -74,11 +74,18 @@ struct Options {
     // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
+    uint32_t seed = 0;           // --seed: varied jokes and wordings in a headless run
+    std::string now;             // --now: pretend it is this local time ("2026-12-23T08:10")
     bool calm = false;           // --calm: the character has no idle life (character.hpp)
     // --hands-free on|off: songs listen without a squeeze in their gaps (ADR 0009).
     // Default on in the window, off headless (scripts squeeze for every answer).
     bool handsFree = true;
     bool handsFreeSet = false;
+    // --duplex on|off: talk without a squeeze, listening while the toy talks (ADR 0011).
+    // Default on in the window when there is speech recognition, off headless.
+    bool duplex = true;
+    bool duplexSet = false;
+    float echoDb = -100.0f;      // headless --echo DB: the speaker is heard by the microphone this loud
     bool noDevice = false;       // --no-device: a window does not offer itself to devices
     uint16_t devicePort = 8765;
     std::string deviceToken;     // pairing token the device must send in hello
@@ -120,7 +127,11 @@ const std::vector<Preset>& presets();
 // squeezes, says the words (simulated recognition) and lets go; and, for the
 // grown-up, mark <reason>[|note[|better line]] (marks the toy's last line,
 // feedback.hpp) and band <2|3-4|5-6|7-8|9-10|auto> (pins the age band).
-enum class When : uint8_t { At, AfterPrevious, WhenIdle };
+// Without a squeeze (--duplex on, ADR 0011): speaking+N and listening+N wait
+// for the toy to start a new line, or to open the window
+// after one, and then that long; over <ms> [words…]: the child makes a
+// voice for that long, and the recogniser gets these words; voice_wav <file>: a real one.
+enum class When : uint8_t { At, AfterPrevious, WhenIdle, WhenSpeaking, WhenListening };
 
 struct ScriptEvent {
     uint64_t atMs;  // At: absolute time; otherwise the delay
@@ -134,7 +145,7 @@ public:
     bool load(const std::string& path, std::string& error);
     // Returns events due at or before now, in order. toyIdle: the toy is idle
     // (for idle+N lines).
-    std::vector<ScriptEvent> due(uint64_t nowMs, bool toyIdle = true);
+    std::vector<ScriptEvent> due(uint64_t nowMs, bool toyIdle = true, bool speaking = false, bool listening = false);
     // Absolute time of the last line (0 if the script has relative lines).
     uint64_t lastMs() const;
     bool empty() const { return events_.empty(); }
@@ -145,6 +156,7 @@ private:
     size_t next_ = 0;
     uint64_t lastFiredMs_ = 0;
     bool idleArmed_ = false;
+    bool leftState_ = true;  // speaking+N, listening+N: the toy did something else since the last event
     uint64_t idleSinceMs_ = 0;
 };
 
@@ -178,6 +190,13 @@ public:
     MicSource(MicMode mode, uint32_t rate, float toneHz, std::vector<int16_t> wav = {});
     // Feeds the samples for elapsedMs into the mic (only while it is started).
     void pump(SimMic& mic, uint64_t nowMs);
+    // A room for headless runs (ADR 0011). What the speaker plays comes back
+    // 80 ms later, db louder (negative: quieter) and coloured by a few reflections.
+    void setEcho(float db);
+    void played(const int16_t* samples, size_t n);
+    // The child talks from now on, whether or not the microphone is open.
+    void say(std::vector<int16_t> voice);
+    static std::vector<int16_t> syllables(uint32_t ms, uint32_t rate);
 
 private:
     MicMode mode_;
@@ -189,6 +208,11 @@ private:
     double phase_ = 0;
     size_t wavPos_ = 0;
     double carry_ = 0;
+    std::vector<int16_t> voice_;
+    size_t voicePos_ = 0;
+    float echo_ = 0.0f;           // 0: none
+    std::vector<float> room_;     // ring: sound on its way to the microphone
+    size_t roomWrite_ = 0, roomRead_ = 0;
 };
 
 // ------------------------------------------------------------ screenshots

@@ -877,6 +877,10 @@ void Window::runAction(ActionId id, int arg) {
                      (app_.deviceActive() || app_.device->laptopSpeaker() == on ? "" : " (after this line)"));
             }
             break;
+        case A::OpenTalk:
+            setOpenTalk(app_, !app_.openTalk);
+            note(app_.openTalk ? "talk without a squeeze: on" : "talk without a squeeze: off");
+            break;
         case A::Llm:
             if (app_.link && app_.llm) {
                 llmOn_ = !llmOn_;
@@ -899,6 +903,7 @@ ActionContext Window::actionContext() const {
     c.device = app_.device != nullptr;
     c.llm = app_.link != nullptr && app_.llm != nullptr;
     c.cloud = app_.cloudMarks != nullptr;
+    c.openTalk = app_.canOpenTalk;
     return c;
 }
 
@@ -2189,6 +2194,7 @@ std::string Window::menuState(const ActionInfo& a) const {
         case A::Quality: return qualityId_ ? "high" : "fast";
         case A::LaptopSpeaker: return box(app_.device && app_.device->laptopSpeakerWanted());
         case A::Llm: return app_.llm ? box(llmOn_) : "no keys";
+        case A::OpenTalk: return app_.canOpenTalk ? box(app_.openTalk) : "no recognizer";
         case A::Band:
             return app_.scenario ? std::string(brain::toString(app_.scenario->band())) +
                                        (app_.scenario->profile().bandOverride.empty() ? " auto" : "")
@@ -2781,6 +2787,8 @@ void Window::pageSet(const std::string& id, const brain::json::Value& v) {
         power.charging = on;
     } else if (id == "llmOn") {
         if (on != llmOn_) runAction(A::Llm);
+    } else if (id == "openTalk") {
+        if (on != app_.openTalk) runAction(A::OpenTalk);
     } else if (id == "laptopSpeaker") {
         if (app_.device && on != app_.device->laptopSpeakerWanted()) runAction(A::LaptopSpeaker);
     } else if (id == "shake") {
@@ -2848,6 +2856,7 @@ int Window::run() {
         app_.micOpen = cap_ != 0;
         app_.speakerOpen = play_ != 0;
 
+        app_.core.setTalkAhead(app_.farSpeaker() ? 480 : 120);
         app_.core.tick();
         if (app_.device) app_.device->tick();
         pumpAudio(now);

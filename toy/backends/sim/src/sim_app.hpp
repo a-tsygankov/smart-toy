@@ -56,12 +56,18 @@ struct App {
     bool micOpen = false, speakerOpen = false;
     // Whether the link uses it now (the menu's LLM toggle); false without keys.
     bool llmOn = false;
+    // Talking without a squeeze (ADR 0011): possible here, and on now.
+    bool canOpenTalk = false, openTalk = false;
     // Device mode: an ESP32 front end is the mic, speaker, face and buttons.
     DevicePump* device = nullptr;
     // True while a device is attached (the PC mic and speaker stand aside).
     bool deviceActive() const { return device && device->active(); }
+    // The speaker is behind a network link, real or simulated.
+    bool farSpeaker() const { return device && (device->active() || device->simulatedLink()); }
 };
 
+// Talking without a squeeze on or off, from the toy's next line on.
+void setOpenTalk(App& app, bool on);
 // One-line description of the toy, for --status and the window title.
 // withEar=false leaves out the servo angle, which moves continuously.
 std::string statusLine(App& app, bool withEar = true);
@@ -98,6 +104,8 @@ const char* simBuildSha();
 
 // Today's local date, "2026-12-14", for dating memories.
 std::string todayString();
+// Local time as "2026-12-23T08:10".
+std::string localTimeString();
 
 // Prints one line of the conversation ("toy: …", "child: …") with the time.
 void logSpeech(App& app, const char* who, const std::string& text);

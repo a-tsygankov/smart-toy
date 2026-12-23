@@ -506,15 +506,32 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 ## December 23, 2026 · The simulators' interface lives in this repository
 
 - **Asked.** Andrey: keep the simulators' interface in their own repository, not in `tools`.
-- **Done.** The source moved to [`sim-ui/`](../sim-ui/README.md) with its tests and demo, unchanged. `web/sync-sim-ui.sh` needs no other checkout now, and the `web` workflow runs the tests and fails when the copy in `web/public/sim-ui/` is out of date. Architecture handoff revision 56, [ADR 0010](adr/0010-one-interface-for-both-simulators.md) updated.
+- **Done.** The source moved to [`sim-ui/`](../sim-ui/README.md) with its tests and demo, unchanged. `web/sync-sim-ui.sh` needs no other checkout now, and the `web` workflow runs the tests and fails when the copy in `web/public/sim-ui/` is out of date. Architecture handoff revision 58, [ADR 0010](adr/0010-one-interface-for-both-simulators.md) updated.
 - **Tested.** The rebuilt copy is identical to the deployed one; `sim-ui` tests 14 of 14.
 
 ## December 23, 2026 · feedback report
 
 - **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
 
+## December 23, 2026 · Talking without a squeeze, and over the toy
+
+- **Asked.** Andrey: pause between phrases and listen for the child; listen while the toy speaks, filter out its own voice, and react.
+- **Built.** [ADR 0011](adr/0011-talking-over-the-toy.md): phrases with pauses, an echo canceller in the core that knows what was played, lowering the voice, stopping, going on, "тихо" and answers given early. A switch in the desktop simulator's settings, `--duplex on|off`, and script commands to speak over the toy. Interface version 0.5.0.
+- **Measured (simulated rooms).** Echo down by 14 to 26 dB with a decent speaker, 9 dB with a badly distorting one; the child noticed in 31 of 32 utterances in ordinary rooms, 3 of 8 with a clipping speaker; no false alarms. Details in the ADR, tool in [bench/duplex](../bench/duplex/README.md).
+- **Found on the way.** A child's first syllable could look like the toy's echo when there was none, and was then filtered out. The place of the echo now also has to agree with when the toy was loud.
+- **Tested.** Full `ctest` on Linux, headless, warnings as errors: 35 of 35, with new groups `duplex` (canceller, core, bridge) and `sim_duplex_ru` (a whole introduction with interruptions). The window build compiles without warnings. A full introduction with the real Russian voice and recogniser over simulated echo.
+- **Pending.** A real speaker, microphone and child; the board (two clocks, ESP-SR); the hosted simulator; using the same canceller for singing together.
+
+## December 23, 2026 · Talk that fits the moment
+
+- **Asked.** Andrey: all scenarios fit their context (good morning, good evening, how was your sleep, yes, no, sure, maybe, can you repeat), alternative wordings both written ahead and generated from context, and different forms of answers, including two names at once («Меня зовут Андрей, а тебя - Киса»).
+- **Built.** [ADR 0012](adr/0012-talk-that-fits-the-moment.md), architecture handoff revision 57: a book of wordings in Russian and English, greetings by time of day and time away, small talk after them, small phrases understood at any time, both names confirmed in one question, looser answers to an offer, and lines the LLM writes ahead for this child.
+- **Found.** The random generator behind the choice answered alike for small seeds; the seed is now mixed first.
+- **Tested.** New group `wording` and headless run `sim_talk_ru`; tests that expected two confirmations for two names now expect one. No real model has written lines yet: the writer was tested with a stand-in.
+- **Pending.** Andrey's read of the Russian wordings, and lines from a real provider in the browser or on his PC.
+
 ## December 23, 2026 · A mark's draft stays until it is sent
 
 - **Asked.** Comment #5 on the hosted simulator (the form forgets its text and covers the chat), then Andrey: remember the draft during any switches or navigation until it is sent.
-- **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.4.1, `sim-ui` 0.2.0, architecture handoff revision 57.
+- **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.5.1, `sim-ui` 0.2.0, architecture handoff revision 59.
 - **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.

@@ -23,7 +23,8 @@ const std::initializer_list<const char*> kYes = {"да", "ага", "угу", "к
                                                   "okay", "ok", "правда", "даа", "дааа", "именно", "разумеется",
                                                   "естественно", "exactly", "absolutely", "definitely", "yea",
                                                   "ya", "yah", "mhm", "mhmm", "uh-huh", "mm-hm", "mm-hmm", "aha", "угадал",
-                                                  "угадала", "угадали"};
+                                                  "угадала", "угадали", "ес", "йес", "агась", "дада", "безусловно", "верняк",
+                                                  "yessir", "yas", "totally"};
 // Agreeing with a name the toy offers ("Киса, правильно?" - "хорошо!"). Not
 // refused as names (a toy may be called "Супер").
 const std::initializer_list<const char*> kApprove = {
@@ -32,7 +33,7 @@ const std::initializer_list<const char*> kApprove = {
 const std::initializer_list<const char*> kNo = {"нет", "неа", "не", "неправильно", "неверно", "no", "nope", "nah",
                                                  "wrong", "not", "нееет", "неет", "неправда", "ошибка",
                                                  "incorrect", "нету", "ошибся", "ошиблась", "перепутал",
-                                                 "перепутала", "nuh", "nuh-uh", "naw"};
+                                                 "перепутала", "nuh", "nuh-uh", "naw", "нетушки", "неть", "никогда", "never"};
 
 Words dropFillers(Words w) {
     while (!w.empty() && in(w.front(), kFillers)) w.erase(w.begin());
@@ -106,12 +107,20 @@ YesNo parseYesNo(const std::string& u) {
             if (k.find(std::string(" ") + p + " ") != std::string::npos) return true;
         return false;
     };
+    // "Хочу!" on its own; with more words it is a wish ("хочу в туалет").
+    if (k.find(" хочу ") != std::string::npos &&
+        std::all_of(w.begin(), w.end(), [](const std::string& x) { return in(x, {"хочу", "очень", "я", "еще", "тоже"}); }))
+        return YesNo::Yes;
     // "не знаю" / "don't know" is not a no.
     if (has({"не знаю", "не уверен", "не уверена", "don't know", "dont know", "not sure", "no idea"}))
         return YesNo::Unclear;
     if (has({"да нет", "не так", "это не я", "не меня", "не мое", "not me", "not my", "that's not", "thats not", "not right",
-             "not it"}))
+             "not it", "ни за что", "ни в коем случае", "не надо", "не хочу", "not really", "no way", "don't want",
+             "dont want"}))
         return YesNo::No;
+    if (has({"почему бы и нет", "почему нет", "еще бы", "само собой", "так точно", "а как же", "why not",
+             "you bet", "for sure", "let's do it", "lets do it", "go ahead", "let's go", "lets go"}))
+        return YesNo::Yes;
     if (has({"так и есть", "это я", "меня так зовут", "так зовут", "так меня зовут", "мое имя", "все так",
              "that's me", "thats me", "it's me", "that's my name", "thats my name", "of course", "you got it",
              "got it right", "uh huh", "sounds good"}))
@@ -767,6 +776,179 @@ const char* ruYears(int n) {
     if (b == 1) return "год";
     if (b >= 2 && b <= 4) return "года";
     return "лет";
+}
+
+const char* toString(TalkAct a) {
+    switch (a) {
+        case TalkAct::None: return "none";
+        case TalkAct::Repeat: return "repeat";
+        case TalkAct::Wait: return "wait";
+        case TalkAct::Hello: return "hello";
+        case TalkAct::Bye: return "bye";
+        case TalkAct::GoodNight: return "good_night";
+        case TalkAct::Thanks: return "thanks";
+        case TalkAct::HowAreYou: return "how_are_you";
+        case TalkAct::Love: return "love";
+        case TalkAct::AskToyName: return "ask_toy_name";
+        case TalkAct::AskOwnName: return "ask_own_name";
+    }
+    return "?";
+}
+
+TalkAct talkAct(const std::string& u, const std::string& allowed) {
+    const Words w = words(u);
+    if (w.empty() || w.size() > 9) return TalkAct::None;
+    // In this order: "привет, как дела?" asks, "пока, спокойной ночи" is a good night.
+    struct Phrases {
+        TalkAct act;
+        std::vector<const char*> say;
+    };
+    static const std::vector<Phrases> k = {
+        {TalkAct::Repeat,
+         {"что ты говоришь", "что ты сказал", "что ты сказала", "скажи еще раз", "еще раз скажи", "повтори еще раз",
+          "повтори", "повторить", "можешь повторить", "не понял", "не поняла", "не понимаю", "я не понял", "я не поняла",
+          "я не понимаю", "не слышу", "я не слышу", "не слышно", "не расслышал", "не расслышала", "я не расслышал", "я не расслышала", "не услышал",
+          "не услышала", "что что", "что-что", "что", "чего", "как-как", "как как", "а", "what did you say", "say that again",
+          "say it again", "can you repeat", "can you repeat that", "repeat that", "repeat", "i didn't hear",
+          "i didn't hear you", "i can't hear you", "i can't hear", "i don't understand", "i didn't understand",
+          "come again", "pardon", "sorry", "what", "huh", "excuse me"}},
+        {TalkAct::Wait,
+         {"подожди", "подожди минутку", "погоди", "стой", "минутку", "минуточку", "секунду", "секундочку", "сейчас",
+          "щас", "дай подумать", "я думаю", "я еще думаю", "сейчас подумаю", "wait", "wait a minute", "wait a second",
+          "hold on", "hang on", "one moment", "just a moment", "just a minute", "one second", "let me think",
+          "i'm thinking", "im thinking"}},
+        {TalkAct::GoodNight,
+         {"спокойной ночи", "доброй ночи", "сладких снов", "я иду спать", "я пошел спать", "я пошла спать",
+          "мне пора спать", "пора спать", "good night", "goodnight", "night night", "sweet dreams", "i'm going to bed",
+          "im going to bed", "i'm going to sleep", "bedtime"}},
+        {TalkAct::Bye,
+         {"до свидания", "до завтра", "пока-пока", "пока пока", "пока", "увидимся", "мне пора", "я пошел", "я пошла",
+          "я ухожу", "я пойду", "до встречи", "goodbye", "good bye", "bye bye", "bye-bye", "bye", "see you",
+          "see you later", "see you tomorrow", "i have to go", "i've got to go", "gotta go"}},
+        {TalkAct::HowAreYou,
+         {"как у тебя дела", "как твои дела", "как дела", "как ты", "как поживаешь", "как настроение",
+          "как у тебя настроение", "как тебе спалось", "how are you", "how are you doing", "how's it going",
+          "how do you feel", "did you sleep well", "how did you sleep"}},
+        {TalkAct::AskToyName,
+         {"как тебя зовут", "а тебя как зовут", "как твое имя", "ты кто", "кто ты", "what's your name", "whats your name",
+          "what is your name", "who are you"}},
+        {TalkAct::AskOwnName,
+         {"как меня зовут", "а меня как зовут", "ты помнишь как меня зовут", "ты знаешь как меня зовут", "кто я",
+          "what's my name", "whats my name", "what is my name", "do you know my name", "do you remember my name",
+          "who am i"}},
+        {TalkAct::Love,
+         {"я тебя люблю", "я люблю тебя", "люблю тебя", "ты мой друг", "ты мне нравишься", "ты классный", "ты классная",
+          "ты хороший", "ты хорошая", "i love you", "love you", "i like you", "you're my friend", "you're nice",
+          "you are nice", "you're my best friend"}},
+        {TalkAct::Thanks, {"большое спасибо", "спасибо большое", "спасибо", "благодарю", "спасибочки", "thank you very much",
+                           "thank you", "thanks", "thanks a lot"}},
+        {TalkAct::Hello,
+         {"доброе утро", "с добрым утром", "добрый день", "добрый вечер", "привет привет", "привет-привет", "привет",
+          "приветик", "здравствуй", "здравствуйте", "хай", "я пришел", "я пришла", "я вернулся", "я вернулась",
+          "я проснулся", "я проснулась", "good morning", "good afternoon", "good evening", "hello", "hi", "hey",
+          "hi there", "hello there", "i'm back", "im back", "i'm awake", "im awake"}},
+    };
+    // What may stand around a phrase without changing it.
+    static const std::initializer_list<const char*> kAround = {
+        "ну", "и", "ой", "пожалуйста", "все", "ладно", "хорошо", "тебе", "же", "еще", "раз", "please", "well", "oh",
+        "ok", "okay", "too", "now", "и", "очень", "very", "much", "so", "a", "the", "игрушка", "toy", "мне", "to", "me",
+        "for", "you", "тоже", "опять", "снова", "again", "а"};
+    const Words names = words(allowed);
+    const std::string k0 = " " + join(w, w.size()) + " ";
+    for (const auto& p : k) {
+        for (const char* phrase : p.say) {
+            const std::string f = std::string(" ") + phrase + " ";
+            const size_t at = k0.find(f);
+            if (at == std::string::npos) continue;
+            // Everything else must be filler, a name or another small phrase.
+            std::string left = k0.substr(0, at) + " " + k0.substr(at + f.size() - 1);
+            for (const auto& q : k)
+                for (const char* other : q.say) {
+                    const std::string o = std::string(" ") + other + " ";
+                    if (q.act == p.act || q.act == TalkAct::Hello || q.act == TalkAct::Bye || q.act == TalkAct::Thanks)
+                        for (size_t o_at = left.find(o); o_at != std::string::npos; o_at = left.find(o))
+                            left.replace(o_at, o.size(), " ");
+                }
+            bool alone = true;
+            for (const auto& x : words(left))
+                if (!in(x, kAround) && std::find(names.begin(), names.end(), x) == names.end()) alone = false;
+            // "а" and "what" with anything around them mean too many things.
+            if (alone && in(phrase, {"а", "what", "что", "sorry", "чего"}) && w.size() > 2) alone = false;
+            if (alone) return p.act;
+        }
+    }
+    return TalkAct::None;
+}
+
+bool isMaybe(const std::string& u) {
+    if (hasPhrase(u, {"может быть", "не уверен", "не уверена", "не точно", "не совсем", "not sure", "kind of", "sort of",
+                      "i think so", "i guess"}))
+        return true;
+    const Words w = dropFillers(words(u));
+    return !w.empty() && w.size() <= 3 &&
+           in(w.front(), {"может", "наверное", "наверно", "возможно", "вроде", "кажется", "maybe", "perhaps", "probably",
+                          "possibly"});
+}
+
+bool isLater(const std::string& u) {
+    return hasPhrase(u, {"потом", "попозже", "позже", "не сейчас", "в другой раз", "завтра", "later", "not now",
+                         "another time", "tomorrow"}) &&
+           words(u).size() <= 5;
+}
+
+bool leavesChoice(const std::string& u) {
+    return hasPhrase(u, {"сам выбери", "выбери сам", "сама выбери", "выбери сама", "ты выбери", "выбери ты", "выбирай сам",
+                         "выбирай ты", "сам выбирай", "ты выбирай", "все равно", "без разницы", "любую", "любая", "любой", "что хочешь",
+                         "какую хочешь", "во что хочешь", "не знаю", "you choose", "you pick", "you decide",
+                         "anything", "any one", "any game", "whatever", "i don't mind", "i don't know", "don't know",
+                         "dont know", "surprise me", "удиви меня"});
+}
+
+Feeling parseFeeling(const std::string& u) {
+    if (hasPhrase(u, {"не очень", "не хорошо", "не выспался", "не выспалась", "не спалось", "так себе", "не понравилось",
+                      "не спал", "не спала", "не весело", "not good", "not well", "not great", "not so good",
+                      "didn't sleep", "not really", "not very"}))
+        return Feeling::Bad;
+    if (hasPhrase(u, {"не плохо", "не страшно", "not bad", "не болит"})) return Feeling::Good;
+    const Words w = words(u);
+    auto stem = [&w](std::initializer_list<const char*> stems) {
+        for (const auto& x : w)
+            for (const char* s : stems)
+                if (x.rfind(s, 0) == 0) return true;
+        return false;
+    };
+    // Sad words first: "хорошо, но мне снился кошмар" needs comfort.
+    if (stem({"плох", "нехорош", "груст", "устал", "страшн", "кошмар", "скучн", "болит", "болею", "заболел", "обид",
+              "плака", "ужасн", "злюсь", "bad", "sad", "tired", "nightmare", "scary", "boring", "bored", "terribl",
+              "awful", "sick", "angry", "cry", "cried", "upset"}))
+        return Feeling::Bad;
+    if (stem({"хорош", "отличн", "нормальн", "норм", "супер", "класс", "здоров", "весел", "весёл", "выспал", "замечательн",
+              "прекрасн", "чудесн", "неплох", "сладко", "крепко", "интересн", "радост", "лучше", "good", "great", "fine",
+              "well", "fun", "nice", "awesome", "cool", "happy", "okay", "amazing", "wonderful"}))
+        return Feeling::Good;
+    const YesNo yn = parseYesNo(u);
+    return yn == YesNo::Yes ? Feeling::Good : yn == YesNo::No ? Feeling::Bad : Feeling::Unclear;
+}
+
+std::optional<int> ageClaim(const std::string& u) {
+    const Words w = words(u);
+    for (size_t i = 0; i < w.size(); ++i) {
+        const bool im = in(w[i], {"мне", "i'm", "im"}) || (w[i] == "am" && i > 0 && w[i - 1] == "i");
+        if (!im) continue;
+        for (size_t k = i + 1; k < w.size() && k <= i + 3; ++k) {
+            if (isNumberish(w[k]) || isNumberWord(w[k])) {
+                // From "мне" on, so "почти шесть" is still five.
+                std::string rest;
+                for (size_t j = i; j < w.size(); ++j) rest += w[j] + " ";
+                const auto age = parseAge(rest);
+                return age && *age >= 2 && *age <= 14 ? age : std::nullopt;
+            }
+            if (!in(w[k], {"уже", "почти", "скоро", "будет", "целых", "только", "almost", "nearly", "already", "just",
+                           "only", "turned", "about"}))
+                break;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace toy::brain

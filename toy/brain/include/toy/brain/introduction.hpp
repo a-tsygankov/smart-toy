@@ -9,6 +9,8 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <optional>
 #include <string>
 
 #include "toy/brain/age.hpp"
@@ -17,7 +19,9 @@
 #include "toy/brain/music.hpp"
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
+#include "toy/brain/moment.hpp"
 #include "toy/brain/understanding.hpp"
+#include "toy/brain/wording.hpp"
 
 namespace toy::brain {
 
@@ -67,6 +71,9 @@ const char* toString(Step s);
 class IntroductionScenario {
 public:
     IntroductionScenario(ProfileStore& store, Lang defaultLang);
+    // The wording and the companion point into this object.
+    IntroductionScenario(const IntroductionScenario&) = delete;
+    IntroductionScenario& operator=(const IntroductionScenario&) = delete;
 
     // The toy woke up: greet a new child, resume, or greet a friend by name.
     Reply start();
@@ -87,6 +94,20 @@ public:
     }
     // Today's date for new memories ("2026-12-14"); set by the host.
     void setToday(std::string day) { today_ = std::move(day); }
+    // Local time as "2026-12-23T08:10", asked at each turn: greetings then fit
+    // the hour and how long the child was away, and the date follows (ADR 0012).
+    void setClock(std::function<std::string()> localTime) {
+        clock_ = std::move(localTime);
+        tellTime();
+    }
+    // Questions are heard without a squeeze: the toy stops saying "squeeze my paw".
+    void setHandsFreeTalk(bool on) { wording_.setHandsFree(on); }
+    // Lines worth writing in fresh words now, or none (most turns). Each call
+    // that returns some counts as asked; hand the answer to addLines().
+    std::vector<LineOrder> wantedLines();
+    // Keeps the lines that pass every check a model's reply has to pass.
+    // Returns how many.
+    int addLines(const std::vector<WrittenLine>& lines);
     // Grown-ups' marks (feedback.hpp), owned by the host; null: none.
     void setFeedback(const FeedbackBook* book) { feedback_ = book; }
     // A grown-up pins the band whatever the age says ("3-4"), or "" to follow
@@ -95,9 +116,12 @@ public:
     bool setBandOverride(const std::string& band);
     // The band the toy talks in now (age.hpp).
     AgeBand band() const { return bandFor(profile_, today_); }
-    // Seeds the choice of jokes, riddles and numbers (tests keep the default).
+    // Seeds the choice of jokes, riddles, numbers and wordings. Without it
+    // (tests, headless runs) every line keeps its plain wording.
     void setSeed(uint32_t seed) {
         companion_ = Companion(seed);
+        wording_.setSeed(seed ? seed : 1);
+        companion_.setWording(&wording_);
         syncCompanion();
     }
     // Songs listen without a squeeze in their gaps (the host has a real mic).
@@ -128,14 +152,37 @@ public:
     const std::string& offeredToyName() const { return offeredToyName_; }
 
 private:
+    // A question asked after a greeting, waiting for its answer.
+    enum class SmallTalk : uint8_t { None, Slept, Day, How, About };
+
+    std::string line(Line l, const Slots& slots = {});
     std::string t(const std::string& ru, const std::string& en) const;
+    // The step's question in the wording it was last asked in.
     std::string question(Step s) const;
+    // Asks it, maybe in other words, and remembers how.
+    std::string ask(Step s);
+    Slots questionSlots(Step s) const;
+    Line questionLine(Step s) const;
     Step firstMissing() const;
     Reply reply(const std::string& say, bool expect, Scene scene = {}) const;
     Reply answerTurn(const std::string& transcript, const Understanding* u);
-    Reply askAgain(const std::string& ruLead, const std::string& enLead, const std::string& reaction = "");
+    // Not an answer. lead: what to say first; help: the lead is only "sorry?",
+    // so the second time the toy explains what it needs instead.
+    Reply askAgain(const std::string& lead, bool help = false);
     Reply goTo(Step next, const std::string& lead, Scene scene = {});
+    // The first fact after `from` that is still missing, or the end. joiner:
+    // "Маша, а", said only when a question follows.
+    Reply goToFact(Step from, const std::string& lead, const std::string& joiner, Scene scene);
+    // Facts for later questions said along with this answer.
+    void keepExtras(const std::string& text, const Understanding* u);
+    void tellTime();
+    std::optional<Reply> actTurn(const std::string& text, const Understanding* u);
+    std::optional<Reply> smallTalkTurn(const std::string& text, const Understanding* u);
+    std::string askSmallTalk(SmallTalk kind);
+    std::string recallFact();
+    std::string offer();
     Reply finish(const std::string& lead);
+    Reply greet();
     Reply recall();
     Reply fromCompanion(const CompanionReply& c) const;
     void save();
@@ -153,7 +200,19 @@ private:
     int silences_ = 0;     // questions nobody answered
     std::deque<Exchange> recent_;  // the last few exchanges (memory only)
     std::string today_;
+    std::function<std::string()> clock_;
+    std::string now_;           // local time, "" without a clock
+    std::string lastHeardAt_;   // when the child last spoke, to the minute
+    Wording wording_;
     Companion companion_;
+    std::string asked_;         // the question as it was asked (for askedStep_)
+    Step askedStep_ = Step::Done;
+    bool askBoth_ = false;      // confirming the child's name and the toy's together
+    bool keptAge_ = false;      // the age came along with another answer
+    SmallTalk smallTalk_ = SmallTalk::None;
+    Reply lastReply_;           // for "что? повтори"
+    int turnNo_ = 0;
+    int linesAskedAt_ = -1;
     bool handsFreeSongs_ = false;
     bool heardSinging_ = false;
     bool togetherWorks_ = true;

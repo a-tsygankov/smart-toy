@@ -13,7 +13,7 @@ web/
   wrangler.jsonc       Worker config (D1 smart-toy-sim, Workers AI binding)
 ```
 
-## The interface (UI 0.4.1)
+## The interface (UI 0.5.1)
 
 Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The controls come from [`sim-ui/`](../sim-ui/README.md) in this repository. To change one, edit it there, run `web/sync-sim-ui.sh` and commit the copy in `public/sim-ui/` too.
 
