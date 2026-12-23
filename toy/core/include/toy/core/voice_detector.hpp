@@ -38,6 +38,8 @@ public:
     explicit VoiceDetector(uint32_t sampleRate = 16000, VoiceDetectorConfig cfg = {});
 
     void reset();
+    // Forget the voice heard so far, but not the room's noise.
+    void restart();
     void feed(const int16_t* samples, size_t n);
     // While the toy plays: frames must also be this loud (dBFS) to be voice,
     // the predicted echo of the toy's own sound plus a margin (ADR 0009).

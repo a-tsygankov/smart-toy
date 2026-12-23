@@ -60,6 +60,13 @@ void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u)
     reply_ = r;
     mood_ = brain::guessMood(r, u);
     pending_ = true;
+    hushed_ = false;
+    if (openTalk_ && r.expectAnswer) {
+        const auto parts = brain::splitPhrases(r.say, scenario_.band());
+        const std::string asks = parts.empty() ? "" : parts.back().text;
+        askedBefore_ = asks == question_;
+        question_ = asks;
+    }
     if (!r.say.empty()) {
         lastSaid_ = {r.say, r.lang, r.source};
         SaidRecord rec{nextSaidId_++, lastSaid_, scenario_.profile().childName, brain::toString(scenario_.band())};
@@ -78,8 +85,45 @@ void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u)
         tr->replySource = r.source;
     }
     performing_ = !r.perform.empty();
+    phrases_.clear();
     if (performing_) performer_.start(r.perform, r.lang, rate_);
-    else voice_.start(r.say, r.lang, rate_);
+    else startVoice();
+}
+
+void LocalBrainLink::startVoice() {
+    spans_.clear();
+    made_.clear();
+    if (openTalk_) phrases_ = brain::splitPhrases(reply_.say, scenario_.band());
+    voice_.start(phrases_.empty() ? reply_.say : phrases_.front().text, reply_.lang, rate_);
+}
+
+// The whole reply, phrase after phrase, each trimmed of the voice's own
+// silence and followed by its pause.
+bool LocalBrainLink::pollVoice(std::vector<int16_t>& pcm) {
+    if (phrases_.empty()) return voice_.poll(pcm);
+    std::vector<int16_t> part;
+    if (!voice_.poll(part)) return false;
+    const auto loud = [](int16_t v) { return v > 160 || v < -160; };  // -46 dBFS
+    const auto pad = static_cast<std::ptrdiff_t>(rate_ / 25);  // keep 40 ms around it
+    const auto first = std::find_if(part.begin(), part.end(), loud);
+    const auto last = std::find_if(part.rbegin(), part.rend(), loud).base();
+    if (first < last) {
+        const auto from = first - std::min(pad, first - part.begin());
+        const auto to = last + std::min(pad, part.end() - last);
+        const auto start = static_cast<uint32_t>(made_.size());
+        made_.insert(made_.end(), from, to);
+        spans_.push_back({start, static_cast<uint32_t>(made_.size())});
+    }
+    const brain::Phrase said = phrases_.front();
+    phrases_.erase(phrases_.begin());
+    if (!phrases_.empty()) {
+        if (first < last) made_.insert(made_.end(), static_cast<size_t>(said.pauseMs) * rate_ / 1000, 0);
+        voice_.start(phrases_.front().text, reply_.lang, rate_);
+        return false;
+    }
+    pcm = std::move(made_);
+    made_.clear();
+    return true;
 }
 
 const SaidRecord* LocalBrainLink::said(uint32_t id) const {
@@ -91,17 +135,23 @@ const SaidRecord* LocalBrainLink::said(uint32_t id) const {
 void LocalBrainLink::begin() { speak(scenario_.start()); }
 
 void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) {
+    info_ = info;
     turnVoiceMs_ = info.voiceMs ? static_cast<int64_t>(info.voiceMs) : -1;
     startTurn(pcm, sampleRate, info.sang);
 }
 
-void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) { startTurn(pcm, sampleRate, false); }
+void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate) {
+    info_ = {};
+    startTurn(pcm, sampleRate, false);
+}
 
 void LocalBrainLink::startTurn(const std::vector<int16_t>& pcm, uint32_t sampleRate, bool sang) {
     voice_.cancel();
     performer_.cancel();
     pending_ = false;
     abandonThinking();
+    if (hearing_.valid()) droppedHearing_.push_back(std::move(hearing_));
+    controls_.clear();
     sang_ = sang;
     turnAt_ = Clock::now();
     TurnTrace tr;
@@ -147,6 +197,7 @@ void LocalBrainLink::heard(std::string text) {
     if (log_)
         log_("child", lastHeard_.empty() ? std::string(sang_ ? "(sang, no words caught)" : "(not understood)")
                                          : lastHeard_ + (sang_ ? " (sang)" : ""));
+    if (settle(lastHeard_)) return;
     if (!understander_ || brain::words(lastHeard_).empty()) {
         answer(lastHeard_, std::nullopt);
         return;
@@ -169,6 +220,80 @@ void LocalBrainLink::heard(std::string text) {
     brain::Understander* u = understander_;
     thinking_ = std::async(std::launch::async, [u, ctx, text = lastHeard_] { return u->understand(ctx, text); });
 }
+
+bool LocalBrainLink::settle(const std::string& text) {
+    using brain::Overheard;
+    const bool over = info_.interrupted || info_.overheard;
+    const bool words = !brain::words(text).empty();
+    if (words) unclear_ = 0;
+    if (!over) {
+        if (!openTalk_ || !info_.handsFree || sang_) return false;
+        if (words) {
+            // "Подожди" is no name and no colour.
+            const bool wait = brain::judgeOverheard(text, {"", true, true, scenario_.companion().playing()}) == Overheard::Hush;
+            if (wait) hush();
+            return wait;
+        }
+        // A window that opened by itself: a noise in the room is no answer.
+        if (!reply_.expectAnswer) {
+            control(core::Talk::GoOn);
+            return true;
+        }
+        if (++unclear_ < 2) return false;  // "I couldn't hear you, say it again" once
+        unclear_ = 0;
+        noAnswer();
+        return true;
+    }
+    brain::OverheardMoment m;
+    m.saying = reply_.say;
+    m.asked = reply_.expectAnswer;
+    m.questionHeard = info_.questionHeard || askedBefore_;
+    m.playing = scenario_.companion().playing();
+    const Overheard what = brain::judgeOverheard(text, m);
+    if (log_)
+        log_("child", std::string("(over the toy, ") + (info_.interrupted ? "it stopped: " : "it went on: ") +
+                          brain::toString(what) + ")");
+    if (TurnTrace* tr = turnNow()) tr->over = brain::toString(what);
+    const bool ru = scenario_.lang() == brain::Lang::Ru;
+    brain::Reply r;
+    r.lang = scenario_.lang();
+    switch (what) {
+        case Overheard::Nothing:
+            // The child clearly says something again and nobody can make it out: ask.
+            if (info_.interrupted && ++unclear_ >= 2) {
+                unclear_ = 0;
+                r.say = ru ? "Что-что? Повтори, пожалуйста!" : "What was that? Say it again, please!";
+                r.expectAnswer = true;
+                speak(r);
+                return true;
+            }
+            [[fallthrough]];
+        case Overheard::Echo:
+        case Overheard::GoOn:
+            tracing_ = false;
+            control(core::Talk::GoOn, what != Overheard::GoOn);
+            return true;
+        case Overheard::Hush:
+            if (info_.overheard) control(core::Talk::StopNow);
+            hush();
+            return true;
+        case Overheard::Turn: break;
+    }
+    // A real answer: be quiet while it is thought over.
+    if (info_.overheard) control(core::Talk::StopNow);
+    return false;
+}
+
+void LocalBrainLink::hush() {
+    brain::Reply r;
+    r.lang = scenario_.lang();
+    r.say = r.lang == brain::Lang::Ru ? "Хорошо, слушаю тебя." : "Okay, I'm listening.";
+    r.expectAnswer = true;
+    speak(r);
+    hushed_ = true;
+}
+
+void LocalBrainLink::control(core::Talk t, bool falseAlarm) { controls_.emplace_back(t, falseAlarm); }
 
 void LocalBrainLink::answer(const std::string& text, const std::optional<brain::Understanding>& u, bool asked) {
     // u without understander_: the LLM was switched off while it thought; its answer still counts.
@@ -238,6 +363,11 @@ void LocalBrainLink::together(const core::TogetherReport& r) {
 
 void LocalBrainLink::noAnswer() {
     tracing_ = false;
+    if (hushed_) {  // the child asked for quiet and got it
+        hushed_ = false;
+        speak({});
+        return;
+    }
     speak(scenario_.noAnswer());  // may be empty: the core then just goes idle
 }
 
@@ -259,7 +389,7 @@ std::string LocalBrainLink::turnsJson() const {
              json::quote(t.band) + ",\"llm\":" + json::quote(t.llm) + ",\"llmMs\":" + std::to_string(t.llmMs) +
              ",\"llmSource\":" + json::quote(t.llmSource) + ",\"llmProblem\":" + json::quote(t.llmProblem) +
              ",\"noReaction\":" + json::quote(t.noReaction) + ",\"understood\":" + json::quote(t.understood) +
-             ",\"saidId\":" + std::to_string(t.saidId) + ",\"replySource\":" + json::quote(t.replySource) +
+             ",\"over\":" + json::quote(t.over) + ",\"saidId\":" + std::to_string(t.saidId) + ",\"replySource\":" + json::quote(t.replySource) +
              ",\"voiceMadeMs\":" + std::to_string(t.voiceMadeMs) + ",\"totalMs\":" + std::to_string(t.totalMs) +
              ",\"speechMs\":" + std::to_string(t.speechMs) + "}";
     }
@@ -271,6 +401,7 @@ void LocalBrainLink::stopped() {
     voice_.cancel();
     performer_.cancel();
     pending_ = false;
+    controls_.clear();
     if (hearing_.valid()) hearing_.get();  // drop what was being recognised
     abandonThinking();
     scenario_.stopped();
@@ -285,9 +416,21 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
                                         return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
                                     }),
                      abandoned_.end());
+    droppedHearing_.erase(std::remove_if(droppedHearing_.begin(), droppedHearing_.end(),
+                                         [](auto& f) {
+                                             return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+                                         }),
+                          droppedHearing_.end());
+    if (!controls_.empty()) {
+        out = {};
+        out.talk = controls_.front().first;
+        out.falseAlarm = controls_.front().second;
+        controls_.pop_front();
+        return true;
+    }
     if (!pending_) return false;
     std::vector<int16_t> pcm;
-    if (performing_ ? !performer_.poll(pcm) : !voice_.poll(pcm)) return false;
+    if (performing_ ? !performer_.poll(pcm) : !pollVoice(pcm)) return false;
     pending_ = false;
     if (TurnTrace* tr = turnNow()) {
         tr->voiceMadeMs = since(voiceAt_);
@@ -305,6 +448,18 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     out.answerTimeoutMs = reply_.answerWaitMs;
     out.handsFree = reply_.handsFree;
     out.handsFreeStartMs = reply_.handsFreeStartMs;
+    out.duplex = openTalk_ && !performing_;
+    out.phrases = out.duplex ? std::move(spans_) : std::vector<core::PhraseSpan>{};
+    out.listenAfterMs = 0;
+    out.endQuietMs = 0;
+    if (openTalk_ && !out.handsFree && !reply_.say.empty()) {
+        // Every question is heard without a squeeze, and after a statement
+        // the child may still have something to say.
+        out.handsFree = reply_.expectAnswer;
+        out.handsFreeStartMs = reply_.answerWaitMs ? reply_.answerWaitMs : kAnswerWaitMs;
+        out.listenAfterMs = reply_.expectAnswer ? 0 : kListenAfterMs;
+        out.endQuietMs = brain::endQuietMs(scenario_.band());
+    }
     out.song.clear();
     if (performing_)
         for (const auto& s : performer_.spans()) out.song.push_back({s.startMs, s.endMs, s.bpm});

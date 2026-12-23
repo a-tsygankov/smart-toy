@@ -393,6 +393,8 @@ int main(int argc, char** argv) {
     coreCfg.handsFree = opt.handsFree;
     coreCfg.together = opt.handsFree;
     scenario.setHandsFreeSongs(opt.handsFree);
+    // Talking without a squeeze needs somebody who understands speech; headless scripts give the words.
+    const bool canOpenTalk = withBrain && (sherpa || opt.headless);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
     // What the goggle eye's info panel adds to the core's own status.
@@ -407,6 +409,8 @@ int main(int argc, char** argv) {
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;
+        app.canOpenTalk = canOpenTalk;
+        sim::setOpenTalk(app, opt.duplex && opt.handsFree);
         app.voice = voice;
         app.voices = &voices;
         app.favouritesStore = &favouritesStore;
