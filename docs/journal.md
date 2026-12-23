@@ -535,3 +535,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** Comment #5 on the hosted simulator (the form forgets its text and covers the chat), then Andrey: remember the draft during any switches or navigation until it is sent.
 - **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.5.1, `sim-ui` 0.2.0, architecture handoff revision 59.
 - **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.
+
+## December 23, 2026 · Needed: show when and what the toy hears
+
+- **Asked.** Andrey, after talking without a squeeze was merged: the toy needs an indication of when it hears and what it heard. Recorded in [ADR 0011](adr/0011-talking-over-the-toy.md) and the architecture handoff; not built.
+- **macOS.** The check that was not waited for when pull request 76 was merged has passed on the same code.
+- **Pending.** Andrey will try interruption on a real speaker and microphone later.

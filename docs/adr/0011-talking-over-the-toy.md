@@ -51,3 +51,11 @@ Before cleaning, the recogniser mostly wrote the toy's words; after it, the chil
 - **Hosted simulator:** unchanged. The browser gives it words, not sound. The browser's own echo cancellation is the way there.
 - **Board:** its microphone and speaker run on clocks of their own. With the board as speaker and microphone the link's delay also makes a stop later. ESP-SR on the board, with its playback reference, is the next step.
 - Singing together can use the same ear instead of its echo gate later.
+
+## Needed next: show when and what the toy hears
+
+Andrey asked for this on December 23, 2026. It is not designed or built yet.
+
+- **When it hears.** With the squeeze the child knew when the toy was listening. Now the microphone is also open while the toy talks, and nothing shows it: the face and the simulator's microphone light change only in the listening state. The core already has the facts (`CoreStatus::duplex`, `childOver`, `handsFree`, `hearLevel`).
+- **What it heard.** The child, or a grown-up testing the toy, should see that a voice was noticed, what was understood, and what the toy did with it: stopped, went on, waited or ignored it.
+- **Where.** To decide: on the toy's own face for a child who cannot read, and in words on the simulator page. It should also be clear when the toy does not hear at all (muted, no microphone, speaker too loud).
