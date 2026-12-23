@@ -17,6 +17,7 @@
 namespace toy::sim {
 
 class PageLog;  // sim_page.hpp
+class ScenarioPage;  // sim_scenarios.hpp
 
 struct App {
     const Options& opt;
@@ -45,6 +46,8 @@ struct App {
     brain::Understander* llm = nullptr;
     // The same chain, for its health and its last requests (null without keys).
     brain::LlmChain* chain = nullptr;
+    // Written conversations played against chosen models, for the page.
+    ScenarioPage* scenarios = nullptr;
     // Asks the providers whether they answer, on a thread; null without keys.
     std::function<void()> checkLlm = {};
     // Everything logged, for a mark's context.

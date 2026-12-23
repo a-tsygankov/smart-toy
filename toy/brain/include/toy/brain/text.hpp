@@ -25,6 +25,9 @@ std::string capitalizeWords(const std::string& utf8);
 // digit, apostrophe or inner hyphen.
 std::vector<std::string> words(const std::string& utf8);
 
+// 16 hex digits that tell texts apart (FNV-1a); not for security.
+std::string fingerprint(const std::string& text);
+
 // Counts letters by script.
 struct ScriptCount {
     int cyrillic = 0;

@@ -426,6 +426,50 @@ export async function exportComments(env: Env, req: Request): Promise<Response> 
 	return json({ after, last, more: comments.length === limit, comments });
 }
 
+// ------------------------------------------------------------------ recorded runs (ADR 0014)
+
+// Written conversations played to language models. They hold no real child's
+// talk, so every reviewer sees all of them; only their author deletes them.
+const MAX_RUN = 1800 * 1024; // D1 keeps at most 2 MB in a row
+const RUN_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export async function runs(env: Env, user: string, req: Request, id: string): Promise<Response> {
+	if (id) {
+		if (!RUN_ID.test(id)) return json({ error: "unknown run" }, 404);
+		if (req.method === "GET") {
+			const row = await env.DB.prepare("SELECT record FROM runs WHERE id = ?").bind(id).first<{ record: string }>();
+			return row ? json(JSON.parse(row.record)) : json({ error: "This run is no longer here." }, 404);
+		}
+		if (req.method === "DELETE") {
+			const row = await env.DB.prepare("DELETE FROM runs WHERE id = ? AND user = ? RETURNING id").bind(id, user).first();
+			return row ? json({ ok: true }) : json({ error: "Only the reviewer who made a run can delete it." }, 403);
+		}
+		return json({ error: "method" }, 405);
+	}
+	if (req.method === "GET") {
+		const rows = await env.DB.prepare("SELECT head FROM runs ORDER BY id DESC LIMIT 1000").all<{ head: string }>();
+		return json(rows.results.map((r) => JSON.parse(r.head)));
+	}
+	if (req.method !== "POST") return json({ error: "method" }, 405);
+	const raw = await req.text();
+	if (new TextEncoder().encode(raw).length > MAX_RUN) return json({ error: "The run is too big to keep." }, 413);
+	let record: { format?: unknown; head?: { id?: unknown; build?: unknown }; turns?: unknown };
+	try {
+		record = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const head = record?.head;
+	if (record?.format !== 1 || !Array.isArray(record.turns) || typeof head?.id !== "string" || !RUN_ID.test(head.id))
+		return json({ error: "This is not a recorded run." }, 400);
+	head.build ||= env.BUILD_SHA ?? "";
+	// The same run again (opened from a file) changes nothing.
+	await env.DB.prepare("INSERT INTO runs (id, user, created_at, head, record) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
+		.bind(head.id, user, new Date().toISOString(), JSON.stringify(head), JSON.stringify(record))
+		.run();
+	return json({ ok: true, id: head.id });
+}
+
 // ------------------------------------------------------------------ router
 
 export default {
@@ -517,6 +561,7 @@ export default {
 		if (path === "/api/comments" && req.method === "POST") return saveComment(env, user, req);
 		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
 		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
+		if (path === "/api/runs" || path.startsWith("/api/runs/")) return runs(env, user, req, path.slice("/api/runs/".length));
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
 

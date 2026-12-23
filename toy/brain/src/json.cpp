@@ -309,4 +309,25 @@ std::string quote(const std::string& s) {
     return out;
 }
 
+std::string write(const Value& v) {
+    std::string out;
+    switch (v.type()) {
+        case Value::Type::Null: return "null";
+        case Value::Type::Bool: return v.boolean() ? "true" : "false";
+        case Value::Type::Number: {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "%.15g", v.num());
+            return buf;
+        }
+        case Value::Type::String: return quote(v.str());
+        case Value::Type::Array:
+            for (const auto& i : v.items()) out += (out.empty() ? "" : ",") + write(i);
+            return "[" + out + "]";
+        case Value::Type::Object:
+            for (const auto& [k, i] : v.fields()) out += (out.empty() ? "" : ",") + quote(k) + ":" + write(i);
+            return "{" + out + "}";
+    }
+    return out;
+}
+
 }  // namespace toy::brain::json

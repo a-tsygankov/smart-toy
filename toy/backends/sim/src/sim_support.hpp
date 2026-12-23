@@ -74,6 +74,13 @@ struct Options {
     // Device mode (docs/protocols/front-link-v1.md): an ESP32 front end is the
     // toy's mic, speaker, face and buttons; toy-sim is everything else.
     bool device = false;
+    // --scenarios: plays written conversations against chosen models and exits (sim_scenarios.hpp).
+    std::string scenarios;       // all | list | ids separated by commas
+    std::string scenarioFile;    // another scenarios.json; "": the built-in ones
+    std::string scenarioLlm = "script";  // "gemini,groq/openai/gpt-oss-20b,toy,script"
+    std::string scenarioOut;     // folder for the records; "": <storage>/runs
+    int scenarioRepeat = 1;
+    bool scenarioEveryTurn = false, scenarioPatient = false;
     uint32_t seed = 0;           // --seed: varied jokes and wordings in a headless run
     std::string now;             // --now: pretend it is this local time ("2026-12-23T08:10")
     bool calm = false;           // --calm: the character has no idle life (character.hpp)

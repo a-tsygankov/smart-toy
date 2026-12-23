@@ -13,6 +13,7 @@
 #include "sim_app.hpp"
 #include "sim_llm.hpp"
 #include "sim_page.hpp"
+#include "sim_scenarios.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
 #include "sim_sing.hpp"
@@ -54,6 +55,22 @@ struct Utf8Console {
 }  // namespace
 #endif
 
+namespace {
+// The providers whose keys (or local servers) this computer has, in --llm-order.
+std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt, std::string& keysFrom) {
+    const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
+    keysFrom = secrets.path().empty() ? "environment" : secrets.path();
+    std::vector<std::string> order;
+    for (size_t at = 0; at < opt.llmOrder.size();) {
+        size_t comma = opt.llmOrder.find(',', at);
+        if (comma == std::string::npos) comma = opt.llmOrder.size();
+        if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
+        at = comma + 1;
+    }
+    return brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+}
+}  // namespace
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     static Utf8Console utf8Console;
@@ -93,6 +110,12 @@ int main(int argc, char** argv) {
                     opt.display.width, opt.display.height, opt.faceGallery.c_str(),
                     opt.face == "eye" ? "eye" : "plush", ms);
         return 0;
+    }
+
+    if (!opt.scenarios.empty()) {
+        const auto web = sim::makeHttpClient();
+        std::string keysFrom;
+        return sim::runScenarioCommand(opt, web.get(), llmProviders(opt, keysFrom), sim::simBuildSha());
     }
 
 #if !TOY_SIM_HAS_SDL
@@ -365,17 +388,10 @@ int main(int argc, char** argv) {
     // the offline rules. Keys are never printed.
     std::thread llmWarmUp;
     if (withBrain && opt.llm == "auto") {
-        const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
-        std::vector<std::string> order;
-        for (size_t at = 0; at < opt.llmOrder.size();) {
-            size_t comma = opt.llmOrder.find(',', at);
-            if (comma == std::string::npos) comma = opt.llmOrder.size();
-            if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
-            at = comma + 1;
-        }
-        auto providers = brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+        std::string keysFrom;
+        auto providers = llmProviders(opt, keysFrom);
         http = sim::makeHttpClient();
-        std::printf("toy-sim: llm keys from %s; providers:", secrets.path().empty() ? "environment" : secrets.path().c_str());
+        std::printf("toy-sim: llm keys from %s; providers:", keysFrom.c_str());
         for (const auto& p : providers) std::printf(" %s", p.name.c_str());
         std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
         if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
@@ -389,6 +405,15 @@ int main(int argc, char** argv) {
             if (!opt.headless) llmWarmUp = std::thread([&llm] { llm->prepare(); });
         }
         std::fflush(stdout);
+    }
+    // Written conversations against any of the models (the page's Scenarios), apart from the toy itself.
+    std::unique_ptr<sim::ScenarioPage> scenarios;
+    std::unique_ptr<brain::HttpClient> scenarioHttp;
+    if (!opt.headless && !opt.classicWindow) {
+        std::string keysFrom;
+        scenarioHttp = sim::makeHttpClient();
+        scenarios = std::make_unique<sim::ScenarioPage>(scenarioHttp.get(), llmProviders(opt, keysFrom), sim::simBuildSha(),
+                                                        opt.storageDir.empty() ? "" : opt.storageDir + "/runs");
     }
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);
@@ -410,6 +435,7 @@ int main(int argc, char** argv) {
     sim::PageLog pageLog;
     app.pageLog = &pageLog;
     app.trail = &trail;
+    app.scenarios = scenarios.get();
     if (withBrain) {
         app.scenario = &scenario;
         app.link = &link;

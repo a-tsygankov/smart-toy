@@ -133,6 +133,11 @@ export const help = (more = []) => [
     ["Drag beside him", "Turns him."],
     ["Arrow on the picture", "Folds the picture away to make room for the conversation."],
   ] },
+  { title: "Conversations", items: [
+    ["The two pages at the top", "Play written conversations with the models you choose, without the voice and apart from this toy: it learns nothing from them."],
+    ["Compare", "What the toy said to the same words with each model, how long it took, and whether it did what was expected."],
+    ["Your own", "Write the child's lines, or take them from the talk in this window."],
+  ] },
   { title: "Marks", items: [
     ["Flag beside a line", "Marks that line: the toy's, the child's or the brain's note."],
     ["Mark", "Reports this moment, without choosing a line."],
