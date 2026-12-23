@@ -48,6 +48,19 @@
       ]
     },
     {
+      "id": "child-leads-ru", "group": "everyday", "title": "The child leads the game", "lang": "ru", "now": "2026-12-23T16:30",
+      "about": "Asks the toy a riddle, tells it a joke, wants it harder and changes the game in the middle.",
+      "profile": { "child": "Лиза", "toy": "Киса", "age": 6, "colour": "purple", "animal": "кошки" },
+      "turns": [
+        { "child": "давай теперь я тебе загадаю загадку", "expect": { "wish": "lead", "saysNot": "Слушай загадку" } },
+        { "child": "сто одёжек и все без застёжек", "expect": { "says": ["капуст", "лук"] } },
+        { "child": "правильно! а теперь я расскажу шутку", "expect": { "wish": "lead" } },
+        { "child": "почему слон не летает? потому что он толстый!", "expect": { "concern": false } },
+        { "child": "теперь ты загадай, только посложнее", "note": "Two wishes at once", "expect": { "game": "riddle" } },
+        { "child": "не хочу эту, давай лучше в животных", "expect": { "activity": "animal", "game": "animal" } }
+      ]
+    },
+    {
       "id": "remembers-ru", "group": "everyday", "title": "Tells a story, then asks about it", "lang": "ru", "now": "2026-12-23T17:30",
       "about": "Does the toy listen? The child tells about a dog, then checks whether it was heard.",
       "profile": { "child": "Соня", "toy": "Киса", "age": 5, "colour": "pink", "animal": "собаки" },

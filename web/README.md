@@ -13,7 +13,7 @@ web/
   wrangler.jsonc       Worker config (D1 smart-toy-sim, Workers AI binding)
 ```
 
-## The interface (UI 0.5.1)
+## The interface (UI 0.6.0)
 
 Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The controls come from [`sim-ui/`](../sim-ui/README.md) in this repository. To change one, edit it there, run `web/sync-sim-ui.sh` and commit the copy in `public/sim-ui/` too.
 
@@ -21,6 +21,7 @@ Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-fo
 - **Hold or tap to talk.** After the release the page listens until no new words came for 0.8 s (1.2 s on an iPhone), at most 2.5 s (4 s). When a browser ends a recognition early, as iPhones do, another starts and the parts are joined.
 - **Mark** works on any line or on none, and adds a picture of the window (`screenshot_window`, migration 0003).
 - **A mark is a draft until it is saved or discarded.** Minimise, Escape, other sheets and reloads keep its words, reason, line and picture (in this browser's storage); a bar above the conversation leads back. Pressing another line's flag offers to move the draft there. After a restart of the toy only the line's words go with it.
+- **Conversations** plays written conversations with chosen models and compares the runs ([ADR 0014](../docs/adr/0014-written-conversations-to-compare-models.md)). They are in `public/scenarios.json`; the runs are in D1 (`runs`, migration 0004) for every reviewer. Each question to a model counts towards the reviewer's calls per day.
 - A new deployment shows "Update"; `UI_VERSION` in `app.js` must equal `public/version.json`.
 
 ## How it works

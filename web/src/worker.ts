@@ -463,10 +463,15 @@ export async function runs(env: Env, user: string, req: Request, id: string): Pr
 	if (record?.format !== 1 || !Array.isArray(record.turns) || typeof head?.id !== "string" || !RUN_ID.test(head.id))
 		return json({ error: "This is not a recorded run." }, 400);
 	head.build ||= env.BUILD_SHA ?? "";
+	const text = JSON.stringify(record);
+	const added = await env.DB.prepare(
+		"INSERT INTO runs (id, user, created_at, head, record) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING id",
+	)
+		.bind(head.id, user, new Date().toISOString(), JSON.stringify(head), text)
+		.first();
 	// The same run again (opened from a file) changes nothing.
-	await env.DB.prepare("INSERT INTO runs (id, user, created_at, head, record) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
-		.bind(head.id, user, new Date().toISOString(), JSON.stringify(head), JSON.stringify(record))
-		.run();
+	if (!added && (await env.DB.prepare("SELECT record FROM runs WHERE id = ?").bind(head.id).first<{ record: string }>())?.record !== text)
+		return json({ error: "Another run has this id already." }, 409);
 	return json({ ok: true, id: head.id });
 }
 

@@ -364,6 +364,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_local_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME local_llm COMMAND toy_local_llm_tests)
 
+  add_executable(toy_scenario_tests tests/scenario_tests.cpp)
+  target_link_libraries(toy_scenario_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_scenario_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME scenarios COMMAND toy_scenario_tests ${CMAKE_CURRENT_SOURCE_DIR}/../web/public/scenarios.json)
+
   add_executable(toy_front_tests tests/front_tests.cpp)
   target_link_libraries(toy_front_tests PRIVATE toy_front)
   target_compile_options(toy_front_tests PRIVATE ${TOY_WARNINGS})
@@ -508,6 +513,9 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_songs_together_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "toy +Давай споём вместе «Зайка серенький»![^\n]*Как здорово мы спели вместе![^\n]*\n[^\n]*child +\\(sang together: listening, echo [^,]+ dB, child [0-9.]+ s, down [1-9]"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Written conversations from the command line (ADR 0014), with no model.
+  add_test(NAME sim_scenarios COMMAND toy-sim --scenarios games-ru,private-en --storage "")
+  set_tests_properties(sim_scenarios PROPERTIES FAIL_REGULAR_EXPRESSION "stopped")
   # Age bands and a grown-up's mark (ADR 0003).
   add_test(NAME sim_marks_ru
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/marks_ru.txt)

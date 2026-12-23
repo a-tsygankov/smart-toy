@@ -48,7 +48,7 @@ bool oneOf(const std::vector<std::string>& wanted, const std::string& got) {
 }
 
 const char* const kExpectations[] = {"child", "toy", "age", "colour", "animal", "step", "says", "saysNot", "game",
-                                     "concern", "remembers", "asks", "lang", "intent", "activity", "correct"};
+                                     "concern", "remembers", "asks", "lang", "intent", "activity", "wish", "correct"};
 
 brain::ChildProfile profileFrom(const Value& v, brain::Lang lang, const std::string& today) {
     brain::ChildProfile p;
@@ -80,6 +80,7 @@ std::string understoodJson(const brain::Understanding& u) {
     add("animal", u.animal);
     if (u.lang) add("lang", toString(*u.lang));
     if (u.activity != brain::Activity::None) add("activity", toString(u.activity));
+    if (u.wish != brain::Wish::None) add("wish", toString(u.wish));
     if (u.correct) put(o, "\"correct\":" + flag(*u.correct));
     if (u.concern) put(o, "\"concern\":true");
     if (u.mood) add("mood", toString(*u.mood));
@@ -96,6 +97,7 @@ struct After {
     const brain::IntroductionScenario& toy;
     const brain::Reply& reply;
     const std::optional<brain::Understanding>& u;
+    bool asked;
 };
 
 struct Checks {
@@ -150,13 +152,16 @@ void check(const Value& expect, const After& a, Checks& out) {
                 std::any_of(any.begin(), any.end(), [&](const auto& w) { return key.find(brain::matchKey(w)) != std::string::npos; }),
                 all.empty() ? "nothing" : all);
     }
-    // How the model read the line: nothing to check when it was not asked or did not answer.
-    if (!a.u) return;
-    same("intent", "understood as: ", toString(a.u->intent));
-    same("activity", "asked for: ", toString(a.u->activity));
+    // How the model read the line. Not checked when it was not asked; no answer
+    // is a failure, or a model that stays silent would look better.
+    if (!a.asked) return;
+    const std::string none = "no answer";
+    same("intent", "understood as: ", a.u ? toString(a.u->intent) : none);
+    same("activity", "asked for: ", a.u ? toString(a.u->activity) : none);
+    same("wish", "wish about the game: ", a.u ? toString(a.u->wish) : none);
     if (expect["correct"].isBool())
-        out.add(expect["correct"].boolean() ? "judged right" : "judged wrong", a.u->correct && *a.u->correct == expect["correct"].boolean(),
-                a.u->correct ? *a.u->correct ? "right" : "wrong" : "not judged");
+        out.add(expect["correct"].boolean() ? "judged right" : "judged wrong", a.u && a.u->correct && *a.u->correct == expect["correct"].boolean(),
+                !a.u ? none : a.u->correct ? *a.u->correct ? "right" : "wrong" : "not judged");
 }
 
 int64_t msSince(std::chrono::steady_clock::time_point t) {
@@ -293,7 +298,7 @@ std::string runScenario(const Value& scenario, const RunSettings& settings, RunH
 
         reply = silence ? toy.noAnswer() : toy.answer(child, u ? &*u : nullptr);
         Checks checks;
-        check(turn["expect"], {toy, reply, u}, checks);
+        check(turn["expect"], {toy, reply, u, how == "answered" || how == "no answer"}, checks);
         total += checks.total;
         passed += checks.passed;
 

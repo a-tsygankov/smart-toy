@@ -149,7 +149,8 @@ export class ScenarioPanel {
         keep.set(this.o.storageKey + ".models", JSON.stringify([...this.models]));
         if (this.running)
             return;
-        const p = this.wanted(), talks = p.scenarios.length * p.models.length * p.repeat;
+        const p = this.wanted(), once = p.models.filter((m) => m.provider === "script").length; // without a model it is the same every time
+        const talks = p.scenarios.length * ((p.models.length - once) * p.repeat + once);
         const lines = p.scenarios.reduce((n, s) => n + s.turns.filter((t) => t.child).length, 0) * p.models.filter((m) => m.provider !== "script").length * p.repeat;
         this.go.textContent = "Run";
         this.go.disabled = !talks;
@@ -262,6 +263,7 @@ export class ScenarioPanel {
         this.runPage.hidden = results;
         this.resultPage.hidden = !results;
         this.tabs.forEach((t, i) => t.setAttribute("aria-selected", String((i === 1) === results)));
+        this.node.scrollIntoView({ block: "start" });
     }
     async load() {
         try {

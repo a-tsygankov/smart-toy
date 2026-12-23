@@ -80,7 +80,9 @@ std::string ScenarioDesk::start(const json::Value& request) {
     base.batch = brain::isoUtcNow();
 
     return launch([this, scenarios, models, repeat, base] {
-        const size_t total = scenarios.size() * models.size() * static_cast<size_t>(repeat);
+        // Without a model every try is the same: once is enough.
+        const auto thinking = static_cast<size_t>(std::count_if(models.begin(), models.end(), [](const auto& m) { return m.provider != "script"; }));
+        const size_t total = scenarios.size() * (thinking * static_cast<size_t>(repeat) + models.size() - thinking);
         emit_("{\"ev\":\"start\",\"batch\":" + quote(base.batch) + ",\"total\":" + std::to_string(total) + "}");
         RunHost host;
         host.http = http_;
@@ -97,7 +99,7 @@ std::string ScenarioDesk::start(const json::Value& request) {
             for (int attempt = 1; attempt <= repeat; ++attempt)
                 for (const auto& m : models) {
                     stopped = stopped || !host.pause(0);
-                    if (stopped) continue;
+                    if (stopped || (attempt > 1 && m.provider == "script")) continue;
                     const std::string at = std::to_string(index++);
                     emit_("{\"ev\":\"run\",\"index\":" + at + ",\"scenario\":" + quote(s.getString("id")) + ",\"title\":" +
                           quote(s.getString("title")) + ",\"llm\":" + quote(m.id()) + ",\"attempt\":" + std::to_string(attempt) + "}");
