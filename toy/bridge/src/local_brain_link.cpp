@@ -131,6 +131,19 @@ LocalBrainLink::~LocalBrainLink() {
     // Futures from std::async wait in their destructors; at most one LLM budget.
     if (thinking_.valid()) thinking_.wait();
     for (auto& f : abandoned_) f.wait();
+    if (writing_.valid()) writing_.wait();
+}
+
+// While the child listens to a reply, nobody waits for the model: ask it for
+// lines the scenario is short of. Never in headless runs, which must repeat.
+void LocalBrainLink::writeAhead() {
+    if (!async_ || !understander_ || writing_.valid() || thinking_.valid()) return;
+    std::vector<brain::LineOrder> orders = scenario_.wantedLines();
+    if (orders.empty()) return;
+    writingFor_ = scenario_.profile().childName;
+    writing_ = std::async(std::launch::async, [u = understander_, ctx = scenario_.context(), orders = std::move(orders)] {
+        return u->write(ctx, orders);
+    });
 }
 
 void LocalBrainLink::heard(std::string text) {
@@ -285,6 +298,11 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
                                         return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
                                     }),
                      abandoned_.end());
+    if (writing_.valid() && writing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto lines = writing_.get();
+        // Not for another child, after a "start over" meanwhile.
+        if (!writingFor_.empty() && writingFor_ == scenario_.profile().childName) scenario_.addLines(lines);
+    }
     if (!pending_) return false;
     std::vector<int16_t> pcm;
     if (performing_ ? !performer_.poll(pcm) : !voice_.poll(pcm)) return false;
@@ -316,6 +334,7 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
         out.sung.reserve(tg.notes.size());
         for (const brain::SungWindow& w : tg.notes) out.sung.push_back({w.start, w.end, w.lineStart});
     }
+    writeAhead();
     return true;
 }
 

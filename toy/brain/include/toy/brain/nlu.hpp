@@ -107,4 +107,38 @@ std::string nominative(const std::string& word);
 // Russian noun after a number: 1 год, 2 года, 5 лет.
 const char* ruYears(int n);
 
+// Small things a child says at any moment, whatever the toy just asked
+// (ADR 0012). Only when they are the whole utterance: "привет, я Маша" is an
+// answer. allowed: names that may be said along ("пока, Киса!").
+enum class TalkAct : uint8_t {
+    None,
+    Repeat,       // "что?", "повтори", "не слышу", "say that again"
+    Wait,         // "подожди", "сейчас", "hold on"
+    Hello,        // "привет", "доброе утро"
+    Bye,          // "пока", "мне пора"
+    GoodNight,    // "спокойной ночи", "я пошла спать"
+    Thanks,
+    HowAreYou,    // "как дела?", "а как у тебя дела?"
+    Love,         // "я тебя люблю"
+    AskToyName,   // "как тебя зовут?"
+    AskOwnName,   // "как меня зовут?"
+};
+const char* toString(TalkAct a);
+TalkAct talkAct(const std::string& utterance, const std::string& allowed = "");
+
+// "может быть", "наверное", "maybe", "not sure".
+bool isMaybe(const std::string& utterance);
+// "потом", "не сейчас", "later".
+bool isLater(const std::string& utterance);
+// "сам выбери", "всё равно", "любую", "whatever you like".
+bool leavesChoice(const std::string& utterance);
+
+// How the child says they are: "хорошо", "не очень", "мне снился кошмар".
+enum class Feeling : uint8_t { Unclear, Good, Bad };
+Feeling parseFeeling(const std::string& utterance);
+
+// The child's own age said along with something else ("меня зовут Маша, мне
+// пять"): only right after "мне" / "I'm".
+std::optional<int> ageClaim(const std::string& utterance);
+
 }  // namespace toy::brain

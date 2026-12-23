@@ -502,3 +502,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** Typed words were lost while muted; they now reach the toy in both simulators.
 - **Tested.** `ctest` on Linux with warnings as errors (new group `sim_page`: files, who may connect, messages, pictures), headless-only build; `npm test` and `tsc`; `sim-ui` tests. Both pages in Chromium: every control and setting, marks on the toy's line, the child's line and none down to the saved rows, phone and desktop sizes, the simulator stopping and coming back.
 - **Pending.** A real iPhone (the test browser has no speech recognition; a stand-in that ends early was used), and the window, microphone and graphics chip on Andrey's Windows PC.
+
+## December 23, 2026 · Talk that fits the moment
+
+- **Asked.** Andrey: all scenarios fit their context (good morning, good evening, how was your sleep, yes, no, sure, maybe, can you repeat), alternative wordings both written ahead and generated from context, and different forms of answers, including two names at once («Меня зовут Андрей, а тебя - Киса»).
+- **Built.** [ADR 0012](adr/0012-talk-that-fits-the-moment.md), architecture handoff revision 57: a book of wordings in Russian and English, greetings by time of day and time away, small talk after them, small phrases understood at any time, both names confirmed in one question, looser answers to an offer, and lines the LLM writes ahead for this child.
+- **Found.** The random generator behind the choice answered alike for small seeds; the seed is now mixed first.
+- **Tested.** New group `wording` and headless run `sim_talk_ru`; tests that expected two confirmations for two names now expect one. No real model has written lines yet: the writer was tested with a stand-in.
+- **Pending.** Andrey's read of the Russian wordings, and lines from a real provider in the browser or on his PC.

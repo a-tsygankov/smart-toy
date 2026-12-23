@@ -98,6 +98,8 @@ const char* simBuildSha();
 
 // Today's local date, "2026-12-14", for dating memories.
 std::string todayString();
+// Local time as "2026-12-23T08:10".
+std::string localTimeString();
 
 // Prints one line of the conversation ("toy: …", "child: …") with the time.
 void logSpeech(App& app, const char* who, const std::string& text);

@@ -82,6 +82,20 @@ struct DialogueContext {
     AgeBand band = AgeBand::ThreeFour;
     int age = 0;               // today's age, 0 if unknown
     std::vector<FeedbackNote> notes;
+    // "Wednesday morning, 08:10" (moment.hpp), or "" if the host has no clock.
+    std::string moment;
+};
+
+// A line the scenario would like in fresh words (ADR 0012): which one, what it
+// is for, and how many.
+struct LineOrder {
+    std::string id;    // freshName() in wording.hpp: "hello_morning"
+    std::string what;  // for the prompt, in English
+    int count = 1;
+};
+struct WrittenLine {
+    std::string id;
+    std::string text;  // not checked yet: the scenario does that
 };
 
 struct Understanding {
@@ -122,6 +136,9 @@ public:
     // Blocks for up to the implementation's time budget. nullopt: offline,
     // every provider failed, or the answer did not pass the checks.
     virtual std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) = 0;
+    // Writes lines ahead of time, for later: nobody is waiting, so it may be
+    // slow and may return nothing. Must not hold up understand().
+    virtual std::vector<WrittenLine> write(const DialogueContext&, const std::vector<LineOrder>&) { return {}; }
     // What went wrong in the last understand() that gave nothing, for logs:
     // "groq is rate-limited; gemini did not answer (timeout)".
     virtual std::string lastProblem() const { return ""; }

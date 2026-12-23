@@ -555,12 +555,14 @@ void testToyNamedEarly() {
     CHECK(contains(r.say, "Кис! Красивое имя, я его запомню. А теперь скажи: Как тебя зовут?"));
     u = said(Intent::Answer);
     u.childName = "Андрюша";
-    s.answer("Меня зовут Андрюша.", &u);
+    r = s.answer("Меня зовут Андрюша.", &u);
     CHECK(s.step() == Step::ConfirmName);
+    CHECK(contains(r.say, "Кис"));  // the early nickname is not lost: one question for both
     u = said(Intent::Yes);
     r = s.answer("да", &u);
-    CHECK(s.step() == Step::ConfirmToyName);  // the early nickname is not lost
-    CHECK(contains(r.say, "Очень приятно, Андрюша! Меня зовут Кис, правильно?"));
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    CHECK_EQ(s.profile().toyName, std::string("Кис"));
+    CHECK(s.step() == Step::AskAge);
 
     // Named at the confirmation with intent "no": not a correction.
     brain::MemoryProfileStore store2;
