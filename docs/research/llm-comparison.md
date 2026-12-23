@@ -49,7 +49,7 @@ These failed with all six, so they are the toy's own rules:
 - "А почему снег белый?" from a four-year-old: the models answer, the filter for ages 3–4 refuses every reply, and the toy says it doesn't know.
 - "А как будет penguin по-русски?" is taken as a request to switch the language.
 
-Two more come from the instructions to the model: "загадай загадку" is read as "the child will ask", by every model that answered, and "надоело" no longer ends a game once a model has read it.
+Two more come from the instructions to the model: "загадай загадку" is read as "the child will ask" by Gemini and both Llamas, and "надоело" no longer ends a game once a model has read it.
 
 Fixing these would raise every model. Without the eight expectations that nobody met, Flash-Lite meets 91%, Llama 70B 83%.
 
