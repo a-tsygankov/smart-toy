@@ -508,3 +508,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** Andrey: keep the simulators' interface in their own repository, not in `tools`.
 - **Done.** The source moved to [`sim-ui/`](../sim-ui/README.md) with its tests and demo, unchanged. `web/sync-sim-ui.sh` needs no other checkout now, and the `web` workflow runs the tests and fails when the copy in `web/public/sim-ui/` is out of date. Architecture handoff revision 56, [ADR 0010](adr/0010-one-interface-for-both-simulators.md) updated.
 - **Tested.** The rebuilt copy is identical to the deployed one; `sim-ui` tests 14 of 14.
+
+## December 23, 2026 · feedback report
+
+- **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
