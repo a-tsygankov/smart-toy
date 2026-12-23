@@ -6,6 +6,7 @@
   --su-ok: #1e8a55; --su-warn: #a86200; --su-bad: #c5352b; --su-idle: #8aa19e;
   --su-font: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --su-height: 100dvh;
+  --su-banner: 0px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -61,6 +62,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-h-bar { position: absolute; inset: auto 0 0; height: 4px; background: var(--su-live); transform-origin: left; transform: scaleX(var(--level, 0)); transition: transform 80ms linear; }
 
 /* The toy, the chat and the buttons */
+.su:has(> .su-banner:not([hidden])) { --su-banner: 64px; }
 .su-main { grid-row: 3; min-height: 0; display: grid; gap: 12px 16px; padding: 12px 16px; }
 .su-toy { min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .su-frame { position: relative; flex: none; }
@@ -112,7 +114,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 
 /* Wide: the toy and the buttons on the left, the chat on the right */
 @media (min-width: 900px) {
-  .su { --su-stage: clamp(480px, min(calc(var(--su-height) - 250px), calc(100vw - 480px)), 900px); }
+  .su { --su-stage: clamp(480px, min(calc(var(--su-height) - 250px - var(--su-banner)), calc(100vw - 480px)), 900px); }
   .su-main { grid-template: "toy chat" minmax(0, 1fr) "dock chat" auto / minmax(max(500px, var(--su-stage)), auto) minmax(340px, 1fr); }
   .su-toy { grid-area: toy; justify-content: safe center; overflow: auto; padding: 8px 6px 0; }
   .su-chat { grid-area: chat; }
@@ -150,7 +152,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 @media (max-width: 899px) and (max-height: 720px) { .su:not([data-folded]) { --su-stage: clamp(110px, calc(var(--su-height) * .23), 200px); } }
 /* A phone on its side */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
-  .su { --su-stage: clamp(96px, calc(var(--su-height) - 230px), 300px); }
+  .su { --su-stage: clamp(96px, calc(var(--su-height) - 230px - var(--su-banner)), 300px); }
   .su-top { flex-wrap: nowrap; } .su-top h1 { display: none; }
   .su-health { order: 0; flex: 1 1 0; grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .su-main { grid-template: "toy chat" minmax(0, 1fr) "dock chat" auto / minmax(0, 1fr) minmax(0, 1fr); }

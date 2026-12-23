@@ -22,7 +22,7 @@ $exe = Get-ChildItem -Path (Join-Path $Root "build") -Recurse -Filter "toy-sim.e
     Where-Object { $_.FullName -match "\\Release\\" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $exe) { throw "toy-sim.exe not found under build\. Build it first (see toy\README.md)." }
 
-$simArgs = @("--preset", "gc9a01", "--scale", "2", "--llm", "auto")
+$simArgs = @("--llm", "auto")
 if ($Voice) { $simArgs += @("--voice", $Voice) }
 if ($Lang) { $simArgs += @("--lang", $Lang) }
 if ($Forget) { $simArgs += "--forget" }

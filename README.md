@@ -17,7 +17,7 @@ This starts the newest built `toy-sim.exe` with everything on: the saved child p
 | `-Pitch 5` | Raise every voice by this many semitones, −4..12 (default 3, a little cartoonish); saved |
 | `-Lang en` | Speak English (`ru` is the default) |
 | `-Forget` | Forget the child and start the introduction again |
-| any `toy-sim` option | Passed through, for example `--scale 3` |
+| any `toy-sim` option | Passed through, for example `--classic-window` |
 
 In the window: squeeze (hold Space) to talk, **V** next voice, **F4** voice list, **[** / **]** pitch down / up, **F3** what the toy remembers, **X** mark the toy's last line as wrong for the child, **F6** the marks, **G** plush or classic face, **F7** next mood, **B** age band. Models and voices are not in git: download them once with `toy\tools\get-models.ps1` (`toy/tools/get-models.sh` on Linux and macOS), which fetches speech recognition, the neural voices and the local LLM (Gemma 3 4B for llama.cpp, about 2.5 GB; `-NoLlm` skips it, `-Gpu vulkan` uses the graphics card) and lists what is missing. The tiny-voca-ru Supertonic voices are the exception: they are in the repository through Git LFS, so install [Git LFS](https://git-lfs.com) and run `git lfs install && git lfs pull` once.
 

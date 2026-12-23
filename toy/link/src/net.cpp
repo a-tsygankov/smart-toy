@@ -112,6 +112,15 @@ void closeSocket(SocketHandle s) {
 #endif
 }
 
+void shutdownSocket(SocketHandle s) {
+    if (s == kNoSocket) return;
+#ifdef _WIN32
+    ::shutdown(native(s), SD_BOTH);
+#else
+    ::shutdown(native(s), SHUT_RDWR);
+#endif
+}
+
 SocketHandle tcpListen(uint16_t port, bool loopbackOnly, uint16_t& boundPort, std::string& error) {
     netInit();
     SocketHandle s = handle(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));

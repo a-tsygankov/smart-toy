@@ -1,0 +1,266 @@
+// The desktop simulator's side of the shared interface (sim-ui/, ADR 0010).
+// The toy, its microphone and its voice are in toy-sim; this page shows what
+// it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
+import { SimUi } from "./sim-ui/index.js";
+import * as T from "./toy-ui.js";
+
+const UI_VERSION = "0.4.0"; // the same as web/public/version.json
+const FACE = [["face", "Drawn face"]];
+const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
+const LOUD = 0.12; // microphone level that counts as speech
+
+let socket = null, joined = false, info = null;
+let live = { mode: "idle", mood: "neutral", muted: false, micOn: false, level: 0 };
+const send = (t, more) => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ t, ...more })); };
+const set = (id, value) => send("set", { id, value });
+
+// ------------------------------------------------------------------ picture
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = 480;
+canvas.className = "toy-canvas";
+canvas.setAttribute("role", "img");
+canvas.setAttribute("aria-label", "The toy");
+const ctx = canvas.getContext("2d");
+function showPicture(buffer) {
+  const head = new DataView(buffer), width = head.getUint16(2, true), height = head.getUint16(4, true);
+  // Drawn with the next frame, and only then is another asked for: a hidden
+  // window costs the toy nothing.
+  requestAnimationFrame(() => {
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    canvas.classList.toggle("round", head.getUint8(1) === 1);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer, 8), width, height), 0, 0);
+    if (socket?.readyState === WebSocket.OPEN) socket.send("ok");
+  });
+}
+const sendSize = () => send("view", { size: Math.round(canvas.getBoundingClientRect().width * devicePixelRatio) });
+new ResizeObserver(sendSize).observe(canvas);
+
+// A short touch is a tap; a drag over the fur strokes it, beside him it turns him.
+let drag = null;
+const pointOn = (e) => { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
+canvas.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || e.button) return;
+  canvas.setPointerCapture(e.pointerId);
+  drag = { startX: e.clientX, startY: e.clientY, at: pointOn(e), moved: false };
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag || !e.isPrimary) return;
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 8) return;
+    drag.moved = true;
+    send("hand", { do: "down", ...drag.at });
+  }
+  send("hand", { do: "move", ...pointOn(e) });
+});
+canvas.addEventListener("pointerup", () => {
+  if (drag) drag.moved ? send("hand", { do: "up" }) : send("tap", drag.at);
+  drag = null;
+});
+canvas.addEventListener("pointercancel", () => { if (drag?.moved) send("hand", { do: "up" }); drag = null; });
+
+function snapshot() {
+  try {
+    const small = document.createElement("canvas");
+    small.width = 480; small.height = Math.round(480 * canvas.height / canvas.width);
+    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+    return small.toDataURL("image/jpeg", 0.85);
+  } catch { return ""; }
+}
+
+// ------------------------------------------------------------------ conversation
+const ROLES = { toy: "device", child: "person" };
+const SHOTS_MAX = 64;
+const shots = new Map(); // the toy's face at its last lines
+let lastLine = 0;
+function addLine(m) {
+  if (m.who === "llm" && !/^intent=|^\(offline|^\(concern|^\(LLM/.test(m.text)) return; // keep the provider chatter out
+  const role = ROLES[m.who] ?? "note", id = String(m.n);
+  ui.addLine({ id, role, who: T.WHO[role], text: m.text });
+  if (role !== "device") return;
+  ui.setCaption(m.text);
+  lastLine = m.n;
+  // The face a moment after the line starts, when the mood has settled.
+  setTimeout(() => {
+    if (lastLine !== m.n) return;
+    shots.set(id, snapshot());
+    if (shots.size > SHOTS_MAX) shots.delete(shots.keys().next().value);
+  }, 250);
+}
+
+// ------------------------------------------------------------------ indicators
+function showHealth() {
+  if (!info) return;
+  const mode = String(live.mode).toLowerCase(), listening = mode === "listening", toneOnly = /^(tone|silence)/.test(info.mic);
+  ui.setMode(mode);
+  ui.setMuted(live.muted);
+  ui.setHealth(T.healthItems({
+    mode, mood: live.mood, muted: live.muted, llm: info.llm, llmTurn: T.turnText(info.history?.at(-1)),
+    stateDetails: [...(info.step ? ["Step: " + info.step] : []), "Turns: " + info.turns, ...(info.bandNow ? ["Age band: " + info.bandNow] : [])],
+    mic: { listening, level: live.level, available: info.micOpen || info.device || !toneOnly,
+      problem: toneOnly && !info.device ? "No microphone: " + info.mic + ". Connect one and start the simulator again, or type." : "",
+      details: ["Source: " + (info.device ? "the board's microphone" : info.mic), "Recognition: " + (info.hearing || "none, type instead")] },
+    voice: { off: !info.voice || info.voice.off, speaking: mode === "speaking", name: info.voice?.name,
+      problem: info.speakerOpen || info.device ? "" : "The PC's speaker is not open.",
+      details: info.voice ? ["Pitch: " + signed(info.voice.pitch)] : [] },
+    saving: { off: !info.storage, details: [info.storage ? "Kept on this computer in " + info.storage : "Memory is off: the toy forgets everything when it closes.",
+      ...(info.cloud ? ["Marks, " + info.cloud] : [])] },
+  }));
+}
+const signed = (n) => (n > 0 ? "+" : "") + n;
+
+// ------------------------------------------------------------------ settings
+function showSettings() {
+  const k = info.looks, three = k.character !== "face", item = (id, label, kind, value, hint, more) => ({ id, label, kind, value, hint, ...more });
+  const character = three ? T.LOOKS.character[Number(k.character)][0] : "face";
+  const looks = { character, ...(three ? { material: k.material, quality: k.quality, ...(character === "trumbo" ? { drawing: k.drawing } : {}),
+    rotation: k.rotation, autoRotate: k.autoRotate, movement: k.movement, preview: k.preview } : {}) };
+  ui.setSettings([
+    { id: "talk", title: "Voice and language", open: true, items: [
+      ...(info.brain ? [item("lang", "Language", "select", info.lang, "Asks the toy to switch, the way a child would. Saved for your toy.", { options: T.choices(T.LOOKS.lang) })] : []),
+      ...(info.voices ? [
+        item("voice", "Voice", "select", info.voice.id, "Who speaks for the toy in this language. Saved.", { options: T.choices(info.voices) }),
+        item("pitch", "Pitch", "range", info.voice.pitch, "Raises or lowers every voice, in semitones. Saved.", { min: info.pitchMin, max: info.pitchMax }),
+        item("tryVoice", "Hear the voice", "button", undefined, "Says one line with the chosen voice."),
+        ...(info.favourites.length ? [item("favourite", "Favourite voices", "select", "", "A voice with its pitch, kept under a name.",
+          { options: T.choices([["", "Choose…"], ...info.favourites.map((name, i) => [String(i), name])]) })] : []),
+        item("keepVoice", "Keep as a favourite", "button", undefined, "Keeps this voice with this pitch."),
+      ] : []),
+      ...(info.laptopSpeaker === undefined ? [] : [item("laptopSpeaker", "Also play on this PC", "toggle", info.laptopSpeaker, "For a board without a speaker: the PC plays the voice as well.")]),
+    ] },
+    { id: "looks", title: "Looks", open: true, items: [
+      ...T.looksItems(looks, FACE),
+      ...(three ? [] : [
+        item("face", "Face", "select", info.face, "How the face is drawn.", { options: T.choices(FACE_STYLES) }),
+        item("screen", "Screen", "select", info.screen, "The display the toy would have.", { options: T.choices(info.screens) }),
+      ]),
+      item("drawnBy", "Drawn by", "info", info.drawnBy),
+      item("lively", "Small moods of its own", "toggle", info.lively, "Idle movements, yawns and other small life between turns."),
+    ] },
+    ...(info.brain ? [{ id: "child", title: "The child", items: [
+      item("band", "Age band", "select", info.band, "What the toy says and how hard it is. From the age: the toy picks it from the child's age.", { options: T.choices(T.LOOKS.band) }),
+      item("bandNow", "In use now", "info", info.bandNow),
+      ...(info.llmOn === undefined ? [] : [item("llmOn", "Use the LLM", "toggle", info.llmOn, "Off: the toy follows its own script only.")]),
+    ] }] : []),
+    { id: "body", title: "The toy's body", items: [
+      item("battery", "Battery", "range", info.battery, "What the toy believes its battery has left.", { min: 0, max: 100, unit: "%" }),
+      item("charging", "Charging", "toggle", info.charging, "As if it were plugged in."),
+      item("temperature", "Temperature", "range", info.temperature, "Too warm, and the toy asks for a rest.", { min: -10, max: 90, unit: "°" }),
+      item("shutter", "Camera shutter closed", "toggle", info.shutter, "The switch that covers the camera."),
+      item("shake", "Shake the toy", "button", undefined, "As if the child shook it."),
+      item("hold", "Long silent hold", "button", undefined, "Holds the paw without a word, which shows the status page."),
+      item("board", "Board", "info", info.device ? "Connected" : "None"),
+    ] },
+  ]);
+}
+function onSetting(id, value) {
+  if (id === "character") value = value === "face" ? "face" : String(T.LOOKS.character.findIndex(([name]) => name === value));
+  if (id === "favourite" && value === "") return;
+  set(id, value);
+}
+
+// The sheet with what the toy knows and the saved marks.
+const memory = document.createElement("div"), known = document.createElement("div"), marks = document.createElement("div"), cloud = document.createElement("p");
+known.className = marks.className = "marks";
+const button = (label, title, run) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "su-button"; b.textContent = label; b.title = title;
+  b.addEventListener("click", run);
+  return b;
+};
+const sendNow = button("Send now", "Sends the marks that still wait.", () => send("sync"));
+{
+  const title = (text) => { const h = document.createElement("h3"); h.textContent = text; return h; };
+  memory.append(title("About the child"), known, title("Marks the toy learns from"), marks, title("Sent to the reviewers"), cloud, sendNow);
+}
+function showMemory() {
+  known.textContent = info.memory || "Nothing yet.";
+  cloud.textContent = info.cloud ? info.cloud.replace(/^cloud: /, "") : "This simulator keeps its marks here only: sending is not set up.";
+  sendNow.hidden = !info.cloudWaiting;
+  const now = JSON.stringify(info.marks ?? []);
+  if (marks.dataset.shown === now) return;
+  marks.dataset.shown = now;
+  marks.replaceChildren(...(info.marks ?? []).map((m, index) => {
+    const row = document.createElement("div"), who = document.createElement("span");
+    who.className = "who";
+    who.textContent = m.reason;
+    row.append(who, ` · ${m.day} · ${m.child || "family"} · band ${m.band || "?"}${m.active ? "" : " · off"} · ${m.source}\n  “${m.line}”` +
+      (m.note ? "\n  note: " + m.note : "") + (m.better ? "\n  better: “" + m.better + "”" : "") + "\n",
+      button(m.active ? "Switch off" : "Switch on", "Whether the toy follows this mark.", () => send("note", { do: "toggle", index, line: m.line })), " ",
+      button("Delete", "Removes this mark from the toy.", () => send("note", { do: "delete", index, line: m.line })));
+    return row;
+  }));
+  if (!info.marks?.length) marks.textContent = "No marks yet. Use the flag beside any of the toy's lines.";
+}
+
+// ------------------------------------------------------------------ marks
+const waiting = new Map(); // request -> { ok, fail }
+let requests = 0;
+function onMark(draft) {
+  if (!joined) return Promise.reject(new Error("the simulator has stopped"));
+  const request = ++requests;
+  return new Promise((ok, fail) => {
+    waiting.set(request, { ok, fail });
+    setTimeout(() => { if (waiting.delete(request)) fail(new Error("the simulator did not answer")); }, 10000);
+    send("mark", { request, kind: T.markKind(draft), category: draft.topic, line: draft.line ? Number(draft.line.id) : 0, text: draft.note, better: draft.better,
+      shotThen: draft.line ? shots.get(draft.line.id) ?? "" : "", shotNow: snapshot(), shotWindow: draft.windowShot,
+      userAgent: navigator.userAgent, screen: innerWidth + "x" + innerHeight, ui: UI_VERSION });
+  });
+}
+
+// ------------------------------------------------------------------ start
+const ui = new SimUi(document.body, {
+  title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT,
+  help: T.help([{ title: "About this window", items: [
+    ["Where the toy runs", "In toy-sim on this computer. Closing this window stops it."],
+    ["Speech", "Your PC's microphone and speaker. The recognition and the voice run on this computer."],
+    ["What is kept", "The toy's memory, on this computer. Marks also go to the reviewers' database when that is set up."],
+    ["The earlier window", "Start toy-sim with --classic-window."],
+  ] }]),
+  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }],
+  talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
+  // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
+  timing: { tailMinMs: 300, quietMs: 300, tailMaxMs: 1500, maxMs: 19000 },
+  onText(text) { send("say", { text }); },
+  onStop() { send("stop"); },
+  onMute(on) { if (on && ui.talk.listening) ui.talk.abort(); send("mute", { on }); },
+  onRestart() { send("restart"); },
+  onSetting, onMark,
+  onHealthAction(id) { if (id === "llm") { send("check-llm"); ui.toast("Asking the models…"); } },
+});
+ui.stage.append(canvas);
+ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
+
+const handlers = {
+  hello() {
+    // A simulator started again: this page may be older than it.
+    if (joined === null) return location.reload();
+    joined = true;
+    sendSize();
+  },
+  line: addLine,
+  live(m) { live = m; if (m.level > LOUD) ui.talk.heard(); showHealth(); },
+  info(m) { info = m; showSettings(); showMemory(); showHealth(); },
+  notice(m) { ui.toast(m.text); },
+  marked(m) {
+    const w = waiting.get(m.request);
+    waiting.delete(m.request);
+    // 'marked not funny for the family: "the line" [script]': the line is on the screen already.
+    const words = m.text.replace(/: ".*$/s, ".").replace(/^./, (c) => c.toUpperCase());
+    m.ok ? w?.ok(words) : w?.fail(new Error(words));
+  },
+};
+function connect() {
+  socket = new WebSocket("ws://" + location.host + "/ws");
+  socket.binaryType = "arraybuffer";
+  socket.onmessage = (e) => { if (typeof e.data !== "string") return showPicture(e.data); const m = JSON.parse(e.data); handlers[m.t]?.(m); };
+  socket.onclose = () => {
+    if (joined) {
+      joined = null;
+      if (ui.talk.listening) ui.talk.abort();
+      ui.setBanner("The simulator has stopped. Start toy-sim again and this window comes back by itself.", "Try now", () => location.reload());
+    }
+    setTimeout(connect, 1000);
+  };
+}
+connect();

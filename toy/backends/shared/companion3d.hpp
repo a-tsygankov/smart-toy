@@ -22,6 +22,19 @@ struct Fiber{V root,mid,tip;Color color;};
 // petted: a hand strokes his fur, 0..1.
 // touch: the ear just touched (1 is at +x, -1 at -x), touchAge seconds ago.
 struct State {int character=0, material=0, quality=0, emotion=0, action=0;float time=0,rotation=.3f,mouth=0,mood=0;bool listening=false,thinking=false,speaking=false,resting=false,reduced=false,awaiting=false;int bit=0,touch=0;float bitPhase=0,touchAge=0,hearing=0,petted=0;float beat=-1;};
+// Shows a state or a mood without waiting for it. what: 0 leaves the live toy;
+// 1 listening, 2 thinking, 3 speaking, 4 sleepy, 5 happy, 6 excited, 7 surprised,
+// 8 sad, 9 curious, 10 caring, 11 singing (the order of LOOKS.preview in web/public/toy-ui.js).
+inline void showAs(State& s,int what,float time){
+ if(what<=0)return;
+ constexpr int emotions[]={0,0,0,0,0,1,2,4,3,5,7,0};
+ const bool singing=what==11,mood=what>=5&&what<=10;
+ s.bit=0;s.awaiting=false;s.beat=singing?time*1.6f:-1.f;
+ s.hearing=std::max(0.f,std::sin(time*2.2f))*(.6f+.4f*std::sin(time*17));
+ s.listening=what==1;s.thinking=what==2;s.speaking=what==3||singing;s.resting=what==4;
+ s.mouth=singing?.2f+.5f*std::abs(std::sin(time*5.f)):s.speaking?.7f:0.f;
+ s.mood=mood?1.f:0.f;s.emotion=what<12?emotions[what]:0;
+}
 inline const char* characterName(int n){static const char* names[]={"Trumbo","Piko","Momo"};return names[std::clamp(n,0,2)];}
 inline constexpr std::array<int,5> materialIds{{0,1,2,4,6}};
 inline int validMaterial(int n){return std::find(materialIds.begin(),materialIds.end(),n)!=materialIds.end()?n:6;}

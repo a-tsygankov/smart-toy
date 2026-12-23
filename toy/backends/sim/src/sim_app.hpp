@@ -16,6 +16,8 @@
 
 namespace toy::sim {
 
+class PageLog;  // sim_page.hpp
+
 struct App {
     const Options& opt;
     SimBoard& sim;
@@ -37,6 +39,8 @@ struct App {
     CloudMarks* cloudMarks = nullptr;
     // The run's conversation, for the window's log (L). Fed by logSpeech.
     Conversation* conversation = nullptr;
+    // The same and the brain's notes, for the page (sim_page.hpp).
+    PageLog* pageLog = nullptr;
     // The LLM chain built at start (null without keys), for the menu's LLM toggle.
     brain::Understander* llm = nullptr;
     // The same chain, for its health and its last requests (null without keys).
@@ -47,6 +51,8 @@ struct App {
     Trail* trail = nullptr;
     // The PC microphone's level now (0..1) and whether it and the speaker opened (the window sets them).
     float micLevel = 0.0f;
+    // Typed words came while the microphone was off: it is off again after them.
+    bool muteAgain = false;
     bool micOpen = false, speakerOpen = false;
     // Whether the link uses it now (the menu's LLM toggle); false without keys.
     bool llmOn = false;
@@ -73,6 +79,19 @@ bool markLast(App& app, const std::string& spec, std::string& message);
 // the child and band it was said to. Fails with "that line is too old to mark"
 // once it has left the link's history.
 bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message);
+// A mark or a comment from the page's form.
+struct MarkRequest {
+    uint32_t saidId = 0;  // the toy's line it is about, or the one nearest to it; 0: none
+    std::string category, note, better;
+    std::string line, source;  // the line's words and where they came from (sendComment)
+    std::string shotThen, shotNow, shotWindow;  // JPEG data URLs or ""
+    std::string page;     // JSON: the page's own state
+};
+// markSaid with the pictures.
+bool markLine(App& app, const MarkRequest& r, std::string& message);
+// A remark the toy does not learn from: only sent to the feedback database.
+// kind: comment | general | mark (a line the toy no longer remembers).
+bool sendComment(App& app, const std::string& kind, const MarkRequest& r, std::string& message);
 void saveFeedback(App& app);
 // The commit this toy-sim was built from ("" when unknown).
 const char* simBuildSha();
@@ -84,6 +103,7 @@ std::string todayString();
 void logSpeech(App& app, const char* who, const std::string& text);
 
 int runHeadless(App& app);
+// The page, or the classic window.
 int runWindow(App& app);  // implemented in sdl_window.cpp (needs SDL2)
 
 }  // namespace toy::sim

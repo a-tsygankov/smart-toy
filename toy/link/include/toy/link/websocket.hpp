@@ -45,6 +45,14 @@ private:
     size_t max_;
 };
 
+// The pieces of a server's handshake, for a server that also answers plain
+// HTTP requests. readHead reads up to the empty line after the headers (extra
+// bytes go to leftover); header finds one by name, "" when absent.
+bool readHead(SocketHandle s, int timeoutMs, std::string& head, std::vector<uint8_t>& leftover, std::string& error);
+std::string header(const std::string& head, const std::string& name);
+bool isUpgrade(const std::string& head);
+bool acceptUpgrade(SocketHandle s, const std::string& head);
+
 // Server side: reads the HTTP upgrade request (blocking, bounded by
 // timeoutMs) and answers it. Returns false and sends 400/404 on a bad request.
 // leftover receives any bytes read past the request.

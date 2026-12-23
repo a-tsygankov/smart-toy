@@ -26,7 +26,7 @@ cmake -S toy -B build\toy
 cmake --build build\toy --config Release
 ctest --test-dir build\toy -C Release --output-on-failure
 powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1   # once: recognition, neural voices, local LLM, singing voice, about 4 GB
-build\toy\Release\toy-sim.exe --preset gc9a01 --scale 2
+build\toy\Release\toy-sim.exe
 ```
 
 Run `toy-sim` from the repository root so it finds `.toy-sim\stt` (or pass `--stt-dir`).
@@ -56,7 +56,7 @@ ctest --test-dir build/toy --output-on-failure
 sudo apt install libespeak-ng1 espeak-ng             # Piper's phonemes and the fallback voice
 sudo apt install git-lfs && git lfs install && git lfs pull   # the tiny-voca-ru Supertonic voices (Git LFS)
 toy/tools/get-models.sh                               # once: recognition, neural voices, local LLM, singing voice, about 4 GB
-./build/toy/toy-sim --preset gc9a01
+./build/toy/toy-sim
 ```
 
 On WSL2 the window and sound go through WSLg (Windows 11). A headless-only build without SDL: `-DTOY_SIM_WINDOW=OFF`. Configuring downloads the tiny-voca engine from GitHub (pinned by SHA-256) on Linux and macOS; offline, add `-DTOY_SIM_TINYVOCA=OFF` (the board's English voice is then left out).
@@ -71,14 +71,25 @@ cmake --build build/toy
 ctest --test-dir build/toy --output-on-failure
 toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB (universal sherpa-onnx)
 toy/tools/get-tts.sh                                  # once: neural voices (optional; Piper needs brew install espeak-ng)
-toy/tools/run-sim.sh                                  # or ./build/toy/toy-sim --preset gc9a01
+toy/tools/run-sim.sh                                  # or ./build/toy/toy-sim
 ```
 
 The first time the toy listens, macOS asks whether the terminal app may use the microphone; allow it in System Settings → Privacy & Security → Microphone if you said no. The system voices come from macOS (`say`): `macos-milena` speaks Russian, and `toy-sim --list-voices` shows the English ones. Add voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
 
 ## Using the simulator
 
-The toy's screen is on the left, its state on the right.
+`toy-sim` opens its window through Edge or Chrome (without them, in the default browser): the same interface as the [hosted simulator](../web/README.md), with the toy at 480×480 or larger ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The toy, its microphone, recognition and voice still run in `toy-sim`; the page is served to this computer only. The console prints its address. Closing the window ends the simulator.
+
+- **Hold to talk**, or tap once to start and once more to stop. Space does the same. **Type** above the conversation instead, also while muted.
+- **Stop, Mute, Restart, Mark** are beside it and never scroll away. The six indicators on top (toy, mood, LLM, microphone, voice, memory) open for details.
+- **Settings** hold the voice, pitch, favourites, character, coat, age band, battery, temperature and the rest. **Memory and marks** shows what the toy knows, the marks (switch off or delete) and what still waits to be sent. **Help** explains every control, and each has a hint.
+- **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off.
+
+`--ui-port N` changes the port (8770), `--no-open` only serves the page.
+
+### The classic window
+
+`toy-sim --classic-window` opens the earlier window. The toy's screen is on the left, its state on the right. These keys, and the ones named further down, work there only.
 
 | Control | Does |
 |---|---|
@@ -167,7 +178,7 @@ The neural voices run offline on the CPU through sherpa-onnx (the same runtime a
 
 **Marking what the toy said.** When a line was wrong for the child, press **X**, pick a reason (too hard, too easy, scary, rude, not funny, wrong for the age, wrong fact, other) and optionally type a note and a better line (`не поняла | Котик говорит мяу!`), up to 500 characters each; the box grows with the text and counts it. Rude, scary, not funny, wrong fact and other apply to every child in the family; too hard, too easy and wrong for the age only to this child. Marks are saved in `.toy-sim/brain.feedback.bin` ("start over" keeps them) and change what the toy says next: a marked built-in joke or riddle is never picked again, the notes and better lines go into the model's instructions, and a model reply that repeats a marked line is dropped. Marks can only make the toy stricter. **L** opens the conversation log, where any of the toy's recent lines can be marked the same way, not only the last one. **F6** lists the marks (switch off or delete), and `--show-memory` prints them.
 
-**Marks go to the cloud too.** Each new mark is also sent to the hosted simulator's D1 database (`smart-toy-sim`, table `comments`, kind `mark`, user `toy-sim-local`), where the daily feedback analysis reads it next to the web reviewers' marks. It carries the toy's state and the conversation up to the marked line, but no screenshots. Credentials come from `cloud-secrets.local.env` in the working folder (the repository root with `run-sim.sh`; never committed, since `*.local.*` is ignored): `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (Account, D1, Edit) and, optionally, `D1_DATABASE_ID`. When the window opens it checks them and warns if the file is missing, a value is missing, or Cloudflare refuses them. A mark that cannot be sent waits in `.toy-sim/cloud-marks-outbox.jsonl` and is tried again: on its own after a while when the network was the problem (30 s, doubling up to 10 min), with the next mark, at the next start, and from **Menu → send waiting marks to the cloud now**. The file is read again before each try, so fixing it needs no restart. F6 shows how many marks wait and why. Each mark has a uid, so a retry never stores it twice. `--cloud-marks off` turns this off; headless runs leave it off unless `--cloud-marks on`. `--cloud-secrets FILE` and `--cloud-db ID` point elsewhere. The token is never printed.
+**Marks go to the cloud too.** Each new mark is also sent to the hosted simulator's D1 database (`smart-toy-sim`, table `comments`, kind `mark`, user `toy-sim-local`), where the daily feedback analysis reads it next to the web reviewers' marks. It carries the toy's state and the conversation around the marked line; from the page also the toy's face and a picture of the window. The page sends comments on any other line, or on none, the same way (kinds `comment` and `general`); the toy does not learn from those. Credentials come from `cloud-secrets.local.env` in the working folder (the repository root with `run-sim.sh`; never committed, since `*.local.*` is ignored): `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (Account, D1, Edit) and, optionally, `D1_DATABASE_ID`. When the window opens it checks them and warns if the file is missing, a value is missing, or Cloudflare refuses them. A mark that cannot be sent waits in `.toy-sim/cloud-marks-outbox.jsonl` and is tried again: on its own after a while when the network was the problem (30 s, doubling up to 10 min), with the next mark, at the next start, and from **Menu → send waiting marks to the cloud now**. The file is read again before each try, so fixing it needs no restart. F6 shows how many marks wait and why. Each mark has a uid, so a retry never stores it twice. `--cloud-marks off` turns this off; headless runs leave it off unless `--cloud-marks on`. `--cloud-secrets FILE` and `--cloud-db ID` point elsewhere. The token is never printed.
 
 **Marks made before that.** `toy-sim --export-marks` (run from the repository root, with the same `cloud-secrets.local.env`) sends every mark saved in `.toy-sim/brain.feedback.bin` to the same table once and exits; `--storage DIR` points at another folder. The saved notes hold the line, reason, note, better line, child, band and day, but not the conversation, so the daily analysis treats them as marks without context. Running it again, or after the marks were already sent live, stores nothing twice. It exits with 1 and says why if some were not sent.
 
@@ -184,8 +195,9 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 ### Options
 
 ```
---preset gc9a01|amoled175|st7789|square240|pi-hdmi
---size 240x240  --shape round|rect  --scale 2
+--preset gc9a01|amoled175|st7789|square240|pi-hdmi|round480
+--size 480x480  --shape round|rect
+--classic-window  --scale 2   --ui-port 8770   --no-open
 --mic device|tone|silence   --mic-wav input.wav   --speaker-wav out.wav
 --script events.txt   --status   --storage DIR   --no-sound
 --headless   --duration MS   --screenshot frame.png

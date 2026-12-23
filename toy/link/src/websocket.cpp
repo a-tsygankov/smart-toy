@@ -23,7 +23,12 @@ std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
-// Reads until "\r\n\r\n". Returns the head; extra bytes go to leftover.
+bool sendString(SocketHandle s, const std::string& text) {
+    return sendAll(s, reinterpret_cast<const uint8_t*>(text.data()), text.size());
+}
+
+}  // namespace
+
 bool readHead(SocketHandle s, int timeoutMs, std::string& head, std::vector<uint8_t>& leftover, std::string& error) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     std::string buf;
@@ -66,12 +71,6 @@ std::string header(const std::string& head, const std::string& name) {
     }
     return "";
 }
-
-bool sendString(SocketHandle s, const std::string& text) {
-    return sendAll(s, reinterpret_cast<const uint8_t*>(text.data()), text.size());
-}
-
-}  // namespace
 
 std::vector<uint8_t> sha1(const std::string& data) {
     uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
@@ -231,6 +230,15 @@ bool Reader::next(Message& out) {
     return false;
 }
 
+bool isUpgrade(const std::string& head) {
+    return !header(head, "Sec-WebSocket-Key").empty() && lower(header(head, "Upgrade")) == "websocket";
+}
+
+bool acceptUpgrade(SocketHandle s, const std::string& head) {
+    return sendString(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                         "Sec-WebSocket-Accept: " + acceptKey(header(head, "Sec-WebSocket-Key")) + "\r\n\r\n");
+}
+
 bool serverHandshake(SocketHandle s, const std::string& path, int timeoutMs, std::string& error,
                      std::vector<uint8_t>& leftover) {
     std::string head;
@@ -241,8 +249,7 @@ bool serverHandshake(SocketHandle s, const std::string& path, int timeoutMs, std
     std::string target = sp1 == std::string::npos ? "" : head.substr(sp1 + 1, sp2 - sp1 - 1);
     const size_t q = target.find('?');
     if (q != std::string::npos) target.resize(q);
-    const std::string key = header(head, "Sec-WebSocket-Key");
-    if (method != "GET" || key.empty() || lower(header(head, "Upgrade")) != "websocket") {
+    if (method != "GET" || !isUpgrade(head)) {
         sendString(s, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         error = "not a WebSocket request";
         return false;
@@ -252,8 +259,7 @@ bool serverHandshake(SocketHandle s, const std::string& path, int timeoutMs, std
         error = "unknown path " + target;
         return false;
     }
-    return sendString(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                         "Sec-WebSocket-Accept: " + acceptKey(key) + "\r\n\r\n");
+    return acceptUpgrade(s, head);
 }
 
 bool clientHandshake(SocketHandle s, const std::string& host, const std::string& path, int timeoutMs,

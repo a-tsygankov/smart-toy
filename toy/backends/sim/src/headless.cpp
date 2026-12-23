@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "sim_app.hpp"
+#include "sim_page.hpp"
 #include "toy/bridge/diagnostics.hpp"
 #include "toy/brain/json.hpp"
 #include "toy/link/device_protocol.hpp"
@@ -95,21 +96,17 @@ void saveFeedback(App& app) {
 }
 
 namespace {
-// A new mark as a row of the D1 comments table, with the context the daily
-// analysis reads (the same fields a web reviewer's mark has, where the native
-// simulator knows them).
-CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidId) {
+// Fills in what every row of the D1 comments table carries besides the
+// grown-up's words: the context the daily analysis reads (the same fields a web
+// reviewer's has, where the native simulator knows them). head: more fields of
+// the state, about: what it is about (both without braces).
+void addContext(App& app, CloudMark& m, uint32_t saidId, const std::string& head, const std::string& about,
+                const std::string& page) {
     namespace json = brain::json;
-    CloudMark m;
-    m.category = brain::toString(note.reason);
-    m.text = note.note;
-    m.better = note.better;
-    m.line = note.line;
-    m.source = note.source;
 #ifdef TOY_SIM_GIT_SHA
     m.build = TOY_SIM_GIT_SHA;
 #endif
-    const bool latest = app.link && app.link->lastSaidId() == saidId;
+    const bool latest = saidId && app.link && app.link->lastSaidId() == saidId;
     auto flag = [](bool v) { return std::string(v ? "true" : "false"); };
     const Options& o = app.opt;
     char level[16];
@@ -129,10 +126,7 @@ CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidI
         ",\"level\":" + level + "},\"speaker\":{\"open\":" + flag(app.speakerOpen) + "},\"device\":" +
         flag(app.deviceActive()) + ",\"cloud\":" + json::quote(app.cloudMarks ? app.cloudMarks->status() : "off") +
         ",\"toy\":" + bridge::coreJson(app.core.status(), app.sim.power.status(), app.sim.eyes.info()) + "}";
-    m.state = "{\"origin\":\"toy-sim (native)\",\"os\":" + json::quote(link::hostOs()) +
-              ",\"markedOn\":" + json::quote(note.day) + ",\"child\":" + json::quote(note.child) +
-              ",\"scope\":" + json::quote(note.child.empty() ? "family" : "child") +
-              ",\"lang\":" + json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band) +
+    m.state = "{\"origin\":\"toy-sim (native)\",\"os\":" + json::quote(link::hostOs()) + head +
               ",\"hearing\":" + json::quote(app.hearing ? app.hearing : "") +
               ",\"llm\":" + flag(app.llm && app.llmOn) + ",\"device\":" + flag(app.deviceActive()) +
               ",\"status\":" + json::quote(statusLine(app, false)) + ",\"settings\":" + settings +
@@ -140,13 +134,73 @@ CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, uint32_t saidI
                                                                      brain::toString(app.scenario->band()))
                             : "") +
               ",\"health\":" + health + (app.link ? ",\"turns\":" + app.link->turnsJson() : "") +
-              ",\"about\":{\"line\":" + std::to_string(saidId) + ",\"band\":" + json::quote(note.band) +
-              ",\"source\":" + json::quote(note.source) + ",\"latest\":" + flag(latest) + "}}";
+              (page.empty() ? "" : ",\"page\":" + page) + ",\"about\":{\"line\":" + std::to_string(saidId) + about +
+              ",\"latest\":" + flag(latest) + "}}";
     if (app.trail) m.log = app.trail->json(saidId);
     if (app.chain) m.llm = app.chain->traceJson();
+}
+
+// A picture the page took: a JPEG data URL small enough for the table, else "".
+std::string picture(const std::string& url) {
+    static const std::string head = "data:image/jpeg;base64,";
+    if (url.size() > 300 * 1024 || url.compare(0, head.size(), head) != 0) return "";
+    const bool clean = std::all_of(url.begin() + static_cast<std::ptrdiff_t>(head.size()), url.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=';
+    });
+    return clean ? url : "";
+}
+
+void addPictures(CloudMark& m, const MarkRequest& r) {
+    m.shotThen = picture(r.shotThen);
+    m.shotNow = picture(r.shotNow);
+    m.shotWindow = picture(r.shotWindow);
+}
+
+CloudMark cloudMarkFor(App& app, const brain::FeedbackNote& note, const MarkRequest& r) {
+    namespace json = brain::json;
+    CloudMark m;
+    m.category = brain::toString(note.reason);
+    m.text = note.note;
+    m.better = note.better;
+    m.line = note.line;
+    m.source = note.source;
+    addPictures(m, r);
+    addContext(app, m, r.saidId,
+               ",\"markedOn\":" + json::quote(note.day) + ",\"child\":" + json::quote(note.child) + ",\"scope\":" +
+                   json::quote(note.child.empty() ? "family" : "child") + ",\"lang\":" +
+                   json::quote(brain::toString(note.lang)) + ",\"band\":" + json::quote(note.band),
+               ",\"band\":" + json::quote(note.band) + ",\"source\":" + json::quote(note.source), r.page);
     return m;
 }
 }  // namespace
+
+bool sendComment(App& app, const std::string& kind, const MarkRequest& r, std::string& message) {
+    namespace json = brain::json;
+    if (!app.cloudMarks) {
+        message = "this toy-sim does not send comments (--cloud-marks off)";
+        return false;
+    }
+    if (r.note.empty() && kind != "mark") {
+        message = "the comment is empty";
+        return false;
+    }
+    CloudMark m;
+    m.kind = kind;
+    m.category = r.category;
+    m.text = r.note;
+    m.better = r.better;
+    m.line = r.line;
+    m.source = r.source;
+    addPictures(m, r);
+    addContext(app, m, r.saidId,
+               app.scenario ? std::string(",\"lang\":") + json::quote(brain::toString(app.scenario->lang())) + ",\"band\":" +
+                                  json::quote(brain::toString(app.scenario->band()))
+                            : "",
+               ",\"kind\":" + json::quote(kind) + ",\"source\":" + json::quote(r.source), r.page);
+    app.cloudMarks->submit(std::move(m));
+    message = "saved; it goes to the feedback database";
+    return true;
+}
 
 bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& message) {
     if (!app.feedback || !app.link || !app.scenario) {
@@ -163,26 +217,39 @@ bool markSaid(App& app, uint32_t id, const std::string& spec, std::string& messa
         if (bar == std::string::npos) break;
         at = bar + 1;
     }
+    MarkRequest r;
+    r.saidId = id;
+    r.category = parts[0];
+    r.note = parts[1];
+    r.better = parts[2];
+    return markLine(app, r, message);
+}
+
+bool markLine(App& app, const MarkRequest& r, std::string& message) {
+    if (!app.feedback || !app.link || !app.scenario) {
+        message = "no brain to mark";
+        return false;
+    }
     brain::MarkReason reason;
-    if (!brain::parseMarkReason(parts[0], reason)) {
-        message = "unknown reason \"" + parts[0] +
+    if (!brain::parseMarkReason(r.category, reason)) {
+        message = "unknown reason \"" + r.category +
                   "\" (too_hard, too_easy, scary, rude, not_funny, wrong_for_age, wrong_fact, other)";
         return false;
     }
     // The line's own child and band, as when it was said (the web page does the same).
-    const bridge::SaidRecord* rec = id ? app.link->said(id) : nullptr;
+    const bridge::SaidRecord* rec = r.saidId ? app.link->said(r.saidId) : nullptr;
     if (!rec) {
-        message = id ? "that line is too old to mark" : "the toy has not said anything yet";
+        message = r.saidId ? "that line is too old to mark" : "the toy has not said anything yet";
         return false;
     }
-    const auto note = app.feedback->mark(rec->said, reason, rec->child, parts[1], parts[2], rec->band, todayString());
+    const auto note = app.feedback->mark(rec->said, reason, rec->child, r.note, r.better, rec->band, todayString());
     if (!note) {
         message = "the toy has not said anything yet";
         return false;
     }
     saveFeedback(app);
-    if (app.conversation) app.conversation->setMark(id, reason);
-    if (app.cloudMarks) app.cloudMarks->submit(cloudMarkFor(app, *note, id));
+    if (app.conversation) app.conversation->setMark(r.saidId, reason);
+    if (app.cloudMarks) app.cloudMarks->submit(cloudMarkFor(app, *note, r));
     message = std::string("marked ") + brain::describe(reason) +
               (note->child.empty() ? " for the family" : " for " + note->child) + ": \"" + note->line + "\" [" +
               note->source + "]";
@@ -214,6 +281,7 @@ void logSpeech(App& app, const char* who, const std::string& text) {
                                             : nullptr;
         app.conversation->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
         if (app.trail) app.trail->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
+        if (app.pageLog) app.pageLog->add(who, text, rec ? rec->said.source : "", rec ? rec->id : 0);
         if (rec) app.conversation->trim(app.link->saidHistory().front().id);
     }
     std::printf("%6llu ms  %-5s %s\n", static_cast<unsigned long long>(app.sim.clock.nowMs()), who, text.c_str());

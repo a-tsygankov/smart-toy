@@ -188,24 +188,29 @@ void testInsertBody() {
     CloudMark m = mark("Ты тут? \"Во что\" поиграем?", "line 1\nline 2");
     m.uid = "sim-1";
     m.createdAt = "2026-12-20T10:00:00.000Z";
+    m.shotThen = "then";
+    m.shotNow = "now";
+    m.shotWindow = "window";
     brain::json::Value v;
     CHECK(brain::json::parse(d1InsertBody(m), v));
     CHECK(contains(v["sql"].str(), "INSERT INTO comments"));
     CHECK(contains(v["sql"].str(), "WHERE NOT EXISTS"));
     const auto& p = v["params"].items();
-    CHECK(p.size() == 12);
-    if (p.size() == 12) {
+    CHECK(p.size() == 16);
+    if (p.size() == 16) {
         CHECK(p[0].str() == "2026-12-20T10:00:00.000Z");
         CHECK(p[1].str() == "toy-sim-local");
-        CHECK(p[2].str() == "other");
-        CHECK(p[3].str() == "line 1\nline 2");
-        CHECK(p[5].str() == "Ты тут? \"Во что\" поиграем?");
+        CHECK(p[2].str() == "mark");
+        CHECK(p[3].str() == "other");
+        CHECK(p[4].str() == "line 1\nline 2");
+        CHECK(p[6].str() == "Ты тут? \"Во что\" поиграем?");
         brain::json::Value st;
-        CHECK(brain::json::parse(p[8].str(), st));
+        CHECK(brain::json::parse(p[9].str(), st));
         CHECK(st.getString("uid") == "sim-1");
         CHECK(st.getString("band") == "3-4");
-        CHECK(p[10].str() == "[]");
-        CHECK(p[11].str() == "sim-1");
+        CHECK(p[11].str() == "[]");
+        CHECK(p[12].str() == "then" && p[13].str() == "now" && p[14].str() == "window");
+        CHECK(p[15].str() == "sim-1");
     }
     CHECK(withUid("{}", "u") == "{\"uid\":\"u\"}");
     CHECK(withUid(withUid("{\"a\":1}", "u"), "u") == withUid("{\"a\":1}", "u"));  // not added twice
@@ -215,11 +220,17 @@ void testOutboxLine() {
     CloudMark m = mark("a|b\nc", "note");
     m.uid = "sim-2";
     m.createdAt = "t";
+    m.kind = "general";
+    m.shotWindow = "w";
     const std::string line = encodeOutboxLine(m);
     CHECK(!contains(line, "\n"));
     CloudMark back;
     CHECK(decodeOutboxLine(line, back));
     CHECK(back.uid == "sim-2" && back.line == "a|b\nc" && back.text == "note" && back.state == m.state);
+    CHECK(back.kind == "general" && back.shotWindow == "w" && back.shotNow.empty());
+    // A line an earlier version kept is a mark without pictures.
+    CHECK(decodeOutboxLine("{\"uid\":\"sim-3\",\"line\":\"x\"}", back));
+    CHECK(back.kind == "mark" && back.shotWindow.empty());
     CHECK(!decodeOutboxLine("{\"line\":\"x\"}", back));  // no uid
     CHECK(!decodeOutboxLine("not json", back));
 }
@@ -365,10 +376,10 @@ void testExportedMark() {
     CHECK(brain::json::parse(d1InsertBody(sent), v));
     CHECK(contains(v["sql"].str(), "AND user = ? AND category = ? AND line = ?"));
     const auto& p = v["params"].items();
-    CHECK(p.size() == 15);
-    if (p.size() == 15) {
-        CHECK(p[11].str() == m.uid);
-        CHECK(p[12].str() == "toy-sim-local" && p[13].str() == "too_hard" && p[14].str() == n.line);
+    CHECK(p.size() == 19);
+    if (p.size() == 19) {
+        CHECK(p[15].str() == m.uid);
+        CHECK(p[16].str() == "toy-sim-local" && p[17].str() == "too_hard" && p[18].str() == n.line);
     }
     // A live mark keeps the plain insert.
     sent.uid = "sim-1";

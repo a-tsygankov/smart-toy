@@ -12,6 +12,7 @@
 
 #include "sim_app.hpp"
 #include "sim_llm.hpp"
+#include "sim_page.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
 #include "sim_sing.hpp"
@@ -388,6 +389,7 @@ int main(int argc, char** argv) {
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);
     coreCfg.character.lively = !opt.calm;
+    if (!opt.headless) coreCfg.maxCaptureMs = 20000;  // a child may think aloud; the window ends the turn
     coreCfg.handsFree = opt.handsFree;
     coreCfg.together = opt.handsFree;
     scenario.setHandsFreeSongs(opt.handsFree);
@@ -399,6 +401,8 @@ int main(int argc, char** argv) {
     sim::App app{opt, board, toyCore, script, micSource, speakerWav};
     sim::Conversation conversation;
     app.conversation = &conversation;
+    sim::PageLog pageLog;
+    app.pageLog = &pageLog;
     app.trail = &trail;
     if (withBrain) {
         app.scenario = &scenario;

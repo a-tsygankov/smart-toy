@@ -1,0 +1,34 @@
+# Simulator page protocol, version 1
+
+Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-for-both-simulators.md)). Code: `toy/backends/sim/src/sim_ui_server.*` (transport), `sim_page.*` and `sdl_window.cpp` (messages), `toy/backends/sim/ui/desktop.js` (page). Both ends ship in one executable, so there is no version negotiation: a page that reconnects to a restarted simulator reloads itself.
+
+- `http://127.0.0.1:8770/` serves the page (`--ui-port`; another free port when it is taken). `ws://…/ws` is the connection. `Host` must be the server's own address and `Origin` its own page, else 403.
+- Text messages are JSON objects with the type in `t`. Binary messages are pictures.
+
+## Simulator to page
+
+| `t` | Fields | When |
+|---|---|---|
+| `hello` | | First, then every line so far, `info` and `live` |
+| `line` | `n` (1, 2, …), `who` (`toy`, `child`, `llm`), `text`, `source`, `saidId` | Each line of the conversation |
+| `live` | `mode`, `mood`, `muted`, `micOn`, `level` (0 to 1) | On change, at most every 80 ms |
+| `info` | Settings, voices, `looks`, `llm` (health), `history` (turns), `memory`, `marks`, `cloud`, battery and the rest | On change, at most every 0.5 s, and right after a request |
+| `notice` | `text` | A short message to show |
+| `marked` | `request`, `ok`, `text` | The answer to `mark` |
+
+A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width and height (16 bit, little-endian), bytes 6 and 7 are 0, then RGBA pixels. The page sends the text `ok` when it has drawn it, and only then gets the next one, so a hidden or slow page costs nothing. 3D characters are 480 to 1200 pixels wide on the graphics chip and 480 on the processor; the drawn face has the simulated display's own size.
+
+## Page to simulator
+
+| `t` | Fields |
+|---|---|
+| `talk` | `on`: squeeze or release |
+| `stop`, `restart`, `check-llm`, `sync` | |
+| `mute` | `on` |
+| `say` | `text`: as if the child said it |
+| `tap` | `x`, `y` (0 to 1 on the picture) |
+| `hand` | `do` (`down`, `move`, `up`), `x`, `y`: stroke or turn |
+| `view` | `size`: device pixels of the picture's place |
+| `set` | `id`, `value`: one setting, ids as in `info` |
+| `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
+| `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

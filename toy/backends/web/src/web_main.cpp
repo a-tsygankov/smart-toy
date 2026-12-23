@@ -509,7 +509,7 @@ static companion3d::State companionState(int character,int material,int quality,
         s.listening=c.mode==core::Mode::Listening; s.thinking=c.mode==core::Mode::Thinking;
         s.speaking=c.mode==core::Mode::Speaking; s.resting=c.mode==core::Mode::Resting;
     }
-    if(preview>0) { s.bit=0; s.beat=preview==11?time*1.6f:-1.f; s.hearing=std::max(0.f,std::sin(time*2.2f))*(.6f+.4f*std::sin(time*17)); s.awaiting=false; s.listening=preview==1; s.thinking=preview==2; s.speaking=preview==3||preview==11; s.resting=preview==4; s.mouth=preview==11?.2f+.5f*std::abs(std::sin(time*5.f)):s.speaking?.7f:0.f; s.mood=preview>=5&&preview<=10?1.f:0.f; s.emotion=preview==5?1:preview==6?2:preview==7?4:preview==8?3:preview==9?5:preview==10?7:0; }
+    companion3d::showAs(s,preview,time);
     if(companionTouch&&time-companionTouchAt>=0&&time-companionTouchAt<1.2f) { s.touch=companionTouch; s.touchAge=time-companionTouchAt; }
     return s;
 }

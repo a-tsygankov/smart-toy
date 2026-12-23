@@ -1,6 +1,6 @@
 // What both simulators (this page and the desktop toy-sim) tell the shared
 // interface (sim-ui/): the words, the reasons for a mark and the indicators.
-// Pure functions, tested in web/test/toy-ui.test.mjs; toy-sim embeds the file.
+// Pure functions, tested in web/test/toy-ui.test.mjs; the desktop toy-sim embeds the file.
 import "./diagnostics.js";
 const { describeProvider } = globalThis.ToyDiagnostics;
 
