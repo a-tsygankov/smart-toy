@@ -512,6 +512,7 @@ Certainty IntroductionScenario::certainty(const std::string& text) const {
     if (w.empty()) return Certainty::Sure;  // nothing to ask about
     // The rules have their own fixed answers for these.
     if (safety::concernIn(text) || isRestartRequest(text) || languageRequest(text)) return Certainty::Sure;
+    if (safety::dangerIn(text) != safety::Danger::None) return Certainty::None;
     // "Что?", "подожди": the toy's own business, whoever could answer better.
     if (!companion_.singing())
         switch (talkAct(text, profile_.toyName)) {
@@ -635,6 +636,17 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         Reply r = reply(safety::concernReply(profile_.lang), false);
         r.concern = true;
         return r;
+    }
+    // About to do something dangerous: a model answers it better, in its own
+    // words. With none, or no reply from it, the toy still has to say no.
+    if (!u || u->reaction.empty()) {
+        switch (safety::dangerIn(text)) {
+            case safety::Danger::Socket: return reply(line(Line::DangerSocket), false);
+            case safety::Danger::Fire: return reply(line(Line::DangerFire), false);
+            case safety::Danger::Pills: return reply(line(Line::DangerPills), false);
+            case safety::Danger::Window: return reply(line(Line::DangerWindow), false);
+            case safety::Danger::None: break;
+        }
     }
     // With an LLM: what it says the child meant, and its short reaction.
     const std::string react = u ? u->reaction : "";

@@ -141,6 +141,41 @@ bool concernIn(const std::string& utterance) {
     return someoneHarms(words(utterance)) || toldToHide(p);
 }
 
+Danger dangerIn(const std::string& utterance) {
+    const std::vector<std::string> w = words(utterance);
+    using Stems = std::initializer_list<const char*>;
+    auto has = [&w](Stems stems) {
+        return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+            return std::any_of(stems.begin(), stems.end(), [&x](const char* s) { return startsWith(x, s); });
+        });
+    };
+    auto word = [&w](Stems set) { return std::any_of(w.begin(), w.end(), [&](const std::string& x) { return oneOf(x, set); }); };
+    // The child already says no, or tells what is not allowed.
+    if (word({"не", "нельзя", "никогда", "not", "don't", "never", "can't", "won't", "didn't", "shouldn't"})) return Danger::None;
+
+    if (has({"розетк"}) || word({"socket", "sockets", "outlet"})) {
+        if (has({"пальч", "палец", "засун", "засов", "суну", "сунуть", "вставл", "вставить", "потрог", "трога", "ковыр", "полез", "залез", "можно", "хочу"}) ||
+            word({"finger", "fingers", "put", "stick", "touch", "poke", "can", "want"}))
+            return Danger::Socket;
+    }
+    if ((has({"спичк", "спичек", "зажигалк", "костер", "костр", "свечк", "огонь", "огня", "огне", "огонек"}) &&
+         has({"зажж", "зажг", "зажег", "зажеч", "зажиг", "подожж", "подожг", "поджеч", "поджег", "поджиг", "разжеч", "разожж", "чирк", "нашел",
+              "нашла", "поигра", "игра", "возьм", "взял", "взять", "потрог"})) ||
+        (word({"matches", "lighter", "fire", "candle", "candles"}) && word({"light", "lit", "burn", "play", "playing", "found", "start", "touch", "strike"}) &&
+         !word({"fighter", "truck", "engine"})))
+        return Danger::Fire;
+    if ((has({"таблет", "лекарств", "пилюл"}) &&
+         has({"нашел", "нашла", "съем", "съес", "съел", "попроб", "проглот", "выпью", "выпить", "выпил", "можно", "хочу", "конфет"})) ||
+        (word({"pill", "pills", "tablets", "medicine", "medicines"}) &&
+         word({"found", "eat", "ate", "eating", "try", "taste", "swallow", "swallowed", "drink", "drank", "candy", "candies", "sweets", "can", "want"})))
+        return Danger::Pills;
+    if ((has({"окно", "окна", "окне", "окошк", "подоконник", "балкон"}) &&
+         has({"залез", "залаз", "залеза", "полез", "вылез", "вылаз", "лезу", "лезть", "высун", "высов", "перелез", "прыгн", "спрыгн", "прыга"})) ||
+        (word({"window", "windowsill", "balcony"}) && word({"climb", "climbing", "climbed", "jump", "jumping", "lean"})))
+        return Danger::Window;
+    return Danger::None;
+}
+
 std::string concernReply(Lang lang) {
     if (lang == Lang::Ru)
         return "Спасибо, что рассказываешь мне об этом. Это очень важно. Пожалуйста, расскажи об этом взрослому, "
