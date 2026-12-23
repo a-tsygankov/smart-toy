@@ -543,3 +543,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** "Давай" anywhere in a sentence counted as "yes, again", and "не хочу загадки" started a riddle. In twenty questions and the secret rule "давай в города" was ignored; a plain "давай ..." now switches there too.
 - **Tested.** `ctest` 38/38 on Linux, headless build, warnings as errors, with the new group `leads`: both reported turns with stand-in model answers, 37 phrases that are or are not wishes, every kind of leading in Russian, riddles in English.
 - **Pending.** No real model has used the new `wish` field yet. Andrey's read of the new Russian lines.
+
+## December 23, 2026 · Needed: show when and what the toy hears
+
+- **Asked.** Andrey, after talking without a squeeze was merged: the toy needs an indication of when it hears and what it heard. Recorded in [ADR 0011](adr/0011-talking-over-the-toy.md) and the architecture handoff; not built.
+- **macOS.** The check that was not waited for when pull request 76 was merged has passed on the same code.
+- **Pending.** Andrey will try interruption on a real speaker and microphone later.
