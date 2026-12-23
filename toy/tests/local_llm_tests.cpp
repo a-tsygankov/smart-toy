@@ -380,6 +380,7 @@ int main() {
     testProviders();
     testSimLookup();
     testLocalFirst();
+    testStrictLocal();
     testSlowLocalFallsBack();
     testDefaultOrderOnlineFirst();
     testLlamaServerAnyModel();
