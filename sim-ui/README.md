@@ -30,12 +30,14 @@ ui.addLine({ id: "1", role: "device", who: "Robot", text: "Hello!" });
 | `talk.ts` | `TalkController`: hold or tap, and how long to listen after the release |
 | `speech.ts` | `SpeechTurn`: one turn of the browser's speech recognition; restarts it when it ends early (iPhone) and joins the parts |
 | `mark.ts`, `capture.ts` | The mark form and the picture of the window |
+| `draft.ts` | The mark that is not sent yet: kept in `localStorage` with every letter |
 | `settings.ts`, `hints.ts`, `dom.ts` | Settings from a list, popup hints, small helpers |
 
 ## Behaviour to keep
 
 - The page itself never scrolls, only the conversation and the sheets do. Checked at 1200×880, 1024×700, 390×844, 375×667 and 844×390.
 - The picture is at least 480 px wide on a desktop.
+- A mark that is being written is only lost by sending or discarding it.
 - Colour is never the only sign: indicators differ in shape too.
 - `--su-*` custom properties in `sim-ui.css` carry the look, light and dark.
 

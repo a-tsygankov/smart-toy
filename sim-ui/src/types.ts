@@ -81,12 +81,15 @@ export interface MarkTopic {
 }
 
 export interface MarkDraft {
+  /** Its id is "" when the conversation no longer has the line: only the words are left. */
   line: ChatLine | null;
   topic: string;
   note: string;
   better: string;
   /** JPEG data URL of the whole window as it was when Mark was pressed, or "". */
   windowShot: string;
+  /** When Mark was pressed, ISO: a draft can be sent much later. */
+  at: string;
 }
 
 export type TalkPhase = "idle" | "holding" | "latched" | "finishing" | "closing";

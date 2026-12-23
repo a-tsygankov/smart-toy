@@ -136,6 +136,7 @@ export const help = (more = []) => [
   { title: "Marks", items: [
     ["Flag beside a line", "Marks that line: the toy's, the child's or the brain's note."],
     ["Mark", "Reports this moment, without choosing a line."],
+    ["Not sent yet", "Minimise the form to read the conversation. What you wrote stays until you save or discard it, even after a reload."],
     ["What is sent", "Your words, a picture of this window (you can switch it off), the toy's face, the conversation around it, the settings, the child's profile and the last questions to the LLM."],
   ] },
   { title: "Indicators", items: [

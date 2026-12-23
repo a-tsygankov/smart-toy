@@ -512,3 +512,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 ## December 23, 2026 · feedback report
 
 - **Analysed.** 2 reviewer comments: 2 confirmed, 0 rejected. Report: [2026-12-23](feedback-reports/2026-12-23.md).
+
+## December 23, 2026 · A mark's draft stays until it is sent
+
+- **Asked.** Comment #5 on the hosted simulator (the form forgets its text and covers the chat), then Andrey: remember the draft during any switches or navigation until it is sent.
+- **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.4.1, `sim-ui` 0.2.0, architecture handoff revision 57.
+- **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.

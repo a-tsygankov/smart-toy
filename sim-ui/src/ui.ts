@@ -45,12 +45,17 @@ export class SimUi {
   private readonly settings: SettingsView;
   private readonly sheets = new Map<string, HTMLDialogElement>();
   private readonly mark: MarkForm;
+  private readonly draftText = h("span", {});
+  private readonly draftBar = h("button", { type: "button", class: "su-draft", hidden: true, "data-hint": "Opens the mark you have not sent yet, as you left it.", onclick: () => this.mark.resume() }, icon("flag"), this.draftText, h("strong", {}, "Continue"));
   private groups: SettingGroup[] = [];
 
   constructor(mount: HTMLElement, private readonly o: SimUiOptions) {
     this.settings = new SettingsView((id, value) => this.set(id, value), o.storageKey);
     this.mark = new MarkForm({
       topics: o.topics, noteMax: o.noteMax, save: o.onMark,
+      store: { get: () => keep.get(o.storageKey + ".mark"), set: (v) => keep.set(o.storageKey + ".mark", v) },
+      find: (id) => this.lines.get(id)?.line,
+      waiting: (draft) => this.showDraft(draft),
       saved: (line, topic, message) => {
         if (line) this.patchLine(line.id, { marked: topic.label });
         this.toast(message);
@@ -89,7 +94,7 @@ export class SimUi {
       this.banner,
       h("main", { class: "su-main" },
         h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption),
-        h("section", { class: "su-chat", "aria-label": "Conversation" }, words, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
+        h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
         h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))),
       this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
     mount.append(this.root);
@@ -99,6 +104,7 @@ export class SimUi {
     this.fold(keep.get(o.storageKey + ".folded") === "1");
     this.theme(keep.get(o.storageKey + ".theme") ?? "auto");
     this.setSettings([]);
+    this.showDraft(this.mark.pending);
     this.fitScreen();
   }
 
@@ -195,7 +201,7 @@ export class SimUi {
     if (s && !s.open) s.showModal();
   }
 
-  openMark(line: ChatLine | null): void { this.mark.open(line, captureWindow()); }
+  openMark(line: ChatLine | null): void { this.mark.open(line, captureWindow); }
 
   /** True while something typed would be lost by a reload. */
   get busy(): boolean { return this.mark.dialog.open || this.talk.phase !== "idle" || this.text.value.trim() !== ""; }
@@ -213,6 +219,12 @@ export class SimUi {
     keep.set(this.o.storageKey + ".theme", name);
     if (name === "light" || name === "dark") document.documentElement.dataset.theme = name;
     else delete document.documentElement.dataset.theme;
+  }
+
+  // A mark that waits stays in view above the conversation.
+  private showDraft(draft: { note: string; better: string } | null): void {
+    this.draftBar.hidden = !draft;
+    if (draft) this.draftText.textContent = "Mark not sent yet" + (draft.note || draft.better ? ": " + (draft.note || draft.better) : "");
   }
 
   private fold(on: boolean): void {

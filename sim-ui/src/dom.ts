@@ -39,7 +39,8 @@ export function icon(name: string): SVGSVGElement {
 
 export const keep = {
   get(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } },
-  set(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* private window */ } },
+  /** False when there is no room, or no storage at all (a private window). */
+  set(key: string, value: string): boolean { try { localStorage.setItem(key, value); return true; } catch { return false; } },
 };
 
 /** Characters as people count them: an emoji is one. */

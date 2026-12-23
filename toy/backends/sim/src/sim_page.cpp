@@ -140,16 +140,25 @@ std::string pageMark(App& app, const PageLog& log, const json::Value& m) {
     r.shotNow = m.getString("shotNow");
     r.shotWindow = m.getString("shotWindow");
     r.page = "{\"userAgent\":" + json::quote(m.getString("userAgent")) + ",\"screen\":" + json::quote(m.getString("screen")) +
-             ",\"ui\":" + json::quote(m.getString("ui")) + "}";
+             ",\"ui\":" + json::quote(m.getString("ui")) +
+             ",\"markedAt\":" + json::quote(m.getString("at")) + "}";
     if (line) {
         r.saidId = line->saidId ? line->saidId : log.saidNear(n);
         r.line = line->text;
         r.source = line->who == "toy" ? line->source : line->who;
+    } else {
+        // A draft can outlive the run its line was said in: only the words are left.
+        const std::string role = m.getString("lineRole");
+        r.line = m.getString("lineText");
+        r.source = role == "person" ? "child" : role == "note" ? "llm" : "";
     }
     std::string message;
     bool ok = false;
     if (kind == "general") {
         ok = sendComment(app, kind, r, message);
+    } else if (!line && !r.line.empty() && (kind == "mark" || kind == "comment")) {
+        ok = sendComment(app, kind, r, message);
+        if (ok) message = "saved for the reviewers; the toy no longer remembers this line";
     } else if (!line) {
         message = "that line is gone";
     } else if (kind == "mark" && line->who == "toy") {
