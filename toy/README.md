@@ -205,7 +205,7 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 --list-voices   --tts-dir DIR   --say TEXT   --sing N|list   --singer auto|voice   --sing-dir DIR   --sing-gender G
 --seed N                headless: vary the jokes and wordings (the same N repeats the same talk)
 --now 2026-12-23T08:10  pretend it is this local time; greetings follow the clock (ADR 0012)
---hands-free on|off
+--hands-free on|off   --duplex on|off   --echo DB
 --llm auto|off   --llm-order groq,cloudflare,openrouter,gemini,local   --llm-local auto|off|URL   --secrets FILE   --show-memory   --export-marks
 --band 2|3-4|5-6|7-8|9-10|auto
 --device   --device-port 8765   --device-token TEXT   --device-name TEXT   --device-style eye|plush|classic
@@ -213,6 +213,12 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 ```
 
 `toy-sim --help` lists them all. The turn counter and other stored blobs live in `.toy-sim/` (`--storage ""` keeps them in memory).
+
+### Talking without a squeeze
+
+With a speech recogniser `toy-sim` listens by itself ([ADR 0011](../docs/adr/0011-talking-over-the-toy.md)). It pauses between phrases, keeps the microphone open while it talks, and filters out its own voice. Talk over it and it stops; say "ага" and it goes on; say "тихо" or "подожди" and it waits for you. Turn it off with "Talk without a squeeze" in the settings or `--duplex off`. If the PC's speaker is very loud or distorts, lower the volume or speak in the pauses.
+
+In scripts, with `--duplex on --mic silence`: `speaking+1200 over 900 подожди` says the word for 900 ms, 1.2 s after the toy starts a line; `listening+500 over 300 да` waits for the open microphone. `--echo -10` puts the toy's own voice into the simulated microphone. Example: `tests/scripts/duplex_ru.txt`.
 
 ### Device mode: the ESP32 round display as the toy's face, ears and voice
 

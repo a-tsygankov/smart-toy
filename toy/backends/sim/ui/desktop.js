@@ -4,7 +4,7 @@
 import { SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 
-const UI_VERSION = "0.4.0"; // the same as web/public/version.json
+const UI_VERSION = "0.5.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -125,6 +125,7 @@ function showSettings() {
           { options: T.choices([["", "Choose…"], ...info.favourites.map((name, i) => [String(i), name])]) })] : []),
         item("keepVoice", "Keep as a favourite", "button", undefined, "Keeps this voice with this pitch."),
       ] : []),
+      ...(info.openTalk === undefined ? [] : [item("openTalk", "Talk without a squeeze", "toggle", info.openTalk, "The toy pauses, listens while it talks, and lets the child interrupt. Off: hold the paw to talk.")]),
       ...(info.laptopSpeaker === undefined ? [] : [item("laptopSpeaker", "Also play on this PC", "toggle", info.laptopSpeaker, "For a board without a speaker: the PC plays the voice as well.")]),
     ] },
     { id: "looks", title: "Looks", open: true, items: [

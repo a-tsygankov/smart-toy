@@ -16,6 +16,13 @@
 
 namespace toy::sim {
 
+void setOpenTalk(App& app, bool on) {
+    app.openTalk = on && app.canOpenTalk && app.link;
+    if (app.link) app.link->setOpenTalk(app.openTalk);
+    app.core.setDuplex(app.openTalk);
+    if (app.scenario) app.scenario->setHandsFreeTalk(app.openTalk);  // no "squeeze my paw"
+}
+
 std::string statusLine(App& app, bool withEar) {
     const auto& s = app.core.status();
     const auto p = app.sim.power.status();
@@ -115,7 +122,7 @@ void addContext(App& app, CloudMark& m, uint32_t saidId, const std::string& head
         "{\"voice\":" + json::quote(app.voice ? app.voice->name() : "none") +
         ",\"pitch\":" + std::to_string(app.voices ? app.voices->pitch() : 0) +
         ",\"stt\":" + json::quote(o.stt) + ",\"mic\":" + std::to_string(static_cast<int>(o.mic)) +
-        ",\"handsFree\":" + flag(o.handsFree) + ",\"calm\":" + flag(o.calm) +
+        ",\"handsFree\":" + flag(o.handsFree) + ",\"openTalk\":" + flag(app.openTalk) + ",\"calm\":" + flag(o.calm) +
         ",\"llm\":" + json::quote(o.llm) + ",\"llmOrder\":" + json::quote(o.llmOrder) +
         ",\"llmLocal\":" + json::quote(o.llmLocal) + ",\"sampleRate\":" + std::to_string(o.sampleRate) +
         ",\"laptopSpeaker\":" + flag(o.deviceLaptopSpeaker) + "}";
@@ -293,6 +300,7 @@ void logSpeech(App& app, const char* who, const std::string& text) {
 int runHeadless(App& app) {
     constexpr uint64_t kStepMs = 5;
     const Options& o = app.opt;
+    app.micSource.setEcho(o.echoDb);
     // Headless takes the PC's copy at once (into the speaker WAV): a player that never lags.
     if (app.device) app.device->setPcPlayer(true);
     // Without --duration: run to the script's end, let the toy finish talking,
@@ -319,7 +327,7 @@ int runHeadless(App& app) {
             else if (quietSince == 0) quietSince = now;
             if (quiet && now - quietSince >= 1000) break;
         }
-        for (const auto& ev : app.script.due(now, idle)) {
+        for (const auto& ev : app.script.due(now, idle, mode == core::Mode::Speaking, mode == core::Mode::Listening && !app.core.status().lineCut)) {
             std::string err;
             if (ev.command == "mark") {
                 std::string msg;
@@ -348,6 +356,12 @@ int runHeadless(App& app) {
                 core::FacePanel fp;
                 if (core::parseFacePanel(ev.arg, fp)) app.core.showPanel(fp);
                 else err = "bad panel " + ev.arg;
+            } else if (ev.command == "voice") {
+                // The child makes a sound for that many ms, over the toy or not (ADR 0011).
+                app.micSource.say(MicSource::syllables(static_cast<uint32_t>(std::atoi(ev.arg.c_str())), o.sampleRate));
+            } else if (ev.command == "voice_wav") {
+                std::vector<int16_t> voice;
+                if (readWav(ev.arg, o.sampleRate, voice, err)) app.micSource.say(std::move(voice));
             } else if (ev.command == "text") {
                 app.core.showText(ev.arg);
             } else if (!applyCommand(app.sim, ev.command, ev.arg, err)) {
@@ -359,6 +373,7 @@ int runHeadless(App& app) {
             }
         }
         if (!app.deviceActive()) app.micSource.pump(app.sim.mic, now);
+        app.core.setTalkAhead(app.farSpeaker() ? 480 : 120);
         app.core.tick();
         if (app.device) app.device->tick();
         // The amplifier consumes samples in real time (the device's does, when one is attached).
@@ -383,6 +398,7 @@ int runHeadless(App& app) {
             } else {
                 const size_t n = app.sim.speaker.drain(out.data(), app.opt.sampleRate * kStepMs / 1000);
                 app.speakerWav.write(out.data(), n);
+                app.micSource.played(out.data(), n);
             }
         }
 

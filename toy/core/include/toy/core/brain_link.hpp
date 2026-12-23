@@ -74,7 +74,23 @@ struct TogetherReport {
     bool finished = true;      // false: stopped early (stop, squeeze, mute)
 };
 
+// A phrase in a reply's audio, in samples. Between two phrases is a pause.
+struct PhraseSpan {
+    uint32_t start = 0;
+    uint32_t end = 0;
+};
+
+// What to do with the voice: an ordinary reply, or the brain's word on what
+// the child said over the toy (ADR 0011). The last two carry nothing else.
+enum class Talk : uint8_t {
+    Say,     // say this reply
+    GoOn,    // it was nothing to stop for: carry on, or start the cut phrase again
+    StopNow  // it needs an answer: be quiet, a reply follows
+};
+
 struct BrainReply {
+    Talk talk = Talk::Say;
+    bool falseAlarm = false;  // with GoOn: there were no words in it, so ask for a louder voice next time
     std::vector<int16_t> pcm;  // speech at the core's sample rate; may be empty
     std::string caption;       // the words being said (subtitles, logs)
     DisplayScene scene;
@@ -95,6 +111,12 @@ struct BrainReply {
     std::vector<int16_t> vocal;
     std::vector<SungNoteSpan> sung;  // where vocal has notes
     uint32_t beatMs = 600;
+    // Talking with the child without a squeeze (ADR 0011). duplex: listen while
+    // saying this, and stop for the child. phrases: where it may be picked up again.
+    bool duplex = false;
+    std::vector<PhraseSpan> phrases;
+    uint32_t listenAfterMs = 0;  // not a question: still listen this long after it, silence means nothing
+    uint32_t endQuietMs = 0;     // the child's answer is over after this much quiet (0: CoreConfig::handsFreeEndQuietMs)
     std::vector<SungSpan> song;     // where the pcm is sung or hummed, in order: the face keeps time
 };
 
@@ -103,6 +125,10 @@ struct TurnInfo {
     bool handsFree = false;  // heard without a squeeze, in a hands-free window
     bool sang = false;       // the voice held notes: singing, not speech (voice_detector.hpp)
     uint32_t voiceMs = 0;    // how much of the capture was voice
+    // Said over the toy's talk (ADR 0011); the brain answers with Talk::GoOn if it was nothing.
+    bool interrupted = false;    // the toy fell silent for it
+    bool overheard = false;      // a short word; the toy is still talking
+    bool questionHeard = false;  // the toy had said most of its last phrase
 };
 
 class BrainLink {

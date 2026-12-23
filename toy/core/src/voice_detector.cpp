@@ -33,6 +33,11 @@ void VoiceDetector::reset() {
     lastHz_ = 0.0f;
 }
 
+void VoiceDetector::restart() {
+    run_ = quietFrames_ = voiceFrames_ = heldFrames_ = noteFrames_ = 0;
+    started_ = false;
+}
+
 void VoiceDetector::feed(const int16_t* samples, size_t n) {
     for (size_t i = 0; i < n; ++i) {
         const float x = samples[i] / 32768.0f;
