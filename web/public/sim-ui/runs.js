@@ -1,5 +1,4 @@
-// Recorded runs of written conversations, and how they are compared. Pure
-// functions, no page (test/runs.test.mjs). The records come from the simulator.
+import { MEASURES } from "./hint-words.js";
 /** Which conversation a run played. An edited text, or the same with other expectations, is another conversation. */
 export const conversation = (r) => r.scenario.version || r.scenario.id;
 /** The conversations of these runs. `edited`: when this text was first played, where there are several texts of one. */
@@ -68,13 +67,13 @@ export function overview(cols) {
     };
     const of = (a, b) => `${Math.round((100 * a) / b)}% (${a} of ${b})`;
     return [
-        row("Expectations met", "How often the toy did what the scenario expects.", true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
-        row("Model answered", "Answers that came in time and could be used.", true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
-        row("Usual answer time", "The middle one of the runs' typical times.", false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
-        row("Slowest answer", "The longest a child would have waited for the model.", false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
-        row("Replies thrown away", "The model's words that did not pass the toy's own safety, language or age check.", false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
-        row("Tokens a question", "Read and written, as the provider counts them.", null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
-        row("Runs cut short", "Stopped by hand, or the model's quota ran out.", null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
+        row("Expectations met", MEASURES.met, true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
+        row("Model answered", MEASURES.answered, true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
+        row("Usual answer time", MEASURES.usual, false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
+        row("Slowest answer", MEASURES.slowest, false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
+        row("Replies thrown away", MEASURES.dropped, false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
+        row("Tokens a question", MEASURES.tokens, null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
+        row("Runs cut short", MEASURES.cut, null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
     ];
 }
 /** The conversations of these columns, with each column's runs of it in order. */

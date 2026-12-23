@@ -654,3 +654,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** That file was read for the D1 database only, so its Gemini key was ignored. In the picture Gemini did answer (631 ms, 8 calls) with a key from elsewhere, but its light was amber because Cloudflare, tried before it, had been refused (403).
 - **Built (architecture handoff revision 72).** The simulator reads model keys from that file itself, after the environment and before `setup-secrets.local.ps1`. The page names the model that answers and where each key came from. The light is green when a provider before the answering one is merely off.
 - **Pending.** Cloudflare's 403: most likely its key has no Workers AI permission or belongs to another account (not checked). Not tried on Andrey's PC yet.
+
+## December 23, 2026 · popup hints on everything in the simulators
+
+- **Asked by Andrey:** popup hints on all controls, settings, options and table headers, and some values, in plain words.
+- **Built (architecture handoff revision 73).** About 280 short hints in English and Russian: both simulators, Conversations and Compare, Performance, the page for grown-ups and the problem report. Settings with choices explain the choices, indicators explain their value. New setting: Hint language.
+- **Changed.** Settings and text boxes now show their hint on Tab; before, only buttons did. On a phone a hint stays until the next touch instead of 1.8 seconds, and underlined words need only a tap.
+- **Checked.** A script opened every panel of the desktop simulator (Linux build) and of the hosted page with a pretend toy, and listed whatever had no hint: only data was left, such as dates and model names. Touch was tried in Chromium at iPhone size.
+- **Pending.** A real iPhone, and Windows. The picture of the toy has no popup, because it would cover the toy; Help explains touching it.

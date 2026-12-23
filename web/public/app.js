@@ -3,14 +3,15 @@
 // voice, turns the reviewer's speech or typing into the child's words, and
 // keeps the reviewer's toy memory on the server. The toy itself (core + brain)
 // is toy-web.wasm.
-import { PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
+import { h, PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
+import { CHOICE, GROUP, KNOW, SET, SHEET } from "./toy-hints.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.10.1"; // the same as version.json
+const UI_VERSION = "0.11.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -497,25 +498,25 @@ const saveFailing = () => parts.storage.failedAt > parts.storage.lastSavedAt;
 function showSettings(s) {
   const three = threeIds.includes(character);
   ui.setSettings([
-    { id: "talk", title: "Voice and language", open: true, items: [
-      { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: "Asks the toy to switch, the way a child would. Saved for your toy." },
-      { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: "Who says the toy's lines. Captions only is silent.",
-        options: T.choices([["browser", "Browser voice"], ["babble", "Toy babble"], ["none", "Captions only"]]) },
-      { id: "tryVoice", label: "Hear the voice", kind: "button", hint: "Says one line with the chosen voice.", disabled: voiceMode !== "browser" },
+    { id: "talk", title: "Voice and language", hint: GROUP.talk, open: true, items: [
+      { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: SET.lang },
+      { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: SET.webVoice,
+        options: T.choices([["browser", "Browser voice"], ["babble", "Toy babble"], ["none", "Captions only"]], CHOICE.webVoice) },
+      { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: voiceMode !== "browser" },
     ] },
-    { id: "looks", title: "Looks", open: true, items: [
+    { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
       ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
-      { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText() },
+      { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText(), hint: SET.drawnBy },
     ] },
-    { id: "model", title: "Language model", items: T.modelItems(llmChoice.use === "own", "Online models") },
-    { id: "child", title: "The child", items: [
-      { id: "band", label: "Age band", kind: "select", value: band, options: T.choices(T.LOOKS.band), hint: "What the toy says and how hard it is. From the age: the toy picks it from the child's age." },
-      { id: "bandNow", label: "In use now", kind: "info", value: s.band },
+    { id: "model", title: "Language model", hint: GROUP.model, items: T.modelItems(llmChoice.use === "own", "Online models") },
+    { id: "child", title: "The child", hint: GROUP.child, items: [
+      { id: "band", label: "Age band", kind: "select", value: band, options: T.bandChoices(), hint: SET.band },
+      { id: "bandNow", label: "In use now", kind: "info", value: s.band, hint: SET.bandNow },
     ] },
-    { id: "account", title: "Account", items: [
-      { id: "user", label: "Signed in as", kind: "info", value: user },
-      { id: "parent", label: "Page for grown-ups", kind: "link", href: "/parent/", hint: "The child's birthday, subjects to avoid and past talks." },
-      { id: "logout", label: "Sign out", kind: "link", href: "/logout" },
+    { id: "account", title: "Account", hint: GROUP.account, items: [
+      { id: "user", label: "Signed in as", kind: "info", value: user, hint: SET.user },
+      { id: "parent", label: "Page for grown-ups", kind: "link", href: "/parent/", hint: SET.parent },
+      { id: "logout", label: "Sign out", kind: "link", href: "/logout", hint: SET.logout },
     ] },
   ]);
 }
@@ -542,8 +543,8 @@ known.className = "known";
 marks.className = "marks";
 marks.textContent = "Loading…";
 {
-  const title = (text) => { const h = document.createElement("h3"); h.textContent = text; return h; };
-  memory.append(title("About the child"), known, title("Marks from all reviewers"), marks);
+  const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
+  memory.append(title("About the child", KNOW.about), known, title("Marks from all reviewers", KNOW.marks), marks);
 }
 function showKnown(s) {
   const rows = [["Child", s.child], ["Toy's name", s.toy], ["Age", s.age], ["Colour", s.colour], ["Animal", s.animal], ["Memories", s.memories], ["Age band", s.band], ["Language", s.lang], ["Your marks", s.marks]];
@@ -551,10 +552,7 @@ function showKnown(s) {
   if (known.dataset.shown === now) return;
   known.dataset.shown = now;
   known.replaceChildren(...rows.flatMap(([k, v]) => {
-    const dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = k;
-    dd.textContent = String(v || "–");
-    return [dt, dd];
+    return [h("dt", {}, h("span", { hint: KNOW[k] }, k)), h("dd", {}, String(v || "–"))];
   }));
 }
 
@@ -775,15 +773,15 @@ const perfPanel = new PerfPanel({
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
-  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT, roleHints: T.ROLE_HINTS,
   help: T.help([{ title: "About this page", items: [
     ["Who it is for", "Grown-up reviewers only."],
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
     ["Language model", "Online models by default. Settings can switch the toy to a model server on your own network."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }, sheet,
-    { id: "perf", title: "Performance", hint: "How fast the toy answers, what it costs this browser, and its queries to the models.", icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory }, sheet,
+    { id: "perf", title: "Performance", hint: SHEET.perf, icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk,
   // iPhones deliver the last words late, and end a recognition on their own.
   timing: IOS ? { tailMinMs: 1200, quietMs: 1200, tailMaxMs: 4000 } : { tailMinMs: 500, quietMs: 800, tailMaxMs: 2500 },

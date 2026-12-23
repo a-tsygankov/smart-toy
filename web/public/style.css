@@ -68,3 +68,8 @@ canvas.companion3d{border-radius:18px;background:#ede5d8;touch-action:pan-y}.com
 .light.ok .dot { background:#2e9e55; } .light.warn .dot { background:#e0a020; } .light.bad .dot { background:#d6455b; }
 .llm-panel { max-width:1060px; margin:12px auto 0; } .llm-panel ul { margin:0 0 8px; padding-left:18px; font-size:14px; overflow-wrap:anywhere; } .llm-panel p { margin:0 0 8px; }
 @media (max-width: 760px) { header { flex-wrap:wrap; gap:8px 14px; padding:10px 12px; } header h1 { flex-basis:100%; } .llm-panel { margin:12px 12px 0; } }
+
+/* Popup hints (sim-ui/hints.js) on the pages beside the simulator. */
+.su-hint { position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border: 0; border-radius: 10px; background: #1d1f2b; color: #fff; font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; }
+[data-hints] [data-hint][tabindex] { text-decoration: underline dotted 1px; text-underline-offset: 3px; cursor: help; }
+[data-hint] { -webkit-touch-callout: none; }

@@ -2,6 +2,8 @@
 // simulators: the written conversations and the words around them. How a run is
 // started and where the records are kept is the simulator's (host).
 import { ScenarioPanel } from "./sim-ui/index.js";
+import { h } from "./sim-ui/dom.js";
+import { ABOUT_RU, SCENARIO, SHEET } from "./toy-hints.js";
 import { choices, LOOKS } from "./toy-ui.js";
 
 const KNOWN = {
@@ -19,20 +21,13 @@ const REPORT = "https://smart-toy-sim.atsyg-feedme.workers.dev/report/";
 export async function scenarioLab({ host, conversation, ownHint }) {
   const file = await (await fetch("/scenarios.json")).json();
   const panel = new ScenarioPanel({
-    storageKey: "toy.lab", host, groups: file.groups, scenarios: file.scenarios, conversation, ownHint,
+    storageKey: "toy.lab", host, groups: file.groups, scenarios: file.scenarios, abouts: Object.fromEntries(file.scenarios.map((s) => [s.id, { en: s.about, ru: ABOUT_RU[s.id] }])), conversation, ownHint,
     person: "Child", device: "Toy", langs: choices(LOOKS.lang), knownProfile: (lang) => KNOWN[lang] ?? KNOWN.ru,
     special: [
-      { id: "toy", label: "As the toy chooses", hint: "The providers in the toy's own order, each stepping in when the one before does not answer." },
-      { id: "script", label: "No model", hint: "Only the toy's own rules and lines. Shows what a model adds." },
+      { id: "toy", label: "As the toy chooses", hint: SCENARIO.toy },
+      { id: "script", label: "No model", hint: SCENARIO.script },
     ],
   });
-  const link = document.createElement("a");
-  link.href = REPORT;
-  link.target = "_blank";
-  link.rel = "noopener";
-  link.textContent = "Problems found so far, and which are fixed";
-  const report = document.createElement("p");
-  report.append(link);
-  panel.node.append(report);
-  return { panel, sheet: { id: "scenarios", title: "Conversations", hint: "Play written conversations with different models and compare how the toy does.", icon: "compare", content: panel.node, wide: true, onOpen: () => panel.opened() } };
+  panel.node.append(h("p", {}, h("a", { href: REPORT, target: "_blank", rel: "noopener", hint: SCENARIO.report }, "Problems found so far, and which are fixed")));
+  return { panel, sheet: { id: "scenarios", title: "Conversations", hint: SHEET.scenarios, icon: "compare", content: panel.node, wide: true, onOpen: () => panel.opened() } };
 }

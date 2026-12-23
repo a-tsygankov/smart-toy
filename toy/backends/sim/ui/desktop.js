@@ -1,13 +1,14 @@
 // The desktop simulator's side of the shared interface (sim-ui/, ADR 0010).
 // The toy, its microphone and its voice are in toy-sim; this page shows what
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
-import { PerfPanel, SimUi } from "./sim-ui/index.js";
+import { h, PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
+import { GROUP, KNOW, SET, SHEET } from "./toy-hints.js";
 import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.10.1"; // the same as web/public/version.json
+const UI_VERSION = "0.11.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -119,42 +120,42 @@ function showSettings() {
   const looks = { character, ...(three ? { material: k.material, quality: k.quality, ...(character === "trumbo" ? { drawing: k.drawing } : {}),
     rotation: k.rotation, autoRotate: k.autoRotate, movement: k.movement, preview: k.preview } : {}) };
   ui.setSettings([
-    { id: "talk", title: "Voice and language", open: true, items: [
-      ...(info.brain ? [item("lang", "Language", "select", info.lang, "Asks the toy to switch, the way a child would. Saved for your toy.", { options: T.choices(T.LOOKS.lang) })] : []),
+    { id: "talk", title: "Voice and language", hint: GROUP.talk, open: true, items: [
+      ...(info.brain ? [item("lang", "Language", "select", info.lang, SET.lang, { options: T.choices(T.LOOKS.lang) })] : []),
       ...(info.voices ? [
-        item("voice", "Voice", "select", info.voice.id, "Who speaks for the toy in this language. Saved.", { options: T.choices(info.voices) }),
-        item("pitch", "Pitch", "range", info.voice.pitch, "Raises or lowers every voice, in semitones. Saved.", { min: info.pitchMin, max: info.pitchMax }),
-        item("tryVoice", "Hear the voice", "button", undefined, "Says one line with the chosen voice."),
-        ...(info.favourites.length ? [item("favourite", "Favourite voices", "select", "", "A voice with its pitch, kept under a name.",
+        item("voice", "Voice", "select", info.voice.id, SET.voice, { options: T.choices(info.voices) }),
+        item("pitch", "Pitch", "range", info.voice.pitch, SET.pitch, { min: info.pitchMin, max: info.pitchMax }),
+        item("tryVoice", "Hear the voice", "button", undefined, SET.tryVoice),
+        ...(info.favourites.length ? [item("favourite", "Favourite voices", "select", "", SET.favourite,
           { options: T.choices([["", "Choose…"], ...info.favourites.map((name, i) => [String(i), name])]) })] : []),
-        item("keepVoice", "Keep as a favourite", "button", undefined, "Keeps this voice with this pitch."),
+        item("keepVoice", "Keep as a favourite", "button", undefined, SET.keepVoice),
       ] : []),
-      ...(info.openTalk === undefined ? [] : [item("openTalk", "Talk without a squeeze", "toggle", info.openTalk, "The toy pauses, listens while it talks, and lets the child interrupt. Off: hold the paw to talk.")]),
-      ...(info.laptopSpeaker === undefined ? [] : [item("laptopSpeaker", "Also play on this PC", "toggle", info.laptopSpeaker, "For a board without a speaker: the PC plays the voice as well.")]),
+      ...(info.openTalk === undefined ? [] : [item("openTalk", "Talk without a squeeze", "toggle", info.openTalk, SET.openTalk)]),
+      ...(info.laptopSpeaker === undefined ? [] : [item("laptopSpeaker", "Also play on this PC", "toggle", info.laptopSpeaker, SET.laptopSpeaker)]),
     ] },
-    { id: "looks", title: "Looks", open: true, items: [
+    { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
       ...T.looksItems(looks, FACE),
       ...(three ? [] : [
-        item("face", "Face", "select", info.face, "How the face is drawn.", { options: T.choices(FACE_STYLES) }),
-        item("screen", "Screen", "select", info.screen, "The display the toy would have.", { options: T.choices(info.screens) }),
+        item("face", "Face", "select", info.face, SET.face, { options: T.choices(FACE_STYLES) }),
+        item("screen", "Screen", "select", info.screen, SET.screen, { options: T.choices(info.screens) }),
       ]),
-      item("drawnBy", "Drawn by", "info", info.drawnBy),
-      item("lively", "Small moods of its own", "toggle", info.lively, "Idle movements, yawns and other small life between turns."),
+      item("drawnBy", "Drawn by", "info", info.drawnBy, SET.drawnBy),
+      item("lively", "Small moods of its own", "toggle", info.lively, SET.lively),
     ] },
-    ...(info.llmChoice ? [{ id: "model", title: "Language model", items: T.modelItems(info.llmChoice.use === "own", USUAL) }] : []),
-    ...(info.brain ? [{ id: "child", title: "The child", items: [
-      item("band", "Age band", "select", info.band, "What the toy says and how hard it is. From the age: the toy picks it from the child's age.", { options: T.choices(T.LOOKS.band) }),
-      item("bandNow", "In use now", "info", info.bandNow),
-      ...(info.llmOn === undefined ? [] : [item("llmOn", "Use the LLM", "toggle", info.llmOn, "Off: the toy follows its own script only.")]),
+    ...(info.llmChoice ? [{ id: "model", title: "Language model", hint: GROUP.model, items: T.modelItems(info.llmChoice.use === "own", USUAL) }] : []),
+    ...(info.brain ? [{ id: "child", title: "The child", hint: GROUP.child, items: [
+      item("band", "Age band", "select", info.band, SET.band, { options: T.bandChoices() }),
+      item("bandNow", "In use now", "info", info.bandNow, SET.bandNow),
+      ...(info.llmOn === undefined ? [] : [item("llmOn", "Use the LLM", "toggle", info.llmOn, SET.llmOn)]),
     ] }] : []),
-    { id: "body", title: "The toy's body", items: [
-      item("battery", "Battery", "range", info.battery, "What the toy believes its battery has left.", { min: 0, max: 100, unit: "%" }),
-      item("charging", "Charging", "toggle", info.charging, "As if it were plugged in."),
-      item("temperature", "Temperature", "range", info.temperature, "Too warm, and the toy asks for a rest.", { min: -10, max: 90, unit: "°" }),
-      item("shutter", "Camera shutter closed", "toggle", info.shutter, "The switch that covers the camera."),
-      item("shake", "Shake the toy", "button", undefined, "As if the child shook it."),
-      item("hold", "Long silent hold", "button", undefined, "Holds the paw without a word, which shows the status page."),
-      item("board", "Board", "info", info.device ? "Connected" : "None"),
+    { id: "body", title: "The toy's body", hint: GROUP.body, items: [
+      item("battery", "Battery", "range", info.battery, SET.battery, { min: 0, max: 100, unit: "%" }),
+      item("charging", "Charging", "toggle", info.charging, SET.charging),
+      item("temperature", "Temperature", "range", info.temperature, SET.temperature, { min: -10, max: 90, unit: "°" }),
+      item("shutter", "Camera shutter closed", "toggle", info.shutter, SET.shutter),
+      item("shake", "Shake the toy", "button", undefined, SET.shake),
+      item("hold", "Long silent hold", "button", undefined, SET.hold),
+      item("board", "Board", "info", info.device ? "Connected" : "None", SET.board),
     ] },
   ]);
 }
@@ -168,16 +169,11 @@ function onSetting(id, value) {
 // The sheet with what the toy knows and the saved marks.
 const memory = document.createElement("div"), known = document.createElement("div"), marks = document.createElement("div"), cloud = document.createElement("p");
 known.className = marks.className = "marks";
-const button = (label, title, run) => {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = "su-button"; b.textContent = label; b.title = title;
-  b.addEventListener("click", run);
-  return b;
-};
-const sendNow = button("Send now", "Sends the marks that still wait.", () => send("sync"));
+const button = (label, hint, run) => h("button", { type: "button", class: "su-button", hint, onclick: run }, label);
+const sendNow = button("Send now", KNOW.sync, () => send("sync"));
 {
-  const title = (text) => { const h = document.createElement("h3"); h.textContent = text; return h; };
-  memory.append(title("About the child"), known, title("Marks the toy learns from"), marks, title("Sent to the reviewers"), cloud, sendNow);
+  const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
+  memory.append(title("About the child", KNOW.about), known, title("Marks the toy learns from", KNOW.marks), marks, title("Sent to the reviewers", KNOW.sent), cloud, sendNow);
 }
 function showMemory() {
   known.textContent = info.memory || "Nothing yet.";
@@ -192,8 +188,8 @@ function showMemory() {
     who.textContent = m.reason;
     row.append(who, ` · ${m.day} · ${m.child || "family"} · band ${m.band || "?"}${m.active ? "" : " · off"} · ${m.source}\n  “${m.line}”` +
       (m.note ? "\n  note: " + m.note : "") + (m.better ? "\n  better: “" + m.better + "”" : "") + "\n",
-      button(m.active ? "Switch off" : "Switch on", "Whether the toy follows this mark.", () => send("note", { do: "toggle", index, line: m.line })), " ",
-      button("Delete", "Removes this mark from the toy.", () => send("note", { do: "delete", index, line: m.line })));
+      button(m.active ? "Switch off" : "Switch on", KNOW.toggle, () => send("note", { do: "toggle", index, line: m.line })), " ",
+      button("Delete", KNOW.remove, () => send("note", { do: "delete", index, line: m.line })));
     return row;
   }));
   if (!info.marks?.length) marks.textContent = "No marks yet. Use the flag beside any of the toy's lines.";
@@ -279,7 +275,7 @@ const perfPanel = new PerfPanel({
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
-  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT, roleHints: T.ROLE_HINTS,
   help: T.help([{ title: "About this window", items: [
     ["Where the toy runs", "In toy-sim on this computer. Closing this window stops it."],
     ["Speech", "Your PC's microphone and speaker. The recognition and the voice run on this computer."],
@@ -287,8 +283,8 @@ const ui = new SimUi(document.body, {
     ["Language model", "Press the LLM light, or open Settings, to switch between the default models and your own server."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }, sheet,
-    { id: "perf", title: "Performance", hint: "How fast the toy answers, what it costs this computer, and its queries to the models.", icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
+  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory }, sheet,
+    { id: "perf", title: "Performance", hint: SHEET.perf, icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
   // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
   timing: { tailMinMs: 300, quietMs: 300, tailMaxMs: 1500, maxMs: 19000 },

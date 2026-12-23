@@ -1,4 +1,5 @@
 import { h } from "./dom.js";
+import { PERF } from "./hint-words.js";
 import { ORIGINS, perfCover, perfReports, perfTables, perfText } from "./perf.js";
 import type { PerfReport, PerfRow } from "./perf.js";
 
@@ -14,17 +15,17 @@ export class PerfPanel {
   readonly node: HTMLElement;
   private readonly body = h("div", { "aria-live": "polite" });
   private readonly period: HTMLSelectElement;
-  private readonly copy = h("button", { type: "button", class: "su-button", disabled: true, onclick: () => void this.copyText() }, "Copy as text");
+  private readonly copy = h("button", { type: "button", class: "su-button", disabled: true, hint: PERF.copy, onclick: () => void this.copyText() }, "Copy as text");
   private text = "";
   private asked = 0;
 
   /** notes: how this simulator measures, and what it cannot. */
   constructor(private readonly host: PerfHost, notes: string[]) {
-    this.period = h("select", { "aria-label": "Period", onchange: () => void this.opened() }, ...PERIODS.map(([days, label]) => h("option", { value: days, selected: days === 7 }, label)));
+    this.period = h("select", { "aria-label": "Period", hint: PERF.period, onchange: () => void this.opened() }, ...PERIODS.map(([days, label]) => h("option", { value: days, selected: days === 7 }, label)));
     this.node = h("div", { class: "su-lab su-perf" },
-      h("div", { class: "su-perf-bar" }, this.period, h("button", { type: "button", class: "su-button", onclick: () => void this.opened() }, "Refresh"), this.copy),
+      h("div", { class: "su-perf-bar" }, this.period, h("button", { type: "button", class: "su-button", hint: PERF.refresh, onclick: () => void this.opened() }, "Refresh"), this.copy),
       this.body,
-      h("details", {}, h("summary", {}, "How this is measured"), h("ul", {}, ...notes.map((n) => h("li", {}, n)))));
+      h("details", {}, h("summary", { hint: PERF.how }, "How this is measured"), h("ul", {}, ...notes.map((n) => h("li", {}, n)))));
   }
 
   /** The sheet was opened, or something else to show was chosen: asks again. */
@@ -47,11 +48,11 @@ export class PerfPanel {
   private report(r: PerfReport): HTMLElement {
     return h("section", {},
       h("h3", {}, ORIGINS[r.origin] ?? r.origin), h("p", { class: "su-small" }, perfCover(r)),
-      r.watch.length ? h("div", { class: "su-perf-watch" }, h("strong", {}, "Stands out"), h("ul", {}, ...r.watch.map((w) => h("li", {}, w)))) : h("p", {}, "Nothing stands out."),
+      r.watch.length ? h("div", { class: "su-perf-watch" }, h("strong", { hint: PERF.watch }, "Stands out"), h("ul", {}, ...r.watch.map((w) => h("li", {}, w)))) : h("p", {}, "Nothing stands out."),
       ...perfTables(r).map((t) => h("div", {},
         h("div", { class: "su-lab-scroll", tabindex: 0, role: "group", "aria-label": t.title }, h("table", { class: "su-lab-table" }, h("caption", {}, t.title),
-          h("thead", {}, h("tr", {}, ...t.head.map((x) => h("th", { scope: "col" }, x)))),
-          h("tbody", {}, ...t.rows.map((row) => h("tr", {}, ...row.map((x, i) => (i ? h("td", {}, x) : h("th", { scope: "row" }, x)))))))),
+          h("thead", {}, h("tr", {}, ...t.head.map((x, i) => h("th", { scope: "col" }, h("span", { hint: t.headHints[i] }, x))))),
+          h("tbody", {}, ...t.rows.map((row, n) => h("tr", {}, ...row.map((x, i) => (i ? h("td", {}, x) : h("th", { scope: "row" }, h("span", { hint: t.rowHints?.[n] }, x))))))))),
         t.note ? h("p", { class: "su-small" }, t.note) : "")));
   }
 

@@ -1,5 +1,6 @@
 import { h, keep } from "./dom.js";
-const shape = (groups) => JSON.stringify(groups.map((g) => [g.id, g.title, g.items.map((i) => [i.id, i.kind, i.label, i.hint, i.options, i.min, i.max, i.step, i.href])]));
+import { withChoices } from "./hint.js";
+const shape = (groups) => JSON.stringify(groups.map((g) => [g.id, g.title, g.hint, g.items.map((i) => [i.id, i.kind, i.label, i.hint, i.options, i.min, i.max, i.step, i.href])]));
 /** The settings as collapsible groups. Values refresh in place, so an open list or a slider being dragged is left alone. */
 export class SettingsView {
     change;
@@ -24,28 +25,28 @@ export class SettingsView {
     }
     group(g) {
         const key = `${this.storageKey}.group.${g.id}`, saved = keep.get(key);
-        const box = h("details", { class: "su-group", open: saved ? saved === "1" : g.open }, h("summary", {}, g.title), h("div", { class: "su-fields" }, ...g.items.map((s) => this.field(s))));
+        const box = h("details", { class: "su-group", open: saved ? saved === "1" : g.open }, h("summary", { hint: g.hint }, g.title), h("div", { class: "su-fields" }, ...g.items.map((s) => this.field(s))));
         box.addEventListener("toggle", () => keep.set(key, box.open ? "1" : "0"));
         return box;
     }
     field(s) {
-        const id = "su-set-" + s.id.replace(/[^\w-]/g, "_"), hint = s.hint;
+        const id = "su-set-" + s.id.replace(/[^\w-]/g, "_"), hint = withChoices(s.hint, s.options);
         if (s.kind === "link")
-            return h("a", { class: "su-field su-link", href: s.href, "data-hint": hint }, s.label);
+            return h("a", { class: "su-field su-link", href: s.href, hint }, s.label);
         if (s.kind === "button") {
-            const b = h("button", { type: "button", class: "su-button", "data-hint": hint, onclick: () => this.change(s.id, true) }, s.label);
+            const b = h("button", { type: "button", class: "su-button", hint, onclick: () => this.change(s.id, true) }, s.label);
             this.refresh.set(s.id, (n) => { b.disabled = !!n.disabled; });
             return h("div", { class: "su-field" }, b);
         }
         if (s.kind === "info") {
             const v = h("span", { class: "su-value" });
             this.refresh.set(s.id, (n) => { v.textContent = String(n.value ?? ""); });
-            return h("div", { class: "su-field", "data-hint": hint }, h("span", {}, s.label), v);
+            return h("div", { class: "su-field" }, h("span", { hint }, s.label), v);
         }
         if (s.kind === "toggle") {
             const box = h("input", { type: "checkbox", id, role: "switch", onchange: () => this.change(s.id, box.checked) });
             this.refresh.set(s.id, (n) => { box.checked = n.value === true; box.disabled = !!n.disabled; });
-            return h("label", { class: "su-field su-toggle", for: id, "data-hint": hint }, h("span", {}, s.label), box);
+            return h("label", { class: "su-field su-toggle", for: id, hint }, h("span", {}, s.label), box);
         }
         if (s.kind === "range") {
             const out = h("output", { class: "su-value", for: id }), slider = h("input", { type: "range", id, min: s.min, max: s.max, step: s.step ?? 1 });
@@ -57,13 +58,13 @@ export class SettingsView {
                 slider.value = String(n.value ?? 0);
                 say();
             } slider.disabled = !!n.disabled; });
-            return h("label", { class: "su-field su-range", for: id, "data-hint": hint }, h("span", {}, s.label), out, slider);
+            return h("label", { class: "su-field su-range", for: id, hint }, h("span", {}, s.label), out, slider);
         }
         const list = h("select", { id }, ...(s.options ?? []).map((o) => h("option", { value: o.value }, o.label)));
         list.addEventListener("change", () => this.change(s.id, list.value));
         this.refresh.set(s.id, (n) => { if (document.activeElement !== list || list.value === String(n.value))
             list.value = String(n.value ?? ""); list.disabled = !!n.disabled; });
         list.addEventListener("change", () => list.blur());
-        return h("label", { class: "su-field", for: id, "data-hint": hint }, h("span", {}, s.label), list);
+        return h("label", { class: "su-field", for: id, hint }, h("span", {}, s.label), list);
     }
 }

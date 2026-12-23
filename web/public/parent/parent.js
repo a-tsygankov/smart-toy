@@ -6,6 +6,9 @@ import {
   addAvoid, bandFor, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
   serializeFeedback, serializeProfile, today, validBirthday,
 } from "./model.js";
+import { setHint } from "/sim-ui/hint.js";
+import { Hints } from "/sim-ui/hints.js";
+import { PARENT, PARENT_ITEM } from "/toy-hints.js";
 import { applyOps, markKey, memoryKey, opsTouch, setOp } from "./ops.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +30,8 @@ let saving = false;
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") e.className = v;
+    if (k === "hint") setHint(e, v);
+    else if (k === "class") e.className = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else e.setAttribute(k, v);
   }
@@ -85,7 +89,7 @@ function renderChild(keepForm) {
 function renderTopics() {
   const list = $("avoidList");
   list.replaceChildren(...view.profile.avoid.map((t) =>
-    el("li", {}, el("span", {}, t), el("button", { "aria-label": `Remove ${t}`, onclick: () => edit({ t: "avoidRemove", v: t }) }, "×"))));
+    el("li", {}, el("span", {}, t), el("button", { "aria-label": `Remove ${t}`, hint: PARENT_ITEM.avoidRemove, onclick: () => edit({ t: "avoidRemove", v: t }) }, "×"))));
   if (!view.profile.avoid.length) list.append(el("li", { class: "empty dim" }, "No topics yet."));
 }
 
@@ -93,7 +97,7 @@ function memoryItem(m) {
   return el("li", {},
     el("span", { class: "day dim" }, m.day || ""),
     el("span", { class: "text" }, m.text),
-    el("button", { onclick: () => edit({ t: "forget", key: memoryKey(m) }) }, "Forget"));
+    el("button", { hint: PARENT_ITEM.forget, onclick: () => edit({ t: "forget", key: memoryKey(m) }) }, "Forget"));
 }
 
 function renderMemories() {
@@ -101,7 +105,7 @@ function renderMemories() {
   const concerns = mems.filter((m) => m.topic === "concern");
   $("concerns").replaceChildren(...(concerns.length ? [
     el("div", { class: "concern" },
-      el("h3", {}, "Things the child said that a grown-up should look at"),
+      el("h3", {}, el("span", { hint: PARENT_ITEM.concern }, "Things the child said that a grown-up should look at")),
       el("p", { class: "dim" }, "The toy answered gently and pointed to a trusted grown-up. These are the child's own words; they are never sent to a language model."),
       el("ul", { class: "mems" }, ...concerns.map(memoryItem))),
   ] : []));
@@ -129,10 +133,10 @@ function renderMarks() {
       n.note ? el("p", {}, "Note: ", n.note) : null,
       n.better ? el("p", {}, "Better: ", el("i", {}, n.better)) : null,
       el("div", { class: "row" },
-        el("label", { class: "switch" },
+        el("label", { class: "switch", hint: PARENT_ITEM.applied },
           Object.assign(el("input", { type: "checkbox", onchange: (e) => edit({ t: "markActive", key, v: e.target.checked }) }), { checked: n.active }),
           " Applied"),
-        el("button", { onclick: () => edit({ t: "markDelete", key }) }, "Delete")));
+        el("button", { hint: PARENT_ITEM.markDelete, onclick: () => edit({ t: "markDelete", key }) }, "Delete")));
   }));
   if (!notes.length) $("markList").append(el("li", { class: "empty dim" }, "No marks yet. Mark a line on the toy's page when it says something wrong for the child."));
 }
@@ -263,6 +267,9 @@ async function registerWorker() {
 }
 
 function main() {
+  // On or off and the language: as chosen in the simulator's settings.
+  for (const [where, hint] of Object.entries(PARENT)) setHint(document.querySelector(where), hint);
+  new Hints(document.body, "toy.ui");
   for (const b of document.querySelectorAll("[role=tab]")) b.addEventListener("click", () => selectTab(b.dataset.tab));
   const form = $("childForm");
   form.addEventListener("input", (e) => {

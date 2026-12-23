@@ -3,6 +3,8 @@ export { TalkController, DEFAULT_TIMING } from "./talk.js";
 export { SpeechTurn, joinResults } from "./speech.js";
 export { captureWindow } from "./capture.js";
 export { topicsFor } from "./mark.js";
+export { setHint, hintWords, joinHints, withChoices, hintLang } from "./hint.js";
+export { Hints } from "./hints.js";
 export { h, icon, countChars } from "./dom.js";
 export { SimUi } from "./ui.js";
 export { ScenarioPanel } from "./scenarios.js";
