@@ -903,6 +903,11 @@ bool LlmChain::reasons(const State& s) {
 // too: with 600 the JSON was often cut off. Its time limit still holds.
 constexpr int kMaxTokens = 600, kLocalMaxTokens = 1500;
 
+// Asks a local model (Qwen 3 and others) to answer without reasoning first: that
+// took 15 to 50 s where the answer alone takes 1 to 4. Servers read one of the
+// two spellings, and most leave out what they do not know.
+constexpr const char* kNoThinking = ",\"enable_thinking\":false,\"chat_template_kwargs\":{\"enable_thinking\":false}";
+
 std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx, const std::string& utterance,
                                            int64_t deadline) {
     const std::string& m = s.model;
@@ -916,9 +921,10 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
                            json::quote(system) + "},{\"role\":\"user\",\"content\":" +
                            json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":" +
                            std::to_string(s.cfg.local ? kLocalMaxTokens : kMaxTokens);
-        const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
+        const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning || s.cfg.local);
         if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
         if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);
+        if (s.sendExtras && s.cfg.local) body += kNoThinking;
         body += "}";
 
         const int limit = static_cast<int>(std::min<int64_t>(left, requestLimit(s)));
@@ -964,7 +970,7 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
             done("ok");
             return u;
         }
-        if (r.status == 400 && extras) {
+        if ((r.status == 400 || r.status == 422) && extras) {
             done("optional parameters refused");
             s.sendExtras = false;  // some models refuse JSON mode or reasoning_effort
             log("llm: " + s.cfg.name + " refused optional parameters, retrying without them");
@@ -1046,6 +1052,7 @@ std::vector<WrittenLine> LlmChain::write(const DialogueContext& ctx, const std::
                        "}],\"temperature\":0.9,\"max_tokens\":900";
     if (copy.sendExtras && copy.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
     if (copy.sendExtras && reasons(copy)) body += ",\"reasoning_effort\":" + json::quote(copy.cfg.reasoningEffort);
+    if (copy.sendExtras && copy.cfg.local) body += kNoThinking;
     body += "}";
 
     LlmCall call;
