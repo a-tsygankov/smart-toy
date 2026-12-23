@@ -668,8 +668,11 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                                  {SceneKind::Caption, profile_.childName, 0, 0});
             }
             if (auto c = companion_.turn(text, u, profile_.lang, profile_.childName)) return fromCompanion(*c);
-            if (!react.empty() && companion_.playing())  // a word aside, then back to the game
-                return reply(react + " " + companion_.reminder(profile_.lang), true);
+            if (companion_.playing()) {  // a word aside, then back to the game
+                const std::string back = companion_.reminder(profile_.lang);
+                if (!react.empty() || !back.empty())
+                    return reply((react.empty() ? t("Ага! ", "I see! ") : react + " ") + back, true);
+            }
             if (!react.empty()) {  // free talk, answered by the LLM
                 const bool asks = react.back() == '?';
                 return reply(react, asks, {SceneKind::Caption, profile_.childName, 0, 0});

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "toy/brain/nlu.hpp"
+#include "toy/brain/safety.hpp"
 
 namespace toy::brain {
 
@@ -225,6 +226,74 @@ bool filler(const std::string& w) {
         if (w == matchKey(f)) return true;
     return false;
 }
+
+// Any of the words, exactly (match keys).
+bool hasWord(const std::vector<std::string>& ws, std::initializer_list<const char*> list) {
+    for (const auto& w : ws)
+        for (const char* s : list)
+            if (w == matchKey(s)) return true;
+    return false;
+}
+
+// The child's guess as the toy can say it back ("Наверное, это собачка" ->
+// "Собачка"): one or two words, spelled as the child's transcript has them.
+// "" when the words are not a guess, or not something a toy should repeat.
+// judged: a model said it was an answer, so two words are trusted.
+std::string guessToSay(const std::string& utterance, bool judged) {
+    std::vector<std::string> kept;  // original spelling (ё stays ё)
+    std::string cur;
+    std::vector<std::string> tokens;
+    for (char32_t c : toU32(utterance + " ")) {
+        const std::string one = toUtf8(std::u32string(1, c));
+        if (!words(one).empty() || (c == U'-' && !cur.empty())) {
+            cur += one;
+        } else if (!cur.empty()) {
+            tokens.push_back(cur);
+            cur.clear();
+        }
+    }
+    for (const auto& tok : tokens) {
+        const std::string k = matchKey(tok);
+        if (filler(k)) continue;
+        const std::vector<std::string> one{k};
+        if (hasWord(one, {"может", "быть", "думаю", "кажется", "что-то", "кто-то", "он", "она", "оно", "maybe", "think",
+                          "that", "that's", "it's", "i'm", "your", "perhaps", "guess"}))
+            continue;
+        // Talk about the riddle, not a guess.
+        if (hasWord(one, {"да", "нет", "не", "привет", "пока", "хорошо", "ладно", "что", "кто", "как", "почему", "зачем",
+                          "где", "непонятно", "понятно", "сложно", "трудно", "легко", "ой", "ого", "угу", "ага", "ты",
+                          "мне", "меня", "все", "всё", "yes", "no", "not", "don't", "what", "who", "why", "how", "where",
+                          "hello", "hi", "okay", "ok", "hard", "easy", "you", "me", "what's"}) ||
+            hasStem(one, {"подска", "помоги", "повтори", "скажи", "хочу", "понима", "help", "hint", "repeat"}))
+            return "";
+        kept.push_back(tok);
+    }
+    if (kept.empty() || kept.size() > (judged ? 2u : 1u)) return "";
+    const std::string g = lower(kept.size() == 2 ? kept[0] + " " + kept[1] : kept[0]);
+    if (toU32(g).size() < 2 || toU32(g).size() > 24) return "";
+    if (safety::hasBlockedWord(g) || safety::hasYoungBandWord(g) || safety::asksPersonalDetails(g)) return "";
+    return capitalised(g);
+}
+
+// "дай подсказку", "помоги", "hint please".
+bool asksHint(const std::vector<std::string>& ws) {
+    return hasStem(ws, {"подсказ", "подскаж", "помоги", "hint", "clue"}) || hasWord(ws, {"help"});
+}
+
+// "не знаю" asks for help first; "сдаюсь" or "скажи ответ" wants the answer.
+bool wantsAnswer(const std::string& utterance) {
+    return hasPhrase(joined(words(utterance)),
+                     {"сдаюсь", "сдаюся", "скажи ответ", "какой ответ", "скажи сам", "i give up", "give up", "tell me"});
+}
+
+// "a cat" -> "cat".
+std::string bareAnswer(const std::string& answer) {
+    for (const char* a : {"a ", "an ", "the ", "your "})
+        if (answer.rfind(a, 0) == 0) return answer.substr(std::string(a).size());
+    return answer;
+}
+
+std::string ruLetters(size_t n) { return n % 10 == 1 && n != 11 ? "буква" : n % 10 >= 2 && n % 10 <= 4 && (n < 12 || n > 14) ? "буквы" : "букв"; }
 
 bool saysNo(const std::string& utterance, const Understanding* u) {
     if (u) return u->intent == Intent::No;
@@ -647,6 +716,99 @@ CompanionReply Companion::startRiddle(Lang lang, const std::string& lead) {
     r.show = CompanionReply::Show::Caption;
     r.caption = t(lang, "Загадка", "Riddle");
     return r;
+}
+
+// The clues of a riddle, each clearer than the one before. The second one
+// depends on the age: the youngest choose between two answers, five to eight
+// get the first letter, older children only the number of letters.
+std::string Companion::riddleClue(size_t n) const {
+    const auto& all = riddles(lang_);
+    const Riddle& rd = all[item_];
+    if (n == 0) return rd.hint;
+    const std::string bare = bareAnswer(rd.answer);
+    if (band_ == AgeBand::Two || band_ == AgeBand::ThreeFour) {
+        // Another answer of the same age, the same one each time it is said.
+        for (size_t i = 1; i < all.size(); ++i) {
+            const Riddle& o = all[(item_ + i) % all.size()];
+            if (std::string(o.answer) == rd.answer || !fits(band_, o.minAge, o.maxAge)) continue;
+            const bool first = item_ % 2 == 0;
+            const std::string a = first ? rd.answer : o.answer, b = first ? o.answer : rd.answer;
+            return t(lang_, "Это " + a + " или " + b + "?", "Is it " + a + " or " + b + "?");
+        }
+    }
+    if (band_ == AgeBand::NinePlus) {
+        const size_t letters = toU32(bare).size();
+        return t(lang_, "В этом слове " + std::to_string(letters) + " " + ruLetters(letters) + ".",
+                 "The word has " + std::to_string(letters) + " letters.");
+    }
+    return t(lang_, "Первая буква — «" + capitalised(firstLetter(bare)) + "».",
+             "It starts with " + capitalised(firstLetter(bare)) + ".");
+}
+
+// A riddle listens to the guess: it says the child's word back with something
+// kind, then helps with a clearer clue, and tells the answer only when the
+// clues are used up or the child asks for it. tries_ counts the clues given.
+std::optional<CompanionReply> Companion::riddleTurn(const std::string& utterance, const Understanding* u, Lang lang,
+                                                    const std::string& well) {
+    constexpr int kClues = 2;
+    const Riddle& rd = riddles(lang_)[item_];
+    const auto ws = words(utterance);
+    const bool young = band_ == AgeBand::Two;
+    const std::string guess = guessToSay(utterance, u && u->correct);
+    // A plain right word counts even when the model misjudged it ("котик" for
+    // "кошка"); in a longer sentence the model's word is taken.
+    const bool right = u && u->correct ? *u->correct || (!guess.empty() && hasStem(words(guess), rd.stems))
+                                       : hasStem(ws, rd.stems);
+    if (right) {
+        const bool other = !guess.empty() && matchKey(guess) != matchKey(bareAnswer(rd.answer));
+        std::string say = other ? guess + t(lang, "? Правильно! Это ", "? Right! It's ") : t(lang, "Правильно! Это ", "Right! It's ");
+        say += std::string(rd.answer) + "! ";
+        if (!young)
+            say += tries_ == 0 ? t(lang, "С первого раза! ", "On the first try! ")
+                               : t(lang, "Подумали и отгадали! ", "You kept thinking and got it! ");
+        CompanionReply r = askMore(lang, say + well + " ", Game::Riddle);
+        r.show = CompanionReply::Show::Celebrate;
+        r.caption = rd.answer;
+        return r;
+    }
+
+    const bool hint = asksHint(ws), stuck = givesUp(utterance);
+    // Talking about something else: let free talk answer, keep the riddle.
+    if (u && !u->correct && !stuck && !hint && u->intent == Intent::Chat) return std::nullopt;
+
+    // What the child said comes first: the model's own words about the guess,
+    // unless they give the answer away; else the guess said back with praise.
+    std::string lead;
+    if (hint) {
+        lead = t(lang, "Конечно, помогу! ", "Sure, I'll help! ");
+    } else if (stuck) {
+        lead = t(lang, "Ничего страшного! ", "That's all right! ");
+    } else if (u && u->correct && !u->reaction.empty() && u->reaction.back() != '?' &&
+               !hasStem(words(u->reaction), rd.stems)) {
+        lead = u->reaction + " ";
+    } else if (!guess.empty()) {
+        static const char* const kRu[] = {"Хорошая догадка!", "Интересная мысль!", "Здорово придумано!"};
+        static const char* const kEn[] = {"Good guess!", "What a nice idea!", "Good thinking!"};
+        const size_t i = ack_++ % 3;
+        lead = guess + "? " + (young ? t(lang, "Почти!", "Almost!") : t(lang, kRu[i], kEn[i])) + " " +
+               (young ? "" : t(lang, "Но тут другой ответ. ", "But it's something else. "));
+    } else {
+        lead = t(lang, "Давай подумаем вместе! ", "Let's think together! ");
+    }
+
+    if (hint || (!wantsAnswer(utterance) && tries_ < kClues)) {
+        const int clue = std::min(tries_, kClues - 1);
+        tries_ = std::min(tries_ + 1, kClues);
+        CompanionReply r;
+        r.say = lead + t(lang, "Подсказка: ", "Here's a hint: ") + riddleClue(static_cast<size_t>(clue));
+        r.expectAnswer = true;
+        return r;
+    }
+    if (stuck) lead.clear();
+    return askMore(lang, lead + t(lang, "Это ", "It's ") + rd.answer + "! " +
+                             (young ? "" : t(lang, "Загадка хитрая, а думать с тобой весело! ",
+                                             "That was a tricky one, and thinking with you is fun! ")),
+                   Game::Riddle);
 }
 
 CompanionReply Companion::startNumber(Lang lang, const std::string& lead) {
@@ -1806,28 +1968,7 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
 
         case Game::Word: return playWord(utterance, u, lang, well);
 
-        case Game::Riddle: {
-            const Riddle& rd = riddles(lang_)[item_];
-            const bool right = (u && u->correct) ? *u->correct : hasStem(ws, rd.stems);
-            if (right) {
-                CompanionReply r = askMore(lang, t(lang, "Правильно! Это ", "Right! It's ") + rd.answer + "! " + well + " ",
-                                           Game::Riddle);
-                r.show = CompanionReply::Show::Celebrate;
-                r.caption = rd.answer;
-                return r;
-            }
-            // Talking about something else: let free talk answer, keep the riddle.
-            if (u && !u->correct && !givesUp(utterance) && u->intent == Intent::Chat) return std::nullopt;
-            if (givesUp(utterance) || ++tries_ >= 2)
-                return askMore(lang, t(lang, "Это ", "It's ") + rd.answer + "! " +
-                                         t(lang, "Хорошая загадка, правда? ", "A tricky one, wasn't it? "),
-                               Game::Riddle);
-            CompanionReply r;
-            r.say = t(lang, "Не совсем. Подсказка: ", "Not quite. Here's a hint: ") + rd.hint +
-                    t(lang, " Попробуй ещё!", " Try again!");
-            r.expectAnswer = true;
-            return r;
-        }
+        case Game::Riddle: return riddleTurn(utterance, u, lang, well);
 
         case Game::Number: {
             std::optional<int> n = parseAge(utterance);

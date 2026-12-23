@@ -8,6 +8,7 @@
 
 #include "sim_actions.hpp"
 #include "sim_conversation.hpp"
+#include "toy/brain/json.hpp"
 
 using namespace toy;
 using namespace toy::sim;
@@ -121,6 +122,16 @@ void testSelectionSurvivesTrim() {
 
 }  // namespace
 
+void testTrail() {
+    sim::Trail t;
+    for (uint32_t i = 1; i <= 200; ++i) t.add("toy", "line \"" + std::to_string(i) + "\"", "script", i);
+    brain::json::Value v;
+    CHECK(brain::json::parse(t.json(50), v));
+    CHECK(v.items().size() == 41 + 60);  // around line 50, and the last 60
+    CHECK(v.items().front()["id"].num() == 20 && v.items().back()["id"].num() == 200);
+    CHECK(brain::json::parse(t.json(0), v) && v.items().size() == 60);
+}
+
 int main() {
     struct Test {
         const char* name;
@@ -134,6 +145,7 @@ int main() {
         {"conversation: order and trim", testConversationOrderAndTrim},
         {"conversation: only toy and child", testIgnoresOtherKinds},
         {"conversation: marks", testSetMark},
+        {"trail around a line", testTrail},
         {"conversation: selection survives trim", testSelectionSurvivesTrim},
     };
     for (const auto& t : tests) {

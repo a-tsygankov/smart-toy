@@ -114,8 +114,8 @@ std::optional<FeedbackNote> FeedbackBook::mark(const SaidLine& said, MarkReason 
     n.reason = reason;
     n.child = familyScope.value_or(familyWide(reason)) ? "" : oneLine(child, 40);
     n.source = oneLine(said.source, 80);
-    n.note = oneLine(note, 200);
-    n.better = oneLine(better, 200);
+    n.note = oneLine(note, kMaxNoteChars);
+    n.better = oneLine(better, kMaxNoteChars);
     n.lang = said.lang;
     n.band = oneLine(band, 8);
     // Marking the same line again replaces the old note.

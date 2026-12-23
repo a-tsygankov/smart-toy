@@ -110,6 +110,9 @@ struct Understanding {
     std::optional<Mood> mood;
     // Where this came from, for logs: "groq/openai/gpt-oss-20b".
     std::string source;
+    // Why there is no reaction, for diagnosis: "the model gave none", "dropped:
+    // ..." (a safety or age check, or a line a grown-up marked). "" when there is one.
+    std::string noReaction;
 };
 
 class Understander {
@@ -119,6 +122,9 @@ public:
     // Blocks for up to the implementation's time budget. nullopt: offline,
     // every provider failed, or the answer did not pass the checks.
     virtual std::optional<Understanding> understand(const DialogueContext& ctx, const std::string& utterance) = 0;
+    // What went wrong in the last understand() that gave nothing, for logs:
+    // "groq is rate-limited; gemini did not answer (timeout)".
+    virtual std::string lastProblem() const { return ""; }
 };
 
 }  // namespace toy::brain

@@ -63,6 +63,11 @@ struct FeedbackNote {
 class FeedbackBook {
 public:
     static constexpr size_t kMaxNotes = 100;
+    // The longest note and better line, in characters. The forms that take
+    // them count up to this and stop, so nothing is cut without being seen.
+    static constexpr size_t kMaxNoteChars = 500;
+    // How much of each goes into the LLM prompt (kept small: free quotas).
+    static constexpr size_t kPromptNoteChars = 300;
     // How many notes go into one prompt (newest first).
     static constexpr size_t kPromptNotes = 12;
 

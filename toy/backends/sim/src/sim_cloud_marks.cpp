@@ -153,6 +153,7 @@ std::string encodeOutboxLine(const CloudMark& m) {
     add("build", m.build);
     add("state", m.state);
     add("log", m.log);
+    add("llm", m.llm);
     return s + "}";
 }
 
@@ -171,6 +172,7 @@ bool decodeOutboxLine(const std::string& line, CloudMark& out) {
     out.build = v.getString("build");
     out.state = v.getString("state", "{}");
     out.log = v.getString("log", "[]");
+    out.llm = v.getString("llm", "[]");
     return true;
 }
 
@@ -232,18 +234,18 @@ CloudMark exportedMark(const brain::FeedbackNote& n, const std::string& build) {
 
 std::string d1InsertBody(const CloudMark& m) {
     // Same columns as the Worker's saveComment (web/src/worker.ts); no
-    // screenshots or LLM trace from the native simulator.
+    // screenshots from the native simulator.
     static const std::string insert =
         "INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, "
         "llm, screenshot, screenshot_now) "
-        "SELECT ?, ?, 'mark', ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '' "
+        "SELECT ?, ?, 'mark', ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '' "
         "WHERE NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' AND json_extract(state, '$.uid') = ?)";
     // An exported note (uid "note-..."): also skip it when the same user
     // already has a mark row for that line and reason (sent live, other uid).
     static const std::string exported = insert + " AND NOT EXISTS (SELECT 1 FROM comments WHERE kind = 'mark' "
                                                  "AND user = ? AND category = ? AND line = ?)";
     std::vector<std::string> params = {m.createdAt, m.user, m.category, m.text,  m.better, m.line,
-                                       m.source,    m.build, withUid(m.state, m.uid), m.log, m.uid};
+                                       m.source,    m.build, withUid(m.state, m.uid), m.log, m.llm, m.uid};
     const bool isExport = m.uid.rfind("note-", 0) == 0;
     if (isExport) {
         params.push_back(m.user);

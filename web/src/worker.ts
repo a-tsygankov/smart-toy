@@ -31,7 +31,7 @@ export interface Env {
 const COOKIE = "toy_session";
 const SESSION_DAYS = 30;
 const STORAGE_KEY = /^brain\.[a-z0-9_.-]{1,40}$/; // brain.profile, brain.voice, brain.feedback
-const MAX_BLOB = 256 * 1024;
+const MAX_BLOB = 512 * 1024;
 
 // The two headers that make the page cross-origin isolated, which the
 // WebAssembly threads (SharedArrayBuffer) need.
@@ -331,7 +331,7 @@ async function llmProxy(env: Env, req: Request, user: string): Promise<Response>
 
 // ------------------------------------------------------------------ comments
 
-const MAX_COMMENT = 900 * 1024; // the whole JSON body, screenshots included
+const MAX_COMMENT = 1400 * 1024; // the whole JSON body, screenshots included
 const MAX_SHOT = 300 * 1024;
 // mark: an ADR 0003 mark on a toy line; comment: a comment on a toy line;
 // general: a comment not about one line (line and source empty).
@@ -376,13 +376,13 @@ export async function saveComment(env: Env, user: string, req: Request): Promise
 			kind,
 			str(b.category, 32),
 			text,
-			str(b.better, 400),
+			str(b.better, 1000),
 			str(b.line, 1000),
 			str(b.source, 120),
 			env.BUILD_SHA ?? "",
-			jsonField(b.state, 8 * 1024, "{}"),
-			jsonField(b.log, 32 * 1024, "[]"),
-			jsonField(b.llm, 160 * 1024, "[]"),
+			jsonField(b.state, 128 * 1024, "{}"),
+			jsonField(b.log, 128 * 1024, "[]"),
+			jsonField(b.llm, 200 * 1024, "[]"),
 			shot(b.screenshot),
 			shot(b.screenshotNow),
 		)

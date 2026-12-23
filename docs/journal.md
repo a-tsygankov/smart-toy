@@ -444,6 +444,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tested.** `toy_songs_tests` (new checks for the splits, «над домом», «фонарик | голубой», «же») and all 29 ctest tests pass on Linux. New samples in project files, `singing-games/diffsinger-v2-*.wav`.
 - **Pending.** Andrey says which words still sound wrong; a voicebank from a native Russian singer if the accent is the problem.
 
+## December 21, 2026 · feedback report
+
+- **Analysed.** 3 reviewer comments: 2 confirmed, 1 partly confirmed, 0 rejected. Report: [2026-12-21](feedback-reports/2026-12-21.md).
+
 ## December 22, 2026 · Trumbo, a jointed 3D model with new motions
 
 - **Asked.** Andrey: use Claude 3D Builds to improve the Trumbo model and its variations in motion, autonomously, with renders along the way; then "make it use his large ears to articulate, check how it's done online or in real videos".
@@ -474,3 +478,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** `toy/backends/shared/trumbo_rig.hpp` gives a renderer Trumbo's mesh once and a matrix per bone each frame, from the same motions as before; the page draws his coat in layers (`web/public/fur.js`, moved from the fur lab, and `trumbo-fur.js`). The coat stands up when he is surprised, hangs when he is sad and ripples when he is happy or sings. A stroke combs the fur and he answers it with his caring pose. Dragging beside him turns him. The processor takes over without WebGL2 or when the chip is too slow. Then Andrey asked for the fur lab's long fur as the default: same numbers and colours, and everyone starts on it once, whatever was saved before. UI 0.2.9, architecture handoff revision 52.
 - **Tested.** `ctest` 32/32 on Linux with new checks for the rig; `npm test` 16/16. In Chromium with a software graphics driver, at 1100 and 390 px: ear taps, strokes, turning, page scrolling beside him, the other characters, comment pictures, and both ways back to the processor.
 - **Pending.** Frame rate on a real graphics chip and phone: the page shows it under the controls. Overlaps with Andrey's WebGL pilot (PR 59), which is unchanged.
+
+## December 22, 2026 · Longer notes, riddles that listen, LLM status and full diagnostics
+
+- **Asked.** Andrey, for the desktop and the hosted simulator: notes up to 500 characters with a counter and a comfortable box; riddles that react to the child's answer, praise, and give clearer clues by age; an LLM status light; and settings, profile, logs, timings, sizes and health with every comment, so the daily analysis can name the cause.
+- **Built.** Riddle clues by band and replies that use the child's guess; `LlmChain` call records, health and check; turn timings in `LocalBrainLink`; the same context from both simulators; growing text boxes with counters; the daily procedure reads the new fields. UI 0.3.0, architecture handoff revision 53. No database migration.
+- **Found.** On a slow browser the core could ignore a short squeeze while its words stayed queued, so every later answer was one line behind. The page now holds the squeeze until enough was captured, and drops words left over from an ignored one.
+- **Tested.** `ctest` 32/32 on Linux with warnings as errors (new groups: long notes, riddles listen, chain diagnostics, turn trace, trail around a line); `npm test` 22/22; `tsc --noEmit`. The hosted page in Chromium at phone width with the processor slowed 3 to 4 times and a local D1: light, panel, counters, a too-long note kept, and the saved rows read back. The desktop window under Xvfb with a stand-in local model, up to the queued mark.
+- **Pending.** Real microphone and voices on a phone (the test browser has neither), and real providers for the light: tests used stand-ins.

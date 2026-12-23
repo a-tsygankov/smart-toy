@@ -117,6 +117,12 @@ private:
     int windowW() const;
     int windowH() const;
     void submitMark();
+    void typeText(const std::string& s);
+    // Characters in the part of the mark being typed: the note, or the better line after '|'.
+    size_t notePartChars() const;
+    // The last maxLines wrapped lines of what is being typed, in a box; returns its height.
+    int typedBox(int x, int y, int minLines, int maxLines);
+    void drawLlm(int x, int y);
     void cycleBand();
     void say(const std::string& msg);
     brain::Lang voiceLang() const;
@@ -220,6 +226,7 @@ private:
     SDL_Rect menuButton_{}, menuBox_{};
     std::vector<std::pair<SDL_Rect, int>> menuRows_;  // row rect, index into menuItems()
     int presetIndex_ = -1;  // the display preset last chosen (1-5), -1: the start one
+    uint64_t llmCheckedAt_ = 0;
     bool llmOn_ = false;    // the LLM toggle (starts on when the chain exists)
 
     bool logView_ = false;  // L
@@ -399,7 +406,7 @@ void Window::handle(const SDL_Event& e) {
                 // The digit that picked a mark's reason is not part of the note.
                 const bool skip = !skipText_.empty() && skipText_ == e.text.text;
                 skipText_.clear();
-                if (!skip) typed_ += e.text.text;
+                if (!skip) typeText(e.text.text);
             } else if (studio_ && studioFocus_ == kNameField && faveName_.size() < 48) {
                 faveName_ += e.text.text;
             }
@@ -969,6 +976,59 @@ void Window::say(const std::string& msg) {
     std::fflush(stdout);
 }
 
+size_t Window::notePartChars() const {
+    const size_t bar = typed_.find('|');
+    return brain::toU32(bar == std::string::npos ? typed_ : typed_.substr(bar + 1)).size();
+}
+
+void Window::typeText(const std::string& s) {
+    // A mark's note and its better line hold so many characters each; more is
+    // refused here, where it shows, instead of being cut when saved.
+    if (markView_ && s.find('|') == std::string::npos &&
+        notePartChars() + brain::toU32(s).size() > brain::FeedbackBook::kMaxNoteChars)
+        return;
+    typed_ += s;
+}
+
+int Window::typedBox(int x, int y, int minLines, int maxLines) {
+    const bool caret = (sim_.clock.nowMs() / 500) % 2 == 0;
+    const auto lines = core::wrapText(core::FontSize::Small, typed_ + (caret ? "|" : " "), kPanelW - 20);
+    const int n = static_cast<int>(lines.size());
+    const int rows = std::clamp(n, minLines, maxLines);
+    const int lh = core::lineHeight(core::FontSize::Small);
+    SDL_Rect box{x, y, kPanelW - 8, rows * lh + 8};
+    SDL_SetRenderDrawColor(ren_, 60, 66, 80, 255);
+    SDL_RenderFillRect(ren_, &box);
+    for (int i = std::max(0, n - rows), row = 0; i < n; ++i, ++row)
+        utext(x + 6, y + 4 + row * lh, lines[static_cast<size_t>(i)], kText, kPanelW, 1);
+    return box.h;
+}
+
+void Window::drawLlm(int x, int y) {
+    text(x, y, "LLM", kDim);
+    std::string s;
+    Color c = kDim;
+    if (!app_.chain) {
+        s = "none: the script's own rules";
+    } else if (!llmOn_) {
+        s = "switched off";
+    } else {
+        s = "not answering";
+        c = kRed;
+        const auto list = app_.chain->health();
+        for (size_t i = 0; i < list.size(); ++i) {
+            const auto& h = list[i];
+            if (h.state != "ready" && h.state != "unchecked") continue;
+            s = h.name + (h.state == "unchecked" ? " (checking)" : h.lastMs ? "  " + std::to_string(h.lastMs) + " ms" : " ready");
+            c = h.state == "unchecked" ? kDim : i == 0 ? kGreen : kYellow;  // yellow: a fallback answers
+            break;
+        }
+        if (c.r == kRed.r && c.g == kRed.g && !list.empty()) s += ": " + list.front().name + " " + list.front().why;
+    }
+    led(x + 90, y, true, c);
+    text(x + 106, y, s.substr(0, 34), c);
+}
+
 void Window::submitMark() {
     typing_ = false;
     SDL_StopTextInput();
@@ -1022,6 +1082,8 @@ void Window::drawMark(int x, int y) {
     }
     const auto& reasons = brain::allMarkReasons();
     for (size_t i = 0; i < reasons.size(); ++i) {
+        // While the note is typed only its reason stays, so the text has room.
+        if (markReason_ >= 0 && static_cast<int>(i) != markReason_) continue;
         char line[64];
         std::snprintf(line, sizeof line, "%zu  %s%s", i + 1, brain::describe(reasons[i]),
                       brain::familyWide(reasons[i]) ? "" : "  (this child)");
@@ -1032,12 +1094,13 @@ void Window::drawMark(int x, int y) {
     if (markReason_ >= 0) {
         text(x, y, "Note | better line (optional):", kDim);
         y += lh;
-        SDL_Rect box{x, y, kPanelW - 8, 44};
-        SDL_SetRenderDrawColor(ren_, 60, 66, 80, 255);
-        SDL_RenderFillRect(ren_, &box);
-        const bool caret = (sim_.clock.nowMs() / 500) % 2 == 0;
-        utext(x + 4, y + 2, typed_ + (caret ? "|" : " "), kText, kPanelW - 16, 2);
-        y += 50;
+        const int line = core::lineHeight(core::FontSize::Small);
+        y += typedBox(x, y, 4, std::max(4, (bottom - 80 - y) / line)) + 6;
+        const size_t used = notePartChars(), most = brain::FeedbackBook::kMaxNoteChars;
+        const bool better = typed_.find('|') != std::string::npos;
+        text(x, y, std::string(better ? "better line " : "note ") + std::to_string(used) + " / " + std::to_string(most),
+             used >= most ? kRed : used + 50 >= most ? kYellow : kDim);
+        y += lh;
     }
     y = std::max(y, bottom - 52);
     text(x, y, markReason_ < 0 ? "1-8 reason   Esc cancel" : "Enter save   Esc back", kDim);
@@ -1383,6 +1446,8 @@ void Window::drawPanel(int x, int y) {
         text(x, y, "Hearing", kDim);
         text(x + 90, y, std::string(app_.hearing) + " + typed", kText);
         y += lh;
+        drawLlm(x, y);
+        y += lh;
         text(x, y, "Step", kDim);
         text(x + 90, y, brain::toString(app_.scenario->step()), st.awaitingAnswer ? kYellow : kText);
         y += lh;
@@ -1404,13 +1469,12 @@ void Window::drawPanel(int x, int y) {
         text(x, y, "Child", kAccent);
         const std::string heard = app_.link->lastHeard();
         y += std::max(lh, utext(x + 48, y - 2, heard, kText, kPanelW - 52, 2)) + 4;
-        SDL_Rect box{x, y, kPanelW - 8, 22};
-        SDL_SetRenderDrawColor(ren_, typing_ ? 60 : 40, typing_ ? 66 : 44, typing_ ? 80 : 52, 255);
-        SDL_RenderFillRect(ren_, &box);
         if (typing_) {
-            const bool caret = (sim_.clock.nowMs() / 500) % 2 == 0;
-            utext(x + 4, y + 2, typed_ + (caret ? "|" : " "), kText, kPanelW - 16, 1);
+            y += typedBox(x, y, 1, 4) - 22;
         } else {
+            SDL_Rect box{x, y, kPanelW - 8, 22};
+            SDL_SetRenderDrawColor(ren_, 40, 44, 52, 255);
+            SDL_RenderFillRect(ren_, &box);
             text(x + 4, y + 4, "Enter: type what the child says", kDim);
         }
         y += 30;
@@ -2368,6 +2432,22 @@ int Window::run() {
             if (std::fabs(zoom_ - std::round(zoom_)) < 1e-3f) zoom_ = std::round(zoom_);  // back on a step
             layout();
         }
+
+        // The status light: look every five minutes, every minute while nobody answers.
+        if (app_.chain && app_.checkLlm && llmOn_) {
+            const bool down = [this] {
+                for (const auto& h : app_.chain->health())
+                    if (h.state == "ready" || h.state == "unchecked") return false;
+                return true;
+            }();
+            if (now - llmCheckedAt_ > (down ? 60000u : 300000u)) {
+                llmCheckedAt_ = now;
+                app_.checkLlm();
+            }
+        }
+        app_.micLevel = micLevel_;
+        app_.micOpen = cap_ != 0;
+        app_.speakerOpen = play_ != 0;
 
         app_.core.tick();
         if (app_.device) app_.device->tick();

@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+
+#include "toy/brain/json.hpp"
+#include "toy/brain/llm.hpp"
 
 namespace toy::bridge {
 
@@ -68,6 +72,11 @@ void LocalBrainLink::speak(const brain::Reply& r, const brain::Understanding* u)
         if (onSaid_) onSaid_(rec);
     }
     if (log_ && !r.say.empty()) log_("toy", r.say);
+    voiceAt_ = Clock::now();
+    if (TurnTrace* tr = turnNow()) {
+        tr->saidId = r.say.empty() ? 0 : lastSaidId();
+        tr->replySource = r.source;
+    }
     performing_ = !r.perform.empty();
     if (performing_) performer_.start(r.perform, r.lang, rate_);
     else voice_.start(r.say, r.lang, rate_);
@@ -82,6 +91,7 @@ const SaidRecord* LocalBrainLink::said(uint32_t id) const {
 void LocalBrainLink::begin() { speak(scenario_.start()); }
 
 void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) {
+    turnVoiceMs_ = info.voiceMs ? static_cast<int64_t>(info.voiceMs) : -1;
     startTurn(pcm, sampleRate, info.sang);
 }
 
@@ -93,6 +103,19 @@ void LocalBrainLink::startTurn(const std::vector<int16_t>& pcm, uint32_t sampleR
     pending_ = false;
     abandonThinking();
     sang_ = sang;
+    turnAt_ = Clock::now();
+    TurnTrace tr;
+    tr.at = brain::isoUtcNow();
+    tr.recognizer = recognizer_.name();
+    tr.audioMs = sampleRate ? static_cast<int64_t>(pcm.size()) * 1000 / sampleRate : 0;
+    tr.voiceMs = turnVoiceMs_;
+    turnVoiceMs_ = -1;
+    int peak = 0;
+    for (int16_t v : pcm) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    tr.level = static_cast<float>(peak) / 32768.0f;
+    turns_.push_back(std::move(tr));
+    if (turns_.size() > kTurnTraces) turns_.pop_front();
+    tracing_ = true;
     if (async_ && recognizer_.slow()) {
         // Keep the core's loop (eyes, stop button) running while the model works.
         const brain::Lang hint = scenario_.lang();
@@ -112,6 +135,15 @@ LocalBrainLink::~LocalBrainLink() {
 
 void LocalBrainLink::heard(std::string text) {
     lastHeard_ = std::move(text);
+    const brain::DialogueContext ctx = scenario_.context();
+    if (TurnTrace* tr = turnNow()) {
+        tr->recogniseMs = since(turnAt_);
+        tr->heard = lastHeard_;
+        tr->step = ctx.step;
+        tr->game = ctx.gameKind;
+        tr->band = brain::toString(ctx.band);
+        tr->llm = brain::words(lastHeard_).empty() ? "nothing heard" : understander_ ? "" : "off";
+    }
     if (log_)
         log_("child", lastHeard_.empty() ? std::string(sang_ ? "(sang, no words caught)" : "(not understood)")
                                          : lastHeard_ + (sang_ ? " (sang)" : ""));
@@ -123,10 +155,11 @@ void LocalBrainLink::heard(std::string text) {
     // the model is asked only when they are not (and always after it).
     if (!scenario_.wantsUnderstanding(lastHeard_)) {
         if (log_) log_("llm", "(not asked: the rules are sure)");
+        if (TurnTrace* tr = turnNow()) tr->llm = "not needed";
         answer(lastHeard_, std::nullopt, false);
         return;
     }
-    const brain::DialogueContext ctx = scenario_.context();
+    llmAt_ = Clock::now();
     if (!async_) {
         answer(lastHeard_, understander_->understand(ctx, lastHeard_));
         return;
@@ -139,11 +172,13 @@ void LocalBrainLink::heard(std::string text) {
 
 void LocalBrainLink::answer(const std::string& text, const std::optional<brain::Understanding>& u, bool asked) {
     // u without understander_: the LLM was switched off while it thought; its answer still counts.
-    if (log_ && asked && (understander_ || u) && !brain::words(text).empty()) {
+    if (asked && (understander_ || u) && !brain::words(text).empty()) {
+        std::string facts;
+        const std::string problem = !u && understander_ ? understander_->lastProblem() : "";
         if (!u) {
-            log_("llm", "(offline: the script's own rules)");
+            facts = "(offline: the script's own rules" + (problem.empty() ? "" : "; " + problem) + ")";
         } else {
-            std::string facts = std::string("intent=") + brain::toString(u->intent);
+            facts = std::string("intent=") + brain::toString(u->intent);
             if (!u->childName.empty()) facts += " name=" + u->childName;
             if (!u->toyName.empty()) facts += " toy=" + u->toyName;
             if (u->age) facts += " age=" + std::to_string(*u->age);
@@ -154,8 +189,19 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
             if (u->activity != brain::Activity::None) facts += std::string(" activity=") + brain::toString(u->activity);
             if (u->correct) facts += *u->correct ? " correct" : " wrong";
             if (u->mood) facts += std::string(" mood=") + brain::toString(*u->mood);
-            log_("llm", facts + " [" + u->source + "]");
+            if (!u->noReaction.empty()) facts += " (no reaction: " + u->noReaction + ")";
         }
+        if (TurnTrace* tr = turnNow()) {
+            tr->llm = u ? "answered" : "no answer";
+            tr->llmMs = since(llmAt_);
+            tr->llmProblem = problem;
+            if (u) {
+                tr->understood = facts;
+                tr->llmSource = u->source;
+                tr->noReaction = u->noReaction;
+            }
+        }
+        if (log_) log_("llm", u ? facts + " [" + u->source + "]" : facts);
     }
     scenario_.setHeardSinging(sang_);
     sang_ = false;
@@ -170,6 +216,7 @@ void LocalBrainLink::abandonThinking() {
 
 bool LocalBrainLink::preview(const std::string& text, brain::Lang lang) {
     if (pending_ || hearing_.valid() || thinking_.valid()) return false;
+    tracing_ = false;
     brain::Reply r = reply_;
     r.say = text;
     r.lang = lang;
@@ -190,10 +237,37 @@ void LocalBrainLink::together(const core::TogetherReport& r) {
 }
 
 void LocalBrainLink::noAnswer() {
+    tracing_ = false;
     speak(scenario_.noAnswer());  // may be empty: the core then just goes idle
 }
 
+int64_t LocalBrainLink::since(Clock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count();
+}
+
+std::string LocalBrainLink::turnsJson() const {
+    namespace json = brain::json;
+    std::string o = "[";
+    for (const auto& t : turns_) {
+        if (o.size() > 1) o += ",";
+        char level[16];
+        std::snprintf(level, sizeof level, "%.3f", static_cast<double>(t.level));
+        o += "{\"at\":" + json::quote(t.at) + ",\"recognizer\":" + json::quote(t.recognizer) + ",\"audioMs\":" +
+             std::to_string(t.audioMs) + ",\"voiceMs\":" + std::to_string(t.voiceMs) + ",\"level\":" + level +
+             ",\"recogniseMs\":" + std::to_string(t.recogniseMs) + ",\"heard\":" + json::quote(t.heard) +
+             ",\"step\":" + json::quote(t.step) + ",\"game\":" + json::quote(t.game) + ",\"band\":" +
+             json::quote(t.band) + ",\"llm\":" + json::quote(t.llm) + ",\"llmMs\":" + std::to_string(t.llmMs) +
+             ",\"llmSource\":" + json::quote(t.llmSource) + ",\"llmProblem\":" + json::quote(t.llmProblem) +
+             ",\"noReaction\":" + json::quote(t.noReaction) + ",\"understood\":" + json::quote(t.understood) +
+             ",\"saidId\":" + std::to_string(t.saidId) + ",\"replySource\":" + json::quote(t.replySource) +
+             ",\"voiceMadeMs\":" + std::to_string(t.voiceMadeMs) + ",\"totalMs\":" + std::to_string(t.totalMs) +
+             ",\"speechMs\":" + std::to_string(t.speechMs) + "}";
+    }
+    return o + "]";
+}
+
 void LocalBrainLink::stopped() {
+    tracing_ = false;
     voice_.cancel();
     performer_.cancel();
     pending_ = false;
@@ -215,6 +289,12 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     std::vector<int16_t> pcm;
     if (performing_ ? !performer_.poll(pcm) : !voice_.poll(pcm)) return false;
     pending_ = false;
+    if (TurnTrace* tr = turnNow()) {
+        tr->voiceMadeMs = since(voiceAt_);
+        tr->totalMs = since(turnAt_);
+        tr->speechMs = static_cast<int64_t>(pcm.size()) * 1000 / std::max<uint32_t>(rate_, 1);
+        tracing_ = false;
+    }
     out.pcm = std::move(pcm);
     out.caption = reply_.say;
     out.scene = toCoreScene(reply_.scene);
