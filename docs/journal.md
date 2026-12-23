@@ -602,3 +602,19 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built (architecture handoff revision 67).** The desktop simulator sends its runs to D1, conversation included, and lists the server's runs beside its own. `toy-sim --scenarios` sends too, and `--scenarios send` only sends. Compare takes in only conversations that every chosen side has played, and can show a single one. An edited text, or changed expectations, make another conversation. UI 0.8.0, `sim-ui` 0.5.0.
 - **Tested.** 43 of 43 `ctest` on Linux with a stand-in for D1: sending, waiting, a refused run, deleting. `sim-ui` 33 and web 37 tests. The desktop page in Chromium with the 289 runs of today, without a connection.
 - **Limits.** Not tried yet against the real database. A run sent from the PC can be deleted only there. The list holds the newest 1,000 runs.
+
+## December 23, 2026 · Your own model server in the hosted simulator
+
+- **Asked.** Anastas: let the online simulator switch to an OpenAI-compatible endpoint on the local network (Chrome or Edge, plain http).
+- **Built.** Settings → Language model: online models or your own server, with a test. The page makes the calls (`web/public/own-llm.js`), because the Worker cannot reach a home network and that is the way Chrome documents for its local-network question. The address and key stay in the browser. UI 0.6.0; Worker, database and native simulator unchanged. [Design](superpowers/specs/2026-12-22-own-llm-server-design.md).
+- **Found.** The brain waits 3 s for a local server's model list, too short for a person to answer Chrome's question, so the page makes the first call itself. After Allow, a page that was already open could still see the permission as unanswered; the Test message says to reload.
+- **Tested.** `npm test` 37/37, `tsc --noEmit`, the WebAssembly build, and the page on localhost against a stand-in server at a LAN address: test, save, turns, a server that refuses the page, switching back to the online models, and a saved comment without the address or key. From the deployed https origin, Chrome 159 reached the stand-in over plain http (model list and one chat request) after Allow was pressed and the page reloaded; the open page still showed the permission as unanswered.
+- **Pending.** The feature itself on the deployed page, and a real model server.
+
+## December 23, 2026 · Changing the model from either simulator's window
+
+- **Asked.** Anastas: switch to a custom model server from the LLM light on the main view and from Settings.
+- **Built.** The LLM light's popup has "Change model" in both simulators, and the desktop has the hosted "Language model" panel. `toy-sim` changes models while it runs (`sim_models.*`), keeps the choice in `.toy-sim/llm.json` and never sends the key to the page. The panel lists the default models with their state, and on the desktop one of them can be asked first. Local servers may answer with 1500 tokens, online ones still 600. An idle drawn face is redrawn less often, so an open window uses less of the processor. UI 0.9.0, `sim-ui` 0.6.0. [Design](superpowers/specs/2026-12-23-switch-model-in-simulator-design.md).
+- **Tested.** New group `models`; `ctest` 44/44, `web` 50/50, `sim-ui` 33/33, after merging `main`. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
+- **Reviewed.** Three findings fixed: a server's own error text (it can name the key or the address) no longer reaches the log, the status or a mark; the hosted panel also ties a saved key to its address; the LLM light no longer stays on "Checking…" when a model is named.
+- **Pending.** A real model server through the panel, and Windows in use (redirects are now refused there too).

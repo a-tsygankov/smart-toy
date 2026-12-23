@@ -81,6 +81,9 @@ public:
             out.error = "request failed (" + std::to_string(GetLastError()) + ")";
             return out;
         }
+        // As with libcurl below: a key must not follow a redirect to another host.
+        DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
         WinHttpSetTimeouts(req.h, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
         std::wstring hdr;
         for (const auto& [k, v] : headers) hdr += widen(k) + L": " + widen(v) + L"\r\n";

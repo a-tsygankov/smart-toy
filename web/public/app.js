@@ -7,14 +7,17 @@ import { PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
+import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
+import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.8.0"; // the same as version.json
+const UI_VERSION = "0.9.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
 const DISPLAY = { width: FACE, height: FACE, round: 1 };
 
 let M = null; // the WebAssembly module
+const llmChoice = loadChoice(localStorage); // the online models or the reviewer's own server
 let voiceMode = localStorage.getItem("toy.voice") || "browser";
 let lang = "ru", band = "", muted = false, user = "", buildSha = "";
 let parentChanged = false, updateReady = null;
@@ -453,7 +456,7 @@ function handleEvents() {
 // ------------------------------------------------------------------ indicators
 // Does an LLM answer? A check asks for the providers' model lists, which uses
 // no quota; real turns update it too.
-let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0, lastTurn = null;
+let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0, lastTurn = null, online = null;
 function checkLlm() {
   if (!M) return;
   llmAskedAt = performance.now();
@@ -463,6 +466,7 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString() : "");
 function showStatus() {
   if (!M) return;
   llmHealth = JSON.parse(takeString(M._toy_llm_health()));
+  llmPanel.refresh();
   const every = llmHealth.state === "offline" ? 60000 : 300000;
   if (llmHealth.state !== "none" && !document.hidden && performance.now() - llmAskedAt > every) checkLlm();
   const s = JSON.parse(takeString(M._toy_status()));
@@ -474,7 +478,7 @@ function showStatus() {
   ui.setMode(mode);
   const voice = pickVoice(lang), heard = parts.hearing.uses.at(-1), denied = micPermission === "denied";
   ui.setHealth(T.healthItems({
-    mode, mood: s.mood, muted, llm: llmHealth, llmTurn: T.turnText(lastTurn),
+    mode, mood: s.mood, muted, llm: llmHealth, llmChange: true, llmTurn: T.turnText(lastTurn),
     stateDetails: ["Step: " + s.step, "Turns: " + s.turns, "Age band: " + s.band],
     mic: { listening: ui.talk.listening, available: Boolean(Recognition),
       problem: denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
@@ -503,6 +507,7 @@ function showSettings(s) {
       ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
       { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText() },
     ] },
+    { id: "model", title: "Language model", items: T.modelItems(llmChoice.use === "own", "Online models") },
     { id: "child", title: "The child", items: [
       { id: "band", label: "Age band", kind: "select", value: band, options: T.choices(T.LOOKS.band), hint: "What the toy says and how hard it is. From the age: the toy picks it from the child's age." },
       { id: "bandNow", label: "In use now", kind: "info", value: s.band },
@@ -523,6 +528,7 @@ function onSetting(id, value) {
     applyVoiceMode();
     if (voiceMode !== "browser") hush();
   }
+  else if (id === "llmChange") llmPanel.open();
   else if (id === "tryVoice") { hush(); sayLine(lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.", lang); }
   else if (id === "band") { band = value; withString(band, (b) => M._toy_set_band(b)); }
   // The toy is asked the way a child would ask; the brain saves it in the profile.
@@ -631,7 +637,7 @@ function toyContext() {
       origin: "web",
       ...status,
       settings: {
-        voiceMode, bandOverride: band, lang, character, muted, ...look, ui: UI_VERSION,
+        llm: llmChoice.use, voiceMode, bandOverride: band, lang, character, muted, ...look, ui: UI_VERSION,
       },
       profile: details.profile,
       turns: details.turns,
@@ -773,6 +779,7 @@ const ui = new SimUi(document.body, {
   help: T.help([{ title: "About this page", items: [
     ["Who it is for", "Grown-up reviewers only."],
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
+    ["Language model", "Online models by default. Settings can switch the toy to a model server on your own network."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
   sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what reviewers marked.", icon: "memory", content: memory }, sheet,
@@ -785,11 +792,27 @@ const ui = new SimUi(document.body, {
   onMute(on) { muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
   onRestart() { sayTyped(lang === "en" ? "start over" : "давай заново"); },
   onSetting, onMark,
-  onHealthAction(id) { if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
+  onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
 });
 ui.stage.append(canvas);
+// The toy meets its model when it starts, so a change needs a reload; what it remembers is saved first.
+const llmPanel = ownLlmPanel({
+  usual: "Online models", saveLabel: "Save and reload the toy",
+  // With an own server in use the toy never met the online models: only their names are known.
+  lines: () => T.modelLines(llmChoice.use !== "own" ? llmHealth : online ? { providers: online.map((name) => ({ name })) } : { state: "unchecked" }),
+  check: () => { if (llmChoice.use !== "own") checkLlm(); },
+  note: "The browser may ask to reach your local network: allow it. The address and key stay in this browser.",
+  load: () => shownChoice(loadChoice(localStorage)),
+  test: (choice) => testServer(withSavedKey(choice, loadChoice(localStorage)), location.origin),
+  async save(choice) {
+    try { saveChoice(localStorage, withSavedKey(choice, loadChoice(localStorage))); } catch { throw new Error("This browser did not let the page save the choice."); }
+    clearTimeout(writeTimer);
+    await flushWrites();
+    location.reload();
+  },
+});
 showCharacter();
-ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
+ui.setHealth(T.healthItems({ mode: "idle", llmChange: true, llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
 
 // One thing at a time: a grown-up's change first, then a new version.
 function showBanner() {
@@ -801,10 +824,11 @@ const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.js
 async function main() {
   const me = await (await api("/api/me")).json();
   user = me.user;
+  online = me.providers;
   buildSha = me.build || "";
   const blobs = await (await api("/api/storage")).json();
   if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
-  M = await createToy({ locateFile: (f) => "/" + f });
+  M = await createToy({ locateFile: (f) => "/" + f, ownLlm: (call) => request(llmChoice, call) });
   for (const [key, b64] of Object.entries(blobs)) {
     const bytes = b64ToBytes(b64);
     const p = M._malloc(bytes.length || 1);
@@ -815,12 +839,16 @@ async function main() {
   // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
   const startLang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   const seed = (Math.random() * 0xffffffff) >>> 0;
-  const llmOn = withString(startLang, (l) => withString(me.providers.join(","), (p) =>
-    M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, seed)));
+  const own = llmChoice.use === "own";
+  const llmOn = withString(startLang, (l) => withString(own ? "own" : me.providers.join(","), (p) => withString(llmChoice.model, (m) =>
+    M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, m, seed))));
   band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || "";
   if (muted) M._toy_press(3); // pressed while the toy was loading
-  checkLlm();
-  addLine("llm", llmOn ? "(LLM on: " + me.providers.join(", ") + ")" : "(offline: the script's own rules)");
+  // The browser may first ask about the local network, and the brain would not
+  // wait that long: the page makes the first call to the reviewer's own server.
+  if (own) request(llmChoice, { method: "GET", path: "/v1/models", timeoutMs: 30000 }).then(checkLlm);
+  else checkLlm();
+  addLine("llm", llmOn ? "(LLM on: " + (own ? "my own server" : me.providers.join(", ")) + ")" : "(offline: the script's own rules)");
   document.addEventListener("pointerdown", ensureAudio, { once: true });
   perfStart(performance.now());
   setInterval(() => { timed(() => { M._toy_tick(); pumpAudio(); handleEvents(); }); perfTick(performance.now()); }, 10);

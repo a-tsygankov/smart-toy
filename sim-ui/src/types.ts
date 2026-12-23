@@ -18,6 +18,8 @@ export interface HealthItem {
   details?: string[];
   /** A button under the details; `onHealthAction` gets the indicator's id. */
   action?: string;
+  /** More buttons after it; `onHealthAction` gets the button's id as well. */
+  actions?: { id: string; label: string }[];
 }
 
 /** `device`: the simulated device; `person`: who talks to it; `note`: the simulator's own remark. */
@@ -124,7 +126,7 @@ export interface SimUiCallbacks {
   onSetting(id: string, value: string | number | boolean): void;
   /** Resolves with the words to confirm it; a rejection keeps the form open. */
   onMark(draft: MarkDraft): Promise<string>;
-  onHealthAction?(id: string): void;
+  onHealthAction?(id: string, action?: string): void;
 }
 
 export interface SimUiOptions extends SimUiCallbacks {

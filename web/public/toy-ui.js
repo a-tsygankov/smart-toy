@@ -71,9 +71,10 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 /** "@cf/meta/llama-3.3-70b-instruct" -> "llama-3.3-70b-instruct" */
 export const shortModel = (m) => String(m || "").split("/").pop().replace(/:free$|\.gguf$/i, "");
 
-function llmItem(llm, turn) {
+function llmItem(llm, turn, change) {
   const list = llm.providers || [], first = list.find((p) => p.state === "ready");
   const item = { id: "llm", label: "LLM", action: list.length ? "Check now" : undefined,
+    actions: change ? [{ id: "change", label: "Change model" }] : undefined,
     hint: "The language model that helps the toy understand and answer: its name, version and whether it answers." };
   item.details = list.length ? list.map(describeProvider) : ["No model is set up, so the toy follows its own script."];
   if (llm.checkedAt) item.details.push("Checked at " + new Date(llm.checkedAt).toLocaleTimeString());
@@ -87,7 +88,7 @@ function llmItem(llm, turn) {
 
 /**
  * The six indicators, always in this order.
- * s: { mode, mood, moodDetails, stateDetails, muted, llm, llmTurn,
+ * s: { mode, mood, moodDetails, stateDetails, muted, llm, llmTurn, llmChange (the model can be changed here),
  *      mic: { listening, available, level, problem, details }, voice: { name, speaking, off, problem, details },
  *      saving: { waiting, failed, off, details } }
  */
@@ -98,7 +99,7 @@ export function healthItems(s) {
   return [
     { id: "state", label: "Toy", value: modeText, level: modeLevel, hint: "What the toy is doing: waiting, listening, thinking, speaking or resting.", details: s.stateDetails },
     { id: "mood", label: "Mood", value: mood === "neutral" ? "Calm" : cap(mood), level: "ok", hint: "The mood on the toy's face now.", details: s.moodDetails },
-    llmItem(s.llm ?? { state: "none" }, s.llmTurn),
+    llmItem(s.llm ?? { state: "none" }, s.llmTurn, s.llmChange),
     { id: "mic", label: "Microphone", hint: "Whether the toy can hear. The bar shows how loud it is where that is known.", details: [...(mic.problem ? [mic.problem] : []), ...(mic.details ?? [])], meter: mic.level === undefined ? undefined : mic.listening ? mic.level : 0,
       ...(s.muted ? { value: "Muted", level: "warn" } : mic.available === false ? { value: "None, type", level: "warn" } : mic.listening ? { value: "Listening", level: "active" }
         : mic.problem ? { value: "Problem", level: "bad" } : { value: "Ready", level: "ok" }) },
@@ -108,6 +109,22 @@ export function healthItems(s) {
       ...(saving.failed ? { value: "Not saved", level: "bad" } : saving.off ? { value: "Not kept", level: "idle" } : saving.waiting ? { value: "Saving…", level: "idle" } : { value: "Saved", level: "ok" }) },
   ];
 }
+
+/** The usual models in the order they are tried, from LlmChain::healthJson; one without a state is only named. */
+export function modelLines(health) {
+  const list = health.providers || [];
+  if (list.length) return list.map((p) => (p.state ? describeProvider(p) : p.name));
+  return [health.state === "unchecked" ? "Checking…" : "None is set up, so the toy would follow its own script."];
+}
+
+/** The usual models to pick from, when there is more than one. */
+export const modelPicks = (health) => (health?.providers?.length > 1 ? health.providers.map((p) => ({ name: p.name, text: describeProvider(p), ready: p.state === "ready" })) : []);
+
+/** The settings about the model: `own`, and what the usual models are called here. */
+export const modelItems = (own, usual) => [
+  { id: "llmNow", label: "In use", kind: "info", value: own ? "My own server" : usual },
+  { id: "llmChange", label: "Change the model", kind: "button", hint: `Use the ${usual.toLowerCase()}, or a model server of your own.` },
+];
 
 /** "Last turn: answered in 640 ms", from a turn of bridge::turnsJson. */
 export function turnText(turn) {

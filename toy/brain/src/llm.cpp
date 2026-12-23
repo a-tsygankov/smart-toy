@@ -63,7 +63,7 @@ std::string errorText(const HttpResponse& r) {
         if (msg.empty() && v["errors"].isArray()) msg = v["errors"].at(0).getString("message");
     }
     if (msg.empty()) msg = r.body;
-    return "HTTP " + std::to_string(r.status) + ": " + trimTo(msg, 160);
+    return "HTTP " + std::to_string(r.status) + (msg.empty() ? "" : ": " + trimTo(msg, 160));
 }
 
 std::vector<std::string> modelIds(const std::string& body) {
@@ -839,6 +839,9 @@ void LlmChain::transportFailed(State& s, const HttpResponse& r, int64_t took, in
         rest(s, 30000, "did not answer (" + errorText(r) + ")");
     } else if (took + 200 >= limit) {
         rest(s, 120000, "was too slow (no answer in " + std::to_string(limit / 1000) + " s)");
+    } else if (s.cfg.name != "llamacpp" && s.cfg.name != "ollama") {
+        // Somebody's own server, known here by a stand-in address only.
+        rest(s, 600000, "is not running or cannot be reached (" + errorText(r) + ")");
     } else {
         rest(s, 600000, "is not running at " + s.cfg.chatUrl.substr(0, s.cfg.chatUrl.find("/v1/")) + " (" +
                             errorText(r) + "); see toy/tools/get-llm");
@@ -890,6 +893,10 @@ bool LlmChain::reasons(const State& s) {
                        [&s](const std::string& r) { return contains(lower(s.model), r); });
 }
 
+// Room for one answer. A local model may reason first, and those tokens count
+// too: with 600 the JSON was often cut off. Its time limit still holds.
+constexpr int kMaxTokens = 600, kLocalMaxTokens = 1500;
+
 std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx, const std::string& utterance,
                                            int64_t deadline) {
     const std::string& m = s.model;
@@ -901,7 +908,8 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
         const std::string system = systemPrompt(ctx), user = userMessage(ctx, utterance);
         std::string body = "{\"model\":" + json::quote(m) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
                            json::quote(system) + "},{\"role\":\"user\",\"content\":" +
-                           json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":600";
+                           json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":" +
+                           std::to_string(s.cfg.local ? kLocalMaxTokens : kMaxTokens);
         const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
         if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
         if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);
@@ -1108,9 +1116,14 @@ int LlmChain::prepare() {
         if (r.status == 200) {
             s.restUntil = 0;
             s.why.clear();
+            s.looked = true;  // it answers, also when a named model needed no list
             log("llm: " + s.cfg.name + " loaded " + s.model + " in " + std::to_string(took) + " ms");
         } else if (r.status == 0) {
             transportFailed(s, r, took, 60000);
+        } else if (r.status == 401 || r.status == 403) {
+            s.disabled = true;
+            s.why = "key refused (" + errorText(r) + ")";
+            log("llm: " + s.cfg.name + " is off: " + s.why);
         } else {
             s.restUntil = 0;  // the real request will say what is wrong
             s.why.clear();
