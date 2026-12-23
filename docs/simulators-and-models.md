@@ -336,9 +336,10 @@ classDiagram
 
 | To change | Do this |
 |---|---|
-| Order of providers, locally | `--llm-order`, `--llm-local`, or `--llm off`. No code |
+| Order of providers, locally | `--llm-order`, `--llm-local`, or `--llm off`. No code. To ask one of them first from the window: the LLM light → "Change model" |
 | Order of providers, online | The order in `knownProviders`. The page passes none of its own |
 | The local model | `TOY_LOCAL_LLM_MODEL`, or point `--llm-local` at any OpenAI-compatible server |
+| Your own model server, in either simulator | The LLM light → "Change model" → "My own server". Only that server is then asked. The online page calls it from the browser, not through the Worker |
 | Add an online provider | An entry in `knownProviders` (`toy/brain/src/llm.cpp`). For the online simulator also: `PROVIDERS` in `web/src/worker.ts`, the name in `toy_start` (`web_main.cpp`), and the key in `web.yml` and `setup-cloudflare.ps1` |
 | Add a voice | Register it in `registerVoices` (`sim_speech.cpp`); it then appears in Settings |
 | Another recogniser | Implement `Recognizer`; choose it in `main.cpp` |

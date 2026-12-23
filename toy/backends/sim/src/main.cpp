@@ -12,6 +12,7 @@
 
 #include "sim_app.hpp"
 #include "sim_llm.hpp"
+#include "sim_models.hpp"
 #include "sim_page.hpp"
 #include "sim_perf.hpp"
 #include "sim_scenarios.hpp"
@@ -372,9 +373,9 @@ int main(int argc, char** argv) {
     // Declared before the link: it may still be waiting on the LLM when destroyed.
     std::unique_ptr<sim::PerfLog> perf;  // the chain below writes to it
     std::unique_ptr<brain::HttpClient> http;
-    std::unique_ptr<brain::LlmChain> llm;
+    sim::Trail trail;  // before the models: their threads may still write to it
+    std::unique_ptr<sim::ModelSwitch> models;
     sim::App* appPtr = nullptr;
-    sim::Trail trail;
     bridge::LocalBrainLink link(scenario, recognizer, *voice, opt.sampleRate,
                                 [&](const char* who, const std::string& text) {
                                     if (appPtr) sim::logSpeech(*appPtr, who, text);
@@ -395,7 +396,6 @@ int main(int argc, char** argv) {
 
     // LLM understanding: the providers whose keys are present, in order, then
     // the offline rules. Keys are never printed.
-    std::thread llmWarmUp;
     if (withBrain && opt.llm == "auto") {
         std::string keysFrom;
         auto providers = llmProviders(opt, keysFrom);
@@ -404,15 +404,21 @@ int main(int argc, char** argv) {
         for (const auto& p : providers) std::printf(" %s", p.name.c_str());
         std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
         if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
-        if (http && !providers.empty()) {
-            llm = std::make_unique<brain::LlmChain>(*http, std::move(providers), [&trail](const std::string& line) {
+        if (http) {
+            // The choice made in the page; headless runs stay repeatable.
+            const bool keepsChoice = !opt.headless && !opt.storageDir.empty();
+            models = std::make_unique<sim::ModelSwitch>(*http, std::move(providers), [&trail](const std::string& line) {
                 trail.add("llm", line);
                 std::printf("toy-sim: %s\n", line.c_str());
                 std::fflush(stdout);
+            }, keepsChoice ? opt.storageDir + "/llm.json" : std::string(),
+            [&perf](const brain::LlmCall& c, const std::string&) {
+                if (perf) perf->call(c);
             });
-            link.setUnderstander(llm.get());
-            if (perf) llm->setOnCall([&perf](const brain::LlmCall& c, const std::string&) { perf->call(c); });
-            if (!opt.headless) llmWarmUp = std::thread([&llm] { llm->prepare(); });
+            models->restore(opt.llmLocal != "auto" || !opt.llmOrder.empty());
+            if (models->choice().own) std::printf("toy-sim: llm: your own server, as chosen in the window\n");
+            link.setUnderstander(models->chain());
+            if (!opt.headless) models->prepare();
         }
         std::fflush(stdout);
     }
@@ -429,6 +435,7 @@ int main(int argc, char** argv) {
     core::CoreConfig coreCfg;
     core::parseFaceStyle(opt.face, coreCfg.face);
     coreCfg.character.lively = !opt.calm;
+    if (!opt.headless) coreCfg.calmFrameIntervalMs = 66;  // an open window should not keep the PC busy
     if (!opt.headless) coreCfg.maxCaptureMs = 20000;  // a child may think aloud; the window ends the turn
     coreCfg.handsFree = opt.handsFree;
     coreCfg.together = opt.handsFree;
@@ -459,8 +466,8 @@ int main(int argc, char** argv) {
         app.hearing = recognizer.name();
         app.feedback = &feedback;
         app.feedbackStore = &feedbackStore;
-        app.llm = llm.get();
-        app.chain = llm.get();
+        app.models = models.get();
+        app.llm = app.chain = models ? models->chain() : nullptr;
         app.llmOn = app.llm != nullptr;  // the link was given the chain above
         const brain::VoiceInfo* cur = voices.current(lang);
         std::printf("toy-sim: brain=introduction lang=%s voice=%s pitch=%+d recognizer=%s\n", opt.lang.c_str(),
@@ -491,7 +498,7 @@ int main(int argc, char** argv) {
         dc.link.stallsPerMin = opt.linkStallsPerMin;
         dc.link.seed = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
         dc.sysinfo.push_back(std::string("brain ") + (withBrain ? "intro" : "parrot") + ", hearing " + app.hearing);
-        if (withBrain && llm) dc.sysinfo.push_back("LLM on");
+        if (withBrain && app.llm) dc.sysinfo.push_back("LLM on");
         if (withBrain)
             dc.status = [&scenario](link::SimStatus& st) {
                 st.toy = scenario.profile().toyName;
@@ -531,12 +538,7 @@ int main(int argc, char** argv) {
         app.cloudMarks = cloudMarks.get();
     }
     // The LLM check behind the window's status light; one at a time.
-    std::future<void> llmCheck;
-    if (llm)
-        app.checkLlm = [&llm, &llmCheck] {
-            if (llmCheck.valid() && llmCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-            llmCheck = std::async(std::launch::async, [&llm] { llm->check(); });
-        };
+    if (models) app.checkLlm = [&models] { models->check(); };
     toyCore.begin();
     if (withBrain && !opt.band.empty()) {
         scenario.setBandOverride(opt.band == "auto" ? "" : opt.band);
@@ -552,6 +554,5 @@ int main(int argc, char** argv) {
     if (perf) perf->sample();  // the time since the last one
     if (cloudMarks) cloudMarks->flush(10000);  // a mark made just before quitting
     if (warmUp.joinable()) warmUp.join();
-    if (llmWarmUp.joinable()) llmWarmUp.join();
     return rc;
 }

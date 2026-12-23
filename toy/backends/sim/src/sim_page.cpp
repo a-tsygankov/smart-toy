@@ -1,5 +1,7 @@
 #include "sim_page.hpp"
 
+#include "sim_models.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -120,6 +122,7 @@ std::string pageInfo(App& app, const PageLooks& k, const std::vector<std::string
     o.flag("device", app.deviceActive());
     if (app.device) o.flag("laptopSpeaker", app.device->laptopSpeakerWanted());
     if (app.llm) o.flag("llmOn", app.llmOn);
+    if (app.models) o.raw("llmChoice", app.models->choiceJson()).raw("llmDefaults", app.models->defaultsJson());
     if (app.canOpenTalk) o.flag("openTalk", app.openTalk);
     o.raw("llm", app.chain && app.llmOn ? app.chain->healthJson() : "{\"state\":\"none\",\"providers\":[]}");
     if (app.link) o.raw("history", app.link->turnsJson());

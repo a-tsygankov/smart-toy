@@ -224,6 +224,7 @@ void LocalBrainLink::heard(std::string text) {
         return;
     }
     llmAt_ = Clock::now();
+    asked_ = understander_;
     if (!async_) {
         answer(lastHeard_, understander_->understand(ctx, lastHeard_));
         return;
@@ -312,7 +313,7 @@ void LocalBrainLink::answer(const std::string& text, const std::optional<brain::
     // u without understander_: the LLM was switched off while it thought; its answer still counts.
     if (asked && (understander_ || u) && !brain::words(text).empty()) {
         std::string facts;
-        const std::string problem = !u && understander_ ? understander_->lastProblem() : "";
+        const std::string problem = !u && asked_ ? asked_->lastProblem() : "";
         if (!u) {
             facts = "(offline: the script's own rules" + (problem.empty() ? "" : "; " + problem) + ")";
         } else {

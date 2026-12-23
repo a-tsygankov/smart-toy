@@ -1,7 +1,10 @@
 name: toy
 
+# A branch is tested through its pull request; a push only on main, or every
+# commit of a pull request would be tested twice.
 on:
   push:
+    branches: [main]
     paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]
   pull_request:
     paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]

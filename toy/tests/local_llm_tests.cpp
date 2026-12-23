@@ -222,6 +222,9 @@ void testLocalFirst() {
     // The local request may take longer than an online one.
     for (const auto& c : http.calls)
         if (contains(c.url, "11434/v1/chat")) CHECK_EQ(c.timeoutMs, 10000);
+    // ...and has room for a model that reasons before it answers.
+    for (const auto& c : http.calls)
+        if (contains(c.url, "11434/v1/chat")) CHECK(contains(c.body, "\"max_tokens\":1500"));
 
     // Five minutes later llama-server is still not asked.
     clock += 5 * 60 * 1000;
@@ -250,6 +253,9 @@ void testSlowLocalFallsBack() {
     auto u = chain.understand(askAge(), "six");
     CHECK(u.has_value());
     if (u) CHECK(contains(u->source, "gemini/"));
+    // Online providers keep the short limit: their free quotas count tokens.
+    for (const auto& c : http.calls)
+        if (contains(c.url, "googleapis") && contains(c.url, "/chat")) CHECK(contains(c.body, "\"max_tokens\":600"));
     // The local limit (10 s) plus one online answer, not the whole budget lost.
     CHECK(clock - t0 <= 10000 + 5 + 2 * 800 + 200);
     bool slow = false;
@@ -326,6 +332,18 @@ void testWarmUp() {
     CHECK(contains(chain.describe(), "ollama:smart-toy:latest"));
     http.only("11434/v1/chat", 200, chatReply(kAnswer), 700);
     CHECK(chain.understand(askAge(), "six").has_value());
+
+    // With a named model nothing asks for the list; the warm-up itself tells how it is.
+    for (const int status : {200, 401}) {
+        FakeHttp named;
+        named.clock = &clock;
+        named.on("11434/v1/chat", status, status == 200 ? chatReply("{}") : "", 50);
+        brain::LlmChain c(named, brain::knownProviders(keys({{"TOY_OLLAMA_URL", brain::kOllamaUrl}, {"TOY_LOCAL_LLM_MODEL", "mine"}})), {},
+                          [&clock] { return clock; });
+        c.prepare();
+        const std::string state = c.health().at(0).state;
+        CHECK_EQ(state, std::string(status == 200 ? "ready" : "off"));
+    }
 
     // Not running: prepare finds out, and nothing is sent until the rest ends.
     FakeHttp down;

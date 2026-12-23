@@ -17,6 +17,10 @@ Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-f
 | `scenario`, `scenarios` | [Scenario runs](scenario-run-v1.md) | While written conversations play; the answer to `scenarios` |
 | `marked` | `request`, `ok`, `text` | The answer to `mark` |
 | `perf` | `request`, `on`, `rows` ([Performance log](perf-log-v1.md)) | The answer to `perf` |
+| `llm-tested` | `request`, `status` (0: no answer), `text` (the model list as the server sent it, or the reason) | The answer to `llm-test` |
+| `llm-used` | `request`, `ok`, `text` | The answer to `llm-use` |
+
+`info.llmChoice` is `{use, base, model, first, hasKey}`, where `use` is `own` or `online` (the default models) and `first` names the default model asked first (empty: the usual order). It is missing when the models cannot be changed. The key itself is never sent to the page. `info.llmDefaults` is the health of the default models, in the form of `llm`, also while another server is in use.
 
 A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width and height (16 bit, little-endian), bytes 6 and 7 are 0, then RGBA pixels. The page sends the text `ok` when it has drawn it, and only then gets the next one, so a hidden or slow page costs nothing. 3D characters are 480 to 1200 pixels wide on the graphics chip and 480 on the processor; the drawn face has the simulated display's own size.
 
@@ -25,8 +29,10 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `t` | Fields |
 |---|---|
 | `talk` | `on`: squeeze or release |
-| `stop`, `restart`, `check-llm`, `sync` | |
+| `stop`, `restart`, `sync` | |
+| `check-llm` | `defaults` (true: look at the default models, whichever ones are in use) |
 | `mute` | `on` |
+| `llm-test`, `llm-use` | `request`, `use`, `base`, `model`, `first`, `key`, `keepKey` (with an empty `key`: use the saved one, only for the address it was saved with) |
 | `say` | `text`: as if the child said it |
 | `tap` | `x`, `y` (0 to 1 on the picture) |
 | `hand` | `do` (`down`, `move`, `up`), `x`, `y`: stroke or turn |

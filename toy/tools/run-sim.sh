@@ -34,6 +34,13 @@ LLM_PID=""
 echo "Starting $EXE ${ARGS[*]}"
 if [ -n "$LLM_PID" ]; then
   trap 'kill "$LLM_PID" 2>/dev/null || true' EXIT
+  # Loading takes a few seconds. toy-sim looks once at the start and then
+  # leaves a server that does not answer alone for ten minutes.
+  for _ in $(seq 60); do
+    curl -fs --max-time 1 http://127.0.0.1:8080/health >/dev/null 2>&1 && break
+    kill -0 "$LLM_PID" 2>/dev/null || break
+    sleep 0.5
+  done
   "$EXE" "${ARGS[@]}"
 else
   exec "$EXE" "${ARGS[@]}"

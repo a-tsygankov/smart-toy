@@ -1,0 +1,14 @@
+/* The "Language model" sheet of the hosted simulator (own-llm-panel.js). */
+.llm-form, .llm-own { display: grid; gap: 12px; }
+.llm-own[hidden] { display: none; }
+.llm-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.llm-choice input { width: 20px; height: 20px; margin: 0; }
+.llm-usual-box { margin: -8px 0 0 30px; }
+.llm-usual { margin: 4px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+.llm-field { display: grid; gap: 4px; }
+.llm-field input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 10px; border: 1px solid var(--su-line); border-radius: 10px; background: var(--su-sunk); color: inherit; font-size: 16px; }
+.llm-note { margin: 0; color: var(--su-dim); font-size: 14px; }
+.llm-result { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.llm-result:empty { display: none; }
+.llm-result[data-level="bad"]::before { content: "✕ "; }
+.llm-result[data-level="ok"]::before { content: "✓ "; }
