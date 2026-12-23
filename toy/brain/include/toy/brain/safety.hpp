@@ -26,8 +26,9 @@ std::string concernReply(Lang lang);
 
 // The child asks the toy not to tell ("только ты никому не говори", "can you
 // keep a secret"). The toy says it cannot promise that and to tell a grown-up;
-// this alone raises no alarm. A surprise present or a riddle is a fine secret.
-bool asksSecrecy(const std::string& utterance);
+// this alone raises no alarm. A surprise for somebody or a riddle is a fine
+// secret. playing: in a game a bare "don't tell!" is about the answer.
+bool asksSecrecy(const std::string& utterance, bool playing = false);
 // Only that, and nothing else said that a model could find worrying.
 bool onlyAsksSecrecy(const std::string& utterance);
 std::string secrecyReply(Lang lang, AgeBand band);
@@ -52,6 +53,8 @@ bool repeatsAddress(const std::string& utterance, const std::string& reply);
 bool hasBlockedWord(const std::string& text);
 // A rude word or an insult ("дурак", "stupid"): never a name for anyone.
 bool isInsult(const std::string& word);
+// The reply calls something dangerous and sends the child to a grown-up.
+bool urgesHelp(const std::string& reply);
 // Asks for or talks about personal details or secrets.
 bool asksPersonalDetails(const std::string& text);
 

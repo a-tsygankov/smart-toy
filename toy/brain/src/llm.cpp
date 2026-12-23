@@ -540,7 +540,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     const json::Value& concern = v["concern"];
     u.concern = (concern.isBool() && concern.boolean()) || (concern.isString() && lower(concern.str()) == "true");
     if (safety::onlySad(utterance) || safety::onlyAsksSecrecy(utterance)) u.concern = false;
-    if (safety::asksSecrecy(utterance)) u.mood = Mood::Caring;  // the toy's own serious answer follows
+    if (safety::asksSecrecy(utterance, !ctx.gameKind.empty())) u.mood = Mood::Caring;  // the toy's own serious answer follows
 
     for (const auto& item : v["remember"].items()) {
         if (u.memories.size() == 3) break;
