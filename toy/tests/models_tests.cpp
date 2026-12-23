@@ -56,6 +56,12 @@ public:
             r.error = "Could not connect to server";
             return r;
         }
+        if (contains(url, "echo")) {
+            // Servers that repeat what they were given, and a redirect page.
+            r.status = contains(url, "moved") ? 301 : contains(url, "ok") ? 200 : 401;
+            r.body = "{\"error\":\"bad key " + c.auth + " at " + url + ", see https://nas.home/\"}";
+            return r;
+        }
         r.status = 200;
         r.body = contains(url, "/models")
                      ? R"({"data":[{"id":"gemma3:4b"}]})"
@@ -282,6 +288,33 @@ void testPicking(const fs::path& dir) {
     CHECK(s.use(pick, message) && firstOf(s) == "llamacpp" && s.choice().first.empty());
 }
 
+// A server's reply may name the key or the address: neither gets further.
+void testRepliesAreClean() {
+    for (const char* base : {"http://echo-refused:1", "http://echo-moved:1", "http://echo-ok:1"})
+        for (const char* model : {"", "named"}) {
+            Net net;
+            std::string log, message;
+            std::mutex m;
+            ModelSwitch s(net, {}, [&](const std::string& l) {
+                std::lock_guard<std::mutex> lk(m);
+                log += l + "\n";
+            }, "");
+            CHECK(s.use(own(base, "k3y-9f2", model), message));
+            s.chain()->check();
+            s.chain()->understand(askAge(), "six");
+            s.test(1, own(base, "k3y-9f2", model));
+            std::string tested;
+            CHECK(soon([&] {
+                for (auto& t : s.takeTested()) tested = t.answer.body + t.answer.error + " ";
+                return !tested.empty();
+            }));
+            std::lock_guard<std::mutex> lk(m);
+            const std::string seen = log + s.chain()->healthJson() + s.chain()->traceJson() + tested;
+            CHECK(!contains(seen, "k3y-9f2") && !contains(seen, "http://echo"));
+            if (!contains(base, "ok")) CHECK(!contains(seen, "nas.home"));
+        }
+}
+
 // The performance log hears of every model's requests, also after a change.
 void testCallsAreTold() {
     Net net;
@@ -327,6 +360,7 @@ int main() {
     testNoFallback();
     testDefaultsList();
     testPicking(dir);
+    testRepliesAreClean();
     testCallsAreTold();
     testTheTest();
     fs::remove_all(dir);

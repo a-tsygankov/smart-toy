@@ -6,7 +6,7 @@ import { parseAddress } from "./own-llm.js";
  * Returns { open(), refresh(): show the usual models as they are now }.
  * o: { usual: the usual models' name, lines() -> each of them in words, check(): ask how they are,
  *      picks() -> [{ name, text, ready }] when one of them can be asked first, note, saveLabel,
- *      load() -> { use, base, model, key, first, hasKey }, hasKey: a key is saved but not shown,
+ *      load() -> { use, base, model, first, hasKey }, hasKey: a key is saved but never shown,
  *      test(choice) -> { ok, message, models }, save(choice): rejects with what went wrong }
  * A choice also has keepKey: use the saved key with the address it was saved for.
  */
@@ -24,11 +24,11 @@ export function ownLlmPanel(o) {
   const pickList = h("div", { role: "radiogroup", "aria-label": "Ask first" });
   let first = "";
   const names = h("datalist", { id: "llm-models" });
-  const address = field("Address", { type: "text", inputmode: "url", placeholder: "http://192.168.1.20:11434" });
+  const address = field("Address", { type: "text", inputmode: "url", placeholder: "http://192.168.1.20:11434", oninput: () => showKey() });
   const model = field("Model (empty: the toy picks one)", { type: "text", list: "llm-models" });
   const key = field("API key (only if your server needs one)", { type: "password", autocomplete: "new-password" });
   const forget = h("button", { type: "button", class: "su-button", onclick: () => { keepKey = false; showKey(); } }, "Forget the saved key");
-  let keepKey = false;
+  let keepKey = false, saved = {};
   const result = h("p", { class: "llm-result", role: "status" });
   const test = h("button", { type: "button", class: "su-button", onclick: runTest }, "Test");
   const details = h("div", { class: "llm-own" }, address.node, model.node, names, key.node, forget, test,
@@ -43,7 +43,8 @@ export function ownLlmPanel(o) {
     h("div", { class: "su-sheet-body" }, form));
   document.body.append(dialog);
 
-  function showKey() { forget.hidden = !keepKey; key.input.placeholder = keepKey ? "Saved. Type to replace it" : ""; }
+  function showKey() { forget.hidden = !keepKey; key.input.placeholder = !keepKey ? "" : sameServer() ? "Saved. Type to replace it" : "The saved key is for the other address"; }
+  function sameServer() { return parseAddress(address.input.value).base === saved.base; }
   function show() { details.hidden = !own.input.checked; say(""); }
   let shown = "";
   function refresh() {
@@ -65,9 +66,11 @@ export function ownLlmPanel(o) {
   function say(text, level = "") { result.textContent = text; result.dataset.level = level; }
   // What is in the boxes, or null after saying what is wrong.
   function read() {
+    // Back to the usual models: the server saved before stays for the next time.
+    if (!own.input.checked) return { use: "online", base: saved.base ?? "", model: saved.model ?? "", key: "", keepKey, first };
     const { base, error } = parseAddress(address.input.value);
-    if (own.input.checked && error) { say(error, "bad"); address.input.focus(); return null; }
-    return { use: own.input.checked ? "own" : "online", base: base ?? "", model: model.input.value.trim(), key: key.input.value.trim(), keepKey, first };
+    if (error) { say(error, "bad"); address.input.focus(); return null; }
+    return { use: "own", base, model: model.input.value.trim(), key: key.input.value.trim(), keepKey, first };
   }
   async function runTest() {
     const choice = read();
@@ -91,12 +94,12 @@ export function ownLlmPanel(o) {
   return {
     refresh,
     open() {
-      const c = o.load();
+      const c = saved = o.load();
       online.input.checked = c.use !== "own";
       own.input.checked = c.use === "own";
       address.input.value = c.base;
       model.input.value = c.model;
-      key.input.value = c.key ?? "";
+      key.input.value = "";
       keepKey = !!c.hasKey;
       first = c.first ?? "";
       showKey();

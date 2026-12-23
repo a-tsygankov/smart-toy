@@ -174,6 +174,7 @@ private:
     bool async_ = true;
     std::future<std::string> hearing_;  // a slow recognizer at work
     brain::Understander* understander_ = nullptr;
+    brain::Understander* asked_ = nullptr;  // the one this turn was given to; it may have been changed since
     std::future<std::optional<brain::Understanding>> thinking_;  // the LLM at work
     std::string thinkingAbout_;
     // Answers nobody waits for any more (stop pressed); dropped once ready.

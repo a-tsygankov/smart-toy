@@ -40,6 +40,14 @@ export function saveChoice(storage, choice) {
   storage.setItem(KEY, JSON.stringify({ use: choice.use, base: choice.base, model: choice.model, key: choice.key }));
 }
 
+/** The saved choice for the panel: it learns that there is a key, not the key. */
+export const shownChoice = ({ key, ...c }) => ({ ...c, key: "", hasKey: !!key });
+/** What the panel gave, with the saved key when it asks for it and the address is the one it was saved with. */
+export function withSavedKey({ keepKey, ...choice }, saved) {
+  const same = !!saved.base && parseAddress(choice.base).base === saved.base;
+  return { ...choice, key: choice.key || (keepKey && same ? saved.key : "") };
+}
+
 /** One call. Never throws: { status, text }, with status 0 and the reason when there was no answer. */
 export async function request(choice, { method, path, body, timeoutMs }, fetcher = fetch) {
   const headers = { "Content-Type": "application/json" };
@@ -53,7 +61,11 @@ export async function request(choice, { method, path, body, timeoutMs }, fetcher
   if (space) init.targetAddressSpace = space;
   try {
     const r = await fetcher(choice.base + path, init);
-    return { status: r.status, text: await r.text() };
+    // What a server says about a refusal can name the key or the address, and would go into comments.
+    if (r.status !== 200) return { status: r.status, text: "" };
+    let text = await r.text();
+    for (const secret of [choice.key, choice.base]) if (secret) text = text.replaceAll(secret, "…");
+    return { status: r.status, text };
   } catch (e) {
     // The browser does not say whether the server, CORS or a permission was the reason.
     return { status: 0, text: e?.name === "TimeoutError" ? "timed out" : "no answer, or the browser blocked it" };

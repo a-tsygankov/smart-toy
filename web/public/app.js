@@ -7,7 +7,7 @@ import { PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
-import { loadChoice, request, saveChoice, testServer } from "./own-llm.js";
+import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
 const UI_VERSION = "0.9.0"; // the same as version.json
@@ -802,10 +802,10 @@ const llmPanel = ownLlmPanel({
   lines: () => T.modelLines(llmChoice.use !== "own" ? llmHealth : online ? { providers: online.map((name) => ({ name })) } : { state: "unchecked" }),
   check: () => { if (llmChoice.use !== "own") checkLlm(); },
   note: "The browser may ask to reach your local network: allow it. The address and key stay in this browser.",
-  load: () => loadChoice(localStorage),
-  test: (choice) => testServer(choice, location.origin),
+  load: () => shownChoice(loadChoice(localStorage)),
+  test: (choice) => testServer(withSavedKey(choice, loadChoice(localStorage)), location.origin),
   async save(choice) {
-    try { saveChoice(localStorage, choice); } catch { throw new Error("This browser did not let the page save the choice."); }
+    try { saveChoice(localStorage, withSavedKey(choice, loadChoice(localStorage))); } catch { throw new Error("This browser did not let the page save the choice."); }
     clearTimeout(writeTimer);
     await flushWrites();
     location.reload();

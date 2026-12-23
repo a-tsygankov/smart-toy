@@ -333,6 +333,18 @@ void testWarmUp() {
     http.only("11434/v1/chat", 200, chatReply(kAnswer), 700);
     CHECK(chain.understand(askAge(), "six").has_value());
 
+    // With a named model nothing asks for the list; the warm-up itself tells how it is.
+    for (const int status : {200, 401}) {
+        FakeHttp named;
+        named.clock = &clock;
+        named.on("11434/v1/chat", status, status == 200 ? chatReply("{}") : "", 50);
+        brain::LlmChain c(named, brain::knownProviders(keys({{"TOY_OLLAMA_URL", brain::kOllamaUrl}, {"TOY_LOCAL_LLM_MODEL", "mine"}})), {},
+                          [&clock] { return clock; });
+        c.prepare();
+        const std::string state = c.health().at(0).state;
+        CHECK_EQ(state, std::string(status == 200 ? "ready" : "off"));
+    }
+
     // Not running: prepare finds out, and nothing is sent until the rest ends.
     FakeHttp down;
     down.clock = &clock;

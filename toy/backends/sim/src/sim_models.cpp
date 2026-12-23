@@ -20,6 +20,11 @@ namespace {
 // cannot show the address or the key.
 constexpr const char* kStandIn = "http://my-server";
 
+void hide(std::string& s, const std::string& what) {
+    if (what.empty()) return;
+    for (size_t at = 0; (at = s.find(what, at)) != std::string::npos; ++at) s.replace(at, what.size(), "…");
+}
+
 class OwnServer : public brain::HttpClient {
 public:
     OwnServer(brain::HttpClient& http, ModelChoice c) : http_(http), c_(std::move(c)) {}
@@ -29,7 +34,15 @@ public:
         if (url.compare(0, standIn.size(), standIn) != 0) return {};
         Headers h = headers;
         if (!c_.key.empty()) h.emplace_back("Authorization", "Bearer " + c_.key);
-        return http_.request(method, c_.base + url.substr(standIn.size()), h, body, timeoutMs);
+        brain::HttpResponse r = http_.request(method, c_.base + url.substr(standIn.size()), h, body, timeoutMs);
+        // What a server says about a refusal can name the key, its address or
+        // where it moved, and would go to the log and into marks.
+        if (r.status != 0 && r.status != 200) r.body.clear();
+        for (std::string* s : {&r.body, &r.error}) {
+            hide(*s, c_.key);
+            hide(*s, c_.base);
+        }
+        return r;
     }
 
 private:

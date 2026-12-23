@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NOT_CHAT, addressSpace, loadChoice, parseAddress, readModels, request, saveChoice, testServer } from "../public/own-llm.js";
+import { NOT_CHAT, addressSpace, loadChoice, shownChoice, withSavedKey, parseAddress, readModels, request, saveChoice, testServer } from "../public/own-llm.js";
 
 const store = (value) => ({ value, getItem() { return this.value ?? null; }, setItem(_, v) { this.value = v; } });
 const own = { use: "own", base: "http://192.168.1.20:11434", model: "", key: "" };
@@ -41,12 +41,31 @@ test("a call carries the key and follows no redirect", async () => {
   let seen;
   const r = await request({ ...own, key: "k" }, { method: "POST", path: "/v1/chat/completions", body: "{}", timeoutMs: 1000 },
     async (url, init) => { seen = { url, ...init }; return new Response("hi", { status: 429 }); });
-  assert.deepEqual(r, { status: 429, text: "hi" });
+  assert.deepEqual(r, { status: 429, text: "" });
   assert.equal(seen.url, own.base + "/v1/chat/completions");
   assert.equal(seen.headers.Authorization, "Bearer k");
   assert.equal(seen.redirect, "error");
   assert.equal(seen.credentials, "omit");
   assert.equal(seen.targetAddressSpace, "local");
+});
+
+test("a reply cannot carry the key or the address further", async () => {
+  const c = { ...own, key: "k3y-9f2" }, call = { method: "GET", path: "/v1/models", timeoutMs: 1000 };
+  const echo = `bad Bearer k3y-9f2 at ${own.base}/v1/models`;
+  assert.deepEqual(await request(c, call, answer(401, echo)), { status: 401, text: "" });
+  const { text } = await request(c, call, answer(200, echo));
+  assert.ok(!text.includes("k3y-9f2") && !text.includes(own.base), text);
+});
+
+test("a saved key goes only to the address it was saved with", () => {
+  const saved = { ...own, key: "k" }, ask = { ...own, key: "", keepKey: true };
+  assert.deepEqual(shownChoice(saved), { ...own, key: "", hasKey: true });
+  assert.equal(shownChoice(own).hasKey, false);
+  assert.equal(withSavedKey(ask, saved).key, "k");
+  assert.equal(withSavedKey({ ...ask, base: own.base + "/v1/" }, saved).key, "k");
+  assert.equal(withSavedKey({ ...ask, base: "http://192.168.1.99:1" }, saved).key, "");
+  assert.equal(withSavedKey({ ...ask, keepKey: false }, saved).key, "");
+  assert.equal(withSavedKey({ ...ask, key: "new" }, saved).key, "new");
 });
 
 test("no answer is a status, never the address", async () => {
