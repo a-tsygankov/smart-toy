@@ -1,5 +1,6 @@
 // The desktop simulator's layered fur, drawn for real. With a folder as the
 // argument it also saves the pictures there (PPM).
+#define SDL_MAIN_HANDLED  // this main is the real one, on Windows too
 #include <SDL.h>
 
 #include <chrono>
