@@ -81,7 +81,13 @@ export async function testServer(choice, origin, fetcher = fetch, permission = p
     return no(blocked + " that the server is running, that it listens on the network and not only on its own computer " +
       `(Ollama: OLLAMA_HOST=0.0.0.0), and that it allows this page (Ollama: OLLAMA_ORIGINS=${origin}). An http address needs Chrome or Edge.`);
   }
-  if (r.status === 401 || r.status === 403) return no(`The server refused (HTTP ${r.status}). Check the API key and that it allows ${origin}.`);
+  return readModels(choice, r, ` and that it allows ${origin}`);
+}
+
+/** What an answered request for the model list says: { ok, message, models }. */
+export function readModels(choice, r, orElse = "") {
+  const no = (message) => ({ ok: false, message, models: [] });
+  if (r.status === 401 || r.status === 403) return no(`The server refused (HTTP ${r.status}). Check the API key${orElse}.`);
   if (r.status !== 200) return no(`The server answered HTTP ${r.status} for /v1/models. Check the address.`);
   let models;
   try { models = JSON.parse(r.text).data.map((m) => m.id).filter((id) => typeof id === "string" && id); } catch { return no("Something answered, but not with a model list. Check the address."); }

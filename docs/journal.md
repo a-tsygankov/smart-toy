@@ -543,3 +543,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found.** The brain waits 3 s for a local server's model list, too short for a person to answer Chrome's question, so the page makes the first call itself. After Allow, a page that was already open could still see the permission as unanswered; the Test message says to reload.
 - **Tested.** `npm test` 37/37, `tsc --noEmit`, the WebAssembly build, and the page on localhost against a stand-in server at a LAN address: test, save, turns, a server that refuses the page, switching back to the online models, and a saved comment without the address or key. From the deployed https origin, Chrome 159 reached the stand-in over plain http (model list and one chat request) after Allow was pressed and the page reloaded; the open page still showed the permission as unanswered.
 - **Pending.** The feature itself on the deployed page, and a real model server.
+
+## December 23, 2026 · Changing the model from either simulator's window
+
+- **Asked.** Anastas: switch to a custom model server from the LLM light on the main view and from Settings.
+- **Built.** The LLM light's popup has "Change model" in both simulators, and the desktop has the hosted "Language model" panel. `toy-sim` changes models while it runs (`sim_models.*`), keeps the choice in `.toy-sim/llm.json` and never sends the key to the page. The panel lists the default models with their state, and on the desktop one of them can be asked first. Local servers may answer with 1500 tokens, online ones still 600. An idle drawn face is redrawn less often, so an open window uses less of the processor. UI 0.8.0, `sim-ui` 0.5.0. [Design](superpowers/specs/2026-12-23-switch-model-in-simulator-design.md).
+- **Tested.** New group `models`; `ctest` 39/39, `web` 41/41, `sim-ui` 18/18. In the running desktop simulator against a stand-in server that wants a key: test, save, a turn, a restart, a launch flag, and back to the default models.
+- **Pending.** A real model server through the panel, the WebAssembly build, and Windows (redirects are now refused there too, not compiled here).

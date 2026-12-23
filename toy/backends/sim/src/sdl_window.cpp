@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,9 +17,11 @@
 #include "sim_actions.hpp"
 #include "sim_app.hpp"
 #include "sim_fur.hpp"
+#include "sim_models.hpp"
 #include "sim_page.hpp"
 #include "sim_ui_server.hpp"
 #include "sim_speech.hpp"
+#include "toy/brain/text.hpp"
 #include "toy/core/text.hpp"
 
 namespace toy::sim {
@@ -182,6 +185,9 @@ private:
     uint32_t pageLine_ = 0;         // the last line sent
     std::string pageLive_, pageInfo_;  // as last sent
     uint64_t pageLiveAt_ = 0, pageInfoAt_ = 0, pagePictureAt_ = 0;
+    uint64_t pageEventsAt_ = 0;  // the system's events last looked at
+    uint64_t pageFace_ = 0;      // the drawn face the page has: its frame number (0: none)
+    int pageFaceLight_ = -1;     // ...and brightness
     uint64_t pageNotice_ = 0;       // noticeUntil_ of the last notice sent
     uint64_t pageSeen_ = 0;         // when a page was last there; 0: none yet
     std::vector<uint8_t> facePixels_;
@@ -303,7 +309,14 @@ bool Window::initPage() {
         return false;
     }
     const std::string profile = opt_.storageDir.empty() ? ".toy-sim/ui-profile" : opt_.storageDir + "/ui-profile";
-    const std::string how = opt_.openPage ? openPageWindow(server_->url(), profile, 1200, 880) : "waiting for a page";
+    // A window left by an earlier run comes back by itself (it tries every
+    // second). Another one beside it would have every picture drawn twice.
+    std::error_code ec;
+    const bool browserRuns = std::filesystem::is_symlink(std::filesystem::u8path(profile + "/SingletonLock"), ec);  // Chrome's, not on Windows
+    for (int i = 0; opt_.openPage && browserRuns && i < 25 && !server_->clients(); ++i) SDL_Delay(100);
+    const std::string how = !opt_.openPage         ? "waiting for a page"
+                            : server_->clients() ? "in the window that was already open"
+                                                 : openPageWindow(server_->url(), profile, 1200, 880);
     std::printf("toy-sim: page %s (%s)\n", server_->url().c_str(), how.c_str());
     std::fflush(stdout);
     return true;
@@ -2589,6 +2602,7 @@ void Window::render() {
 void Window::pageTick(uint64_t now) {
     for (const auto& m : server_->take()) {
         if (m.joined) {
+            pageFace_ = 0;  // a new page has no picture yet
             server_->send("{\"t\":\"hello\"}", m.client);
             if (app_.pageLog)
                 for (const auto& l : app_.pageLog->lines())
@@ -2606,6 +2620,11 @@ void Window::pageTick(uint64_t now) {
                 pageLine_ = l.n;
                 server_->send(pageLineJson(l));
             }
+    if (app_.models)
+        for (const auto& r : app_.models->takeTested())
+            // Through toU32: a page drops its connection at broken UTF-8.
+            server_->send("{\"t\":\"llm-tested\",\"request\":" + std::to_string(r.request) + ",\"status\":" + std::to_string(r.answer.status) +
+                          ",\"text\":" + brain::json::quote(brain::toUtf8(brain::toU32(r.answer.status ? r.answer.body.substr(0, 1 << 20) : r.answer.error))) + "}");
     if (now - pageLiveAt_ >= 80) {
         pageLiveAt_ = now;
         std::string live = pageLive(app_);
@@ -2623,7 +2642,10 @@ void Window::pageTick(uint64_t now) {
         pageNotice_ = noticeUntil_;
         server_->send("{\"t\":\"notice\",\"text\":" + brain::json::quote(notice_) + "}");
     }
-    if (now - pagePictureAt_ >= 30 && server_->pictureWanted()) {
+    // The drawn face changes only when the core draws it: not sent twice.
+    if (companionId_ >= 0) pageFace_ = 0;
+    const bool sameFace = pageFace_ && pageFace_ == sim_.eyes.frames() && pageFaceLight_ == sim_.eyes.brightness();
+    if (now - pagePictureAt_ >= 30 && !sameFace && server_->pictureWanted()) {
         pagePictureAt_ = now;
         pagePicture();
     }
@@ -2659,6 +2681,8 @@ void Window::pagePicture() {
         facePixels_[i * 4 + 2] = static_cast<uint8_t>((b << 3 | b >> 2) * light / 100);
         facePixels_[i * 4 + 3] = 255;
     }
+    pageFace_ = sim_.eyes.frames();
+    pageFaceLight_ = sim_.eyes.brightness();
     server_->sendPicture(w, h, sim_.eyes.info().shape == hal::DisplayShape::Round, facePixels_.data());
 }
 
@@ -2707,7 +2731,32 @@ void Window::pageCommand(const brain::json::Value& m) {
     } else if (t == "set") {
         pageSet(m.getString("id"), m["value"]);
     } else if (t == "check-llm") {
-        if (app_.checkLlm) app_.checkLlm();
+        if (m["defaults"].boolean()) {
+            if (app_.models) app_.models->checkDefaults();
+        } else if (app_.checkLlm) app_.checkLlm();
+    } else if ((t == "llm-test" || t == "llm-use") && app_.models) {
+        ModelChoice c;
+        c.own = m.getString("use") == "own";
+        c.base = m.getString("base");
+        c.model = m.getString("model");
+        c.first = m.getString("first");
+        c.key = app_.models->keyFor(c.base, m.getString("key"), m["keepKey"].boolean());
+        const int request = static_cast<int>(std::clamp(m["request"].num(), 0.0, 1e9));
+        if (t == "llm-test") {
+            app_.models->test(request, c);
+        } else {
+            std::string text;
+            const bool ok = app_.models->use(c, text);
+            if (ok) {
+                // From the next turn on; one that is thinking keeps its own chain.
+                app_.llm = app_.chain = app_.models->chain();
+                app_.llmOn = llmOn_ = app_.llm != nullptr;
+                if (app_.link) app_.link->setUnderstander(app_.llm);
+                llmCheckedAt_ = sim_.clock.nowMs();
+            }
+            server_->send("{\"t\":\"llm-used\",\"request\":" + std::to_string(request) + ",\"ok\":" + (ok ? "true" : "false") +
+                          ",\"text\":" + brain::json::quote(text) + "}");
+        }
     } else if (t == "sync") {
         runAction(A::CloudSync);
     } else if (t == "mark") {
@@ -2806,9 +2855,14 @@ int Window::run() {
     uint64_t lastRender = 0;
     std::string lastStatus;
     while (running_) {
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) handle(e);
         const uint64_t now = sim_.clock.nowMs();
+        // With the page there is no window here, only a request to quit; asking
+        // macOS for events is not cheap.
+        if (!page_ || now - pageEventsAt_ >= 50) {
+            pageEventsAt_ = now;
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) handle(e);
+        }
         for (const auto& ev : app_.script.due(now, app_.core.status().mode == core::Mode::Idle))
             apply(ev.command.c_str(), ev.arg);
         if (releaseAt_ && now >= releaseAt_) {
@@ -2876,7 +2930,7 @@ int Window::run() {
             render();
             lastRender = now;
         }
-        SDL_Delay(2);
+        SDL_Delay(page_ ? 5 : 2);
     }
     shutdown();
     return 0;

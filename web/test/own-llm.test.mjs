@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NOT_CHAT, addressSpace, loadChoice, parseAddress, request, saveChoice, testServer } from "../public/own-llm.js";
+import { NOT_CHAT, addressSpace, loadChoice, parseAddress, readModels, request, saveChoice, testServer } from "../public/own-llm.js";
 
 const store = (value) => ({ value, getItem() { return this.value ?? null; }, setItem(_, v) { this.value = v; } });
 const own = { use: "own", base: "http://192.168.1.20:11434", model: "", key: "" };
@@ -86,4 +86,10 @@ test("a server with no model the toy would pick asks for a name", async () => {
   const cpp = readFileSync(new URL("../../toy/brain/src/llm.cpp", import.meta.url), "utf8");
   const words = /nonChat = \{([^}]*)\}/.exec(cpp)[1].match(/"([^"]+)"/g).map((w) => w.slice(1, -1));
   assert.deepEqual(NOT_CHAT, words);
+});
+
+test("toy-sim's own test of a server is read the same way", () => {
+  assert.equal(readModels(own, { status: 200, text: '{"data":[{"id":"qwen3"}]}' }).ok, true);
+  assert.equal(readModels(own, { status: 401, text: "" }).message, "The server refused (HTTP 401). Check the API key.");
+  assert.equal(readModels({ ...own, model: "x" }, { status: 200, text: '{"data":[{"id":"qwen3"}]}' }).ok, false);
 });

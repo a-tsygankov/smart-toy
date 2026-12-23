@@ -161,7 +161,7 @@ if(TOY_BUILD_SIM)
   file(GLOB TOY_SIM_UI_JS RELATIVE "${TOY_WEB_PUBLIC}" CONFIGURE_DEPENDS "${TOY_WEB_PUBLIC}/sim-ui/*.js")
   set(TOY_UI_PAIRS "")
   set(TOY_UI_DEPENDS "")
-  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css diagnostics.js favicon.svg)
+  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css own-llm.js own-llm-panel.js own-llm.css diagnostics.js favicon.svg)
     list(APPEND TOY_UI_PAIRS "/${f}=${TOY_WEB_PUBLIC}/${f}")
     list(APPEND TOY_UI_DEPENDS "${TOY_WEB_PUBLIC}/${f}")
   endforeach()
@@ -184,6 +184,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_stt.cpp
     backends/sim/src/sim_sing.cpp
     backends/sim/src/sim_llm.cpp
+    backends/sim/src/sim_models.cpp
     backends/sim/src/sim_device.cpp
     backends/sim/src/sim_link_sim.cpp
     backends/sim/src/sim_actions.cpp
@@ -355,6 +356,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_local_llm_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_local_llm_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME local_llm COMMAND toy_local_llm_tests)
+  add_executable(toy_models_tests tests/models_tests.cpp)
+  target_link_libraries(toy_models_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_models_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME models COMMAND toy_models_tests)
 
   add_executable(toy_front_tests tests/front_tests.cpp)
   target_link_libraries(toy_front_tests PRIVATE toy_front)

@@ -235,7 +235,7 @@ void testDisplaysOfAnyShape() {
 // A brain that answers hello with one line in a given mood.
 class MoodBrain : public core::BrainLink {
 public:
-    explicit MoodBrain(core::Mood m) : mood_(m) {}
+    explicit MoodBrain(core::Mood m, core::SceneKind scene = core::SceneKind::Eyes) : mood_(m), scene_(scene) {}
     const char* name() const override { return "mood"; }
     void begin() override { ready_ = true; }
     using core::BrainLink::turn;
@@ -249,11 +249,15 @@ public:
         for (size_t i = 0; i < out.pcm.size(); ++i) out.pcm[i] = static_cast<int16_t>((i % 40 < 20) ? 8000 : -8000);
         out.caption = "Hooray!";
         out.mood = mood_;
+        out.scene.kind = scene_;
+        out.scene.text = "Masha";
+        out.scene.number = 5;
         return true;
     }
 
 private:
     core::Mood mood_;
+    core::SceneKind scene_;
     bool ready_ = false;
 };
 
@@ -1000,12 +1004,81 @@ void testGoggleEye() {
     CHECK(core::parseFaceStyle("minion", fs) && fs == core::FaceStyle::Eye);
 }
 
+// A calm face is redrawn less often when asked to (it saves the simulator's
+// CPU); anything that moves keeps the full rate.
+void testCalmFaceIsDrawnLess() {
+    core::CoreConfig cfg;
+    cfg.character.lively = false;
+    Rig full({240, 240, hal::DisplayShape::Round}, cfg);
+    cfg.calmFrameIntervalMs = 66;
+    Rig calm({240, 240, hal::DisplayShape::Round}, cfg);
+    const auto drawn = [](Rig& r, uint64_t ms) {
+        const uint64_t before = r.core.status().framesDrawn;
+        r.run(ms);
+        return r.core.status().framesDrawn - before;
+    };
+    drawn(full, 900);  // the first mood fades
+    drawn(calm, 900);
+    // Before the first blink (2.5 s): nothing but a slow glance.
+    const uint64_t a = drawn(full, 1500), b = drawn(calm, 1500);
+    CHECK(a >= 40);
+    CHECK(b >= 18 && b <= 25);
+    // A squeeze is on the face at once, and listening is drawn at the full rate.
+    calm.press(hal::InputKind::SqueezeDown);
+    calm.run(40);
+    CHECK(calm.core.status().expression == core::Expression::Listening);
+    CHECK(drawn(calm, 1000) >= 26);
+}
+
+// The blink starts on time and is drawn at the full rate.
+void testCalmFaceStillBlinks() {
+    core::CoreConfig cfg;
+    cfg.character.lively = false;
+    cfg.calmFrameIntervalMs = 200;  // longer than a blink: it would be missed
+    Rig r({240, 240, hal::DisplayShape::Round}, cfg);
+    r.run(2490);
+    const uint64_t before = r.core.status().framesDrawn;
+    r.run(150);
+    CHECK(r.core.status().framesDrawn - before >= 4);
+}
+
+// The last reply's word stays on the panel and does not move; candles flicker.
+void testCalmFaceUnderAScene() {
+    const auto drawn = [](core::SceneKind scene) {
+        sim::SimBoard sim(Rig::makeCfg({240, 240, hal::DisplayShape::Round}));
+        MoodBrain brain(core::Mood::Neutral, scene);
+        core::CoreConfig cfg;
+        cfg.character.lively = false;
+        cfg.calmFrameIntervalMs = 66;
+        core::ToyCore core(sim.board(), cfg, &brain);
+        int16_t buf[128];
+        const auto run = [&](int ms) {
+            for (int t = 0; t < ms; t += 5) {
+                core.tick();
+                sim.speaker.drain(buf, 80);
+                sim.clock.advance(5);
+            }
+        };
+        run(7000);  // said, and its mood gone
+        CHECK(core.status().mode == core::Mode::Idle);
+        CHECK(core.status().scene.kind == scene);
+        const uint64_t before = core.status().framesDrawn;
+        run(5000);
+        return core.status().framesDrawn - before;
+    };
+    CHECK(drawn(core::SceneKind::Caption) < 95);
+    CHECK(drawn(core::SceneKind::Number) > 135);
+}
+
 int main() {
     struct {
         const char* name;
         void (*fn)();
     } tests[] = {
         {"turn is captured and played back", testTurnIsCapturedAndPlayedBack},
+        {"a calm face is drawn less", testCalmFaceIsDrawnLess},
+        {"a calm face still blinks", testCalmFaceStillBlinks},
+        {"a calm face under a scene", testCalmFaceUnderAScene},
         {"short squeeze is ignored", testShortSqueezeIsIgnored},
         {"stop silences at once", testStopSilencesAtOnce},
         {"squeeze interrupts speech", testSqueezeInterruptsSpeech},

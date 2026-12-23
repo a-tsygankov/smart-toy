@@ -222,6 +222,9 @@ void testLocalFirst() {
     // The local request may take longer than an online one.
     for (const auto& c : http.calls)
         if (contains(c.url, "11434/v1/chat")) CHECK_EQ(c.timeoutMs, 10000);
+    // ...and has room for a model that reasons before it answers.
+    for (const auto& c : http.calls)
+        if (contains(c.url, "11434/v1/chat")) CHECK(contains(c.body, "\"max_tokens\":1500"));
 
     // Five minutes later llama-server is still not asked.
     clock += 5 * 60 * 1000;
@@ -250,6 +253,9 @@ void testSlowLocalFallsBack() {
     auto u = chain.understand(askAge(), "six");
     CHECK(u.has_value());
     if (u) CHECK(contains(u->source, "gemini/"));
+    // Online providers keep the short limit: their free quotas count tokens.
+    for (const auto& c : http.calls)
+        if (contains(c.url, "googleapis") && contains(c.url, "/chat")) CHECK(contains(c.body, "\"max_tokens\":600"));
     // The local limit (10 s) plus one online answer, not the whole budget lost.
     CHECK(clock - t0 <= 10000 + 5 + 2 * 800 + 200);
     bool slow = false;

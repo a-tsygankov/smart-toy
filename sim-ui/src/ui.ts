@@ -279,12 +279,13 @@ export class SimUi {
   private fillHealth(): void {
     const i = this.healthItems.find((x) => x.id === this.healthOpen);
     if (!i) return;
-    const now = JSON.stringify([i.id, i.value, i.hint, i.details, i.action]);
+    const now = JSON.stringify([i.id, i.value, i.hint, i.details, i.action, i.actions]);
     if (this.healthBox.dataset.shown === now) return;
     this.healthBox.dataset.shown = now;
     this.healthBox.replaceChildren(h("h2", {}, `${i.label}: ${i.value}`), i.hint ? h("p", { class: "su-small" }, i.hint) : "",
       i.details?.length ? h("ul", {}, ...i.details.map((d) => h("li", {}, d))) : "",
-      i.action ? h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id) }, i.action) : "");
+      i.action ? h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id) }, i.action) : "",
+      ...(i.actions ?? []).flatMap((a) => [" ", h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id, a.id) }, a.label)]));
   }
 
   private drawLine(id: string): void {

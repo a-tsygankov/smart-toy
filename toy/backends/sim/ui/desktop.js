@@ -3,8 +3,10 @@
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
 import { SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
+import { readModels } from "./own-llm.js";
+import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.5.1"; // the same as web/public/version.json
+const UI_VERSION = "0.8.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
@@ -94,7 +96,7 @@ function showHealth() {
   ui.setMode(mode);
   ui.setMuted(live.muted);
   ui.setHealth(T.healthItems({
-    mode, mood: live.mood, muted: live.muted, llm: info.llm, llmTurn: T.turnText(info.history?.at(-1)),
+    mode, mood: live.mood, muted: live.muted, llm: info.llm, llmChange: !!info.llmChoice, llmTurn: T.turnText(info.history?.at(-1)),
     stateDetails: [...(info.step ? ["Step: " + info.step] : []), "Turns: " + info.turns, ...(info.bandNow ? ["Age band: " + info.bandNow] : [])],
     mic: { listening, level: live.level, available: info.micOpen || info.device || !toneOnly,
       problem: toneOnly && !info.device ? "No microphone: " + info.mic + ". Connect one and start the simulator again, or type." : "",
@@ -137,6 +139,7 @@ function showSettings() {
       item("drawnBy", "Drawn by", "info", info.drawnBy),
       item("lively", "Small moods of its own", "toggle", info.lively, "Idle movements, yawns and other small life between turns."),
     ] },
+    ...(info.llmChoice ? [{ id: "model", title: "Language model", items: T.modelItems(info.llmChoice.use === "own", USUAL) }] : []),
     ...(info.brain ? [{ id: "child", title: "The child", items: [
       item("band", "Age band", "select", info.band, "What the toy says and how hard it is. From the age: the toy picks it from the child's age.", { options: T.choices(T.LOOKS.band) }),
       item("bandNow", "In use now", "info", info.bandNow),
@@ -154,6 +157,7 @@ function showSettings() {
   ]);
 }
 function onSetting(id, value) {
+  if (id === "llmChange") return llmPanel.open();
   if (id === "character") value = value === "face" ? "face" : String(T.LOOKS.character.findIndex(([name]) => name === value));
   if (id === "favourite" && value === "") return;
   set(id, value);
@@ -196,17 +200,39 @@ function showMemory() {
 // ------------------------------------------------------------------ marks
 const waiting = new Map(); // request -> { ok, fail }
 let requests = 0;
-function onMark(draft) {
+// Sends something toy-sim answers with the same number.
+function ask(t, more, seconds = 10) {
   if (!joined) return Promise.reject(new Error("the simulator has stopped"));
   const request = ++requests;
   return new Promise((ok, fail) => {
     waiting.set(request, { ok, fail });
-    setTimeout(() => { if (waiting.delete(request)) fail(new Error("the simulator did not answer")); }, 10000);
-    send("mark", { request, kind: T.markKind(draft), category: draft.topic, line: draft.line ? Number(draft.line.id) : 0, lineText: draft.line?.text ?? "", lineRole: draft.line?.role ?? "", at: draft.at, text: draft.note, better: draft.better,
-      shotThen: draft.line ? shots.get(draft.line.id) ?? "" : "", shotNow: snapshot(), shotWindow: draft.windowShot,
-      userAgent: navigator.userAgent, screen: innerWidth + "x" + innerHeight, ui: UI_VERSION });
+    setTimeout(() => { if (waiting.delete(request)) fail(new Error("the simulator did not answer")); }, seconds * 1000);
+    send(t, { request, ...more });
   });
 }
+function answered(request) {
+  const w = waiting.get(request);
+  waiting.delete(request);
+  return w;
+}
+const onMark = (draft) => ask("mark", { kind: T.markKind(draft), category: draft.topic, line: draft.line ? Number(draft.line.id) : 0, lineText: draft.line?.text ?? "", lineRole: draft.line?.role ?? "", at: draft.at, text: draft.note, better: draft.better,
+  shotThen: draft.line ? shots.get(draft.line.id) ?? "" : "", shotNow: snapshot(), shotWindow: draft.windowShot,
+  userAgent: navigator.userAgent, screen: innerWidth + "x" + innerHeight, ui: UI_VERSION });
+
+// ------------------------------------------------------------------ language model
+const USUAL = "Default models";
+const llmPanel = ownLlmPanel({
+  usual: USUAL, saveLabel: "Save",
+  lines: () => T.modelLines(info.llmDefaults), picks: () => T.modelPicks(info.llmDefaults), check: () => send("check-llm", { defaults: true }),
+  note: "The address and key are kept on this computer, in the simulator's folder.",
+  load: () => info.llmChoice,
+  async test(choice) {
+    const r = await ask("llm-test", choice, 15);
+    return r.status ? readModels(choice, r)
+      : { ok: false, models: [], message: `No answer (${r.text}). Check the address, that the server is running, and, on another computer, that it listens on the network (Ollama: OLLAMA_HOST=0.0.0.0).` };
+  },
+  save: (choice) => ask("llm-use", choice).then((text) => ui.toast(text)),
+});
 
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
@@ -216,6 +242,7 @@ const ui = new SimUi(document.body, {
     ["Where the toy runs", "In toy-sim on this computer. Closing this window stops it."],
     ["Speech", "Your PC's microphone and speaker. The recognition and the voice run on this computer."],
     ["What is kept", "The toy's memory, on this computer. Marks also go to the reviewers' database when that is set up."],
+    ["Language model", "Press the LLM light, or open Settings, to switch between the default models and your own server."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
   sheets: [{ id: "memory", title: "Memory and marks", hint: "What the toy knows about the child, and what was marked.", icon: "memory", content: memory }],
@@ -227,7 +254,7 @@ const ui = new SimUi(document.body, {
   onMute(on) { if (on && ui.talk.listening) ui.talk.abort(); send("mute", { on }); },
   onRestart() { send("restart"); },
   onSetting, onMark,
-  onHealthAction(id) { if (id === "llm") { send("check-llm"); ui.toast("Asking the models…"); } },
+  onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { send("check-llm"); ui.toast("Asking the models…"); } },
 });
 ui.stage.append(canvas);
 ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
@@ -241,15 +268,16 @@ const handlers = {
   },
   line: addLine,
   live(m) { live = m; if (m.level > LOUD) ui.talk.heard(); showHealth(); },
-  info(m) { info = m; showSettings(); showMemory(); showHealth(); },
+  info(m) { info = m; showSettings(); showMemory(); showHealth(); if (m.llmDefaults) llmPanel.refresh(); },
   notice(m) { ui.toast(m.text); },
   marked(m) {
-    const w = waiting.get(m.request);
-    waiting.delete(m.request);
+    const w = answered(m.request);
     // 'marked not funny for the family: "the line" [script]': the line is on the screen already.
     const words = m.text.replace(/: ".*$/s, ".").replace(/^./, (c) => c.toUpperCase());
     m.ok ? w?.ok(words) : w?.fail(new Error(words));
   },
+  "llm-tested"(m) { answered(m.request)?.ok(m); },
+  "llm-used"(m) { const w = answered(m.request); m.ok ? w?.ok(m.text) : w?.fail(new Error(m.text)); },
 };
 function connect() {
   socket = new WebSocket("ws://" + location.host + "/ws");

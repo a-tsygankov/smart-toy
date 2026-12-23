@@ -113,7 +113,10 @@ void ToyCore::tick() {
 
     status_.lineCut = held_.on;
     updateEar(now);
-    if (now - lastFrameMs_ >= cfg_.frameIntervalMs) drawEyes(now);
+    const bool slow = calm_ && cfg_.calmFrameIntervalMs && status_.mode == Mode::Idle && !status_.awaitingAnswer &&
+                      status_.scene.kind != SceneKind::Number && status_.scene.kind != SceneKind::Celebrate &&  // these move
+                      now < nextBlinkMs_;
+    if (now - lastFrameMs_ >= (slow ? cfg_.calmFrameIntervalMs : cfg_.frameIntervalMs)) drawEyes(now);
 }
 
 void ToyCore::wake(uint64_t now) {
@@ -1028,6 +1031,11 @@ void ToyCore::drawEyes(uint64_t now) {
         pose.lookY = cl.lookY;
     }
     pose.blink = std::max(pose.blink, cl.blink);
+    // The idle drift moves a few pixels a second; a mood that comes or goes, a
+    // directed look, a bit or a blink is faster.
+    calm_ = status_.mode == Mode::Idle && !cl.hasLook && !cl.reaction && cl.bit == Bit::None && pose.blink <= 0.0f &&
+            pose.mood != Mood::Excited && pose.mood == status_.faceMood && std::fabs(pose.moodLevel - status_.faceMoodLevel) < 0.01f &&
+            panel_ == FacePanel::Face;
     status_.faceMood = pose.mood;
     status_.faceMoodLevel = pose.moodLevel;
     status_.hasLook = cl.hasLook;

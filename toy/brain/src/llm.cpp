@@ -839,6 +839,10 @@ bool LlmChain::reasons(const State& s) {
                        [&s](const std::string& r) { return contains(lower(s.model), r); });
 }
 
+// Room for one answer. A local model may reason first, and those tokens count
+// too: with 600 the JSON was often cut off. Its time limit still holds.
+constexpr int kMaxTokens = 600, kLocalMaxTokens = 1500;
+
 std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx, const std::string& utterance,
                                            int64_t deadline) {
     const std::string& m = s.model;
@@ -850,7 +854,8 @@ std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx,
         const std::string system = systemPrompt(ctx), user = userMessage(ctx, utterance);
         std::string body = "{\"model\":" + json::quote(m) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
                            json::quote(system) + "},{\"role\":\"user\",\"content\":" +
-                           json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":600";
+                           json::quote(user) + "}],\"temperature\":0.4,\"max_tokens\":" +
+                           std::to_string(s.cfg.local ? kLocalMaxTokens : kMaxTokens);
         const bool extras = s.sendExtras && (s.cfg.jsonMode || reasoning);
         if (s.sendExtras && s.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
         if (s.sendExtras && reasoning) body += ",\"reasoning_effort\":" + json::quote(s.cfg.reasoningEffort);

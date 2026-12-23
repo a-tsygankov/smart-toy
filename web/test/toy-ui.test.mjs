@@ -42,6 +42,15 @@ test("the LLM indicator names provider, model and speed", () => {
   assert.equal(item({ llm: { state: "none", providers: [] } }, "llm").value, "None, script only");
 });
 
+test("the model can be changed from its indicator, even when there is none", () => {
+  for (const llm of [{ state: "none", providers: [] }, { state: "online", providers: [{ name: "groq", state: "ready" }] }]) {
+    assert.deepEqual(item({ llm, llmChange: true }, "llm").actions, [{ id: "change", label: "Change model" }]);
+    assert.equal(item({ llm }, "llm").actions, undefined);
+  }
+  assert.deepEqual(T.modelItems(true, "Default models").map((i) => i.value), ["My own server", undefined]);
+  assert.equal(T.modelItems(false, "Default models")[0].value, "Default models");
+});
+
 test("a muted microphone never looks ready", () => {
   assert.equal(item({ muted: true, mic: { listening: true, level: 1 } }, "mic").value, "Muted");
   assert.equal(item({ mic: { available: false } }, "mic").value, "None, type");
@@ -50,4 +59,20 @@ test("a muted microphone never looks ready", () => {
 
 test("settings show only what applies", () => {
   assert.deepEqual(T.looksItems({ character: "fox" }).map((i) => i.id), ["character"]);
+});
+
+test("the default models are listed with how each one is", () => {
+  const p = (name, state, more) => ({ name, model: "", state, ...more });
+  assert.deepEqual(T.modelLines({ state: "online", providers: [p("llamacpp", "ready", { model: "gemma" }), p("ollama", "unchecked"), { name: "groq" }] }),
+    ["llamacpp (gemma): ready", "ollama: not checked yet", "groq"]);
+  assert.deepEqual(T.modelLines({ state: "none", providers: [] }), ["None is set up, so the toy would follow its own script."]);
+  assert.deepEqual(T.modelLines({ state: "unchecked", providers: [] }), ["Checking…"]);
+});
+
+test("a default model can be picked when there is more than one", () => {
+  const a = { name: "llamacpp", model: "gemma", state: "ready" }, b = { name: "ollama", model: "", state: "resting", why: "is not running", restMs: 60000 };
+  assert.deepEqual(T.modelPicks({ providers: [a, b] }).map((m) => [m.name, m.ready]), [["llamacpp", true], ["ollama", false]]);
+  assert.match(T.modelPicks({ providers: [a, b] })[1].text, /^ollama: is not running/);
+  assert.deepEqual(T.modelPicks({ providers: [a] }), []);
+  assert.deepEqual(T.modelPicks({ state: "none" }), []);
 });

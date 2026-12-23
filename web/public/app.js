@@ -6,10 +6,10 @@
 import { SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { watchUiVersion } from "./version-check.mjs";
-import { loadChoice, request } from "./own-llm.js";
+import { loadChoice, request, saveChoice, testServer } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.6.0"; // the same as version.json
+const UI_VERSION = "0.8.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -372,7 +372,7 @@ function handleEvents() {
 // ------------------------------------------------------------------ indicators
 // Does an LLM answer? A check asks for the providers' model lists, which uses
 // no quota; real turns update it too.
-let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0, lastTurn = null;
+let llmHealth = { state: "unchecked", providers: [] }, llmAskedAt = 0, lastTurn = null, online = null;
 function checkLlm() {
   if (!M) return;
   llmAskedAt = performance.now();
@@ -382,6 +382,7 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString() : "");
 function showStatus() {
   if (!M) return;
   llmHealth = JSON.parse(takeString(M._toy_llm_health()));
+  llmPanel.refresh();
   const every = llmHealth.state === "offline" ? 60000 : 300000;
   if (llmHealth.state !== "none" && !document.hidden && performance.now() - llmAskedAt > every) checkLlm();
   const s = JSON.parse(takeString(M._toy_status()));
@@ -393,7 +394,7 @@ function showStatus() {
   ui.setMode(mode);
   const voice = pickVoice(lang), heard = parts.hearing.uses.at(-1), denied = micPermission === "denied";
   ui.setHealth(T.healthItems({
-    mode, mood: s.mood, muted, llm: llmHealth, llmTurn: T.turnText(lastTurn),
+    mode, mood: s.mood, muted, llm: llmHealth, llmChange: true, llmTurn: T.turnText(lastTurn),
     stateDetails: ["Step: " + s.step, "Turns: " + s.turns, "Age band: " + s.band],
     mic: { listening: ui.talk.listening, available: Boolean(Recognition),
       problem: denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
@@ -422,10 +423,7 @@ function showSettings(s) {
       ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
       { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText() },
     ] },
-    { id: "model", title: "Language model", items: [
-      { id: "llmNow", label: "In use", kind: "info", value: llmChoice.use === "own" ? "My own server" : "Online models" },
-      { id: "llmChange", label: "Change the model", kind: "button", hint: "Use the online models, or a model server on your own network." },
-    ] },
+    { id: "model", title: "Language model", items: T.modelItems(llmChoice.use === "own", "Online models") },
     { id: "child", title: "The child", items: [
       { id: "band", label: "Age band", kind: "select", value: band, options: T.choices(T.LOOKS.band), hint: "What the toy says and how hard it is. From the age: the toy picks it from the child's age." },
       { id: "bandNow", label: "In use now", kind: "info", value: s.band },
@@ -669,13 +667,27 @@ const ui = new SimUi(document.body, {
   onMute(on) { muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
   onRestart() { sayTyped(lang === "en" ? "start over" : "давай заново"); },
   onSetting, onMark,
-  onHealthAction(id) { if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
+  onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
 });
 ui.stage.append(canvas);
 // The toy meets its model when it starts, so a change needs a reload; what it remembers is saved first.
-const llmPanel = ownLlmPanel(localStorage, async () => { clearTimeout(writeTimer); await flushWrites(); location.reload(); });
+const llmPanel = ownLlmPanel({
+  usual: "Online models", saveLabel: "Save and reload the toy",
+  // With an own server in use the toy never met the online models: only their names are known.
+  lines: () => T.modelLines(llmChoice.use !== "own" ? llmHealth : online ? { providers: online.map((name) => ({ name })) } : { state: "unchecked" }),
+  check: () => { if (llmChoice.use !== "own") checkLlm(); },
+  note: "The browser may ask to reach your local network: allow it. The address and key stay in this browser.",
+  load: () => loadChoice(localStorage),
+  test: (choice) => testServer(choice, location.origin),
+  async save(choice) {
+    try { saveChoice(localStorage, choice); } catch { throw new Error("This browser did not let the page save the choice."); }
+    clearTimeout(writeTimer);
+    await flushWrites();
+    location.reload();
+  },
+});
 showCharacter();
-ui.setHealth(T.healthItems({ mode: "idle", llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
+ui.setHealth(T.healthItems({ mode: "idle", llmChange: true, llm: { state: "unchecked", providers: [{ name: "", state: "unchecked" }] }, voice: { off: true } }));
 
 // One thing at a time: a grown-up's change first, then a new version.
 function showBanner() {
@@ -687,6 +699,7 @@ const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.js
 async function main() {
   const me = await (await api("/api/me")).json();
   user = me.user;
+  online = me.providers;
   buildSha = me.build || "";
   const blobs = await (await api("/api/storage")).json();
   if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
