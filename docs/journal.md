@@ -535,3 +535,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** Comment #5 on the hosted simulator (the form forgets its text and covers the chat), then Andrey: remember the draft during any switches or navigation until it is sent.
 - **Built.** One draft, kept with every letter over closing, other sheets, talking and reloads, in both simulators. Minimise puts the form away; a bar above the conversation brings it back. Marking another line offers to move the draft. Discard asks once more. UI 0.5.1, `sim-ui` 0.2.0, architecture handoff revision 59.
 - **Tested.** `sim-ui` 18 of 18, `web` 30 of 30. In Chromium: the desktop simulator at 1200 and 390 pixels wide and the hosted page at 390, through settings, talking, another line, a reload in the middle, sending and discarding; the saved row carries the words and the picture from before the reload.
+
+## December 23, 2026 · Games that follow the child
+
+- **Asked.** Andrey: build the game where the child asks the toy a riddle, and "I think you must be more flexible in games". It answers comment #4 of the [report](feedback-reports/2026-12-23.md).
+- **Built.** [ADR 0013](adr/0013-games-that-follow-the-child.md), architecture handoff revision 60: the child can ask a riddle, a question or a number, tell a joke or a story, sing, or tell the toy what to do; in every game ask for another one, a different game, harder, easier, a hint or a rule of their own; and the toy says when it does not know.
+- **Found.** "Давай" anywhere in a sentence counted as "yes, again", and "не хочу загадки" started a riddle. In twenty questions and the secret rule "давай в города" was ignored; a plain "давай ..." now switches there too.
+- **Tested.** `ctest` 38/38 on Linux, headless build, warnings as errors, with the new group `leads`: both reported turns with stand-in model answers, 37 phrases that are or are not wishes, every kind of leading in Russian, riddles in English.
+- **Pending.** No real model has used the new `wish` field yet. Andrey's read of the new Russian lines.

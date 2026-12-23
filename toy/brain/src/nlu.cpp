@@ -880,6 +880,18 @@ TalkAct talkAct(const std::string& u, const std::string& allowed) {
     return TalkAct::None;
 }
 
+bool asksQuestion(const std::string& u) {
+    Words w = words(u);
+    while (!w.empty() && in(w.front(), {"а", "ну", "и", "слушай", "скажи", "but", "and", "so", "hey", "ой"})) w.erase(w.begin());
+    if (w.size() < 2) return w.size() == 1 && in(w.front(), {"почему", "зачем", "why"});
+    if (in(w[0], {"почему", "зачем", "отчего", "откуда", "когда", "сколько", "куда", "why", "when", "where"})) return true;
+    if (in(w[0], {"ты"}) && in(w[1], {"умеешь", "можешь", "любишь", "знаешь", "хочешь", "боишься", "видишь", "ешь", "спишь"}))
+        return true;
+    if (in(w[0], {"что", "кто"}) && in(w[1], {"такое", "такой", "такая", "такие"})) return true;
+    if (in(w[0], {"do", "can", "are", "did"}) && w[1] == "you") return true;
+    return w[0] == "how" && in(w[1], {"do", "does", "many", "much", "old", "big", "come"});
+}
+
 bool isMaybe(const std::string& u) {
     if (hasPhrase(u, {"может быть", "не уверен", "не уверена", "не точно", "не совсем", "not sure", "kind of", "sort of",
                       "i think so", "i guess"}))
