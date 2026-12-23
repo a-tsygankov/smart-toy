@@ -501,6 +501,8 @@ DialogueContext IntroductionScenario::context() const {
         c.gameKind = g.kind;
         c.gameQuestion = g.question;
         c.gameAnswer = g.answer;
+        c.gameNote = g.note;
+        c.gameRules = g.rules;
     }
     return c;
 }
@@ -670,7 +672,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
     }
     // No words caught in a song: the song goes on (sung counts as the gap
     // filled, anything else the toy sings the words itself), never "не слышно".
-    if (words(text).empty() && step_ == Step::Done && companion_.singing())
+    if (words(text).empty() && step_ == Step::Done && (companion_.singing() || (companion_.childSings() && heardSinging_)))
         if (auto c = companion_.turn(text, u, profile_.lang, profile_.childName)) return fromCompanion(*c);
     if (words(text).empty())
         return step_ == Step::Done ? reply(line(Line::NotHeardShort), smallTalk_ != SmallTalk::None || companion_.playing())
@@ -894,13 +896,13 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             if (companion_.playing()) {  // a word aside, then back to the game
                 const std::string back = companion_.reminder(profile_.lang);
                 if (!react.empty() || !back.empty())
-                    return reply((react.empty() ? t("Ага! ", "I see! ") : react + " ") + back, true);
+                    return reply((react.empty() ? (asksQuestion(text) ? line(Line::DontKnow) + " " : t("Ага! ", "I see! ")) : react + " ") + back, true);
             }
             if (!react.empty()) {  // free talk, answered by the LLM
                 const bool asks = react.back() == '?';
                 return reply(react, asks, {SceneKind::Caption, profile_.childName, 0, 0});
             }
-            return reply(line(Line::Listening) + " " + offer(), true, {SceneKind::Caption, profile_.childName, 0, 0});
+            return reply(line(asksQuestion(text) ? Line::DontKnow : Line::Listening) + " " + offer(), true, {SceneKind::Caption, profile_.childName, 0, 0});
     }
     return reply("", false);
 }
@@ -986,7 +988,9 @@ std::optional<Reply> IntroductionScenario::smallTalkTurn(const std::string& text
     const SmallTalk kind = smallTalk_;
     smallTalk_ = SmallTalk::None;
     // "Давай играть!" is a better answer than any.
-    if ((u && u->activity != Activity::None) || activityRequest(text) != Activity::None) return std::nullopt;
+    if ((u && (u->activity != Activity::None || u->wish != Wish::None)) || activityRequest(text) != Activity::None ||
+        gameWish(text).wish == Wish::Lead)
+        return std::nullopt;
     const Scene name{SceneKind::Caption, profile_.childName, 0, 0};
     if (u && !u->reaction.empty()) {
         if (u->reaction.back() == '?') return reply(u->reaction, true, name);  // the talk goes on

@@ -57,6 +57,12 @@ enum class Line : uint8_t {
     MoreJokes, MoreSongs, MoreStories, MoreBuilding, MoreGames,
     NoPlay, NoMore, StopGame, PlayLater, StillThereMore, StillThereGame, StillThere,
     WellDone, WellDoneName, Right, ThatsRight, FunGame, GoodTry, Okay,
+    // The child leads or changes the game (ADR 0013). {max}, {again}
+    YourRiddle, YourNumber, YourQuestion, YourJoke, YourStory, YourSong, YourMove,
+    YourTurn, AskMeMore, IsItRight, TellAnswer, GotYours, FooledMe, Laugh,
+    JokeWhy, AndThen, StoryThanks, SongThanks, Imagine, WhatNext, MoreYours,
+    MoreRiddles, TakeYourTime, Another, OtherGame, Harder, Easier, NoHarder,
+    NoEasier, CantPlayThat, DontKnow, Secret, MixedUp, ThenMe,
     Count_
 };
 
