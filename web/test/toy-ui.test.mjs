@@ -69,6 +69,18 @@ test("the default models are listed with how each one is", () => {
   assert.deepEqual(T.modelLines({ state: "unchecked", providers: [] }), ["Checking…"]);
 });
 
+test("a provider that is off does not make the one that answers look troubled", () => {
+  const gemini = { name: "gemini", model: "gemini-flash-lite-latest", state: "ready", lastMs: 631, keyFrom: "cloud-secrets.local.env" };
+  const before = (state) => ({ state: "limited", providers: [{ name: "cloudflare", state, why: "key refused (HTTP 403)", restMs: 1000 }, gemini] });
+  const i = item({ llm: before("off") }, "llm");
+  assert.equal(i.level, "ok");
+  assert.equal(i.details[0], "Answers now: gemini");
+  assert.match(i.details[2], /key from cloud-secrets\.local\.env$/);
+  assert.equal(item({ llm: before("resting") }, "llm").level, "warn");
+  assert.equal(T.modelNow(before("off")), "Answers now: gemini (gemini-flash-lite-latest)");
+  assert.equal(T.modelNow({ state: "none" }), "");
+});
+
 test("a default model can be picked when there is more than one", () => {
   const a = { name: "llamacpp", model: "gemma", state: "ready" }, b = { name: "ollama", model: "", state: "resting", why: "is not running", restMs: 60000 };
   assert.deepEqual(T.modelPicks({ providers: [a, b] }).map((m) => [m.name, m.ready]), [["llamacpp", true], ["ollama", false]]);

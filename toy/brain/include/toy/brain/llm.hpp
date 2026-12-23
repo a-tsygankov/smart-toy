@@ -59,6 +59,7 @@ struct ProviderConfig {
     std::string chatUrl;     // .../chat/completions
     std::string modelsUrl;   // model list (OpenAI "data[].id" or Cloudflare "result[].name")
     std::string apiKey;
+    std::string keyFrom;     // where the key was found, for people to read; never the key
     std::string model;       // fixed model id; empty: pick from the list
     std::vector<std::string> prefer;  // substrings, best first; a model must match one
     std::vector<std::string> avoid;   // substrings that rule a model out
@@ -139,7 +140,7 @@ std::string callJson(const LlmCall& c);
 
 // How a provider is doing now, for the status light.
 struct ProviderHealth {
-    std::string name, model;
+    std::string name, model, keyFrom;
     std::string state;       // "ready", "unchecked", "resting", "off"
     std::string why;         // why it rests or is off
     int64_t restMs = 0;      // time left to rest

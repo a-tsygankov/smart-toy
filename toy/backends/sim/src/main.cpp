@@ -59,9 +59,8 @@ struct Utf8Console {
 
 namespace {
 // The providers whose keys (or local servers) this computer has, in --llm-order.
-std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt, std::string& keysFrom) {
-    const sim::Secrets secrets = sim::Secrets::load(opt.secrets);
-    keysFrom = secrets.path().empty() ? "environment" : secrets.path();
+std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt) {
+    const sim::Secrets secrets = sim::Secrets::load(opt.secrets, opt.cloudSecrets);
     std::vector<std::string> order;
     for (size_t at = 0; at < opt.llmOrder.size();) {
         size_t comma = opt.llmOrder.find(',', at);
@@ -69,7 +68,9 @@ std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt, std::st
         if (comma > at) order.push_back(opt.llmOrder.substr(at, comma - at));
         at = comma + 1;
     }
-    return brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+    auto providers = brain::knownProviders(secrets.lookup(opt.llmLocal), order);
+    for (auto& p : providers) p.keyFrom = secrets.keySource(p.name);
+    return providers;
 }
 }  // namespace
 
@@ -117,8 +118,7 @@ int main(int argc, char** argv) {
 
     if (!opt.scenarios.empty()) {
         const auto web = sim::makeHttpClient();
-        std::string keysFrom;
-        return sim::runScenarioCommand(opt, web.get(), llmProviders(opt, keysFrom), sim::simBuildSha());
+        return sim::runScenarioCommand(opt, web.get(), llmProviders(opt), sim::simBuildSha());
     }
 
 #if !TOY_SIM_HAS_SDL
@@ -397,11 +397,11 @@ int main(int argc, char** argv) {
     // LLM understanding: the providers whose keys are present, in order, then
     // the offline rules. Keys are never printed.
     if (withBrain && opt.llm == "auto") {
-        std::string keysFrom;
-        auto providers = llmProviders(opt, keysFrom);
+        auto providers = llmProviders(opt);
         http = sim::makeHttpClient();
-        std::printf("toy-sim: llm keys from %s; providers:", keysFrom.c_str());
-        for (const auto& p : providers) std::printf(" %s", p.name.c_str());
+        std::printf("toy-sim: llm providers:");
+        for (const auto& p : providers)
+            std::printf(" %s%s", p.name.c_str(), p.keyFrom.empty() ? "" : (" (key from " + p.keyFrom + ")").c_str());
         std::printf("%s\n", providers.empty() ? " none (offline script)" : "");
         if (!http) std::printf("toy-sim: no HTTPS in this build (install libcurl); offline script\n");
         if (http) {
@@ -426,9 +426,8 @@ int main(int argc, char** argv) {
     std::unique_ptr<sim::ScenarioPage> scenarios;
     std::unique_ptr<brain::HttpClient> scenarioHttp;
     if (!opt.headless && !opt.classicWindow) {
-        std::string keysFrom;
         scenarioHttp = sim::makeHttpClient();
-        scenarios = std::make_unique<sim::ScenarioPage>(scenarioHttp.get(), llmProviders(opt, keysFrom), sim::simBuildSha(),
+        scenarios = std::make_unique<sim::ScenarioPage>(scenarioHttp.get(), llmProviders(opt), sim::simBuildSha(),
                                                         opt.storageDir.empty() ? "" : opt.storageDir + "/runs");
         if (opt.cloudMarks != "off") scenarios->useCloud(opt);
     }

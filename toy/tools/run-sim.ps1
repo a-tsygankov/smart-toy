@@ -1,7 +1,7 @@
 # Starts the toy simulator with everything on: the saved child profile and
 # memories (.toy-sim), microphone recognition, the local model if get-llm.ps1
 # downloaded one, the online LLMs (keys from the
-# environment or setup-secrets.local.ps1, read as text, never printed) and the
+# environment, cloud-secrets.local.env or setup-secrets.local.ps1, read as text, never printed) and the
 # saved voice. Run from anywhere:
 #   powershell -ExecutionPolicy Bypass -File toy\tools\run-sim.ps1 [-Voice piper-denis] [-Pitch 5] [-Lang en] [-Forget] [-NoLocalLlm] [more toy-sim options]
 # Uses the newest toy-sim.exe under build\ (build\toy\Release, build\toy-voices\Release, ...).

@@ -30,6 +30,7 @@
     else if (p.state === "resting") parts.push((p.why || "resting") + ", next try in " + seconds(p.restMs));
     else parts.push("off: " + (p.why || "unknown"));
     if (p.calls) parts.push(p.calls + (p.calls === 1 ? " call" : " calls") + (p.failures ? ", " + p.failures + " failed" : ""));
+    if (p.keyFrom) parts.push("key from " + (p.keyFrom === "environment" ? "an environment variable" : p.keyFrom));
     return p.name + (p.model ? " (" + p.model + ")" : "") + ": " + parts.join("; ");
   }
 
