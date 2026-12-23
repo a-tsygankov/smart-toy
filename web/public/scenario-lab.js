@@ -9,6 +9,9 @@ const KNOWN = {
   en: { child: "Emma", toy: "Bubbles", age: 5, colour: "blue", animal: "cats" },
 };
 
+// The report is on the hosted simulator, for the desktop one too.
+const REPORT = "https://smart-toy-sim.atsyg-feedme.workers.dev/report/";
+
 /**
  * host: ScenarioHost of sim-ui/src/scenarios.ts; conversation(): { lang, lines } said in this window.
  * Returns the sheet for SimUi and the panel.
@@ -23,5 +26,13 @@ export async function scenarioLab({ host, conversation, ownHint }) {
       { id: "script", label: "No model", hint: "Only the toy's own rules and lines. Shows what a model adds." },
     ],
   });
+  const link = document.createElement("a");
+  link.href = REPORT;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "Problems found so far, and which are fixed";
+  const report = document.createElement("p");
+  report.append(link);
+  panel.node.append(report);
   return { panel, sheet: { id: "scenarios", title: "Conversations", hint: "Play written conversations with different models and compare how the toy does.", icon: "compare", content: panel.node, wide: true, onOpen: () => panel.opened() } };
 }

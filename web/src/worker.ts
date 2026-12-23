@@ -141,7 +141,7 @@ async function whoIs(env: Env, req: Request): Promise<string | null> {
 
 // Where to go after signing in: the toy, or the parent app.
 export function safeNext(v: unknown): string {
-	return v === "/parent/" ? "/parent/" : "/";
+	return v === "/parent/" || v === "/report/" ? v : "/";
 }
 
 function loginPage(message = "", status = 200, next: unknown = "/"): Response {
@@ -475,6 +475,60 @@ export async function runs(env: Env, user: string, req: Request, id: string): Pr
 	return json({ ok: true, id: head.id });
 }
 
+// ------------------------------------------------------------------ what the runs found
+
+// The report at /report/: problems with their state, and how each line of the
+// written conversations went, by model and build. Every reviewer may change it.
+const CAUSES = ["toy", "instructions", "model"];
+const STATES = ["open", "fixed", "dropped"];
+const REPORT_RUNS = 400; // the newest runs that are looked at
+
+export async function findings(env: Env, user: string, req: Request, id: string): Promise<Response> {
+	if (req.method === "GET" && !id) {
+		const [list, lines] = await Promise.all([
+			env.DB.prepare("SELECT * FROM findings ORDER BY changed_at DESC, rowid").all(),
+			// A try went well when everything expected of that line came true.
+			env.DB.prepare(
+				`SELECT json_extract(r.head, '$.scenario.id') AS scenario, json_extract(r.head, '$.scenario.title') AS title,
+				   json_extract(t.value, '$.child') AS line, json_extract(r.head, '$.llm.id') AS model, json_extract(r.head, '$.build') AS build,
+				   max(json_extract(r.head, '$.at')) AS at, count(*) AS tries,
+				   sum(NOT EXISTS (SELECT 1 FROM json_each(t.value, '$.checks') c WHERE NOT json_extract(c.value, '$.ok'))) AS good
+				 FROM (SELECT head, record FROM runs ORDER BY id DESC LIMIT ?) r, json_each(r.record, '$.turns') t
+				 WHERE json_array_length(t.value, '$.checks') > 0 AND json_extract(t.value, '$.child') <> ''
+				 GROUP BY 1, 3, 4, 5`,
+			).bind(REPORT_RUNS).all(),
+		]);
+		return json({ findings: list.results, lines: lines.results });
+	}
+	if (!(req.method === "POST" && !id) && !(req.method === "PATCH" && id)) return json({ error: "method" }, 405);
+	let b: Record<string, unknown>;
+	try {
+		b = JSON.parse(await req.text());
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	if (!b || typeof b !== "object") return json({ error: "bad json" }, 400);
+	const text = (key: string, max: number): string | null => (typeof b[key] === "string" ? (b[key] as string).trim().slice(0, max) : null);
+	const now = new Date().toISOString();
+	if (req.method === "POST") {
+		const title = text("title", 200), cause = text("cause", 20) || "toy";
+		if (!title) return json({ error: "Say what goes wrong." }, 400);
+		if (!CAUSES.includes(cause)) return json({ error: "unknown cause" }, 400);
+		const made = "f-" + crypto.randomUUID().slice(0, 8);
+		await env.DB.prepare(
+			"INSERT INTO findings (id, title, detail, cause, scenario, line, created_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		).bind(made, title, text("detail", 2000) ?? "", cause, text("scenario", 80) ?? "", text("line", 500) ?? "", now, now, user).run();
+		return json({ ok: true, id: made });
+	}
+	const status = text("status", 20);
+	if (!status || !STATES.includes(status)) return json({ error: "unknown state" }, 400);
+	// base: what the page showed, so that two reviewers do not undo each other unseen.
+	const row = await env.DB.prepare(
+		"UPDATE findings SET status = ?, fixed_in = ?, changed_at = ?, changed_by = ? WHERE id = ? AND changed_at = ? RETURNING id",
+	).bind(status, status === "fixed" ? (text("fixed_in", 300) ?? "") : "", now, user, id, text("base", 40) ?? "").first();
+	return row ? json({ ok: true }) : json({ error: "Somebody changed this meanwhile. The list is read again." }, 409);
+}
+
 // ------------------------------------------------------------------ performance log
 
 // Load, turn times and model requests of the hosted simulator
@@ -558,7 +612,7 @@ export default {
 		const user = await whoIs(env, req);
 		if (!user) {
 			if (path.startsWith("/api/")) return json({ error: "sign in first" }, 401);
-			const login = path.startsWith("/parent") ? "/login?next=/parent/" : "/login";
+			const login = path.startsWith("/parent") ? "/login?next=/parent/" : path.startsWith("/report") ? "/login?next=/report/" : "/login";
 			return new Response(null, { status: 303, headers: { location: login } });
 		}
 
@@ -610,6 +664,7 @@ export default {
 		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
 		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
 		if (path === "/api/runs" || path.startsWith("/api/runs/")) return runs(env, user, req, path.slice("/api/runs/".length));
+		if (path === "/api/findings" || path.startsWith("/api/findings/")) return findings(env, user, req, path.slice("/api/findings/".length));
 		if (path === "/api/perf") return perf(env, user, req);
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);

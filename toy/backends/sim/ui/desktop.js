@@ -5,7 +5,7 @@ import { PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.8.0"; // the same as web/public/version.json
+const UI_VERSION = "0.9.0"; // the same as web/public/version.json
 const FACE = [["face", "Drawn face"]];
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech

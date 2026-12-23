@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart toy · what the conversations found</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/report/report.css">
+<script type="module" src="/report/report.js"></script>
+</head>
+<body class="report">
+<header>
+  <h1>What the conversations found</h1>
+  <a href="/">Open the toy</a>
+</header>
+<main>
+  <p id="summary" role="status">Reading the report…</p>
+  <p id="problem" class="error" role="alert"></p>
+  <section id="open" hidden><h2>Open</h2><ul></ul></section>
+  <section id="missing" hidden>
+    <h2>Failing often, not in the report</h2>
+    <p class="dim">Lines of the written conversations where at least half of the tries went wrong.</p>
+    <ul></ul>
+  </section>
+  <section id="fixed" hidden><h2>Fixed</h2><ul></ul></section>
+  <section id="dropped" hidden><h2>Not a problem</h2><ul></ul></section>
+  <section>
+    <details id="add"><summary>Add a problem</summary>
+      <form>
+        <label>What goes wrong <input name="title" maxlength="200" required></label>
+        <label>Details <textarea name="detail" rows="3" maxlength="2000"></textarea></label>
+        <label>Where it comes from <select name="cause"></select></label>
+        <p class="dim" id="tied" hidden></p>
+        <button type="submit" class="primary">Add it</button>
+      </form>
+    </details>
+  </section>
+  <p class="dim">Results come from the newest 400 recorded runs, each model on the newest build it was played on. Every reviewer can change this report.</p>
+</main>
+</body>
+</html>

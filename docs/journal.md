@@ -602,3 +602,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built (architecture handoff revision 67).** The desktop simulator sends its runs to D1, conversation included, and lists the server's runs beside its own. `toy-sim --scenarios` sends too, and `--scenarios send` only sends. Compare takes in only conversations that every chosen side has played, and can show a single one. An edited text, or changed expectations, make another conversation. UI 0.8.0, `sim-ui` 0.5.0.
 - **Tested.** 43 of 43 `ctest` on Linux with a stand-in for D1: sending, waiting, a refused run, deleting. `sim-ui` 33 and web 37 tests. The desktop page in Chromium with the 289 runs of today, without a connection.
 - **Limits.** Not tried yet against the real database. A run sent from the PC can be deleted only there. The list holds the newest 1,000 runs.
+
+## December 23, 2026 · a report of what the conversations found
+
+- **Asked by Andrey:** an updatable report on the server in which fixed items are marked.
+- **Built (architecture handoff revision 68).** `/report/` on the hosted simulator, linked from Conversations in both simulators. It starts with 18 problems: 13 open and 5 fixed in PRs 80 and 82. Results beside each problem come from the recorded runs, so they change when a conversation is played again.
+- **Checked.** Worker tests against SQLite with the real migrations; the page in Chromium at iPhone size with the recorded runs, including marking a problem fixed and adding one. Not opened on a real phone.
+- **Next.** Fix the toy's own rules on the list, then play those conversations again.

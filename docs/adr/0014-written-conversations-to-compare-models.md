@@ -25,6 +25,7 @@ Option C.
 - **Everything is recorded** in one JSON record ([format](../protocols/scenario-run-v1.md)): lines, replies, what the model understood, raw requests and answers, prompts, times, tokens, checks and the final profile. The scenario is in the record, with a fingerprint, so a changed scenario is noticed.
 - **Records are kept on the server** (Andrey, later on December 23): in the `runs` table of D1, with the conversation they played. Every reviewer sees all runs and deletes only their own. The desktop writes each run to `.toy-sim/runs` first, then a background thread sends it (`sim_cloud_runs.hpp`) and reads the list of the others. It uses the credentials of the marks. Without them, or without a connection, runs wait on the PC.
 - **Only the same conversation is compared.** The fingerprint covers the lines, the expectations, the profile and the time. Runs with another fingerprint played another conversation, even under the same name. The overview counts only what every chosen side has played and names what it left out.
+- **Problems found are kept in a report** (Andrey, later on December 23): `/report/`, table `findings`. A person or a pull request decides whether a problem is fixed; the runs since then show whether the fix holds.
 - **One panel for both** in `sim-ui`, and `toy-sim --scenarios` on the command line.
 
 ## Consequences
