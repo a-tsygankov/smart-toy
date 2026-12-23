@@ -29,6 +29,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 |---|---|
 | [Electronics and mechanical parts](docs/research/components.md) | Board selection, US sourcing, incremental budget and integration risks |
 | [Bodies and kits](docs/research/bodies.md) | Buy a shell, sew one, or borrow a robot mechanism |
+| [Which language model understands a child best](docs/research/llm-comparison.md) | Six models on 17 written conversations: understanding, safety, speed, cost |
 | [Software and voice options](docs/research/software.md) | Firmware, local and cloud companions, RU/EN speech, vision and memory |
 | [Russian and English speech engines](docs/research/speech-engines-ru-en.md) | Offline STT, TTS and wake word for the simulator, ESP32-S3 and Arm/Pi, with a pick per target |
 | [Electronics and body handoff](docs/handoffs/hardware.md) | Turn the shortlist into a tested, dimensioned assembly |
