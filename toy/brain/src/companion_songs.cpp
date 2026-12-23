@@ -294,14 +294,14 @@ CompanionReply Companion::startTune(Lang lang, const std::string& lead) {
 }
 
 std::optional<CompanionReply> Companion::tuneTurn(const std::string& utterance, const Understanding* u, Lang lang,
-                                                  const std::string& well) {
+                                                  const Well& well) {
     const Song& s = songs(lang_)[song_];
     const int named = songNamed(utterance, lang_);
     const bool right = (u && u->correct) ? *u->correct : named == static_cast<int>(song_);
     std::vector<Note> first = songLine(s, 0);
     for (Note& n : first) n.gap = false;
     if (right) {
-        Performance perf{speakPart(t(lang, "Да! Это ", "Yes! It's ") + s.title + "! " + well), sing(s, first)};
+        Performance perf{speakPart(t(lang, "Да! Это ", "Yes! It's ") + s.title + "! " + well()), sing(s, first)};
         CompanionReply r = askMore(lang, "", Game::Tune);
         perf.push_back(speakPart(r.say));
         r.say = textOf(perf);

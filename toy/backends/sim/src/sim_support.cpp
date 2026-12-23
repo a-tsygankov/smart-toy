@@ -1,6 +1,7 @@
 #include "sim_support.hpp"
 
 #include "toy/brain/age.hpp"
+#include "toy/brain/moment.hpp"
 #include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
 #include "toy/core/text.hpp"
@@ -46,6 +47,8 @@ void printUsage(const char* prog) {
         "  --scale N                zoom of the classic window (default 2)\n"
         "  --face plush|classic|eye face art (default plush; G in the window switches;\n"
         "                           eye = the goggle eye with info/text panels, I cycles them)\n"
+        "  --seed N                 headless: vary the jokes and wordings (repeatable for one N)\n"
+        "  --now 2026-12-23T08:10   pretend it is this local time (greetings follow the clock)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
         "                           a forgotten word quickly (default on; off headless)\n"
@@ -210,6 +213,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.device = true;
         } else if (a == "--no-device") {
             o.noDevice = true;
+        } else if (a == "--seed" && i + 1 < argc) {
+            const long n = std::atol(argv[++i]);
+            if (n < 1) return fail("--seed takes a number from 1");
+            o.seed = static_cast<uint32_t>(n);
+        } else if (a == "--now" && i + 1 < argc) {
+            o.now = argv[++i];
+            if (brain::dayPart(o.now) == brain::DayPart::Unknown) return fail("--now takes a time like 2026-12-23T08:10");
         } else if (a == "--calm") {
             o.calm = true;
         } else if (a == "--hands-free" && i + 1 < argc) {

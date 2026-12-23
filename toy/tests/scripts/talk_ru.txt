@@ -1,0 +1,12 @@
+# Talk that fits the moment (ADR 0012), run with --seed and --now: a morning
+# greeting, both names in one answer, "что?", "может быть", and a loose yes.
+idle+600   child Привет!
+idle+500   child Меня зовут Андрей, а тебя - Киса
+idle+500   child Что?
+idle+500   child может быть
+idle+500   child да
+idle+500   child мне пять
+idle+500   child синий
+idle+500   child котики
+idle+500   child сам выбери
+idle+500   child пока, Киса

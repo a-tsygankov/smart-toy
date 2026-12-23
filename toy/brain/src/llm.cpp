@@ -315,7 +315,9 @@ std::string basePrompt() {
            "the child actually said (\"Котики такие мягкие и пушистые!\"). Unless step is done, do NOT ask any "
            "question and do not repeat the toy's question: the toy asks its next question itself. If the child went "
            "off topic, react kindly in one sentence. In step done, talk with the child naturally and kindly; you "
-           "may ask one simple question back.\n"
+           "may ask one simple question back. When toy_asked is a question about how the child is, answer what they "
+           "said, and what they asked back. Let greetings and wishes fit \"now\" (the child's local time), and do not "
+           "start like the toy's lines in \"recent\".\n"
            "- In Russian, do not guess whether the child is a boy or a girl: avoid gendered words about the child "
            "(no \"большая\", \"большой\", \"умница\", \"молодец, девочка\"; say \"Ты уже совсем взрослый ребёнок!\" or \"Здорово!\"). Do not promise what a "
            "toy cannot do: it can only talk and listen for now (no singing, videos, moving or going anywhere).\n"
@@ -371,29 +373,36 @@ std::string systemPrompt(const DialogueContext& ctx) {
     return p;
 }
 
-std::string userMessage(const DialogueContext& ctx, const std::string& utterance) {
+namespace {
+// What the toy knows about the child, as the prompts show it.
+std::string knownJson(const ChildProfile& profile) {
     std::string known = "{";
     auto add = [&known](const char* k, const std::string& v) {
         if (v.empty()) return;
         if (known.size() > 1) known += ",";
         known += json::quote(k) + ":" + json::quote(v);
     };
-    add("child_name", ctx.profile.childName);
-    add("toy_name", ctx.profile.toyName);
-    if (ctx.profile.age > 0) add("age", std::to_string(ctx.profile.age));
-    add("colour", ctx.profile.colourId);
-    add("animal", ctx.profile.animal);
+    add("child_name", profile.childName);
+    add("toy_name", profile.toyName);
+    if (profile.age > 0) add("age", std::to_string(profile.age));
+    add("colour", profile.colourId);
+    add("animal", profile.animal);
     // What the toy already remembers (concerns are never sent back).
     std::string mem;
     size_t shown = 0;
-    for (auto it = ctx.profile.memories.rbegin(); it != ctx.profile.memories.rend() && shown < 20; ++it) {
+    for (auto it = profile.memories.rbegin(); it != profile.memories.rend() && shown < 20; ++it) {
         if (it->topic == "concern") continue;
         if (!mem.empty()) mem += ",";
         mem += json::quote(it->topic + ": " + it->text);
         ++shown;
     }
     if (!mem.empty()) known += std::string(known.size() > 1 ? "," : "") + "\"memories\":[" + mem + "]";
-    known += "}";
+    return known + "}";
+}
+}  // namespace
+
+std::string userMessage(const DialogueContext& ctx, const std::string& utterance) {
+    const std::string known = knownJson(ctx.profile);
 
     std::string recent = "[";
     for (const auto& e : ctx.recent) {
@@ -407,9 +416,58 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
         game = ",\"game\":{\"kind\":" + json::quote(ctx.gameKind) + ",\"question\":" + json::quote(ctx.gameQuestion) +
                ",\"answer\":" + json::quote(ctx.gameAnswer) + "}";
 
-    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"step\":" + json::quote(ctx.step) +
+    const std::string now = ctx.moment.empty() ? "" : ",\"now\":" + json::quote(ctx.moment);
+    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + now + ",\"step\":" + json::quote(ctx.step) +
            ",\"toy_asked\":" + json::quote(ctx.question) + ",\"waiting_to_confirm\":" + json::quote(ctx.pending) +
            ",\"known\":" + known + ",\"recent\":" + recent + game + ",\"child_said\":" + json::quote(utterance) + "}";
+}
+
+std::string writerPrompt(const DialogueContext& ctx) {
+    const BandRules& b = rules(ctx.band);
+    std::string p =
+        "You write lines for a soft talking toy to say later to one young child it knows. Answer with ONE JSON object "
+        "and nothing else: {\"lines\":[{\"id\":\"\",\"text\":\"\"}]}. For each entry of \"wanted\" write \"count\" "
+        "different lines with that id, in toy_language, spoken by the toy to the child: warm, playful, simple, each "
+        "different from the others and from the usual \"Hello!\" or \"Well done!\". You may use the child's name in some "
+        "of them. Only use facts given in \"known\"; invent nothing about the child. The line may be said days later, so "
+        "do not mention today's date, the weather or what was said just now.\n"
+        "In Russian: no past tense and no gendered words about the toy or the child (no \"рад\", \"рада\", \"соскучился\", "
+        "\"ждала\", \"умница\", \"большой\"); say \"ты\". The toy can only talk, listen, sing and play talking games: "
+        "promise nothing else.\n"
+        "Safety, always: nothing scary, sad, rude or adult, no brands, links or advice, no questions about addresses, "
+        "phones, school, photos or secrets, no health, no quarrels in the family.\n";
+    p += std::string("Age band ") + toString(ctx.band) + ": " + b.style + " One or two sentences of at most " +
+         std::to_string(b.maxWords) + " words each.";
+    if (!ctx.profile.avoidTopics.empty()) {
+        p += "\nNever bring up:";
+        for (const auto& t : ctx.profile.avoidTopics) p += " " + json::quote(t) + ";";
+    }
+    if (!ctx.notes.empty()) {
+        p += "\nA grown-up marked these lines as wrong for this child; write nothing close to them:";
+        for (const auto& n : ctx.notes) p += " " + json::quote(n.line) + " (" + describe(n.reason) + ");";
+    }
+    return p;
+}
+
+std::string writerMessage(const DialogueContext& ctx, const std::vector<LineOrder>& orders) {
+    std::string wanted;
+    for (const auto& o : orders)
+        wanted += std::string(wanted.empty() ? "" : ",") + "{\"id\":" + json::quote(o.id) + ",\"for\":" +
+                  json::quote(o.what) + ",\"count\":" + std::to_string(o.count) + "}";
+    return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + ",\"known\":" + knownJson(ctx.profile) +
+           ",\"wanted\":[" + wanted + "]}";
+}
+
+std::vector<WrittenLine> parseLines(const std::string& modelText) {
+    std::vector<WrittenLine> v;
+    json::Value o;
+    if (!json::parseFirstObject(modelText, o)) return v;
+    for (const auto& l : o["lines"].items()) {
+        if (v.size() >= 24) break;
+        WrittenLine w{l.getString("id"), l.getString("text")};
+        if (!w.id.empty() && !w.text.empty()) v.push_back(std::move(w));
+    }
+    return v;
 }
 
 std::optional<Understanding> parseUnderstanding(const std::string& modelText, const DialogueContext& ctx,
@@ -775,13 +833,16 @@ bool LlmChain::ensureModel(State& s, int64_t deadline) {
     return true;
 }
 
+bool LlmChain::reasons(const State& s) {
+    return !s.cfg.reasoningEffort.empty() &&
+           std::any_of(s.cfg.reasoningModels.begin(), s.cfg.reasoningModels.end(),
+                       [&s](const std::string& r) { return contains(lower(s.model), r); });
+}
+
 std::optional<Understanding> LlmChain::ask(State& s, const DialogueContext& ctx, const std::string& utterance,
                                            int64_t deadline) {
     const std::string& m = s.model;
-    const bool reasoning =
-        !s.cfg.reasoningEffort.empty() &&
-        std::any_of(s.cfg.reasoningModels.begin(), s.cfg.reasoningModels.end(),
-                    [&m](const std::string& r) { return contains(lower(m), r); });
+    const bool reasoning = reasons(s);
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         const int64_t left = deadline - now();
@@ -899,6 +960,63 @@ std::optional<Understanding> LlmChain::understand(const DialogueContext& ctx, co
     }
     publish();
     return u;
+}
+
+std::vector<WrittenLine> LlmChain::write(const DialogueContext& ctx, const std::vector<LineOrder>& orders) {
+    if (orders.empty()) return {};
+    size_t at = 0;
+    State copy;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (; at < providers_.size(); ++at) {
+            const State& s = providers_[at];
+            if (!s.cfg.local && !s.disabled && now() >= s.restUntil && !s.model.empty()) break;
+        }
+        if (at == providers_.size()) return {};
+        copy = providers_[at];
+    }
+    const std::string system = writerPrompt(ctx), user = writerMessage(ctx, orders);
+    std::string body = "{\"model\":" + json::quote(copy.model) + ",\"messages\":[{\"role\":\"system\",\"content\":" +
+                       json::quote(system) + "},{\"role\":\"user\",\"content\":" + json::quote(user) +
+                       "}],\"temperature\":0.9,\"max_tokens\":900";
+    if (copy.sendExtras && copy.cfg.jsonMode) body += ",\"response_format\":{\"type\":\"json_object\"}";
+    if (copy.sendExtras && reasons(copy)) body += ",\"reasoning_effort\":" + json::quote(copy.cfg.reasoningEffort);
+    body += "}";
+
+    LlmCall call;
+    call.at = isoUtcNow();
+    call.provider = copy.cfg.name;
+    call.model = copy.model;
+    call.limitMs = kWriteMs;
+    call.requestBytes = body.size();
+    call.user = user;
+    const int64_t t0 = now();
+    const HttpResponse r = http_.request("POST", copy.cfg.chatUrl, headers(copy, true), body, kWriteMs);
+    call.ms = now() - t0;
+    call.status = r.status;
+    call.error = r.error;
+    call.responseBytes = r.body.size();
+    call.response = r.body.size() <= kMaxResponse ? r.body : cutUtf8(r.body, kMaxResponse) + "…";
+
+    std::vector<WrittenLine> lines;
+    if (r.status == 200) {
+        json::Value v;
+        std::string text;
+        if (json::parseFirstObject(r.body, v)) text = v["choices"].at(0)["message"].getString("content");
+        call.promptTokens = static_cast<int>(tokenCount(v, "prompt_tokens"));
+        call.completionTokens = static_cast<int>(tokenCount(v, "completion_tokens"));
+        lines = parseLines(text);
+    }
+    call.outcome = !lines.empty() ? "ok" : r.status == 200 ? "unusable answer" : "no lines (" + errorText(r) + ")";
+    log("llm: " + copy.cfg.name + " wrote " + std::to_string(lines.size()) + " lines for later (" +
+        std::to_string(call.ms) + " ms)");
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Out of quota is worth knowing for turns too; other failures are not.
+    if (r.status == 429)
+        rest(providers_[at], r.retryAfterSec > 0 ? int64_t(r.retryAfterSec) * 1000 : 60000, "is rate-limited");
+    record(providers_[at], call, system);
+    publish();
+    return lines;
 }
 
 int LlmChain::prepare() {

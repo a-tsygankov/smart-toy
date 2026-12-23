@@ -53,6 +53,8 @@ add_library(toy_brain STATIC
   brain/src/voices.cpp
   brain/src/voice_effects.cpp
   brain/src/introduction.cpp
+  brain/src/wording.cpp
+  brain/src/moment.cpp
   brain/src/json.cpp
   brain/src/safety.cpp
   brain/src/llm.cpp
@@ -331,6 +333,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_songs_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME songs COMMAND toy_songs_tests)
 
+  add_executable(toy_wording_tests tests/wording_tests.cpp)
+  target_link_libraries(toy_wording_tests PRIVATE toy_brain)
+  target_compile_options(toy_wording_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME wording COMMAND toy_wording_tests)
+
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
   target_compile_options(toy_llm_tests PRIVATE ${TOY_WARNINGS})
@@ -440,6 +447,13 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_intro_ru PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=ru .* age=5 colour=blue .*scene=celebrate"
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # Varied wordings at a given time of day (ADR 0012), repeatable by seed.
+  add_test(NAME sim_talk_ru
+    COMMAND toy-sim --headless --storage "" --lang ru --seed 5 --now 2026-12-23T08:10
+            --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/talk_ru.txt)
+  set_tests_properties(sim_talk_ru PROPERTIES
+    PASS_REGULAR_EXPRESSION "утр.*child +пока, Киса.*Андрей.*child=\"Андрей\" toy=\"Киса\"")
+
   add_test(NAME sim_games_ru
     COMMAND toy-sim --headless --storage "" --lang ru --status --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/games_ru.txt)
   set_tests_properties(sim_games_ru PROPERTIES

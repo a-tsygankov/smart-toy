@@ -17,6 +17,15 @@ struct Memory {
     std::string text;   // one short sentence, in the language it was said in
 };
 
+// A line a model wrote ahead of time for this child, waiting to be said once
+// (wording.hpp, ADR 0012).
+struct FreshLine {
+    std::string id;     // freshName(): "hello_morning"
+    Lang lang = Lang::Ru;
+    std::string day;    // when it was written
+    std::string text;
+};
+
 // family, friends, pets, likes, dislikes, activities, plans, feelings, other
 const std::vector<const char*>& memoryTopics();
 bool isMemoryTopic(const std::string& topic);
@@ -36,6 +45,9 @@ struct ChildProfile {
     // Topics the toy must not bring up ("смерть", "dinosaurs"), for the whole
     // family: they survive "start over" like the grown-up's marks.
     std::vector<std::string> avoidTopics;
+    std::string lastTalk;    // "2026-12-23T08:10", local: when the child last spoke (to within minutes)
+    std::vector<FreshLine> fresh;  // oldest first, at most kMaxFresh
+    static constexpr size_t kMaxFresh = 24;
     std::vector<Memory> memories;  // oldest first, at most kMaxMemories
 
     static constexpr size_t kMaxMemories = 60;
