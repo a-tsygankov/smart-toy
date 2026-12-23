@@ -17,6 +17,7 @@
 namespace toy::sim {
 
 class PageLog;  // sim_page.hpp
+class PerfLog;  // sim_perf.hpp
 class ScenarioPage;  // sim_scenarios.hpp
 
 struct App {
@@ -42,6 +43,8 @@ struct App {
     Conversation* conversation = nullptr;
     // The same and the brain's notes, for the page (sim_page.hpp).
     PageLog* pageLog = nullptr;
+    // What the toy costs this computer; null when off (--perf-log).
+    PerfLog* perf = nullptr;
     // The LLM chain built at start (null without keys), for the menu's LLM toggle.
     brain::Understander* llm = nullptr;
     // The same chain, for its health and its last requests (null without keys).

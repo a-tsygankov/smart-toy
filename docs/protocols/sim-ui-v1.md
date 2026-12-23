@@ -16,6 +16,7 @@ Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-f
 | `notice` | `text` | A short message to show |
 | `scenario`, `scenarios` | [Scenario runs](scenario-run-v1.md) | While written conversations play; the answer to `scenarios` |
 | `marked` | `request`, `ok`, `text` | The answer to `mark` |
+| `perf` | `request`, `on`, `rows` ([Performance log](perf-log-v1.md)) | The answer to `perf` |
 
 A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width and height (16 bit, little-endian), bytes 6 and 7 are 0, then RGBA pixels. The page sends the text `ok` when it has drawn it, and only then gets the next one, so a hidden or slow page costs nothing. 3D characters are 480 to 1200 pixels wide on the graphics chip and 480 on the processor; the drawn face has the simulated display's own size.
 
@@ -33,4 +34,5 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `set` | `id`, `value`: one setting, ids as in `info` |
 | `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `lineText`, `lineRole` (used when the line is from an earlier run), `at` (when Mark was pressed), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
 | `scenarios` | [Scenario runs](scenario-run-v1.md) |
+| `perf` | `request`, `days`: rows of the performance log |
 | `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

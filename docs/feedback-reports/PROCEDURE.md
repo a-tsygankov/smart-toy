@@ -7,7 +7,7 @@ The scheduled session follows this file. Change it here (by pull request) to cha
 - Read-only on Cloudflare: only `SELECT` queries on D1. Never write, delete or redeploy.
 - One pull request per run, from the session's own branch, touching only `docs/feedback-reports/` and one line of `docs/journal.md`. No code changes: fixes are proposed in the report, and the owner (Andrey, `a-tsygankov`) decides.
 - The repository is public. In reports, name reviewers R1, R2… (keep the mapping only in your head for the run; the same reviewer gets the same label within one report). Replace children's names, toy names given by reviewers, and any other personal detail from the logs with `[child]`, `[toy name]`, `[detail]`. Quote only the lines needed to show the problem. Never paste raw prompts in full: quote the relevant part.
-- If nothing is new (no rows after `last_id`, and no marks without context), do not open a pull request; end with a one-line summary saying so.
+- If nothing is new (no rows after `last_id`, and no marks without context), do not open a pull request; end with a one-line summary saying so. That summary also gives the performance in one line (§3a). One exception: when §3a finds something that stands out and at least 10 answers were measured that day, open the pull request with the Performance section alone, leave `last_id` as it is, and title it `Performance report YYYY-MM-DD`.
 
 ## 1. Find where the last run stopped
 
@@ -88,6 +88,18 @@ For each comment:
 
 Group comments that share a cause into one finding and list all their ids.
 
+## 3a. Performance of the hosted simulator
+
+The page logs its load, its answers and its requests to language models ([format](../protocols/perf-log-v1.md)). Read the last day and, to compare, the seven days before it:
+
+```sql
+SELECT rows FROM perf WHERE at >= ?1 AND at < ?2 ORDER BY id LIMIT 200 OFFSET ?3
+```
+
+Do not select `user`. Save each answer to a file outside the repository and run `node web/perf-report.mjs FILE...` once for the day and once for the seven days before. A batch is a few KB; when a result is cut, use a smaller `LIMIT`. If the table does not exist yet, or has no rows for the day, say "no performance data" and go on.
+
+`busy` is an estimate and not the processor load, and must not be compared with the desktop. Say how many answers and minutes were measured: a few answers show no trend. Desktop logs stay on that computer and are not part of this.
+
 ## 4. Write the report
 
 `docs/feedback-reports/YYYY-MM-DD.md` (the run's date, UTC):
@@ -116,6 +128,8 @@ Comments #<first>–#<last> (<n> new: <m> marks, <k> line comments, <g> general)
 ```
 
 When rows have turns, add a **Health and timing** section before the patterns: how many turns had no LLM answer and why, typical and worst `recogniseMs`, `llmMs` and `totalMs`, the largest request and response, and any part that was unhealthy. Compare with the last reports.
+
+Then add a **Performance** section (§3a): what stands out, the day's tables for answers and queries to models, and what changed from the seven days before, with the likely cause when the rows show one (a provider that fails, a new build).
 
 End with **Patterns** (anything that repeats across comments or days; read the last few reports) and **Suggested next steps** (at most three).
 

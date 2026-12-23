@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "sim_app.hpp"
+#include "sim_perf.hpp"
 #include "sim_page.hpp"
 #include "toy/bridge/diagnostics.hpp"
 #include "toy/brain/json.hpp"
@@ -409,6 +410,7 @@ int runHeadless(App& app) {
                 last = key;
             }
         }
+        if (app.perf) app.perf->tick();
         if (app.sim.clock.isVirtual()) app.sim.clock.advance(kStepMs);
         else std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
     }
