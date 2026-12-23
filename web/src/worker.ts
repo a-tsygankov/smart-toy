@@ -475,6 +475,49 @@ export async function runs(env: Env, user: string, req: Request, id: string): Pr
 	return json({ ok: true, id: head.id });
 }
 
+// ------------------------------------------------------------------ performance log
+
+// Load, turn times and model requests of the hosted simulator
+// (docs/protocols/perf-log-v1.md): a page sends its rows about once a minute.
+// No words anybody said are in them, so every reviewer sees the whole report.
+const MAX_PERF = 64 * 1024;
+const PERF_KEEP_DAYS = 90;
+const PERF_READ = 4000; // batches in one answer, newest first
+
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86400_000).toISOString();
+
+export async function perf(env: Env, user: string, req: Request): Promise<Response> {
+	if (req.method === "GET") {
+		const days = Math.min(Math.max(Number(new URL(req.url).searchParams.get("days")) || 7, 1), PERF_KEEP_DAYS);
+		const found = await env.DB.prepare("SELECT rows FROM perf WHERE at >= ? ORDER BY id DESC LIMIT ?")
+			.bind(daysAgo(days), PERF_READ)
+			.all<{ rows: string }>();
+		return json(found.results.reverse().flatMap((r) => JSON.parse(r.rows)));
+	}
+	if (req.method !== "POST") return json({ error: "method" }, 405);
+	const raw = await req.text();
+	if (raw.length > MAX_PERF) return json({ error: "too big" }, 413);
+	let rows: unknown;
+	try {
+		rows = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const types = new Set(["run", "use", "turn", "call"]);
+	const good = (r: unknown) => {
+		const o = r as { t?: unknown; at?: unknown; run?: unknown } | null;
+		return !!o && types.has(o.t as string) && typeof o.at === "string" && /^web-[\w-]{1,60}$/.test(String(o.run));
+	};
+	if (!Array.isArray(rows) || !rows.length || rows.length > 500 || !rows.every(good)) return json({ error: "not a performance log" }, 400);
+	const started = rows.find((r: { t: string; build?: string }) => r.t === "run");
+	if (started) {
+		started.build = (env.BUILD_SHA ?? "").slice(0, 7);
+		await env.DB.prepare("DELETE FROM perf WHERE at < ?").bind(daysAgo(PERF_KEEP_DAYS)).run();
+	}
+	await env.DB.prepare("INSERT INTO perf (at, user, rows) VALUES (?, ?, ?)").bind(new Date().toISOString(), user, JSON.stringify(rows)).run();
+	return json({ ok: true });
+}
+
 // ------------------------------------------------------------------ router
 
 export default {
@@ -567,6 +610,7 @@ export default {
 		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
 		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
 		if (path === "/api/runs" || path.startsWith("/api/runs/")) return runs(env, user, req, path.slice("/api/runs/".length));
+		if (path === "/api/perf") return perf(env, user, req);
 		if (path === "/api/llm") return llmProxy(env, req, user);
 		if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
 

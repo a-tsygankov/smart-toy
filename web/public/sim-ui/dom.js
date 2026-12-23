@@ -28,6 +28,7 @@ const PATHS = {
     down: "M6 9l6 6 6-6",
     plus: "M12 5v14M5 12h14",
     compare: "M4 5h7v14H4ZM13 5h7v14h-7M6.5 9h2M6.5 12h2M15.5 9h2M15.5 15h2",
+    gauge: "M4.5 18a9 9 0 1 1 15 0M12 13l4-5M12 14.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
     memory: "M12 7c-2-1.7-5-2-8-1.5v12c3-.5 6-.2 8 1.5 2-1.7 5-2 8-1.5v-12c-3-.5-6-.2-8 1.5ZM12 7v12",
 };
 export function icon(name) {

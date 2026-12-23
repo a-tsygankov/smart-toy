@@ -132,6 +132,7 @@ struct LlmCall {
     std::string response;    // the body, capped
     std::string error;       // transport error text
     std::string noReaction;  // Understanding::noReaction
+    bool ahead = false;      // lines written for later (write()), not an answer to a turn
 };
 
 std::string callJson(const LlmCall& c);

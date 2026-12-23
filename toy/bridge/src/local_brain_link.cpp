@@ -451,10 +451,12 @@ bool LocalBrainLink::poll(core::BrainReply& out) {
     if (performing_ ? !performer_.poll(pcm) : !pollVoice(pcm)) return false;
     pending_ = false;
     if (TurnTrace* tr = turnNow()) {
+        tr->voice = performing_ ? std::string("singing: ") + performer_.singerName() : voice_.name();
         tr->voiceMadeMs = since(voiceAt_);
         tr->totalMs = since(turnAt_);
         tr->speechMs = static_cast<int64_t>(pcm.size()) * 1000 / std::max<uint32_t>(rate_, 1);
         tracing_ = false;
+        if (onTurn_) onTurn_(*tr);
     }
     out.pcm = std::move(pcm);
     out.caption = reply_.say;

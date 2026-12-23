@@ -156,6 +156,9 @@ void printUsage(const char* prog) {
         "  --cloud-marks on|off|auto  send new marks to the hosted simulator's D1 database\n"
         "                           (default auto: on in the window, off headless); marks\n"
         "                           that cannot be sent wait in <storage>/cloud-marks-outbox.jsonl\n"
+        "  --perf-log on|off|auto   write processor load, memory, turn times and every model\n"
+        "                           request to <storage>/perf, a file a day, kept 90 days\n"
+        "                           (default auto: on in the window, off headless)\n"
         "  --cloud-secrets FILE     Cloudflare credentials (default cloud-secrets.local.env\n"
         "                           in the working folder: CLOUDFLARE_ACCOUNT_ID,\n"
         "                           CLOUDFLARE_API_TOKEN with D1 Edit, optional D1_DATABASE_ID)\n"
@@ -386,6 +389,9 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
         } else if (a == "--cloud-marks") {
             if (v != "on" && v != "off" && v != "auto") return fail("--cloud-marks must be on, off or auto");
             o.cloudMarks = v;
+        } else if (a == "--perf-log") {
+            if (v != "on" && v != "off" && v != "auto") return fail("--perf-log must be on, off or auto");
+            o.perfLog = v;
         } else if (a == "--cloud-secrets") {
             o.cloudSecrets = v;
         } else if (a == "--cloud-db") {

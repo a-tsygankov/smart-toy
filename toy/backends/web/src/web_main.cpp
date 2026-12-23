@@ -34,6 +34,7 @@
 #include "toy/brain/speech.hpp"
 #include "toy/bridge/diagnostics.hpp"
 #include "toy/bridge/local_brain_link.hpp"
+#include "toy/bridge/perf_rows.hpp"
 #include "toy/bridge/scenario_desk.hpp"
 #include "toy/core/toy_core.hpp"
 
@@ -264,6 +265,9 @@ struct Toy {
           core(board, coreConfig(), &link) {
         // Each toy line carries its id and source, so the page can mark or
         // comment on any recent line, not only the last one.
+        link.setOnTurn([](const bridge::TurnTrace& tr) {
+            pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfTurn("", tr) + "}");
+        });
         link.setOnSaid([](const bridge::SaidRecord& r) {
             pushEvent(std::string("{\"type\":\"log\",\"a\":\"toy\",\"b\":\"") + jsonEscape(r.said.text) +
                       "\",\"id\":" + std::to_string(r.id) + ",\"source\":\"" + jsonEscape(r.said.source) +
@@ -352,6 +356,10 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
     if (!chain.empty()) {
         t.llm = std::make_unique<brain::LlmChain>(t.http, std::move(chain),
                                                   [](const std::string& line) { event("log", "llm", line); });
+        // For the performance log; the page adds its run and its own load.
+        t.llm->setOnCall([](const brain::LlmCall& c, const std::string&) {
+            pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfCall("", c) + "}");
+        });
         t.link.setUnderstander(t.llm.get());
     }
     t.link.setAsyncRecognition(true);

@@ -17,6 +17,7 @@
 #include "sim_app.hpp"
 #include "sim_fur.hpp"
 #include "sim_page.hpp"
+#include "sim_perf.hpp"
 #include "sim_scenarios.hpp"
 #include "sim_ui_server.hpp"
 #include "sim_speech.hpp"
@@ -2629,6 +2630,7 @@ void Window::pageTick(uint64_t now) {
     if (now - pagePictureAt_ >= 30 && server_->pictureWanted()) {
         pagePictureAt_ = now;
         pagePicture();
+        if (app_.perf) app_.perf->picture();
     }
     // The window was closed: so is the simulator. A reload comes back sooner.
     if (server_->clients()) pageSeen_ = now;
@@ -2715,6 +2717,10 @@ void Window::pageCommand(const brain::json::Value& m) {
         runAction(A::CloudSync);
     } else if (t == "mark") {
         if (app_.pageLog) server_->send(pageMark(app_, *app_.pageLog, m));
+    } else if (t == "perf") {
+        const int days = std::clamp(static_cast<int>(m["days"].num()), 1, 90);
+        server_->send("{\"t\":\"perf\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"on\":" +
+                      (app_.perf ? "true" : "false") + ",\"rows\":[" + (app_.perf ? app_.perf->rows(days) : "") + "]}");
     } else if (t == "scenarios") {
         if (app_.scenarios) server_->send(app_.scenarios->command(m));
     } else if (t == "note" && app_.feedback) {
@@ -2879,8 +2885,10 @@ int Window::run() {
             pageTick(now);
         } else if (now - lastRender >= (companionId_>=0?33u:16u)) {
             render();
+            if (app_.perf) app_.perf->picture();
             lastRender = now;
         }
+        if (app_.perf) app_.perf->tick();
         SDL_Delay(2);
     }
     shutdown();
