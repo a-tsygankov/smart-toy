@@ -3,8 +3,8 @@
 // when the toy saved something meanwhile (409), the same edits are applied to
 // its newest version and nothing the toy learned is lost.
 import {
-  addAvoid, bandFor, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
-  serializeFeedback, serializeProfile, today, validBirthday,
+  ABOUT_FIELDS, addAvoid, bandFor, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
+  serializeFeedback, serializeProfile, today, validBirthday, WORLDS,
 } from "./model.js";
 import { setHint } from "/sim-ui/hint.js";
 import { Hints } from "/sim-ui/hints.js";
@@ -20,6 +20,11 @@ const REASON_TEXT = {
 const TOPIC_TEXT = {
   family: "Family", friends: "Friends", pets: "Pets", likes: "Likes", dislikes: "Dislikes",
   activities: "Activities", plans: "Plans", feelings: "Feelings", other: "Other",
+};
+const WORLD_TEXT = { real: "Real life", pretend: "Pretend play", story: "A story", dream: "A dream", unsure: "Not sure" };
+const GAME_TEXT = {
+  riddle: "riddles", number: "guess the number", animal: "guess the animal", song: "songs", tune: "guess the tune", story: "making up a story",
+  pretend: "pretend play", eat: "eat it or not", child_riddle: "the child's own riddles",
 };
 
 let server = { [PROFILE]: { text: "", updated: "" }, [FEEDBACK]: { text: "", updated: "" } };
@@ -59,7 +64,7 @@ function dirty() { return ops.length > 0; }
 function edit(op) {
   ops = setOp(ops, op);
   compute();
-  render({ keepForm: op.t === "field" });
+  render({ keepForm: op.t === "field" || op.t === "about" });
 }
 
 // ------------------------------------------------------------------ rendering
@@ -86,6 +91,15 @@ function renderChild(keepForm) {
   $("noToy").hidden = Boolean(server[PROFILE].text);
 }
 
+function renderAbout(keepForm) {
+  const { about, games } = view.profile;
+  if (!keepForm)
+    $("aboutForm").replaceChildren(...ABOUT_FIELDS.map((f) => el("label", { hint: f.list ? PARENT_ITEM.aboutList : PARENT_ITEM.about }, f.label,
+      el("input", { name: f.id, maxlength: f.list ? 300 : 60, value: about.filter((a) => a.id === f.id).map((a) => a.text).join(", ") }))));
+  const most = games.filter((g) => g.times > 0).sort((a, b) => b.times - a.times).slice(0, 5);
+  $("games").textContent = most.length ? "Played most: " + most.map((g) => `${GAME_TEXT[g.id] ?? g.id} (${g.times})`).join(", ") + "." : "";
+}
+
 function renderTopics() {
   const list = $("avoidList");
   list.replaceChildren(...view.profile.avoid.map((t) =>
@@ -94,10 +108,16 @@ function renderTopics() {
 }
 
 function memoryItem(m) {
+  const key = memoryKey(m);
+  const concern = m.topic === "concern";
   return el("li", {},
     el("span", { class: "day dim" }, m.day || ""),
-    el("span", { class: "text" }, m.text),
-    el("button", { hint: PARENT_ITEM.forget, onclick: () => edit({ t: "forget", key: memoryKey(m) }) }, "Forget"));
+    el("span", { class: "text" }, el("span", { class: m.past ? "past" : "" }, m.text), m.past ? el("span", { class: "dim" }, " no longer true") : null),
+    concern ? null : Object.assign(
+      el("select", { "aria-label": `Is it real: ${m.text}`, hint: PARENT_ITEM.world, onchange: (e) => edit({ t: "world", key, v: e.target.value }) },
+        ...WORLDS.map((w) => el("option", { value: w }, WORLD_TEXT[w]))), { value: m.world }),
+    concern ? null : el("button", { "aria-pressed": String(m.kept), hint: PARENT_ITEM.keep, onclick: () => edit({ t: "keep", key, v: !m.kept }) }, m.kept ? "Kept ✓" : "Keep"),
+    el("button", { hint: PARENT_ITEM.forget, onclick: () => edit({ t: "forget", key }) }, "Forget"));
 }
 
 function renderMemories() {
@@ -161,6 +181,7 @@ async function renderHistory() {
 
 function render({ keepForm = false } = {}) {
   renderChild(keepForm);
+  renderAbout(keepForm);
   renderTopics();
   renderMemories();
   renderMarks();
@@ -278,6 +299,8 @@ function main() {
     edit({ t: "field", k: t.name, v: t.name === "age" ? String(Math.max(0, Math.min(14, parseInt(t.value, 10) || 0))) : t.value });
   });
   form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
+  $("aboutForm").addEventListener("input", (e) => edit({ t: "about", k: e.target.name, v: e.target.value }));
+  $("aboutForm").addEventListener("submit", (e) => { e.preventDefault(); save(); });
   $("avoidForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const v = $("avoidInput").value;

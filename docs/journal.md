@@ -662,3 +662,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Changed.** Settings and text boxes now show their hint on Tab; before, only buttons did. On a phone a hint stays until the next touch instead of 1.8 seconds, and underlined words need only a tap.
 - **Checked.** A script opened every panel of the desktop simulator (Linux build) and of the hosted page with a pretend toy, and listed whatever had no hint: only data was left, such as dates and model names. Touch was tried in Chromium at iPhone size.
 - **Pending.** A real iPhone, and Windows. The picture of the toy has no popup, because it would cover the toy; Help explains touching it.
+
+## December 23, 2026 · memory that finds old facts
+
+- **Asked by Andrey:** build the smaller version of Memory Engine 2.0 with tests and benchmarks, a bigger profile that fills up in games and conversations, and facts separated by world.
+- **Built (architecture handoff revision 74, [ADR 0017](adr/0017-memory-that-finds-old-facts.md)).** 300 facts instead of 60, searched each turn; worlds; facts marked as no longer true; 16 profile fields; a grown-up's corrections protected; the last exchanges and the game kept over a restart. The parent app shows and edits all of it.
+- **Measured.** With 300 facts over a made-up year, the right one is among the 20 a model reads for 37 of 40 questions (92%), against 2 (5%) before. A search takes about 1.3 ms in the cloud container. 46 toy tests and 70 web tests pass (fur is skipped without a graphics chip).
+- **Found on the way.** Without a model, "у меня по правде есть хомяк" renamed the child "По". Fixed.
+- **Limits.** The benchmark measures the search, not a model's answers. No real model has seen the new instructions, which are 22% longer. Words that no list connects are missed.
+- **Next.** Run the two new conversations with the models in use, then decide on search by meaning.

@@ -83,6 +83,8 @@ std::string statusLine(App& app, bool withEar = true);
 // What the brain knows: step, language and the child's profile.
 std::string profileLine(App& app);
 // What the toy remembers about the child, as readable text (--show-memory).
+// "  [story]" after a memory that is not simply true, or "".
+std::string memoryNote(const brain::Memory& m);
 std::string memoryReport(const brain::ChildProfile& p);
 // The grown-up's marks, readable (--show-memory, F6).
 std::string feedbackReport(const brain::FeedbackBook& book);

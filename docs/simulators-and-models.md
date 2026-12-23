@@ -236,7 +236,7 @@ sequenceDiagram
     Voice-->>Child: sound and moving mouth
 ```
 
-- **What a model is sent:** instructions for the child's age, grown-ups' notes and topics to avoid; what the toy knows about the child, up to 20 memories, the last four exchanges, the running game and the child's words.
+- **What a model is sent:** instructions for the child's age, grown-ups' notes and topics to avoid; what the toy knows about the child, the profile's fields, up to 20 memories picked for what is being talked about ([ADR 0017](adr/0017-memory-that-finds-old-facts.md)), the last four exchanges, the running game and the child's words.
 - **What it is not sent:** sound, pictures, or a worrying message the toy set aside for a grown-up. A new worrying message can still reach a model: outside the introduction it is asked before the rules check the words.
 - **After the answer** the brain checks it again for safety and age, and may drop the model's words and use its own ([ADR 0006](adr/0006-introduction-understanding.md)).
 - **Lines for later.** At most once in eight turns, outside games, the first ready online model also writes a few greetings and praises. Nobody waits for them ([ADR 0012](adr/0012-talk-that-fits-the-moment.md)).

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addAvoid, bandFor, currentAge, parseFeedback, parseProfile, serializeFeedback, serializeProfile, validBirthday,
+  ABOUT_FIELDS, addAvoid, bandFor, currentAge, factPrint, parseFeedback, parseProfile, serializeFeedback, serializeProfile, validBirthday,
 } from "../public/parent/model.js";
 import { applyOps, markKey, memoryKey, opsTouch, setOp } from "../public/parent/ops.js";
 
@@ -118,4 +118,91 @@ test("an age a grown-up types counts from today", () => {
   const v = applyOps([{ t: "field", k: "age", v: "6" }], { profile: parseProfile(PROFILE), feedback: parseFeedback("") });
   assert.equal(v.profile.fields.age, "6");
   assert.match(v.profile.fields.age_set, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+// As the brain writes it since ADR 0017.
+const FULL = PROFILE.replace(/memory=[^]*$/, "") + `locked=age
+about=fav_food|2026-12-20|0|пицца
+about=pets|2026-12-20|1|собака Рекс
+about=pets|2026-12-21|0|кот | Мурзик
+played=riddle|4|2026-12-21
+memory=2026-12-14|pets|Есть собака | Рекс
+kept=2026-12-14|family|Есть брат Петя.
+was=2026-12-14|pets|Рекс живёт дома.
+imagined=dream|2026-12-20|other|Летала на Луну.
+imagined=pretend+|2026-12-20|other|Живёт в замке.
+memory=2026-12-15|concern|мне страшно
+forgot=2dc43819faad13de
+`;
+
+test("the profile of ADR 0017 round trips byte for byte", () => {
+  const p = parseProfile(FULL);
+  assert.equal(serializeProfile(p), FULL);
+  assert.deepEqual(p.memories.map((m) => [m.world, m.kept, m.past]), [
+    ["real", false, false], ["real", true, false], ["real", false, true], ["dream", false, false], ["pretend", true, false], ["real", false, false]]);
+  assert.equal(p.about[2].text, "кот | Мурзик");
+  // Lines of a newer toy: an unknown field stays, an unknown world is not real.
+  const newer = parseProfile("about=shoe_size|1|0|28\nimagined=film|1|pets|A robot.\n");
+  assert.match(serializeProfile(newer), /^about=shoe_size\|1\|0\|28$/m);
+  assert.equal(newer.memories[0].world, "unsure");
+});
+
+test("the fields are the brain's", async () => {
+  const { readFileSync } = await import("node:fs");
+  const cpp = readFileSync(new URL("../../toy/brain/src/profile.cpp", import.meta.url), "utf8");
+  const table = cpp.slice(cpp.indexOf("aboutFields() {"), cpp.indexOf("findAboutField(const"));
+  const rows = [...table.matchAll(/\{"(\w+)", "[^"]+", (true|false), (?:true|false)\}/g)].map((m) => [m[1], m[2] === "true"]);
+  assert.deepEqual(ABOUT_FIELDS.map((f) => [f.id, f.list]), rows);
+});
+
+test("a deleted fact leaves the same number as in the brain", () => {
+  // The same table as testFactPrint() in toy/tests/memory_tests.cpp.
+  const table = {
+    "Папа потерял работу.": "2dc43819faad13de", "Has a dog called Rex.": "a7b16c2b66d06027", "Ёжик живёт в саду": "a41b793d221135da",
+    "It's Mia's 5th birthday": "e1b88e2161dbab15", "Да": "4c40b113d2054c7f",
+  };
+  for (const [text, print] of Object.entries(table)) assert.equal(factPrint(text), print, text);
+});
+
+test("forget, keep and the world of a memory", () => {
+  const p = parseProfile(FULL), feedback = parseFeedback("");
+  const key = (i) => memoryKey(p.memories[i]);
+  let ops = [];
+  ops = setOp(ops, { t: "forget", key: key(0) });
+  ops = setOp(ops, { t: "forget", key: key(5) });
+  ops = setOp(ops, { t: "keep", key: key(2), v: true });
+  ops = setOp(ops, { t: "world", key: key(1), v: "story" });
+  ops = setOp(ops, { t: "world", key: key(1), v: "pretend" });
+  ops = setOp(ops, { t: "keep", key: key(4), v: false });
+  assert.equal(ops.length, 5);
+  assert.ok(opsTouch(ops, "brain.profile") && !opsTouch(ops, "brain.feedback"));
+  const out = applyOps(ops, { profile: p, feedback }).profile;
+  assert.deepEqual(out.memories.map((m) => [m.text, m.world, m.kept, m.past]), [
+    ["Есть брат Петя.", "pretend", true, false], ["Рекс живёт дома.", "real", true, false],
+    ["Летала на Луну.", "dream", false, false], ["Живёт в замке.", "pretend", false, false]]);
+  // The fact is not learned again; a worry always is.
+  assert.deepEqual(out.forgotten, ["2dc43819faad13de", factPrint("Есть собака | Рекс")]);
+  assert.equal(p.memories[1].world, "real", "the server's version is not touched");
+});
+
+test("a grown-up fills the fields: theirs stay, deleted ones are not learned again", () => {
+  const p = parseProfile(FULL), feedback = parseFeedback("");
+  let ops = setOp([], { t: "about", k: "fav_food", v: "су" });
+  ops = setOp(ops, { t: "about", k: "fav_food", v: " суп " });
+  ops = setOp(ops, { t: "about", k: "pets", v: "собака Рекс, хомяк, ,хомяк" });
+  ops = setOp(ops, { t: "about", k: "shoe_size", v: "28" });
+  const out = applyOps(ops, { profile: p, feedback }).profile;
+  assert.deepEqual(out.about.map((a) => [a.id, a.text, a.kept]), [["fav_food", "суп", true], ["pets", "собака Рекс", true], ["pets", "хомяк", true]]);
+  assert.equal(out.about[1].day, "2026-12-20", "an untouched value keeps its day");
+  assert.ok(out.forgotten.includes(factPrint("пицца")) && !out.forgotten.includes(factPrint("су")));
+  // Written again: welcome back.
+  const again = applyOps([{ t: "about", k: "fav_food", v: "пицца" }], { profile: out, feedback }).profile;
+  assert.ok(!again.forgotten.includes(factPrint("пицца")));
+});
+
+test("a name or an age a grown-up typed is locked against talk, clearing it unlocks", () => {
+  const p = parseProfile(PROFILE), feedback = parseFeedback("");
+  const set = applyOps([{ t: "field", k: "child_name", v: "Мария" }, { t: "field", k: "age", v: "6" }, { t: "field", k: "toy_name", v: "Бим" }], { profile: p, feedback }).profile;
+  assert.deepEqual(set.locked, ["child_name", "age"]);
+  assert.deepEqual(applyOps([{ t: "field", k: "age", v: "0" }], { profile: set, feedback }).profile.locked, ["child_name"]);
 });

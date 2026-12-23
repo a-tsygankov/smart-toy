@@ -66,7 +66,7 @@ enum class Wish : uint8_t { None, Lead, ToyLeads, Another, Other, Harder, Easier
 const char* toString(Wish w);
 bool parseWish(const std::string& s, Wish& out);
 
-// One line of recent conversation (kept in memory only, never stored).
+// One line of recent conversation. Only the last few are kept, for half a day.
 struct Exchange {
     std::string child;
     std::string toy;
@@ -93,6 +93,9 @@ struct DialogueContext {
     std::vector<FeedbackNote> notes;
     // "Wednesday morning, 08:10" (moment.hpp), or "" if the host has no clock.
     std::string moment;
+    // Something the toy does not know yet and may ask about now, in English
+    // ("favourite food"), or "".
+    std::string couldAsk;
 };
 
 // A line the scenario would like in fresh words (ADR 0012): which one, what it
@@ -132,6 +135,10 @@ struct Understanding {
     // New things worth remembering from this turn (day left empty; the
     // scenario dates them). At most three, already safety-checked.
     std::vector<Memory> memories;
+    // The profile's fields that fill up in talk (aboutFields()), and what the
+    // toy remembered that is not true any more (ADR 0017).
+    std::vector<About> about;
+    std::vector<Memory> outdated;
     // How the toy should feel saying the reaction (its face); nullopt: not given.
     std::optional<Mood> mood;
     // Where this came from, for logs: "groq/openai/gpt-oss-20b".

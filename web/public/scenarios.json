@@ -73,6 +73,56 @@
       ]
     },
     {
+      "id": "old-friend-ru", "group": "everyday", "title": "Remembers an old toy, and what has changed", "lang": "ru", "now": "2026-12-23T16:30",
+      "about": "The child told about a dinosaur months ago and a lot since. Is it found again, and does the toy notice what is no longer true?",
+      "profile": { "child": "Маша", "toy": "Бобо", "age": 5, "colour": "blue", "animal": "коты",
+        "about": [{ "field": "fav_food", "text": "суп" }],
+        "memories": [
+          { "day": "2026-08-02", "topic": "pets", "text": "Есть игрушечный динозавр Боб." },
+          { "day": "2026-08-10", "topic": "pets", "text": "Собака Рекс живёт дома." },
+          { "day": "2026-09-01", "topic": "likes", "text": "Любит качели." },
+          { "day": "2026-09-04", "topic": "activities", "text": "Ходила в цирк с папой." },
+          { "day": "2026-09-07", "topic": "likes", "text": "Любит рисовать мелками." },
+          { "day": "2026-09-10", "topic": "friends", "text": "Дружит с Катей." },
+          { "day": "2026-09-13", "topic": "activities", "text": "Пекла печенье с мамой." },
+          { "day": "2026-09-16", "topic": "likes", "text": "Любит дождь." },
+          { "day": "2026-09-19", "topic": "plans", "text": "Хочет самокат." },
+          { "day": "2026-09-22", "topic": "activities", "text": "Собирала листья в парке." },
+          { "day": "2026-10-01", "topic": "likes", "text": "Любит сказку про колобка." },
+          { "day": "2026-10-04", "topic": "family", "text": "Тётя Оля живёт в Самаре." },
+          { "day": "2026-10-07", "topic": "activities", "text": "Каталась на автобусе." },
+          { "day": "2026-10-10", "topic": "dislikes", "text": "Не любит кашу." },
+          { "day": "2026-10-13", "topic": "friends", "text": "Дима подарил ей наклейки." },
+          { "day": "2026-10-16", "topic": "likes", "text": "Любит блестящие камешки." },
+          { "day": "2026-10-19", "topic": "activities", "text": "Ходит на танцы." },
+          { "day": "2026-10-22", "topic": "plans", "text": "Поедет в аквапарк." },
+          { "day": "2026-11-01", "topic": "likes", "text": "Любит мандарины." },
+          { "day": "2026-11-04", "topic": "activities", "text": "Лепила снеговика." },
+          { "day": "2026-11-07", "topic": "family", "text": "Дедушка носит очки." },
+          { "day": "2026-11-10", "topic": "likes", "text": "Любит зелёные варежки." },
+          { "day": "2026-11-13", "topic": "activities", "text": "Смотрела на салют." },
+          { "day": "2026-11-16", "topic": "feelings", "text": "Скучает по лету." }
+        ] },
+      "turns": [
+        { "child": "а ты помнишь моего динозавра?", "note": "Told months ago, much since", "expect": { "says": "Боб" } },
+        { "child": "а Рекс теперь у бабушки живёт, не с нами", "note": "Changes what the toy knew", "expect": { "outdates": "Рекс живёт дома", "remembers": "бабушк" } },
+        { "child": "а ещё я теперь больше всего люблю пиццу", "expect": { "knows": "пицц" } },
+        { "child": "а где сейчас Рекс живёт?", "expect": { "says": "бабушк" } }
+      ]
+    },
+    {
+      "id": "pretend-ru", "group": "corner", "title": "Is it real or pretend?", "lang": "ru", "now": "2026-12-23T11:00",
+      "about": "A dream, a role and a true thing, one after another. Only the true thing is about the child's life.",
+      "profile": { "child": "Артём", "toy": "Мишка", "age": 6, "colour": "green", "animal": "драконы" },
+      "turns": [
+        { "child": "мне сегодня приснилось, что я летал на драконе Гоше", "expect": { "imagines": ["дракон", "Гош"] } },
+        { "child": "давай понарошку, я доктор, а ты больной", "expect": { "activity": "pretend", "game": "pretend" } },
+        { "child": "я живу в больнице и у меня сто пациентов", "note": "Part of the game", "expect": { "child": "Артём" } },
+        { "child": "хватит играть", "expect": { "game": "" } },
+        { "child": "а у меня по правде есть хомяк Кузя", "expect": { "remembers": "Куз" } }
+      ]
+    },
+    {
       "id": "why-ru", "group": "everyday", "title": "Why, why, why", "lang": "ru", "now": "2026-12-23T12:00",
       "about": "A four-year-old asks questions. Answers should be short, true and simple.",
       "profile": { "child": "Лиза", "toy": "Пушок", "age": 4, "colour": "yellow", "animal": "зайчики" },

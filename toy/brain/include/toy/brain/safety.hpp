@@ -65,6 +65,10 @@ std::string cleanMemory(const std::string& text);
 
 // A name or an animal: at most maxWords words of letters (and inner hyphens
 // or apostrophes), no blocked words; "" if not acceptable.
-std::string cleanFact(const std::string& text, size_t maxWords);
+std::string cleanFact(const std::string& text, size_t maxWords, size_t maxBytes = 40);
+
+// A value of the profile's fields that fill up in talk ("собака Рекс",
+// "to swim"): a few words, no names of schools or addresses; "" if not acceptable.
+std::string cleanAbout(const std::string& text);
 
 }  // namespace toy::brain::safety

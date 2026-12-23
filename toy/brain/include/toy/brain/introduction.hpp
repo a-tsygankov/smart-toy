@@ -108,6 +108,13 @@ public:
     // Keeps the lines that pass every check a model's reply has to pass.
     // Returns how many.
     int addLines(const std::vector<WrittenLine>& lines);
+    // Where the talk of the moment is kept: the last exchanges and the running
+    // game, so that a restart does not cut it off (ADR 0017). Apart from the
+    // profile, because it is saved every turn. Null: not kept. Owned by the host.
+    void setTalkStore(ProfileStore* store) { talkStore_ = store; }
+    // How long a restart may take for the game, and for the last exchanges.
+    static constexpr int kGameKeptMinutes = 3 * 60;
+    static constexpr int kTalkKeptMinutes = 12 * 60;
     // Grown-ups' marks (feedback.hpp), owned by the host; null: none.
     void setFeedback(const FeedbackBook* book) { feedback_ = book; }
     // A grown-up pins the band whatever the age says ("3-4"), or "" to follow
@@ -198,7 +205,7 @@ private:
     int misses_ = 0;       // unclear answers to the current question
     int offers_ = 0;       // names the toy offered for itself (ADR 0006)
     int silences_ = 0;     // questions nobody answered
-    std::deque<Exchange> recent_;  // the last few exchanges (memory only)
+    std::deque<Exchange> recent_;  // the last few exchanges
     std::string today_;
     std::function<std::string()> clock_;
     std::string now_;           // local time, "" without a clock
@@ -217,7 +224,15 @@ private:
     bool heardSinging_ = false;
     bool togetherWorks_ = true;
     const FeedbackBook* feedback_ = nullptr;
-    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
+    ProfileStore* talkStore_ = nullptr;
+    // inGame: a game was running when the child spoke.
+    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r, bool inGame);
+    void countGame(const std::string& before);
+    void saveTalk();
+    void loadTalk();
+    // The next thing to ask about, now and then ("" most turns).
+    std::string couldAsk() const;
+    std::string recallAsked(const std::string& text) const;
 };
 
 }  // namespace toy::brain

@@ -414,7 +414,7 @@ std::string cleanMemory(const std::string& text) {
     return out;
 }
 
-std::string cleanFact(const std::string& text, size_t maxWords) {
+std::string cleanFact(const std::string& text, size_t maxWords, size_t maxBytes) {
     if (hasBlockedWord(text) || asksPersonalDetails(text)) return "";
     std::u32string u = toU32(text);
     std::u32string out;
@@ -436,8 +436,12 @@ std::string cleanFact(const std::string& text, size_t maxWords) {
             inWord = false;
         }
     }
-    if (out.empty() || out.size() > 40) return "";
+    if (out.empty() || out.size() > maxBytes) return "";
     return toUtf8(out);
+}
+
+std::string cleanAbout(const std::string& text) {
+    return isInsult(text) ? "" : cleanFact(text, 6, 100);
 }
 
 }  // namespace toy::brain::safety

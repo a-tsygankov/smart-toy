@@ -12,7 +12,7 @@
 </head>
 <body class="parent">
 <header>
-  <h1>For grown-ups <small class="dim">Parent app 0.2.0</small></h1>
+  <h1>For grown-ups <small class="dim">Parent app 0.3.0</small></h1>
   <a href="/" class="dim">Open the toy</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
@@ -60,6 +60,10 @@
         <dt><span data-fact="introduced">Introduction</span></dt><dd id="introduced">–</dd>
       </dl>
     </form>
+    <h3>Picked up in talk and games</h3>
+    <p class="dim">The toy fills these in as the child mentions them. What you write here stays as you wrote it. Several values: separate them with commas.</p>
+    <form id="aboutForm" class="fields two" autocomplete="off"></form>
+    <p id="games" class="dim"></p>
   </section>
 
   <section data-page="topics" hidden>
@@ -74,6 +78,7 @@
 
   <section data-page="memories" hidden>
     <h2>What the toy remembers</h2>
+    <p class="dim">The newest first. The toy brings up what fits the talk. Change what is only pretend, keep what is right, forget what is not.</p>
     <div id="concerns"></div>
     <div id="memoryList"></div>
   </section>
@@ -86,7 +91,7 @@
 
   <section data-page="history" hidden>
     <h2>History</h2>
-    <p class="dim">Your marks and comments, newest first. The toy keeps no recordings or full conversations.</p>
+    <p class="dim">Your marks and comments, newest first. The toy keeps no recordings or full conversations: only the last four exchanges, so that switching it off does not cut a talk or a game short. After half a day it no longer uses them.</p>
     <ul id="historyList" class="cards"></ul>
   </section>
 </main>

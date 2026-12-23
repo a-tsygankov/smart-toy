@@ -254,6 +254,13 @@ public:
     std::string reminder(Lang lang) const;
     void stop() { game_ = Game::None; }
 
+    // The running game as "key=value" lines, to go on with it after a restart
+    // (ADR 0017); "" when there is none or it cannot be picked up (a song in
+    // the middle, a dance). restore() takes nothing it does not fully
+    // understand: a game or an item that is no longer there, a broken value.
+    std::string checkpoint() const;
+    bool restore(const std::string& text);
+
 private:
     // The praise for a right answer, worded only when it is said.
     using Well = std::function<std::string()>;

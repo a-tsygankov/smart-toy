@@ -10,6 +10,7 @@ body.parent { padding-bottom: 80px; }
 .fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
 .fields label .dim { font-weight: 400; }
 .fields input, .fields select { min-height: 44px; }
+.fields.two { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
 .facts dt { color: var(--dim); }
 .facts dd { margin: 0; }
@@ -23,7 +24,9 @@ body.parent { padding-bottom: 80px; }
 .mems li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .mems .day { min-width: 84px; }
 .mems .text { flex: 1; }
-.mems button { min-height: 36px; }
+.mems button, .mems select { min-height: 36px; }
+.mems .past { text-decoration: line-through; }
+@media (max-width: 560px) { .mems li { flex-wrap: wrap; } .mems .text { flex: 1 0 60%; } }
 .concern { border: 1px solid #e3a35a; background: #fff7ec; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
 .concern h3 { margin-top: 0; }
 .cards { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }

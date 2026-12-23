@@ -1,0 +1,59 @@
+// Finding the right memory, and filling the profile from talk (ADR 0017).
+//
+// The profile (profile.hpp) keeps hundreds of facts; a model sees about twenty
+// of them each turn. relevantMemories() picks those that fit what is being
+// talked about, in Russian and English and across the two ("собака", "собаку",
+// "пёс" and "dog" meet), and fills the rest with the newest ones.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "toy/brain/profile.hpp"
+#include "toy/brain/text.hpp"
+
+namespace toy::brain {
+
+// What the talk is about right now, the most important first.
+struct RecallQuery {
+    std::string said;     // the child's words
+    std::string around;   // the toy's question, the last exchanges, the game
+    bool imagining = false;  // a story or pretend play is running
+};
+
+constexpr size_t kMemoriesShown = 20;
+
+// Indexes into profile.memories, best first, at most max. Never a concern.
+// What is no longer true, and what is not real, comes only when the talk is
+// about it (or, for the imaginary, a couple of the newest). onlyMatching:
+// leave out the ones that are merely new.
+std::vector<size_t> relevantMemories(const ChildProfile& p, const RecallQuery& q, size_t max = kMemoriesShown,
+                                     bool onlyMatching = false);
+
+// "2026-12-20 pets: Есть собака Рекс.", "2026-12-20 pretend, pets: ...",
+// "2026-12-20 no longer true, pets: ...": a memory as a model reads it.
+std::string describeMemory(const Memory& m);
+
+// Whether two words are likely forms of one ("собака", "собаку"). Match keys.
+bool sameWord(const std::u32string& a, const std::u32string& b);
+
+// Games whose answers are made up: what is said in them is not about the
+// child's real life unless a model says so. Kinds as in GameState::kind.
+bool isImagining(const std::string& gameKind);
+// The world such a game plays in (Pretend or Story).
+World worldOf(const std::string& gameKind);
+
+// Offline: "моя любимая еда — пицца", "I want to be a doctor when I grow up",
+// "я боюсь темноты". Only plain statements about the child.
+std::vector<About> aboutFromWords(const std::string& utterance);
+
+// Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою
+// собаку?", "do you remember my dog?").
+bool asksMemory(const std::string& utterance);
+
+// What a deleted fact leaves behind, so that the toy does not learn it again
+// from the same words: a number, not the words. The parent app counts the same
+// way (web/public/parent/model.js).
+std::string factPrint(const std::string& text);
+
+}  // namespace toy::brain

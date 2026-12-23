@@ -175,7 +175,11 @@ int main(int argc, char** argv) {
     brain::Lang lang = brain::Lang::Ru;
     brain::parseLang(opt.lang, lang);
     bridge::HalProfileStore profileStore(board.storage);
-    if (opt.forgetProfile) profileStore.clear();
+    bridge::HalProfileStore talkStore(board.storage, "brain.talk");
+    if (opt.forgetProfile) {
+        profileStore.clear();
+        talkStore.clear();
+    }
     if (opt.showMemory) {
         std::string text;
         if (!profileStore.load(text)) {
@@ -336,6 +340,7 @@ int main(int argc, char** argv) {
     }
 
     brain::IntroductionScenario scenario(profileStore, lang);
+    scenario.setTalkStore(&talkStore);  // a restart goes on with the talk and the game
     scenario.setToday(sim::todayString());
     // Greetings follow the clock (ADR 0012); a headless run only has one when told the time.
     if (!opt.now.empty()) scenario.setClock([now = opt.now] { return now; });

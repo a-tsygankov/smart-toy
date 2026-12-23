@@ -74,7 +74,9 @@ add_library(toy_brain STATIC
   brain/src/overheard.cpp
   brain/src/mood.cpp
   brain/src/age.cpp
-  brain/src/feedback.cpp)
+  brain/src/feedback.cpp
+  brain/src/memory.cpp
+  brain/src/companion_checkpoint.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
@@ -356,6 +358,17 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_leads_tests PRIVATE toy_brain)
   target_compile_options(toy_leads_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME leads COMMAND toy_leads_tests)
+
+  add_executable(toy_memory_tests tests/memory_tests.cpp)
+  target_link_libraries(toy_memory_tests PRIVATE toy_brain)
+  target_compile_options(toy_memory_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME memory COMMAND toy_memory_tests)
+  # How well old facts are found, against the memory before ADR 0017. --check
+  # fails when it finds fewer than it did when it was built; times are printed only.
+  add_executable(toy_memory_bench tests/memory_bench.cpp)
+  target_link_libraries(toy_memory_bench PRIVATE toy_brain)
+  target_compile_options(toy_memory_bench PRIVATE ${TOY_WARNINGS})
+  add_test(NAME memory_bench COMMAND toy_memory_bench --check)
 
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
