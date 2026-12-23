@@ -108,6 +108,8 @@ The toy's screen is on the left, its state on the right.
 | F6 | The grown-up's marks: Up/Down, Space switches one off or on, Delete removes it |
 | B | Age band: follow the age → 2 → 3–4 → 5–6 → 7–8 → 9–10 → follow the age (saved with the profile) |
 | ? or F1 | Every key and what it does |
+| Right mouse button | On the 3D characters: a drag over Trumbo's fur strokes it, a drag beside him (or on Piko and Momo) turns him |
+| F8 / F9 / F10 | 3D character / material / quality. Trumbo's fur is drawn in layers by the graphics chip (OpenGL 3.3); without one, or when it is too slow, the processor draws him. **Shift+F10** switches between the two |
 | Menu button | Top right of the panel: every key's action as a list, grouped like the F1 help, with each key beside it. Settings (mute, band, face, zoom...) keep the menu open so several can be changed; pages close it. It also switches two start options live: **laptop speaker** (`--laptop-speaker`; with no board linked it changes after the current line) and **LLM understanding** (off: the offline script; dimmed without keys) |
 | Esc | Close the open page or list, else quit (asks first: Enter or Y quits, Esc or N stays). Closing the window, Cmd+W or Cmd+Q quits without asking |
 

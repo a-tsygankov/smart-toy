@@ -19,6 +19,15 @@ public:
  std::array<float,8> ears{};       // curl, fold, flop, reach; the right ear first
  const Mesh::Posed& posed()const{return mesh.posed;}
 
+ // Which ear a bone belongs to: 1 or -1 as State::touch, 0 for the rest of him.
+ static int earOf(int bone){using namespace trumbo_rig;return bone==b_ear_r||bone==b_ear_pad_r?1:bone==b_ear_l||bone==b_ear_pad_l?-1:0;}
+ // Where a vertex is now, the bend of the ears included.
+ V skin(int i)const{
+  V p=V{float(pos[i*4]),float(pos[i*4+1]),float(pos[i*4+2])}*(1/16384.f);const int bone=tag[i*4];
+  if(const int side=earOf(bone)){V n{0,0,1};p=p*100;Mesh::bendEar(p,n,mesh.posed.ear[side>0?0:1],side);p=p*.01f;}
+  return apply(bones[bone],p);
+ }
+
  void pose(const State& s){
   if(tag.empty())build();
   mesh.pose(s);move();

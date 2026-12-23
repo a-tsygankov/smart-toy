@@ -21,7 +21,7 @@ enum class ActionId {
     Memory, MemoryScroll, MarkLast, Marks, CloudSync, Conversation,
     NextVoice, VoiceList, Studio, VoicesPage, Pitch,
     Temperature, Battery, Charger, RoundScreen, Preset, Zoom, Screenshot,
-    Face, EyePanel, Mood, Bit, Lively, Character, Material, Quality, AutoRotate, Movement, Turn,
+    Face, EyePanel, Mood, Bit, Lively, Character, Material, Quality, Drawing, AutoRotate, Movement, Turn,
     LaptopSpeaker, Llm,
     Help, Quit,
 };
