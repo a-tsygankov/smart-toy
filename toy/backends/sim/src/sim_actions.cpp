@@ -63,6 +63,7 @@ const std::vector<ActionInfo>& simActions() {
 
         {A::LaptopSpeaker, kSettings, "", "laptop speaker (voice on this PC)", K::Toggle, Need::Device, true},
         {A::Llm, kSettings, "", "LLM understanding", K::Toggle, Need::Llm, true},
+        {A::OpenTalk, kSettings, "", "talk without a squeeze", K::Toggle, Need::OpenTalk, true},
 
         {A::Help, kWindow, "? or F1", "this list", K::View, Need::None, true},
         {A::Quit, kWindow, "Esc", "close a page, else quit (asks first)", K::Do, Need::None, false},
@@ -80,6 +81,7 @@ bool available(const ActionInfo& a, const ActionContext& c) {
         case Need::Device: return c.device;
         case Need::Llm: return c.llm;
         case Need::Cloud: return c.cloud;
+        case Need::OpenTalk: return c.openTalk;
     }
     return false;
 }

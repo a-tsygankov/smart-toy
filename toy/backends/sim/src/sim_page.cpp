@@ -120,6 +120,7 @@ std::string pageInfo(App& app, const PageLooks& k, const std::vector<std::string
     o.flag("device", app.deviceActive());
     if (app.device) o.flag("laptopSpeaker", app.device->laptopSpeakerWanted());
     if (app.llm) o.flag("llmOn", app.llmOn);
+    if (app.canOpenTalk) o.flag("openTalk", app.openTalk);
     o.raw("llm", app.chain && app.llmOn ? app.chain->healthJson() : "{\"state\":\"none\",\"providers\":[]}");
     if (app.link) o.raw("history", app.link->turnsJson());
     o.text("hearing", app.hearing ? app.hearing : "").text("mic", k.micLabel).flag("micOpen", app.micOpen).flag("speakerOpen", app.speakerOpen);

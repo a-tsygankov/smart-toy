@@ -1,0 +1,16 @@
+# Talking without a squeeze (ADR 0011). Run with --duplex on --mic silence.
+# The child answers in the open window, says "ага" over the toy (it starts the
+# phrase again), makes a sound nobody understands (it asks again), says "да"
+# before the toy has repeated its question, answers another one early, and asks
+# for quiet.
+listening+700  over 900 Привет! Меня зовут Маша
+listening+500  over 300 да
+speaking+1500  over 500 ага
+listening+700  over 900 я назову тебя Пушок
+listening+700  over 600
+speaking+900   over 500 да
+speaking+2500  over 900 мне пять лет
+speaking+1200  over 900 подожди, я хочу сказать
+listening+800  over 700 мой любимый цвет синий
+listening+600  over 700 котики
+speaking+6000  over 900 тихо

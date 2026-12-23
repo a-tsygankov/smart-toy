@@ -1,7 +1,8 @@
 // The portable toy core (ADR 0001): reflexes and device behaviour that must
 // work offline and fit on an ESP32. Depends on the HAL only.
 //
-// It covers squeeze-to-talk capture, half-duplex playback, physical stop, mic
+// It covers squeeze-to-talk capture, playback (half duplex, or listening while
+// it talks when the brain asks for it, ADR 0011), physical stop, mic
 // mute, thermal and battery rest, dimming and eye animation. Finished turns go
 // to a BrainLink (brain_link.hpp) and its replies are played and shown. With
 // no brain the toy plays each turn back ("parrot" mode).
@@ -13,6 +14,7 @@
 
 #include "toy/core/brain_link.hpp"
 #include "toy/core/character.hpp"
+#include "toy/core/duplex_ear.hpp"
 #include "toy/core/eyes_renderer.hpp"
 #include "toy/core/goggle_eye.hpp"
 #include "toy/core/plush_face.hpp"
@@ -59,6 +61,18 @@ struct CoreConfig {
     uint32_t aheadMs = 60;         // audio queued ahead of the speaker in a together song
     uint32_t echoCheckMs = 400;    // the toy's own sound measured this long before the first note
     float echoMarginDb = 8.0f;     // the child must be this much louder than the toy's predicted echo
+    // Listening while the toy talks (ADR 0011).
+    bool duplex = true;              // false: the mic is closed while the toy talks
+    uint32_t talkAheadMs = 120;      // audio queued ahead, so that a stop or a lower voice is heard soon
+    float overMarginDb = 6.0f;       // the child must be this much louder than what is left of the toy's own voice
+    uint32_t noticeMs = 80;          // a voice this long: the toy lowers its own
+    float falseAlarmDb = 3.0f;       // and this much more after each sound with no words in it,
+    float falseAlarmMaxDb = 12.0f;   // up to this; every real word takes one step back
+    float overGain = 0.35f;          // to this
+    uint32_t interruptMs = 350;      // a voice this long over a phrase: the toy falls silent and listens
+    uint32_t interruptPauseMs = 120; // and this long in the pause between two phrases
+    uint32_t shortWordQuietMs = 450; // a shorter one is over after this much quiet
+    uint32_t prerollMs = 500;        // kept from before the voice was noticed
     uint32_t noMicMs = 700;        // no mic samples this long while playing: sing alone
 };
 
@@ -108,6 +122,16 @@ struct CoreStatus {
     bool childSinging = false;      // the child's voice is heard now
     bool echoMeasured = false;
     float echoDb = 0.0f;            // the toy's sound coming back into the mic, relative
+    // Listening while the toy talks (ADR 0011).
+    bool duplex = false;            // the mic is open while the toy talks
+    bool childOver = false;         // and the child is talking over it now
+    bool lineCut = false;           // it fell silent in the middle of a line, which may still go on
+    uint32_t interruptions = 0;     // times the toy fell silent for the child
+    uint32_t shortWords = 0;        // short words said over it, judged by the brain
+    uint32_t wentOn = 0;            // times it carried on with a cut line
+    float echoRemovedDb = 0.0f;     // how much of its own voice was taken out of the mic
+    float echoLeftDb = 0.0f;        // what was left, against what was played
+    int echoDelayMs = 0;
     TogetherReport lastTogether;    // the last together song
     uint32_t togetherSongs = 0;
 };
@@ -130,6 +154,8 @@ public:
     void playBit(Bit b) { character_.play(b, b_.clock.nowMs()); }
     // The character's idle life on or off (off: the plain idle of before).
     void setLively(bool on) { character_.setLively(on); }
+    // Listening while it talks, from the next line on.
+    void setDuplex(bool on) { cfg_.duplex = on; }
     const Character& character() const { return character_; }
     // Panels (the goggle eye; other faces ignore them). Info shows the toy's
     // status (battery, temperature, mode, turns, uptime, mic) plus the lines
@@ -142,6 +168,9 @@ public:
     void showPage(const std::string& title, std::vector<std::string> lines, uint32_t forMs = 0);
     // Extra status lines from the board or the backend (Wi-Fi, the link to the brain).
     void setInfoLines(std::vector<std::string> lines) { infoLines_ = std::move(lines); }
+    // How much audio must wait in the speaker's queue while the toy listens as
+    // it talks: more for a speaker behind a network link.
+    void setTalkAhead(uint32_t ms) { cfg_.talkAheadMs = ms; }
     // Last frame drawn, width*height RGB565 (for tests and screenshots).
     const std::vector<uint16_t>& frame() const { return frame_; }
 
@@ -156,6 +185,16 @@ private:
     void endTogether(bool finished);
     float playedDb(size_t heardPos) const;
     void finishListening(uint64_t now);
+    // Listening while the toy talks (ADR 0011).
+    void openEar();
+    void closeEar();
+    bool hearOver();                 // mic -> own voice removed -> capture_ and detector_
+    void pumpEar(uint64_t now);
+    void holdLine();                 // stop talking, remember where to go on
+    void interrupt(uint64_t now);
+    void goOn(uint64_t now);
+    size_t heardPos() const;
+    bool questionHeardAt(size_t pos) const;  // most of the last phrase was said
     void startSpeaking(uint64_t now);
     void applyReply(BrainReply& reply, uint64_t now);
     void pumpBrain(uint64_t now);
@@ -245,6 +284,33 @@ private:
         uint64_t lastTickMs = 0;
         TogetherReport report;
     } tg_;
+    DuplexEar ear_;
+    struct Ear {
+        bool on = false;
+        bool childOn = false;
+        bool interrupted = false;   // the capture began over the toy's talk
+        bool questionHeard = false;
+        size_t micSamples = 0;
+        uint64_t openedMs = 0;
+        float gain = 1.0f;          // the toy's voice at the write position
+        float target = 1.0f;
+    } over_;
+    float extraDb_ = 0.0f;          // CoreConfig::falseAlarmDb, added up
+    bool judging_ = false;          // the brain has something said over the toy
+    bool duplexLine_ = false;       // the reply being said listens as it goes
+    std::vector<PhraseSpan> phrases_;
+    // A line cut off by the child, in case it was nothing.
+    struct Held {
+        bool on = false;
+        std::vector<int16_t> pcm;
+        std::vector<PhraseSpan> phrases;
+        size_t from = 0;
+        bool awaiting = false;
+        bool handsFreeNext = false;
+    } held_;
+    uint32_t endQuietMs_ = 0;
+    uint32_t listenAfterMs_ = 0;
+    bool idleWindow_ = false;       // the open window follows a statement: silence is fine
     std::vector<SungSpan> song_;    // of the reply being said (BrainReply::song)
     float songBeatAt(uint64_t now) const;
 };

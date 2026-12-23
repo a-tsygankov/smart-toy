@@ -26,7 +26,7 @@ constexpr uint32_t kMutedFlashMs = 1200;
 }  // namespace
 
 ToyCore::ToyCore(hal::Board& board, CoreConfig config, BrainLink* brain)
-    : b_(board), cfg_(config), brain_(brain), character_(config.character), detector_(16000, config.voice) {
+    : b_(board), cfg_(config), brain_(brain), character_(config.character), detector_(16000, config.voice), ear_(16000) {
     status_.face = cfg_.face;
     eye_.setScale(cfg_.eyeRenderScale);
 }
@@ -70,6 +70,7 @@ void ToyCore::begin() {
     const uint64_t now = b_.clock.nowMs();
     sampleRate_ = b_.mic.format().sampleRate;
     detector_ = VoiceDetector(sampleRate_, cfg_.voice);
+    ear_ = DuplexEar(sampleRate_);
     std::vector<uint8_t> raw;
     if (b_.storage.get(kTurnsKey, raw) && raw.size() == 4) {
         status_.turns = raw[0] | (raw[1] << 8) | (raw[2] << 16) | (static_cast<uint32_t>(raw[3]) << 24);
@@ -100,6 +101,7 @@ void ToyCore::tick() {
     if (brain_) pumpBrain(now);
     if (status_.mode == Mode::Listening) pumpMic(now);
     if (status_.mode == Mode::Speaking && tg_.on) pumpTogether(now);
+    if (status_.mode == Mode::Speaking && over_.on) pumpEar(now);
     if (status_.mode == Mode::Speaking) pumpSpeaker(now);
 
     // A very tired toy dozes off sooner.
@@ -109,6 +111,7 @@ void ToyCore::tick() {
         b_.eyes.setBrightness(cfg_.dimPercent);
     }
 
+    status_.lineCut = held_.on;
     updateEar(now);
     if (now - lastFrameMs_ >= cfg_.frameIntervalMs) drawEyes(now);
 }
@@ -141,8 +144,11 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
                 tg_.target = 1.0f;
                 tg_.phase = Together::Phase::Lead;
             }
+            if (over_.on && status_.mode == Mode::Speaking) closeEar();  // it talks on, deaf
+            held_ = Held{};
             if (status_.mode == Mode::Listening) {
                 // Drop what was captured: the child asked for the mic off.
+                closeEar();
                 b_.mic.stop();
                 capture_.clear();
                 status_.capturedSamples = 0;
@@ -171,6 +177,8 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
                 // Already listening without a squeeze: keep what was heard, the
                 // release ends the turn as usual.
                 handsFree_ = status_.handsFree = false;
+                over_.interrupted = false;  // meant for the toy, whatever it was saying
+                held_ = Held{};
                 break;
             }
             startListening(now);
@@ -182,7 +190,8 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
             // The front sends squeeze down/up first; that short squeeze is ignored
             // (minCaptureMs), so the toy is idle again here unless it was busy.
             ++status_.taps;
-            if (status_.mode == Mode::Resting || status_.mode == Mode::Listening) break;
+            if (status_.mode == Mode::Resting) break;
+            if (status_.mode == Mode::Listening && (!handsFree_ || detector_.started())) break;
             if (character_.tapped(now) == Bit::Giggle && status_.mode == Mode::Idle && cfg_.giggleSound) giggle(now);
             break;
         case hal::InputKind::LongPress:
@@ -201,6 +210,8 @@ void ToyCore::handleInput(const hal::InputEvent& ev, uint64_t now) {
 }
 
 void ToyCore::startListening(uint64_t now) {
+    closeEar();
+    held_ = Held{};
     capture_.clear();
     capture_.reserve(msToSamples(cfg_.maxCaptureMs));
     status_.capturedSamples = 0;
@@ -222,10 +233,15 @@ void ToyCore::pumpMic(uint64_t now) {
         return;
     }
     if (!handsFree_) return;
+    // Until the child starts, only the last moment is kept.
+    if (!detector_.started() && capture_.size() > msToSamples(cfg_.prerollMs)) {
+        capture_.erase(capture_.begin(), capture_.end() - static_cast<std::ptrdiff_t>(msToSamples(cfg_.prerollMs)));
+        status_.capturedSamples = static_cast<uint32_t>(capture_.size());
+    }
     // Hands-free: the child's voice starts and ends the turn, not a squeeze.
     if (!detector_.started()) {
         if (now - handsFreeSinceMs_ >= handsFreeStartMs_) endHandsFreeSilent(now);
-    } else if (detector_.quietMs() >= cfg_.handsFreeEndQuietMs) {
+    } else if (detector_.quietMs() >= (endQuietMs_ ? endQuietMs_ : cfg_.handsFreeEndQuietMs)) {
         finishListening(now);
     }
 }
@@ -239,6 +255,7 @@ void ToyCore::startHandsFree(uint64_t now) {
 }
 
 void ToyCore::endHandsFreeSilent(uint64_t now) {
+    closeEar();
     b_.mic.stop();
     capture_.clear();
     status_.capturedSamples = 0;
@@ -247,7 +264,7 @@ void ToyCore::endHandsFreeSilent(uint64_t now) {
     status_.awaitingAnswer = false;
     ++status_.handsFreeSilent;
     lastActivityMs_ = now;
-    if (!brain_) {
+    if (!brain_ || idleWindow_) {
         status_.mode = Mode::Idle;
         return;
     }
@@ -259,6 +276,10 @@ void ToyCore::endHandsFreeSilent(uint64_t now) {
 
 bool ToyCore::collectMic() {
     const size_t limit = msToSamples(cfg_.maxCaptureMs);
+    if (over_.on) {
+        hearOver();
+        return capture_.size() >= limit;
+    }
     int16_t chunk[512];
     while (capture_.size() < limit) {
         const size_t want = std::min(sizeof(chunk) / sizeof(chunk[0]), limit - capture_.size());
@@ -284,6 +305,9 @@ void ToyCore::finishListening(uint64_t now) {
     info.handsFree = handsFree_;
     info.sang = detector_.kind() == VoiceKind::Sang;
     info.voiceMs = detector_.heardMs();
+    info.interrupted = over_.interrupted;
+    info.questionHeard = over_.questionHeard;
+    closeEar();
     status_.heard = detector_.kind();
     if (handsFree_) status_.awaitingAnswer = false;  // this is the answer
     handsFree_ = status_.handsFree = false;
@@ -306,6 +330,7 @@ void ToyCore::finishListening(uint64_t now) {
                                static_cast<uint8_t>(t >> 24)});
     if (brain_) {
         // P01 turn.begin / PCM frames / turn.end.
+        judging_ = info.interrupted;
         brain_->turn(capture_, sampleRate_, info);
         capture_.clear();
         status_.mode = Mode::Thinking;
@@ -336,6 +361,23 @@ void ToyCore::pumpBrain(uint64_t now) {
 }
 
 void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
+    if (judging_) {
+        judging_ = false;
+        extraDb_ = std::clamp(extraDb_ + (reply.falseAlarm ? cfg_.falseAlarmDb : -cfg_.falseAlarmDb), 0.0f, cfg_.falseAlarmMaxDb);
+    }
+    if (reply.talk == Talk::GoOn) {
+        if (status_.mode == Mode::Thinking) goOn(now);
+        return;
+    }
+    if (reply.talk == Talk::StopNow) {
+        if (status_.mode != Mode::Speaking || !over_.on) return;
+        holdLine();
+        closeEar();
+        ++status_.interruptions;
+        status_.mode = Mode::Thinking;
+        thinkingSinceMs_ = now;
+        return;
+    }
     ++status_.replies;
     status_.scene = reply.scene;
     status_.caption = reply.caption;
@@ -352,15 +394,29 @@ void ToyCore::applyReply(BrainReply& reply, uint64_t now) {
     status_.giggling = false;
     moodUntilMs_ = now + cfg_.moodLingerMs;  // extended again when the speech ends
     wake(now);
+    if (status_.mode == Mode::Listening && handsFree_ && !detector_.started()) {
+        // The window after a line had just opened when the answer to a word
+        // said over that line came: say it.
+        closeEar();
+        b_.mic.stop();
+        capture_.clear();
+        handsFree_ = status_.handsFree = false;
+        status_.mode = Mode::Thinking;
+    }
     // The child is talking or the toy is resting: show the scene, skip the speech.
     if (status_.mode == Mode::Listening || status_.mode == Mode::Resting) return;
     if (status_.mode == Mode::Speaking) silenceAll();
+    held_ = Held{};
     status_.awaitingAnswer = reply.expectAnswer;
     handsFreeNext_ = reply.expectAnswer && reply.handsFree && cfg_.handsFree;
     handsFreeStartMs_ = reply.handsFreeStartMs ? reply.handsFreeStartMs : cfg_.handsFreeStartMs;
     answerWaitMs_ = reply.answerTimeoutMs ? reply.answerTimeoutMs : cfg_.answerTimeoutMs;
     answerDeadlineMs_ = now + answerWaitMs_;
     playback_ = std::move(reply.pcm);
+    endQuietMs_ = reply.endQuietMs;
+    listenAfterMs_ = reply.expectAnswer || !cfg_.handsFree ? 0 : reply.listenAfterMs;
+    phrases_ = std::move(reply.phrases);
+    duplexLine_ = reply.duplex && cfg_.duplex && reply.vocal.empty() && !playback_.empty() && !status_.muted;
     if (!reply.vocal.empty()) startTogether(reply, now);
     song_ = std::move(reply.song);
     startSpeaking(now);
@@ -524,7 +580,174 @@ void ToyCore::endTogether(bool finished) {
     if (brain_) brain_->together(report);
 }
 
+// --------------------------------------- listening while it talks (ADR 0011)
+size_t ToyCore::heardPos() const {
+    const size_t pending = b_.speaker.pending();
+    return playPos_ > pending ? playPos_ - pending : 0;
+}
+
+bool ToyCore::questionHeardAt(size_t pos) const {
+    if (phrases_.empty()) return true;
+    const PhraseSpan& last = phrases_.back();
+    return pos >= last.start + (last.end - last.start) * 2 / 5;
+}
+
+void ToyCore::openEar() {
+    over_ = Ear{};
+    capture_.clear();
+    if (!b_.mic.start()) return;
+    over_.on = status_.duplex = true;
+    over_.openedMs = b_.clock.nowMs();
+    ear_.begin();
+    detector_.reset();
+}
+
+void ToyCore::closeEar() {
+    if (!over_.on) return;
+    b_.mic.stop();
+    over_ = Ear{};
+    status_.duplex = status_.childOver = false;
+}
+
+bool ToyCore::hearOver() {
+    int16_t chunk[512];
+    size_t got;
+    while ((got = b_.mic.read(chunk, sizeof(chunk) / sizeof(chunk[0]))) > 0) {
+        over_.micSamples += got;
+        ear_.heard(chunk, got);
+    }
+    int16_t clean[DuplexEar::kBlock];
+    float floorDb = 0.0f;
+    bool any = false;
+    while (ear_.next(clean, floorDb)) {
+        any = true;
+        detector_.setEchoFloorDb(floorDb + cfg_.overMarginDb + extraDb_);
+        detector_.feed(clean, DuplexEar::kBlock);
+        capture_.insert(capture_.end(), clean, clean + DuplexEar::kBlock);
+        if (status_.mode == Mode::Listening) {
+            int peak = 0;
+            for (int16_t v : clean) peak = std::max(peak, std::abs(static_cast<int>(v)));
+            const float lvl = std::min(1.0f, static_cast<float>(peak) / 9000.0f);
+            hearLevel_ = lvl > hearLevel_ ? lvl : hearLevel_ * 0.8f + lvl * 0.2f;
+            capturePeak_ = std::max(capturePeak_, lvl);
+        }
+    }
+    status_.capturedSamples = static_cast<uint32_t>(capture_.size());
+    status_.echoRemovedDb = ear_.removedDb();
+    status_.echoLeftDb = ear_.leftDb();
+    status_.echoDelayMs = ear_.delaySamples() * 1000 / static_cast<int>(sampleRate_);
+    return any;
+}
+
+void ToyCore::pumpEar(uint64_t now) {
+    hearOver();
+    if (over_.micSamples == 0 && now - over_.openedMs >= cfg_.noMicMs) {
+        closeEar();  // the backend cannot hear while it plays
+        over_.gain = over_.target = 1.0f;
+        return;
+    }
+    if (!over_.childOn) {
+        // Nobody yet: keep only the moment before.
+        const size_t keep = msToSamples(cfg_.prerollMs);
+        if (capture_.size() > keep) capture_.erase(capture_.begin(), capture_.end() - static_cast<std::ptrdiff_t>(keep));
+        if (detector_.runMs() >= cfg_.noticeMs) {
+            over_.childOn = true;
+            over_.target = cfg_.overGain;  // as people do: lower the voice first
+        } else if (detector_.heardMs() > 0 && detector_.quietMs() >= cfg_.shortWordQuietMs) {
+            detector_.restart();  // a click, a squeak
+        }
+    } else {
+        const size_t pos = heardPos();
+        const bool inPhrase = phrases_.empty() || std::any_of(phrases_.begin(), phrases_.end(), [pos](const PhraseSpan& p) {
+                                  return pos >= p.start && pos < p.end;
+                              });
+        if (detector_.heardMs() >= (inPhrase ? cfg_.interruptMs : cfg_.interruptPauseMs)) {
+            interrupt(now);
+            return;
+        }
+        if (detector_.quietMs() >= cfg_.shortWordQuietMs) {
+            // A short word over the talk: "да", "ого", "стоп". The brain knows
+            // which; the toy talks on until it says so.
+            TurnInfo info;
+            info.voiceMs = detector_.heardMs();
+            info.overheard = true;
+            info.questionHeard = questionHeardAt(pos);
+            over_.childOn = false;
+            over_.target = 1.0f;
+            ++status_.shortWords;
+            detector_.restart();
+            judging_ = true;
+            if (brain_) brain_->turn(capture_, sampleRate_, info);
+            capture_.clear();
+        }
+    }
+    ear_.setChildTalking(over_.childOn);
+    status_.childOver = over_.childOn;
+}
+
+void ToyCore::holdLine() {
+    const size_t pos = heardPos();
+    held_ = Held{};
+    held_.on = true;
+    held_.awaiting = status_.awaitingAnswer;
+    held_.handsFreeNext = handsFreeNext_;
+    // Go on from the phrase that was cut, or from the next one after a pause.
+    for (const PhraseSpan& p : phrases_)
+        if (pos < p.end) {
+            held_.from = p.start;
+            break;
+        }
+    over_.questionHeard = questionHeardAt(pos);
+    const size_t unheard = b_.speaker.pending();
+    b_.speaker.stop();
+    if (over_.on) ear_.unplayed(unheard);
+    held_.pcm = std::move(playback_);
+    held_.phrases = std::move(phrases_);
+    playback_.clear();
+    phrases_.clear();
+    playPos_ = 0;
+    speechLevel_ = speechHiss_ = 0.0f;
+}
+
+void ToyCore::interrupt(uint64_t now) {
+    holdLine();
+    ++status_.interruptions;
+    over_.interrupted = true;
+    over_.childOn = status_.childOver = false;
+    // The same capture goes on: the first word is already in it.
+    status_.mode = Mode::Listening;
+    handsFree_ = status_.handsFree = true;
+    handsFreeSinceMs_ = now;
+    handsFreeStartMs_ = std::max<uint32_t>(cfg_.handsFreeStartMs, 2000);
+    idleWindow_ = false;
+    hearLevel_ = capturePeak_ = 0.0f;
+    longPress_ = false;
+}
+
+void ToyCore::goOn(uint64_t now) {
+    lastActivityMs_ = now;
+    if (!held_.on) {
+        status_.mode = Mode::Idle;
+        return;
+    }
+    Held line = std::move(held_);
+    held_ = Held{};
+    ++status_.wentOn;
+    const auto from = static_cast<std::ptrdiff_t>(std::min(line.from, line.pcm.size()));
+    playback_.assign(line.pcm.begin() + from, line.pcm.end());
+    phrases_.clear();
+    for (const PhraseSpan& p : line.phrases)
+        if (p.start >= line.from)
+            phrases_.push_back({p.start - static_cast<uint32_t>(line.from), p.end - static_cast<uint32_t>(line.from)});
+    status_.awaitingAnswer = line.awaiting;
+    handsFreeNext_ = line.handsFreeNext;
+    duplexLine_ = !status_.muted;
+    startSpeaking(now);
+}
+
 void ToyCore::giggle(uint64_t now) {
+    duplexLine_ = false;
+    phrases_.clear();
     song_.clear();
     synthGiggle(playback_, sampleRate_, 0x9E3779B9u * ++giggleN_, 1.0f + 0.07f * (character_.tapsInSeries() - 1));
     status_.giggling = true;
@@ -544,6 +767,7 @@ void ToyCore::startSpeaking(uint64_t now) {
         return;
     }
     status_.mode = Mode::Speaking;
+    if (duplexLine_) openEar();
     pumpSpeaker(now);
 }
 
@@ -566,6 +790,26 @@ void ToyCore::pumpSpeaker(uint64_t now) {
             if (accepted < n) break;
         }
         status_.voiceGain = tg_.gain;
+    } else if (over_.on) {
+        // Listening while it talks: a short queue, so that a lower voice or a
+        // stop is heard at once, and the ear is told exactly what was played.
+        const size_t ahead = std::max<size_t>(1, msToSamples(cfg_.talkAheadMs));
+        const float step = 1.0f / std::max<float>(1.0f, static_cast<float>(msToSamples(cfg_.voiceRampMs)));
+        int16_t buf[320];
+        while (playPos_ < playback_.size() && b_.speaker.pending() < ahead) {
+            const size_t n = std::min({ahead - b_.speaker.pending(), playback_.size() - playPos_, sizeof(buf) / sizeof(buf[0])});
+            float g = over_.gain;
+            for (size_t k = 0; k < n; ++k) {
+                if (g < over_.target) g = std::min(over_.target, g + step);
+                else if (g > over_.target) g = std::max(over_.target, g - step);
+                buf[k] = static_cast<int16_t>(static_cast<float>(playback_[playPos_ + k]) * g);
+            }
+            const size_t accepted = b_.speaker.write(buf, n);
+            over_.gain = g;
+            ear_.played(buf, accepted);
+            playPos_ += accepted;
+            if (accepted < n) break;
+        }
     } else if (playPos_ < playback_.size()) {
         const size_t accepted = b_.speaker.write(playback_.data() + playPos_, playback_.size() - playPos_);
         playPos_ += accepted;
@@ -603,8 +847,31 @@ void ToyCore::pumpSpeaker(uint64_t now) {
             moodUntilMs_ = now + cfg_.moodLingerMs;  // keep the feeling on the face a little
             answerDeadlineMs_ = now + answerWaitMs_;  // the question is over; start waiting
             // A song's gap: listen at once, the child should not have to squeeze.
-            if (handsFreeNext_ && status_.awaitingAnswer && !status_.muted) startHandsFree(now);
+            const bool question = handsFreeNext_ && status_.awaitingAnswer;
             handsFreeNext_ = false;
+            const uint32_t after = question ? 0 : listenAfterMs_;
+            listenAfterMs_ = 0;
+            if ((question || after) && !status_.muted) {
+                idleWindow_ = !question;
+                if (after) handsFreeStartMs_ = after;
+                if (over_.on) {
+                    // The mic is open already: whoever began early is heard from the start.
+                    status_.mode = Mode::Listening;
+                    over_.questionHeard = true;
+                    if (!over_.childOn) detector_.restart();
+                    over_.childOn = status_.childOver = false;
+                    handsFree_ = status_.handsFree = true;
+                    handsFreeSinceMs_ = now;
+                    ++status_.handsFreeWindows;
+                    hearLevel_ = capturePeak_ = 0.0f;
+                    longPress_ = false;
+                    showPanel(FacePanel::Face);
+                } else {
+                    startHandsFree(now);
+                }
+            } else {
+                closeEar();
+            }
         }
     }
 }
@@ -625,6 +892,11 @@ float ToyCore::songBeatAt(uint64_t now) const {
 
 void ToyCore::silenceAll() {
     endTogether(false);
+    closeEar();
+    held_ = Held{};
+    phrases_.clear();
+    judging_ = false;
+    listenAfterMs_ = 0;
     song_.clear();
     status_.giggling = false;
     handsFree_ = status_.handsFree = false;
