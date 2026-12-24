@@ -83,6 +83,7 @@ smart-toy models use qwen3-8b
 - **Any other model in one `.gguf` file:** `smart-toy models install https://huggingface.co/…/model.gguf`. Its name is then the file's name.
 - **Ollama:** `smart-toy models use ollama/qwen3:4b`, for a model Ollama has. `models install ollama/qwen3:4b` downloads it.
 - **Neutrino-2 already installed elsewhere:** `smart-toy models install neutrino-2 --dir C:\Workspaces\neutrino-2` only notes the place. A `neutrino-2` folder beside the repository is found by itself.
+- **Neutrino-2 on a Windows card with 8 GB** starts through `cli/neutrino-8gb.py`, because its own program refuses: Windows reports less free memory than there is. This fits one version of `fermion`, noted in `cli/models.json`, so `models update` installs that one and not the newest. Nothing else fits on the card beside it: close other programs that use it.
 - `--gpu vulkan`, `cuda` or `cpu` picks the build of llama.cpp on Windows. Without it, a computer with an NVIDIA card gets `vulkan`.
 - `smart-toy models remove qwen3-8b` deletes the file. To offer a new model to everyone, add it to `cli/models.json`.
 
@@ -147,7 +148,7 @@ smart-toy web stop
 
 ```
 smart-toy update            # newest code; rebuilds the simulator if it changed, reopens it if it was open
-smart-toy update --models   # also newer llama.cpp and fermion programs, and missing voices
+smart-toy update --models   # also the newest llama.cpp, and missing voices
 ```
 
 It stops before doing anything if you have changes of your own in the repository. The models themselves never change by themselves. If a newer llama.cpp cannot be installed, the old one is put back.

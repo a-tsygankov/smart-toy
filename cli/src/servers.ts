@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ask, background, DATA, lastLines, MAC, me, must, ROOT, say, size, sleep, tool, Trouble, which, WINDOWS } from "./base.ts";
-import { baseOf, type Entry, GGUF_DIR, local, PORTS, saveSettings, settings } from "./models.ts";
+import { baseOf, catalogue, type Entry, GGUF_DIR, local, PORTS, saveSettings, settings } from "./models.ts";
 import { answers, logOf, markOf, remember, running, stop } from "./processes.ts";
 
 const EXE = WINDOWS ? ".exe" : "";
@@ -34,6 +34,23 @@ export function fermion(dir = settings().fermionDir): string {
   }
   return "";
 }
+
+/** The Python of fermion's environment. */
+const pythonOf = (program: string): string => join(dirname(program), `python${EXE}`);
+const versionOf = (program: string): string =>
+  ask(pythonOf(program), ["-I", "-c", "import importlib.metadata as m; print(m.version('fermion-research'))"]).out.trim();
+const wantedFermion = (): string => catalogue().find((m) => m.engine === "fermion")?.version ?? "";
+
+/** An environment made by uv has no pip of its own. */
+async function pip(python: string, what: string, args: string[]): Promise<void> {
+  if (ask(python, ["-m", "pip", "--version"]).ok) return must(what, python, ["-m", "pip", "install", ...args]);
+  if (which("uv")) return must(what, "uv", ["pip", "install", "--python", python, ...args]);
+  throw new Trouble(`${python} has no pip, and uv is not installed.`);
+}
+
+/** Total memory of the NVIDIA card in MiB, 0 without one. */
+const cardMemory = (): number =>
+  Number(/\d+/.exec(ask(WINDOWS ? "nvidia-smi.exe" : "nvidia-smi", ["--query-gpu=memory.total", "--format=csv,noheader,nounits"]).out)?.[0] ?? 0);
 
 const modelFile = (m: Entry): string => join(GGUF_DIR, m.file ?? "");
 
@@ -136,13 +153,13 @@ async function installFermion(dir: string): Promise<void> {
     if (!/^3\.1[0-4]$/.test(version)) throw new Trouble(`Neutrino-2 needs Python 3.10 to 3.14; ${python} is ${version || "not working"}.`);
     say(`Installing into its own Python environment, ${env}`);
     await must("Making the Python environment", python, ["-m", "venv", env]);
-    const pip = join(env, WINDOWS ? "Scripts" : "bin", `python${EXE}`);
+    const own = join(env, WINDOWS ? "Scripts" : "bin", `python${EXE}`);
     if (WINDOWS) {
       // Before fermion: plain "pip install torch" on Windows cannot use the card.
       const card = ask("nvidia-smi.exe", ["--query-gpu=name", "--format=csv,noheader"]).out;
-      await must("Installing PyTorch", pip, ["-m", "pip", "install", "torch", "--index-url", /RTX 50\d\d/.test(card) ? TORCH_50 : TORCH]);
+      await pip(own, "Installing PyTorch", ["torch", "--index-url", /RTX 50\d\d/.test(card) ? TORCH_50 : TORCH]);
     }
-    await must("Installing fermion", pip, ["-m", "pip", "install", "-U", "fermion-research"]);
+    await pip(own, "Installing fermion", [`fermion-research==${wantedFermion()}`]);
   }
   if (dir) saveSettings({ ...settings(), fermionDir: resolve(dir) });
   say("Its 4.8 GB of weights are downloaded the first time it starts.");
@@ -207,8 +224,14 @@ export async function update(gpu: Gpu | ""): Promise<void> {
   } else if (llamaServer()) say(`llama-server is not ours (${llamaServer()}): update it where it came from${MAC ? ", with brew upgrade llama.cpp" : ""}.`);
   const f = fermion();
   if (f) {
-    if (running("model")) await stop("model");
-    await must("Updating fermion", join(dirname(f), `python${EXE}`), ["-m", "pip", "install", "-U", "fermion-research"]);
+    // Not simply the newest: the start for 8 GB cards fits one version.
+    const has = versionOf(f), wanted = wantedFermion();
+    if (has === wanted) say(`fermion ${has} is the version the toy was tried with.`);
+    else {
+      if (running("model")) await stop("model");
+      await pip(pythonOf(f), "Updating fermion", [`fermion-research==${wanted}`]);
+      say(`fermion: ${has || "unknown version"} -> ${wanted}`);
+    }
   }
   if (!f && !llamaServer()) say(`No local model server is installed. ${me("models install gemma-3-4b")} gets one.`);
   if (was) await start(local(was.what));
@@ -241,8 +264,15 @@ function command(m: Entry): { program: string; args: string[]; env?: Record<stri
   if (m.engine === "fermion") {
     const program = fermion();
     if (!program) throw new Trouble(`Neutrino-2 is not installed: ${me("models install neutrino-2")}`);
+    const env = { PYTHONUTF8: "1" };
+    const memory = WINDOWS ? cardMemory() : 0;
+    if (memory && memory < 10_000) {
+      const has = versionOf(program), wanted = wantedFermion();
+      if (has !== wanted) throw new Trouble(`On a card with 8 GB Neutrino-2 needs fermion ${wanted}; ${has || "another version"} is installed. ${me("models update")} changes it.`);
+      return { program: pythonOf(program), args: [join(ROOT, "cli", "neutrino-8gb.py"), "--ctx", "8k", "--parallel", "1", "--port", String(PORTS.fermion)], env, patienceSec: 3600 };
+    }
     // Without thinking: a child does not wait for it. The first start downloads the weights.
-    return { program, args: ["serve", "neutrino-2", "--effort", "none", "--port", String(PORTS.fermion)], patienceSec: 3600 };
+    return { program, args: ["serve", "neutrino-2", "--effort", "none", "--port", String(PORTS.fermion)], env, patienceSec: 3600 };
   }
   if (m.engine === "ollama") return { program: "ollama", args: ["serve"], patienceSec: 30 };
   const program = llamaServer();

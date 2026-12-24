@@ -30,7 +30,7 @@
       "note": "Not tried with the toy yet. For a graphics card with 12 GB or a Mac with 16 GB."
     },
     {
-      "id": "neutrino-2", "name": "Neutrino-2", "engine": "fermion", "alias": "neutrino-2", "bytes": 4800000000,
+      "id": "neutrino-2", "name": "Neutrino-2", "engine": "fermion", "alias": "neutrino-2", "version": "0.3.23", "bytes": 4800000000,
       "note": "Runs in its own program, fermion. Needs an NVIDIA card with 8 GB (Windows, Linux) or an Apple silicon Mac, and Python 3.10 to 3.14."
     }
   ]

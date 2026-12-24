@@ -106,6 +106,19 @@ test("the real graphics card is used alone beside an integrated one", () => {
   assert.equal(servers.discreteDevice("  CUDA0: NVIDIA RTX 2000 Ada (8188 MiB, 7000 MiB free)\n"), "");
 });
 
+test("Neutrino-2's program is found in its environment or in a folder around it", () => {
+  const win = process.platform === "win32";
+  const dir = join(data, "neutrino-2");
+  const bin = join(dir, "env", win ? "Scripts" : "bin");
+  mkdirSync(bin, { recursive: true });
+  assert.equal(servers.fermion(dir), "");
+  const program = join(bin, win ? "fermion.exe" : "fermion");
+  writeFileSync(program, "");
+  assert.equal(servers.fermion(dir), program);
+  assert.equal(servers.fermion(join(dir, "env")), program);
+  assert.match(models.catalogue().find((m) => m.engine === "fermion")?.version ?? "", /^\d+\.\d+\.\d+$/);
+});
+
 test("a started program is known until it ends, and stopped with its children", async () => {
   const child = join(data, "child.txt");
   const script = `

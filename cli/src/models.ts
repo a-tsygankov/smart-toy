@@ -21,6 +21,8 @@ export interface Entry {
   file?: string;
   url?: string;
   sha256?: string;
+  /** The fermion-research version it was tried with. */
+  version?: string;
   default?: boolean;
   /** Address of the server, for "server". */
   base?: string;
