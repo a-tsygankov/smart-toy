@@ -1,21 +1,23 @@
 # Memory Engine 2.0 — implementation plan and agent handoff
 
+**Status, December 24, 2026:** the toy's own half is built ([ADR 0017](../adr/0017-memory-that-finds-old-facts.md), [ADR 0018](../adr/0018-maths-practice-that-remembers.md)); the house is not. See the Status column, and the [architecture](../design/memory-engine-v2.md) for details, results and the next steps suggested. The rest is the plan of December 23 for the house.
+
 Date: 2026-12-23. Proposed; no implementation or tests run by author. Baseline 84b09dc. Read AGENTS.md, shared skills, accepted ADRs, [design](../design/memory-engine-v2.md), [proposed ADR](../adr/proposed-memory-engine-v2.md). Rebase onto current main and inspect active PRs before coding. Do not merge/deploy without owner request. Use separate branches and scoped PRs; documentation-only changes need no runtime version bump.
 
 ## Work breakdown
-| ID | Priority | Depends | Ownership / deliverable | Exit gate |
-|---|---|---|---|---|
-| MEM-01 | P0 | none | P01 contract owner: versioned context/proposal/checkpoint/parent operations, synthetic fixtures; C++ ports and V1 adapter | old simulator behavior preserved; golden contract tests |
-| MEM-02 | P0 | 01 | P02: SQLite migration, facts/sources/worlds/episodes, jobs, revisions, idempotent import | lost ACK, crash, duplicate digest, correction race pass |
-| MEM-03 | P0 | 01/02 | P02/security: scoped authorization, parent locks, guest isolation, deletion ledger, restore, provider consent | zero prohibited reads/writes, stale restore and index race tests |
-| MEM-04 | P1 | 01 | Evaluation agent: extend existing scenario runner and perf logs with memory provider ID, seed, labeled histories | reproducible V1 baseline with JSON reports |
-| MEM-05 | P1 | 02/03/04 | Retrieval agent: exact alias/FTS5, optional embedding adapter, index job lifecycle | bilingual recall and p95 compared to baseline; no privacy regressions |
-| MEM-06 | P1 | 03/04/05 | Research agent: Mem0/LangMem adapters under same contract | pinned versions, licenses, comparable fixture scores, accept/reject rationale |
-| MEM-07 | P1 | 01/05 | P03: context builder, activity budgets, safe fallbacks, provider disclosure, C++ integration | token/latency comparison and unchanged deterministic games |
-| MEM-08 | P1 | 02/03 | P03/P02: versioned game/story checkpoints and restart recovery | idempotent resume, stop/mute preemption, stale command rejected |
-| MEM-09 | P1 | 02/03 | P05: review/correct/forget/pin/provenance/retention, reauth and conflict UX | synthetic parent UI and API integration tests, stale toy cannot overwrite |
-| MEM-10 | P2 | 05/09 | P02: background consolidation and expiry with source links | no resurrection or invented facts; parent approval for merged rules |
-| MEM-11 | P3 | 06 | Graphiti projection only if justified by relational/temporal test failures | benchmark evidence and cost comparison |
+| ID | Status | Priority | Depends | Ownership / deliverable | Exit gate |
+|---|---|---|---|---|---|
+| MEM-01 | suggested | P0 | none | P01 contract owner: versioned context/proposal/checkpoint/parent operations, synthetic fixtures; C++ ports and V1 adapter | old simulator behavior preserved; golden contract tests |
+| MEM-02 | suggested | P0 | 01 | P02: SQLite migration, facts/sources/worlds/episodes, jobs, revisions, idempotent import | lost ACK, crash, duplicate digest, correction race pass |
+| MEM-03 | partly: locks, worlds, Forget in the toy | P0 | 01/02 | P02/security: scoped authorization, parent locks, guest isolation, deletion ledger, restore, provider consent | zero prohibited reads/writes, stale restore and index race tests |
+| MEM-04 | built: `toy_memory_bench`, two conversations | P1 | 01 | Evaluation agent: extend existing scenario runner and perf logs with memory provider ID, seed, labeled histories | reproducible V1 baseline with JSON reports |
+| MEM-05 | built by words, in the toy; embeddings tried, no gain | P1 | 02/03/04 | Retrieval agent: exact alias/FTS5, optional embedding adapter, index job lifecycle | bilingual recall and p95 compared to baseline; no privacy regressions |
+| MEM-06 | not now: needs the house | P1 | 03/04/05 | Research agent: Mem0/LangMem adapters under same contract | pinned versions, licenses, comparable fixture scores, accept/reject rationale |
+| MEM-07 | partly: 20 facts at most, no token limits | P1 | 01/05 | P03: context builder, activity budgets, safe fallbacks, provider disclosure, C++ integration | token/latency comparison and unchanged deterministic games |
+| MEM-08 | built in the toy, for 3 hours | P1 | 02/03 | P03/P02: versioned game/story checkpoints and restart recovery | idempotent resume, stop/mute preemption, stale command rejected |
+| MEM-09 | partly: keep, forget, correct, real or not | P1 | 02/03 | P05: review/correct/forget/pin/provenance/retention, reauth and conflict UX | synthetic parent UI and API integration tests, stale toy cannot overwrite |
+| MEM-10 | suggested | P2 | 05/09 | P02: background consolidation and expiry with source links | no resurrection or invented facts; parent approval for merged rules |
+| MEM-11 | not now: nothing failed for lack of it | P3 | 06 | Graphiti projection only if justified by relational/temporal test failures | benchmark evidence and cost comparison |
 
 ## Execution sequence
 ```mermaid

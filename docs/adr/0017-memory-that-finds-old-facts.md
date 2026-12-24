@@ -63,6 +63,6 @@ With 600 facts told, half have been dropped, which is the limit of 300 and not t
 - The instructions to the model grew from about 13,200 to 16,100 characters. Online models should hardly notice; a small local model reads them more slowly. Not measured.
 - Two conversations compare models on this: "Remembers an old toy, and what has changed" and "Is it real or pretend?". Gemini Flash-Lite met 31 of 33 expectations, Gemma 3 4B 21 of 33 ([results](../research/llm-comparison.md#the-new-memory-with-real-models)). A model of Gemma's size does not follow a change such as "Rex lives at grandma's now".
 - **Memories go to online models by default** (Andrey, December 23, 2026: "should go for now. We may revisit it later"). A parent is not asked for permission first. Concerns still never go.
-- Anything a word list cannot link ("пломбир" and "мороженое") is missed. Search by meaning is the next step if this shows up in real talk.
+- Anything a word list cannot link ("пломбир" and "мороженое") is missed. Search by meaning is the next step if this shows up in real talk. Tried on December 24, 2026 with a small multilingual model: it found "пломбир", but fewer facts overall, and no more together with words ([method](../../bench/memory/README.md)).
 - The last exchanges are now written to storage, also on the hosted page. They were only in memory before. The parent app says so.
 - Left for the house: one authority for several toys, history of each change and its source, expiry dates, search by meaning. The line format maps onto the proposal's tables.

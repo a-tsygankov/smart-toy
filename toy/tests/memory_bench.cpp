@@ -4,6 +4,7 @@
 // fact a question is about gets into what a model would read.
 //
 //   toy_memory_bench            print the tables
+//   toy_memory_bench --dump     the facts and what was found, for bench/memory
 //   toy_memory_bench --check    also fail when it got worse than the limits below
 #include <algorithm>
 #include <chrono>
@@ -129,12 +130,10 @@ struct Result {
     std::vector<std::string> missed;
 };
 
-Result run(size_t size) {
+// A year of facts; the asked-about ones are spread evenly over it.
+std::vector<Memory> history(size_t size) {
     const auto& cs = cases();
-    Before before;
-    ChildProfile now;
     std::vector<Memory> list;
-    // The asked-about facts are spread evenly over the year.
     for (size_t i = 0, c = 0, e = 0; i < size; ++i) {
         if (c < cs.size() && i * cs.size() >= c * size) {
             list.push_back({dayOf(i, size), cs[c].topic, cs[c].fact});
@@ -145,6 +144,29 @@ Result run(size_t size) {
             list.push_back({dayOf(i, size), topic, text});
         }
     }
+    return list;
+}
+
+// The facts, and for each question what the search found, best first, for
+// comparing it with other ways of searching (bench/memory).
+void dump() {
+    ChildProfile p;
+    for (const auto& m : history(ChildProfile::kMaxMemories)) p.remember(m);
+    for (const auto& m : p.memories) std::printf("fact\t%s\n", m.text.c_str());
+    for (const Case& c : cases()) {
+        brain::RecallQuery q;
+        q.said = c.asked;
+        std::printf("question\t%d\t%s\t%s", static_cast<int>(c.kind), c.asked, c.fact);
+        for (const size_t i : brain::relevantMemories(p, q, brain::kMemoriesShown, true)) std::printf("\t%zu", i);
+        std::printf("\n");
+    }
+}
+
+Result run(size_t size) {
+    const auto& cs = cases();
+    Before before;
+    ChildProfile now;
+    const std::vector<Memory> list = history(size);
     for (const auto& m : list) {
         before.remember(m);
         now.remember(m);
@@ -186,6 +208,10 @@ Result run(size_t size) {
 
 int main(int argc, char** argv) {
     const bool check = argc > 1 && !std::strcmp(argv[1], "--check");
+    if (argc > 1 && !std::strcmp(argv[1], "--dump")) {
+        dump();
+        return 0;
+    }
     std::printf("%zu questions about facts spread over a year. Share whose fact a model gets to read:\n\n", cases().size());
     std::printf("| facts told | before (newest 20 of 60) | all 60 kept before | now (20 of 300) | now, in the first 5 | search, typical / slowest ms | characters sent, before / now |\n");
     std::printf("|---:|---:|---:|---:|---:|---:|---:|\n");
