@@ -1,8 +1,10 @@
 # Memory Engine 2.0: architecture and status
 
-Updated December 24, 2026, from the code at 535570e. First written December 23 as a proposal.
+Updated December 24, 2026, from the code at 2318604. First written December 23 as a proposal.
 
-**In short.** The toy's own half is built and in use in both simulators: it finds old facts, keeps real and pretend apart, lets a grown-up correct it, and continues after a restart ([ADR 0017](../adr/0017-memory-that-finds-old-facts.md), [ADR 0018](../adr/0018-maths-practice-that-remembers.md)). The other half, one store in a house server for several toys and children, is still only [proposed](../adr/proposed-memory-engine-v2.md). No server code exists.
+**In short.** The toy has its own memory, and it works in both simulators. It finds a fact from months ago, keeps real life apart from pretend, takes corrections from a grown-up, and carries on after a restart ([ADR 0017](../adr/0017-memory-that-finds-old-facts.md), [ADR 0018](../adr/0018-maths-practice-that-remembers.md)). What doesn't exist yet is the second half: one store in a house server for several toys and children. That's [proposed](../adr/proposed-memory-engine-v2.md), with no code behind it.
+
+Short of time? Read [section 2](#2-what-the-model-is-told). It shows real messages and real answers.
 
 | Mark | Meaning |
 |---|---|
@@ -11,11 +13,11 @@ Updated December 24, 2026, from the code at 535570e. First written December 23 a
 | 💡 Suggested | designed here, not built |
 | ⛔ Not now | looked at and set aside, with the reason |
 
-Contents: [1 Now](#1-the-memory-now) · [2 Where it is used](#2-where-it-is-used) · [3 Status](#3-what-is-built-and-what-is-not) · [4 Results](#4-results) · [5 Analysis](#5-analysis) · [6 Next steps](#6-next-steps) · [7 The house](#7-the-house-suggested)
+Contents: [1 Now](#1-the-memory-now) · [2 What the model is told](#2-what-the-model-is-told) · [3 Where it is used](#3-where-it-is-used) · [4 Status](#4-what-is-built-and-what-is-not) · [5 Results](#5-results) · [6 Analysis](#6-analysis) · [7 Next steps](#7-next-steps) · [8 The house](#8-the-house-suggested)
 
 ## 1. The memory now
 
-Everything in this section is ✅ built. It is portable C++ in `toy/brain`, so the desktop simulator, the browser and a later board share it.
+All of this is ✅ built. It's portable C++ in `toy/brain`, so the desktop simulator and the browser share it, and a board can later.
 
 ```mermaid
 flowchart TD
@@ -89,14 +91,227 @@ flowchart LR
   F --> P
 ```
 
-Worries ("concerns") are left out before the search starts.
+Worries the child told ("concerns") are left out before the search even starts.
 
-## 2. Where it is used
+## 2. What the model is told
+
+A language model remembers nothing between two sentences. Every time the child speaks, the toy packs what the model needs into one message, sends it, and starts from zero the next time. So "the toy remembers" really means "the toy put the right line into the message".
+
+This section opens that message. The Russian examples are recordings of Gemini Flash-Lite from December 24, with made-up children. The English ones come from the toy's own code, with a made-up girl called Mia.
+
+### One question, piece by piece
+
+```mermaid
+flowchart LR
+  subgraph Fixed[Instructions, about 16,000 characters]
+    I1[Rules and safety]
+    I2[How to talk at this age]
+    I3[Topics to avoid, lines a grown-up marked]
+  end
+  subgraph Message[Message, new for every sentence]
+    M1[now: weekday and time]
+    M2[known: name, age, favourites, 20 facts]
+    M3[recent: last 4 exchanges]
+    M4[game: which one, question, answer]
+    M5[could_ask: one thing to find out]
+    M6[child_said]
+  end
+  Parent([Parent app]) --> I3
+  Clock([Clock]) --> M1
+  Profile[(brain.profile)] --> I2
+  Profile --> M2
+  Profile --> M5
+  Talk[(brain.talk)] --> M3
+  Talk --> M4
+  Mic([Speech recogniser]) --> M6
+  Fixed --> LLM[Model]
+  Message --> LLM
+```
+
+Here's a real one. Masha is five, and in August told the toy about a dinosaur. Twenty-three other facts have come in since. Now it's December (the original is in Russian, shortened here):
+
+```jsonc
+{
+  "toy_language": "ru",
+  "now": "Wednesday daytime, 16:30",              // clock
+  "step": "done",                                 // the introduction is over
+  "known": {                                      // brain.profile
+    "child_name": "Маша", "toy_name": "Бобо", "age": "5", "colour": "blue", "animal": "коты",
+    "about": { "fav_food": "суп" },
+    "memories": [                                 // 20 of 24 facts
+      "24) 2026-11-16 feelings: Скучает по лету.",         // misses summer
+      "23) 2026-11-13 activities: Смотрела на салют.",     // watched fireworks
+      // ... 17 more of the newest ...
+      "1) 2026-08-02 pets: Есть игрушечный динозавр Боб."  // has a toy dinosaur, Bob: found by the search
+    ] },
+  "recent": [],                                   // brain.talk: nothing said yet today
+  "game": { "kind": "choosing", "question": "", "answer": "" },  // the toy has just offered games
+  "child_said": "а ты помнишь моего динозавра?"   // do you remember my dinosaur?
+}
+```
+
+> **Toy:** Конечно помню! Твоего игрушечного динозавра Боба.<br>
+> *(Of course I do! Your toy dinosaur, Bob.)* 0.77 s
+
+Look at fact 1. It's the oldest of all, and without the search it would have missed the cut. The other nineteen are simply the newest, there because the places were free.
+
+The model sends back more than a sentence. It fills in a small form, and the toy reads each field on its own:
+
+| Field | What the toy does with it |
+|---|---|
+| `reaction` | says it, once the safety and age checks agree |
+| `remember` | up to 3 new facts, each with its world: real, pretend, story, dream, unsure |
+| `about` | up to 3 profile fields, such as favourite food |
+| `outdated` | numbers of facts that are no longer true |
+| `activity`, `wish`, `correct` | starts, changes or judges a game |
+| `mood`, `concern` | the face, and an alarm for a grown-up |
+
+### Where each piece comes from
+
+| Piece | Source | Lives for | What it does to the answer |
+|---|---|---|---|
+| Name, age, favourites | introduction, talk, parent app | until changed | the name in a sentence, length and words for the age |
+| Facts | talk, parent app | until pushed out by newer ones or forgotten | "Your toy dinosaur, Bob" |
+| Last 4 exchanges | this talk | 12 hours | "he", "it" and "there" make sense |
+| Running game | game rules | 3 hours | the model judges the answer instead of chatting |
+| Weekday and time | clock | – | "Good night" at the right moment |
+| Something to ask | the first empty profile fields | one turn in four | now and then a question of its own |
+| Topics to avoid, marked lines | parent app, reviewers' marks | until removed | stays away from them |
+| **A schedule or calendar** | 💡 **doesn't exist** | – | nothing: the toy can't know about dance class at five |
+
+Some things never go into the message from memory: worries the child told, results of sums, the birthday (only the age), and facts a grown-up deleted.
+
+### The morning hello asks no model
+
+This one surprises people. "Good morning, Mia!" comes from rules, so it's instant and works offline.
+
+```mermaid
+flowchart TD
+  Wake([Toy wakes up]) --> G{Game still running?}
+  G -->|yes| G1[Back to the game]
+  G -->|no| B{Birthday?}
+  B -->|yes| B1[Birthday song]
+  B -->|no| N{Night?}
+  N -->|yes| N1[Quiet hello, lullaby]
+  N -->|no| A{How long away?}
+  A -->|under 30 min| A1[You're back!]
+  A -->|3 days or more| A2[We haven't played for ages!]
+  A -->|else| T{Time of day}
+  T -->|morning, 4 h or more away| T1[How did you sleep? Or a question about a memory]
+  T -->|evening, 4 h or more away| T2[How was your day?]
+  T -->|otherwise| T3[Something it knows, and an offer to play]
+```
+
+The same Mia, at different moments:
+
+| When | The toy says |
+|---|---|
+| 8:05, after a night | Good morning, Mia! How did you sleep? |
+| 8:05, with a line written ahead | Good morning, Mia! How is Rex the dinosaur doing today? |
+| 13:00 | Yay, Mia! Hi! You are 5, I know that for sure! Want to hear a joke? … |
+| 18:30 | Good evening, Mia! How was your day? |
+| 22:30 | Shh, Mia, hello. It's night outside. Shall I sing you a lullaby? |
+| Ten minutes later | Oh, Mia, you're back! What shall we play? … |
+| Her birthday | Happy birthday, Mia! Hooray! Shall I sing you a birthday song? |
+
+So where does "How is Rex?" come from? During an earlier talk, while nobody is waiting, the toy asks an online model for a handful of spare lines. It sends what it knows about the child and a list of what it wants: a morning hello, two questions about a memory, some praise. The lines pass the usual checks, wait up to 14 days, and are said once. (The Rex line in the table was written by hand, to show the mechanism.)
+
+The model comes in with the child's reply. It then sees what the toy asked:
+
+```jsonc
+{ "now": "Thursday morning, 08:05",
+  "toy_asked": "How was your sleep?",
+  "known": { "child_name": "Mia", /* ... */ "memories": [
+      "5) 2026-12-23 plans: Going to Granny's tomorrow.",
+      "4) 2026-12-22 dream, other: Flew over the sea on a whale.", /* 3 more */ ] },
+  "recent": [],
+  "child_said": "good, we are going today!" }
+```
+
+Read it as the model does. Going where? Fact 5 knows. But it says "tomorrow", it was saved yesterday, and `now` gives a weekday without a date. Gemma, a small local model, answered "That's wonderful, Mia! Going somewhere is so much fun!" and Granny never came up. Adding today's date alone didn't help Gemma in one try. The plan itself should say December 24.
+
+### When something changes
+
+Three sentences of the same recorded talk with Masha:
+
+```mermaid
+sequenceDiagram
+  participant C as Masha
+  participant T as Toy
+  participant M as Gemini
+  C->>T: Rex lives at grandma's now, not with us
+  T->>M: fact 2, "Rex the dog lives at home"
+  M-->>T: outdated: 2, remember: nothing
+  Note over T: fact 2 is now "no longer true"
+  C->>T: I like pizza most of all now
+  T->>M: about: favourite food is soup
+  M-->>T: about: favourite food is pizza
+  Note over T: soup is replaced by pizza
+  C->>T: Where does Rex live now?
+  T->>M: fact 2 "no longer true", recent: "Rex lives at grandma's now"
+  M-->>T: Rex lives at your grandma's now!
+```
+
+The last answer is right, yet the memory has a hole. Gemini crossed out the old home and never saved the new one, so the answer came from `recent`. Ask again tomorrow, when those four exchanges are gone, and the toy knows only where Rex *doesn't* live. That happened in one of five tries.
+
+### In a game
+
+Artyom, six, says "let's pretend, I'm the doctor and you're ill". The toy starts a game, and the message gets one more piece:
+
+```jsonc
+"game": { "kind": "pretend", "question": "Доктор, посмотри мою лапку. Что там?" },  // Doctor, look at my paw
+"child_said": "я живу в больнице и у меня сто пациентов"   // I live in a hospital and have a hundred patients
+```
+
+> **Toy:** Ого, целая больница! Доктор Артём, у тебя наверняка очень много дел. …<br>
+> *(Wow, a whole hospital! Doctor Artyom, you must be very busy.)*
+
+Nothing was saved, and that's the point: Artyom doesn't live in a hospital. After the game came "by the way, I really do have a hamster, Kuzya". Kuzya was saved as real. A dream about a dragon, told at the start, is marked `dream`.
+
+In a riddle, `game` also holds the right answer, so the model can accept "kitty" for "cat". It's told never to give the answer away.
+
+### With memory and without
+
+Same question, same model (Gemma 3 4B), three tries each. Only the facts differ:
+
+| Mia asks: do you remember my dinosaur? | The toy says |
+|---|---|
+| Fact in the message: "Has a toy dinosaur called Spike." | "Yes, I remember your dinosaur, Spike! He's a very brave dinosaur." (all three name Spike) |
+| No facts at all | "Yes, Mia, I do remember **Rex** the dinosaur!" (all three name Rex) |
+
+Rex? Nobody told the toy about a Rex. The name is in our own instructions, as an example: "How is Rex the dinosaur?" The small model took the example for a memory. It ignored the rule right next to it, too, which says to admit when you don't remember. We only saw this with Gemma. Gemini wasn't tried here.
+
+It also weakens one of our tests a little: the instructions use "Rex now lives at grandma's" as an example, and so does the conversation that checks it.
+
+### What could be better
+
+| | Improvement | What a child would notice |
+|---|---|---|
+| 1 | Take names like Rex out of the instructions, or use ones no child would say | no made-up memories |
+| 2 | Put the date into `now`, and save "tomorrow" as a real date | "You're going to Granny's today!" instead of "I remember: going to Granny's tomorrow", which it can say today |
+| 3 | If a fact is crossed out with nothing in its place, ask once | it still knows where Rex lives next week |
+| 4 | A small calendar in the parent app: dance on Thursdays, Granny on Saturday | "How was dance class?" on a Thursday evening |
+| 5 | One line about the last talk, kept for longer than 12 hours | "Yesterday you were a doctor. How is my paw?" |
+| 6 | Send fewer facts that don't fit | clearer for small models; saves little, see below |
+
+With a calendar, one line would be enough:
+
+```mermaid
+flowchart LR
+  Cal[(Calendar in the parent app)] -.->|today: Granny's, dance at 5| Pick[What matters today]
+  Plans[(Plans the child told, with dates)] -.-> Pick
+  Pick -.->|today: ...| Msg[Message to the model]
+  Pick -.-> Hello[Morning hello]
+```
+
+Would sending less make it cheaper? Hardly. Masha's message with 20 facts came to 4,430 tokens; Artyom's, with none, to 3,933. The memory costs around 500 tokens, and the instructions nearly all the rest. If anything gets cut, it should be those.
+
+## 3. Where it is used
 
 | Part of the toy | What it takes from the memory | With a model | Without |
 |---|---|---|---|
 | Free talk | up to 20 fitting facts, all filled fields, the three games played most | ✅ | "Do you remember …?" is looked up and answered |
-| Greeting | a real, current fact; the running game after a restart | ✅ | ✅ |
+| Greeting (no model asked, see [section 2](#the-morning-hello-asks-no-model)) | a real, current fact; the running game after a restart | ✅ | ✅ |
 | Asking a friend's question | now and then, a field that is still empty | ✅ | – |
 | Lines written ahead (greetings, questions about something it knows) | newest facts | ✅ | the built-in lines |
 | Games | the running game goes on after a restart; songs, dancing and freezing start anew | ✅ | ✅ |
@@ -107,9 +322,9 @@ Worries ("concerns") are left out before the search starts.
 | Comments and marks | a copy of the profile without worries goes along, for the reviewer | – | – |
 | [Conversations for comparing models](../protocols/scenario-run-v1.md) | start with a given memory and check what was learnt | ✅ | ✅ |
 
-**Similar systems elsewhere.** [Mem0](https://github.com/mem0ai/mem0), [Graphiti](https://github.com/getzep/graphiti), [LangMem](https://github.com/langchain-ai/langmem) and [Letta](https://github.com/letta-ai/letta) give assistants a long-term memory. They are Python or TypeScript services, so none of them runs inside the toy. The closest toy project, [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server), keeps memory on a server and lets you choose between a local summary and Mem0. That is close to section 7.
+**Similar systems elsewhere.** [Mem0](https://github.com/mem0ai/mem0), [Graphiti](https://github.com/getzep/graphiti), [LangMem](https://github.com/langchain-ai/langmem) and [Letta](https://github.com/letta-ai/letta) give assistants a long-term memory. They are Python or TypeScript services, so none of them runs inside the toy. The closest toy project, [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server), keeps memory on a server and lets you choose between a local summary and Mem0. That is close to section 8.
 
-## 3. What is built, and what is not
+## 4. What is built, and what is not
 
 ```mermaid
 flowchart TD
@@ -167,7 +382,7 @@ flowchart TD
 | Unknown favourite | 🟡 the model is told to say it does not know; no conversation checks it |
 | A model tries to change the rules | ✅ its answer has no field for them |
 
-## 4. Results
+## 5. Results
 
 **Does the right fact reach the model?** 40 questions about 300 made-up facts from a made-up year (`toy_memory_bench`, repeated on December 24):
 
@@ -178,7 +393,7 @@ flowchart TD
 | 300 | 5% | 92% |
 | 600 | 2% | 42% |
 
-With 600 facts half have been dropped, so the last row shows the limit of 300, not the search. A search takes about 1.1 ms in the cloud container; the toy's board is not measured.
+The last row looks bad for a simple reason: the toy keeps 300 facts, so half of the 600 are gone before anyone asks. A search takes about 1.1 ms in the cloud container. We haven't measured it on the toy's board.
 
 **Do models use it well?** The two memory conversations with real models, on Andrey's PC ([details](../research/llm-comparison.md#the-new-memory-with-real-models)):
 
@@ -188,9 +403,9 @@ With 600 facts half have been dropped, so the last row shows the limit of 300, n
 | Gemini Flash-Lite, before them | 31 of 33 | 0.72 s |
 | Gemma 3 4B, before them | 21 of 33 | 4.6 s |
 
-[Neutrino-2](../research/llm-comparison.md#neutrino-2-on-the-laptop) played all 19 conversations, these two among them, and met 95% overall in 5.2 s. Its result for these two alone was not written down. Qwen has not played them.
+[Neutrino-2](../research/llm-comparison.md#neutrino-2-on-the-laptop) played all 19 conversations, these two among them, and met 95% overall, at 5.2 s an answer. We didn't write down its result for these two alone. Qwen hasn't played them.
 
-**Would search by meaning help?** Tried for this update with a small multilingual model ([method](../../bench/memory/README.md)):
+**Would search by meaning help?** Not with the small multilingual model we tried ([method](../../bench/memory/README.md)):
 
 | Right fact among 20, of 40 questions | Found |
 |---|---:|
@@ -198,57 +413,50 @@ With 600 facts half have been dropped, so the last row shows the limit of 300, n
 | By meaning (multilingual-e5-small) | 28 |
 | Both together | 36 |
 
-It found "пломбир" (ice cream), which words miss, but lost another question, and did poorly between Russian and English. The questions favour the word search, because both have the same author.
+It did find "пломбир" (ice cream), which words miss. Then it lost a different question, and it did poorly between Russian and English. One caution: the questions and the word list have the same author, which favours words.
 
-**What it costs.** In the first runs a question to Gemini came to about 4,200 tokens, most of it fixed instructions. This proposal had planned 3,300 for a chat. The memory work made the instructions 22% longer. A full profile of 300 facts is about 22 KB; the hosted simulator allows 512 KB.
+**What does it cost?** About 4,200 tokens a question with Gemini. The plan was 3,300 for a chat. Nearly all of it is fixed instructions, which the memory work made 22% longer; twenty facts add around 500 tokens ([section 2](#what-could-be-better)). Storage is no worry: a full profile of 300 facts takes about 22 KB, and the hosted simulator allows 512.
 
-## 5. Analysis
+## 6. Analysis
 
-**Strengths**
+**What works**
 
-- It works without a network and without a server, the same way in both simulators.
-- Search is no longer the weak point. The model matters more: Gemma got the right facts and still argued with the child.
-- The rules that protect a child do not depend on the model: worlds in games, locks, worries.
+- No network and no server needed. Both simulators behave the same.
+- Finding facts is no longer the weak spot; the model is. Gemma had the right fact in front of it and still argued with the child.
+- The rules that protect a child don't depend on a model. Pretend play, a parent's locks and worries are handled in code.
 
-**Weaknesses**
+**What doesn't, yet**
 
-1. **Forgetting is not complete.** Forget clears the profile. Copies stay in earlier marks and comments, which carry the memory along, and with an online provider that was asked before. `brain.talk` can still hold the sentence for a while.
-2. **A changed fact can be half saved.** In one try of five Gemini marked "Rex lives at home" as over and did not save where he lives now.
-3. **One toy, one child.** What a brother says counts as the child's.
-4. **No history.** A fact has a day, but not who said it or what it replaced.
-5. **The instructions are long**, which a small local model pays for in seconds.
-6. **The evidence is thin.** All data is made up, by the same author as the search. No child has talked to this memory.
+1. **Forget doesn't forget everywhere.** It clears the profile. Copies stay in earlier marks and comments, and with an online provider that was asked before. `brain.talk` can hold the sentence for a while too.
+2. **A small model can invent a memory.** Gemma took "Rex" from our own instructions, four tries out of four.
+3. **"Tomorrow" never becomes a date.** The day after, the toy can still say "going to Granny's tomorrow".
+4. **A change can be half saved.** Once in five tries, Gemini crossed out where Rex lived and didn't save where he lives now.
+5. One toy, one child. If a brother talks, his words count as the child's.
+6. A fact has a day, but not who said it or what it replaced.
+7. The instructions are long, and a small local model pays for that in seconds.
+8. The evidence is thin. All of it is made up, by the same author as the search, and no child has talked to this memory.
 
-**Decided by Andrey on December 23:** memories go to online models by default for now, and this may be revisited.
+**Decided by Andrey on December 23:** memories go to online models by default for now. That may be revisited.
 
-## 6. Next steps
+## 7. Next steps
 
-In the order suggested. None is started, and the first four need no server.
+None of these is started. This is the order I'd take them in; only the last needs a server.
 
 | | Step | Why | Size |
 |---|---|---|---|
-| 1 | Lock the toy's nickname, and the favourite colour and animal, once a grown-up sets them | a gap in the proposal's own test list | small |
-| 2 | If a fact is marked as over and nothing replaces it, ask the child once | closes the half-saved change | small |
-| 3 | Leave the memory out of marks and comments, or remove it from them on Forget | makes Forget mean it | small to medium |
-| 4 | Shorten the instructions, by activity | faster local models, cheaper online ones | medium |
-| 5 | Collect real questions the search missed, from reviewers | the only fair test of the search | small, needs people |
-| 6 | The house: one store for several toys | needed for a second toy, a second child or backups | large |
-| ⛔ | Search by meaning | no gain measured, 118 to 470 MB more. Look again after step 5 | – |
-| ⛔ | Mem0, Graphiti, LangMem, Letta | need a server; look again with the house | – |
+| 1 | Take example names out of the instructions | stops invented memories | tiny |
+| 2 | Give the model the date, and save plans with real dates | "today" instead of a stale "tomorrow" | small |
+| 3 | If a fact is crossed out and nothing replaces it, ask the child once | closes the half-saved change | small |
+| 4 | Lock the toy's nickname, and the favourite colour and animal, once a grown-up sets them | a gap in the proposal's own test list | small |
+| 5 | Keep the memory out of marks and comments, or clear it from them on Forget | makes Forget mean it | small to medium |
+| 6 | Shorten the instructions, by activity | faster local models, cheaper online ones | medium |
+| 7 | Collect real questions the search missed, from reviewers | the only fair test of the search | small, needs people |
+| 8 | A small calendar in the parent app, and a line about the last talk | a hello that fits the day | medium |
+| 9 | The house: one store for several toys | needed for a second toy, a second child or backups | large |
+| ⛔ | Search by meaning | no gain measured, 118 to 470 MB more. Look again after step 7 | – |
+| ⛔ | Mem0, Graphiti, LangMem, Letta | they need a server, so they wait for the house | – |
 
-```mermaid
-flowchart LR
-  S1[1 to 3: close the gaps] --> S4[4: shorter instructions]
-  S1 --> S5[5: real questions]
-  S5 --> Q{Does the search miss much?}
-  Q -->|yes| V[Search by meaning]
-  Q -->|no| Keep[Keep words]
-  S4 --> D{A second toy or child?}
-  D -->|yes| H[6: the house]
-  D -->|no| Stay[Stay in the toy]
-```
-
-## 7. The house (suggested)
+## 8. The house (suggested)
 
 💡 All of this section is design. It is the part of the December 23 proposal that needs the house server ([P01](../superpowers/plans/packages/01-contracts.md), [P02](../superpowers/plans/packages/02-house.md)), shortened for whoever builds it; the first version is in Git at `9172565`. The toy's memory of section 1 becomes a client and the offline reserve, not a second place that can be written to.
 
@@ -310,9 +518,9 @@ sequenceDiagram
 ### Reading
 
 - First filter by household, child, guest, world, validity, deletion and permission, then search, then read each hit again from the database. An index is never the source.
-- Combine word search, exact names and, if step 5 supports it, meaning by reciprocal rank fusion, as in the trial above.
+- Combine word search, exact names and, if step 7 supports it, meaning by reciprocal rank fusion, as in the trial above.
 - If the house does not answer in time, the toy uses its own copy. If there is none, it says it does not remember.
-- Starting limits for the whole request, in tokens: greeting 1,500, chat 3,300, game 2,450, story 3,450. The toy is above them today (section 4). Safety rules are never cut.
+- Starting limits for the whole request, in tokens: greeting 1,500, chat 3,300, game 2,450, story 3,450. The toy is above them today (section 5). Safety rules are never cut.
 
 ### Deleting and moving in
 
