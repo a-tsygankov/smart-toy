@@ -8,6 +8,11 @@ export const MEMORY_TOPICS = ["family", "friends", "pets", "likes", "dislikes", 
 export const MARK_REASONS = ["too_hard", "too_easy", "scary", "rude", "not_funny", "wrong_for_age", "wrong_fact", "other"];
 // Reasons a mark applies to the whole family for (ADR 0003, owner's choice).
 export const FAMILY_REASONS = new Set(["scary", "rude", "not_funny", "wrong_fact", "other"]);
+// Favourite colours, as colours() in the brain's nlu.cpp.
+export const COLOURS = {
+  red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", lightblue: "Light blue", blue: "Blue", purple: "Purple",
+  pink: "Pink", white: "White", black: "Black", brown: "Brown", grey: "Grey", gold: "Gold", turquoise: "Turquoise",
+};
 export const MAX_AVOID = 20;
 export const MAX_MEMORIES = 300;
 // Where a fact is true (ADR 0017): "real" is the child's life as they tell it.

@@ -744,3 +744,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Tried in real pages in the cloud container: a made-up Андрюша with a toy called Киса, from the desktop simulator to the browser one and back. The profile lines were the same apart from the time of the last talk, the marks were the same, the browser toy still knew him after a reload, and "Go back" restored the earlier toy.
 - **Not tried:** Windows, Safari, a real phone, a file near the size limit through the server.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 81 web tests pass.
+
+## December 24, 2026 · Forget reaches marks and comments, and locks for the rest
+
+- Andrey: "Continue working without supervision." The coordinator read that as a yes to the two open gaps and to another round with Gemini.
+- **Locks.** The toy's nickname and the favourite colour and animal stay as a grown-up typed them. The colour and the animal could only be read in the parent app before; now they can be set. A nickname set before the first talk isn't asked for: the toy says "My name is ...".
+- **Forget.** A mark or comment takes the toy's memory, the talk around it and the last model requests along. Forget now clears the fact there as well. Marks and comments stored before this change stay as they are, because clearing can't be undone.
+- **What Forget still misses:** the same thing in quite other words, what the grown-up typed in the mark, a toy saved to a file, feedback reports already written, and what an online provider was sent.
+- **Gemini, on Andrey's PC** (build 729b9c6, `gemini-flash-lite-latest`, five tries): 60 of 60 on the two memory conversations, against 57 of 60 the day before. Rex's new home was saved five times out of five. Five tries are few, so the half-saved change stays on the list. Gemma and Qwen weren't asked.
+- Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 88 web tests pass; the parent page tried in Chromium against a stand-in server, not on the hosted one.

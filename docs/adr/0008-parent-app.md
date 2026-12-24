@@ -45,6 +45,13 @@ Build the first version **on the hosted simulator**, as a second page of the sam
 
 No D1 migration is needed.
 
+Added December 24, 2026:
+
+- `POST /api/parent/forget` with `{ texts, after }` takes forgotten facts out of the signed-in user's marks and comments, five rows a call; the answer `{ cleared, after, more }` says where to go on. The parent app calls it after it has saved the profile, and Save tries again if it failed.
+- It clears the fact's own words, and any line of talk that holds all its telling words, from the line, the state, the log and the requests to a model. If the talk itself was about it, the pictures go too. What the grown-up typed stays.
+- Only rows stored since migration `0010_comments_forget.sql` (`forgettable = 1`). Older rows stay as they were, because clearing can't be undone.
+- The child's favourite colour and animal can be set here. Like the toy's nickname, they are then locked against the child's talk; an empty field unlocks.
+
 ## Consequences
 
 - The brain profile format gains two keys, `birthday=` and `avoid=`; older brains ignore them (and would drop them on their next save, which only matters for a mixed deploy).
