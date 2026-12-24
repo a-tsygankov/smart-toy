@@ -11,7 +11,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.13.0"; // the same as version.json
+const UI_VERSION = "0.14.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -289,7 +289,7 @@ const ctx = canvas.getContext("2d");
 let character = ToyCharacters.load(localStorage), characterState = {};
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const threeIds=["trumbo","piko","momo"];
-const FLAT = [["plush", "Original plush"], ["fox", "Foxy · fox"], ["robot", "Pip · robot"], ["owl", "Ollie · owl"], ["axolotl", "Bubbles · axolotl"]];
+const FLAT = [["bubo","Bubo · 3D"],["plush", "Original plush"], ["fox", "Foxy · fox"], ["robot", "Pip · robot"], ["owl", "Ollie · owl"], ["axolotl", "Bubbles · axolotl"]];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 // "coat", not the older "material": everyone starts on long fur once.
@@ -310,7 +310,7 @@ function showCharacter() {
   const name = [...T.LOOKS.character, ...FLAT].find(([id]) => id === character)?.[1] ?? character;
   canvas.setAttribute("aria-label", "Toy character: " + name);
   canvas.setAttribute("role", "img");
-  canvas.classList.toggle("round", !threeIds.includes(character));
+  canvas.classList.toggle("round", !threeIds.includes(character) && character !== "bubo");
 }
 let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
 const companionAngle=now=>look.rotation*Math.PI/180+(look.autoRotate&&!reducedMotion.matches?now*.00035:0);
@@ -318,25 +318,29 @@ const companionTime=now=>(look.movement||look.preview?Math.max(0,now-previewEpoc
 
 // Trumbo's layered fur on the graphics chip. Without one, after errors, or when
 // it is too slow here, the processor draws him as before.
+let bubo=null, trumbo=null;
 let fur=null,furFailures=0,furRetryAt=0,furShown=false;
 function drawFur(now) {
   const material=look.material;
-  if(character!=="trumbo"||look.drawing||!TrumboFur.has(material)||!M._toy_trumbo_pose||furFailures>2||now<furRetryAt)return false;
+  if(!["trumbo","bubo"].includes(character)||look.drawing||furFailures>2||now<furRetryAt)return false;
+  if(character==="trumbo"&&(!TrumboFur.has(material)||!M._toy_trumbo_pose))return false;
   try {
-    fur??=new TrumboFur(M);
-    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now);
+    fur=character==="bubo"?(bubo??=new BuboFur()):(trumbo??=new TrumboFur(M));
+    const live=character==="bubo"?JSON.parse(takeString(M._toy_status())):characterState;
+    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now,{...live,listening:ui.talk.listening,speaking:speaking()});
     if(fur.pace.lost){furFailures=9;console.warn("Fur: too slow on this device's graphics chip");return false}
     if(canvas.width!==picture.width||canvas.height!==picture.height){canvas.width=picture.width;canvas.height=picture.height}
     ctx.drawImage(picture,0,0);
     return true;
   } catch(error) {
-    ++furFailures;furRetryAt=now+2000;fur=null;
+    ++furFailures;furRetryAt=now+2000;if(character==="bubo")bubo=null;else trumbo=null;fur=null;
     console.warn("Fur:",error);
     return false;
   }
 }
 // How he is drawn, for the settings.
 function drawingText() {
+  if (character === "bubo") return furShown ? `Graphics chip, ${fur.pace.fps || "…"} pictures a second` : "Processor · Bubo illustration";
   if (character !== "trumbo") return "Processor";
   if (furShown) return `Graphics chip, ${fur.pace.fps || "…"} pictures a second`;
   return look.drawing || !TrumboFur.has(look.material) ? "Processor" : "Processor (the graphics chip cannot draw his fur here)";
@@ -393,6 +397,7 @@ function drawFrame(now=performance.now()) {
   perf.pictures++;
   furShown=drawFur(now);
   if(furShown)return;
+  if(character==="bubo"){const w=look.quality?480:360;if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;BuboFur.fallback(ctx,w,w,{time:companionTime(now),preview:look.preview,movement:look.movement,reduced:reducedMotion.matches},{...characterState,listening:ui.talk.listening,speaking:speaking()});return;}
   if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
     try {
     const w=look.quality?480:360,h=w;
@@ -496,7 +501,7 @@ const saveFailing = () => parts.storage.failedAt > parts.storage.lastSavedAt;
 
 // ------------------------------------------------------------------ settings
 function showSettings(s) {
-  const three = threeIds.includes(character);
+  const three = threeIds.includes(character)||character==="bubo";
   ui.setSettings([
     { id: "talk", title: "Voice and language", hint: GROUP.talk, open: true, items: [
       { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: SET.lang },
@@ -505,7 +510,7 @@ function showSettings(s) {
       { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: voiceMode !== "browser" },
     ] },
     { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
-      ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(character === "trumbo" ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
+      ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(["trumbo","bubo"].includes(character) ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
       { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText(), hint: SET.drawnBy },
     ] },
     { id: "model", title: "Language model", hint: GROUP.model, items: T.modelItems(llmChoice.use === "own", "Online models") },
@@ -522,7 +527,7 @@ function showSettings(s) {
 }
 function onSetting(id, value) {
   if (id in look) setLook(id, value);
-  else if (id === "character") { character = ToyCharacters.save(localStorage, value); showCharacter(); }
+  else if (id === "character") { character = ToyCharacters.save(localStorage, value); furShown=false;furFailures=0;furRetryAt=0;fur=null;drag=null;if(character==="bubo"){try{if(!localStorage.getItem("toy.bubo.initialized")){setLook("material","1");setLook("drawing","0");localStorage.setItem("toy.bubo.initialized","1");}}catch{look.material=1;look.drawing=0;}}showCharacter(); }
   else if (id === "voice") {
     voiceMode = value;
     localStorage.setItem("toy.voice", voiceMode);

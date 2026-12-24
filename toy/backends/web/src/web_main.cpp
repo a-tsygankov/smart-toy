@@ -572,6 +572,8 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
             brain::toString(t.scenario.band()) + "\",\"marks\":" + std::to_string(t.feedback.notes().size()) +
             ",\"mood\":\"" + core::toString(c.faceMoodLevel > 0.1f ? c.faceMood : core::Mood::Neutral) +
             "\",\"muted\":" + (t.muteSwitch ? "true" : "false") + ",\"turns\":" + std::to_string(c.turns) +
+            ",\"bit\":\"" + core::toString(c.bit) + "\",\"bitPhase\":" + std::to_string(c.bitPhase) +
+            ",\"mouthOpen\":" + std::to_string(c.mouthOpen) + ",\"songBeat\":" + std::to_string(c.songBeat) +
             ",\"lastSaid\":\"" + jsonEscape(t.link.lastSaid().text) + "\",\"lastSource\":\"" +
             jsonEscape(t.link.lastSaid().source) + "\"}";
     }

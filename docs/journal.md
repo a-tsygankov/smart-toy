@@ -681,6 +681,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Pending.** Qwen: its server did not answer on port 8080.
 - **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
 
+## December 24, 2026 · feedback report
+
+- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-24](feedback-reports/2026-12-24.md).
+
 ## December 24, 2026 · maths practice that remembers
 
 - **Asked by Andrey:** analyze the Learning Companion proposal; of the first steps suggested, he chose maths practice that remembers.
@@ -701,6 +705,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found by GitHub's Windows machine.** Started from PowerShell 7, the download scripts could not unpack llama.cpp, because Windows PowerShell got the newer version's modules. `smart-toy` now keeps them apart.
 - **Pending.** Not tried on Andrey's PC yet, because it was busy with that test.
 
-## December 24, 2026 · feedback report
+## December 24, 2026 · Neutrino-2 on the laptop
 
-- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-24](feedback-reports/2026-12-24.md).
+- **Asked by Andrey:** install Neutrino-2 on the laptop, connect it to the simulator and run all tests, to see how fast and how accurate it is.
+- **Measured** with all 19 conversations, three tries each: 95% of expectations, typically in 5.2 s, but 9 of 253 questions got no answer within 10 s ([details](research/llm-comparison.md#neutrino-2-on-the-laptop)). Safety 45 of 45.
+- **Found.** It does not start by itself on an 8 GB card under Windows; a launcher solves that and halves the time per answer. At certain lines it thinks aloud for 17 to 49 s although thinking is off.
+- **Next.** If Andrey wants to use it, stop the thinking aloud first.
