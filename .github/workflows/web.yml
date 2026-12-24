@@ -14,14 +14,23 @@ name: web
 on:
   push:
     branches: [main]
-    paths: ["toy/**", "web/**", "sim-ui/**", ".github/workflows/web.yml"]
+    paths: &paths
+      - "toy/**"
+      - "web/**"
+      - "sim-ui/**"
+      - ".github/workflows/web.yml"
+      - "!**/*.md"
+      - "!toy/tests/**"
+      - "!toy/backends/esp32/**"
   pull_request:
-    paths: ["toy/**", "web/**", "sim-ui/**", ".github/workflows/web.yml"]
+    paths: *paths
   workflow_dispatch:
 
+# On main a started deployment always finishes (it also changes the database);
+# of those that wait only the newest stays.
 concurrency:
   group: web-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

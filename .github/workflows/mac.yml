@@ -1,0 +1,54 @@
+name: mac
+
+# The simulator on a Mac (Apple silicon): SDL2 from Homebrew, same tests.
+# GitHub's Mac machines are few and a job may wait long for one, so this is
+# apart from the other tests: nobody has to wait for it. Every change on main
+# is tried; a pull request only when it touches the parts that differ on a Mac.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "toy/**"
+      - "web/public/**"
+      - ".github/workflows/mac.yml"
+      - "!**/*.md"
+      - "!toy/backends/esp32/**"
+      - "!web/public/parent/**"
+      - "!web/public/report/**"
+  pull_request:
+    paths:
+      - "toy/CMakeLists.txt"
+      - "toy/backends/sim/**"
+      - "toy/link/**"
+      - "toy/tests/fur_tests.cpp"
+      - ".github/workflows/mac.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CCACHE_DIR: /Users/runner/.cache/ccache
+  CCACHE_MAXSIZE: 300M
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl2 ninja ccache
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-macos-${{ github.run_id }}
+          restore-keys: ccache-macos-
+      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build build && ccache --show-stats
+      - run: ctest --test-dir build --output-on-failure --parallel 3 --timeout 600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toy-sim-macos
+          path: build/toy-sim

@@ -1030,6 +1030,33 @@ void testCalmFaceIsDrawnLess() {
     CHECK(drawn(calm, 1000) >= 26);
 }
 
+// A run nobody watches draws one frame in some, and the toy lives the same life.
+void testFewerPicturesSameToy() {
+    core::CoreConfig cfg;
+    Rig all({240, 240, hal::DisplayShape::Round}, cfg);
+    cfg.pictureEvery = 6;
+    Rig few({240, 240, hal::DisplayShape::Round}, cfg);
+    const auto same = [&] {
+        const auto &a = all.core.status(), &b = few.core.status();
+        return a.mode == b.mode && a.expression == b.expression && a.faceMood == b.faceMood && a.bit == b.bit &&
+               a.lookX == b.lookX && a.mouthOpen == b.mouthOpen && a.drives.energy == b.drives.energy;
+    };
+    const auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 100) {
+            all.run(100);
+            few.run(100);
+            CHECK(same());
+        }
+    };
+    run(3000);
+    for (Rig* r : {&all, &few}) r->press(hal::InputKind::SqueezeDown);
+    run(800);
+    for (Rig* r : {&all, &few}) r->press(hal::InputKind::SqueezeUp);
+    run(4000);
+    const uint64_t a = all.core.status().framesDrawn, b = few.core.status().framesDrawn;
+    CHECK(b >= a / 6 && b <= a / 6 + 1);
+}
+
 // The blink starts on time and is drawn at the full rate.
 void testCalmFaceStillBlinks() {
     core::CoreConfig cfg;
@@ -1078,6 +1105,7 @@ int main() {
         {"turn is captured and played back", testTurnIsCapturedAndPlayedBack},
         {"a calm face is drawn less", testCalmFaceIsDrawnLess},
         {"a calm face still blinks", testCalmFaceStillBlinks},
+        {"fewer pictures, the same toy", testFewerPicturesSameToy},
         {"a calm face under a scene", testCalmFaceUnderAScene},
         {"short squeeze is ignored", testShortSqueezeIsIgnored},
         {"stop silences at once", testStopSilencesAtOnce},

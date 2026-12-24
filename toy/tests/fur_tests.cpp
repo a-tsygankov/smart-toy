@@ -1,5 +1,6 @@
 // The desktop simulator's layered fur, drawn for real. With a folder as the
-// argument it also saves the pictures there (PPM).
+// argument it also saves the pictures there (PPM). The pictures are small: a
+// Mac without a graphics chip needs seconds for each.
 #define SDL_MAIN_HANDLED  // this main is the real one, on Windows too
 #include <SDL.h>
 
@@ -54,13 +55,13 @@ int main(int argc, char** argv) {
         s.rotation = .3f;
         const std::vector<uint8_t>* p = nullptr;
         const auto start = std::chrono::steady_clock::now();
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 2; ++i) {
             s.time = 11.6f + i * .05f;
             rig.pose(s);
             p = fur->draw(rig, hand, s, {size, 1.5f, 1.f}, .05f);
             check(p && p->size() == size_t(size) * size * 4, "a picture");
         }
-        std::printf("%s: %.0f ms a picture\n", name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 4);
+        std::printf("%s: %.0f ms a picture\n", name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 2);
         // The ground in a corner, his cream belly in the middle, his feet below: the right way up.
         auto at = [&](float x, float y) { return p->data() + (int(y * size) * size + int(x * size)) * 4; };
         check(at(.03f, .03f)[0] > 200 && at(.03f, .03f)[2] > 160, "the ground");
@@ -77,9 +78,11 @@ int main(int argc, char** argv) {
     for (const auto& [name, material] : {std::pair<const char*, int>{"plush", 0}, {"long", 1}, {"velvet", 4}, {"short", 6}}) {
         s = {};
         s.material = material;
-        picture(name, s, 480);
+        picture(name, s, 240);
     }
     s.material = 1;
+    // Single hairs move under a hand: that needs a bigger picture.
+    picture("combed", s, 480);
     // A stroke over the belly combs the hair there.
     const auto from = hand.pick(rig, .5f, .66f, {.3f}), to = hand.pick(rig, .5f, .76f, {.3f});
     check(from && to, "the belly is under the mouse");
@@ -87,12 +90,15 @@ int main(int argc, char** argv) {
     picture("stroked", s, 480);
     s.mood = 1;
     s.emotion = 4;
-    picture("surprised", s, 640);
-    for (size_t i = 1; i < 5; ++i) {
-        size_t changed = 0;
-        for (size_t k = 0; k < seen[i].size(); k += 4) changed += std::abs(int(seen[i][k]) - int(seen[i == 4 ? 1 : i - 1][k])) > 16;
-        check(changed > 1500, "every coat and a stroke look different");
-    }
+    picture("surprised", s, 320);
+    const auto changed = [&](size_t a, size_t b) {
+        size_t n = 0;
+        for (size_t k = 0; k < seen[a].size(); k += 4) n += std::abs(int(seen[a][k]) - int(seen[b][k])) > 16;
+        std::printf("%zu points differ\n", n);
+        return n;
+    };
+    for (size_t i = 1; i < 4; ++i) check(changed(i, i - 1) > 1500, "every coat looks different");
+    check(changed(5, 4) > 1500, "a stroke shows");
     s.material = 2;
     check(!fur->draw(rig, hand, s, {}, .05f), "smooth skin has no coat");
     fur.reset();
