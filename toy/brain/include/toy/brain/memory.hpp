@@ -11,6 +11,7 @@
 
 #include "toy/brain/profile.hpp"
 #include "toy/brain/text.hpp"
+#include "toy/brain/understanding.hpp"  // Exchange
 
 namespace toy::brain {
 
@@ -50,6 +51,15 @@ std::vector<About> aboutFromWords(const std::string& utterance);
 // Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою
 // собаку?", "do you remember my dog?").
 bool asksMemory(const std::string& utterance);
+
+// The child asks about their own life ("do you remember my dinosaur?") and
+// nothing in the profile or in this talk is about that. Careful: false when
+// the question names nothing, or when anything might be the answer.
+bool nothingKnownAbout(const ChildProfile& p, const std::vector<Exchange>& recent, const std::string& question);
+// A reply to such a question that says the toy remembers ("Yes, I remember
+// Rex!") although no known fact is in it. Small models do that.
+bool claimsUnknownMemory(const ChildProfile& p, const std::vector<Exchange>& recent, const std::string& question,
+                         const std::string& reply);
 
 // What a deleted fact leaves behind, so that the toy does not learn it again
 // from the same words: a number, not the words. The parent app counts the same

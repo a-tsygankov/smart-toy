@@ -545,6 +545,111 @@ void testFavouriteChanged() {
     CHECK(!contains(brain::userMessage(toy.s->context(), "привет"), "\"blue\""));
 }
 
+// "Going to Granny's tomorrow", read the day after (December 24, 2026).
+void testDates() {
+    using brain::withDates;
+    using brain::withDayWords;
+    const std::string day = "2026-12-23";
+    const std::vector<std::pair<const char*, const char*>> k = {
+        {"Going to Granny's tomorrow.", "Going to Granny's on December 24."},
+        {"Tomorrow goes to the zoo.", "On December 24 goes to the zoo."},
+        {"Today is her birthday.", "December 23 is her birthday."},
+        {"Is at Granny's until tomorrow.", "Is at Granny's until December 24."},
+        {"Flies to the sea the day after tomorrow.", "Flies to the sea on December 25."},
+        {"Has a test tomorrow morning.", "Has a test on the morning of December 24."},
+        {"Went skating yesterday.", "Went skating on December 22."},
+        {"Поедет к бабушке завтра.", "Поедет к бабушке 24 декабря."},
+        {"Завтра пойдёт в цирк.", "24 декабря пойдёт в цирк."},
+        {"Послезавтра день рождения.", "25 декабря день рождения."},
+        {"Вчера каталась на санках.", "22 декабря каталась на санках."},
+        {"Likes tomorrow's cartoon.", "Likes tomorrow's cartoon."},
+        {"Любит завтракать.", "Любит завтракать."},
+        {"Has a dog — called «Bob».", "Has a dog — called «Bob»."}};
+    for (const auto& [said, kept] : k) CHECK_EQ(withDates(said, day), kept);
+    CHECK_EQ(withDates("Going tomorrow.", "2026-12-31"), "Going on January 1.");
+    CHECK_EQ(withDates("Going tomorrow.", "2028-02-28"), "Going on February 29.");
+    CHECK_EQ(withDates("Going tomorrow.", ""), "Going tomorrow.");
+    CHECK_EQ(withDayWords("Going to Granny's on December 24.", "2026-12-24"), "Going to Granny's today.");
+    CHECK_EQ(withDayWords("On December 24 goes to the zoo.", "2026-12-23"), "Tomorrow goes to the zoo.");
+    CHECK_EQ(withDayWords("24 декабря пойдёт в цирк.", "2026-12-25"), "Вчера пойдёт в цирк.");
+    CHECK_EQ(withDayWords("Поедет к бабушке 24 декабря.", "2026-12-24"), "Поедет к бабушке сегодня.");
+    CHECK_EQ(withDayWords("Has a test on the morning of December 24.", "2026-12-24"), "Has a test on the morning of December 24.");
+    CHECK_EQ(withDayWords("Going on December 30.", "2026-12-24"), "Going on December 30.");
+    CHECK(brain::daysSince("Going on December 24.", day, "2026-12-24") == 0);
+    CHECK(brain::daysSince("Going on December 24.", day, "2026-12-26") == 2);
+    CHECK(brain::daysSince("Going on January 2.", day, "2026-12-26") == -1);
+    CHECK(brain::daysSince("Going on January 2.", day, "2027-01-03") == 1);
+    CHECK(brain::daysSince("Going to the sea.", day, "2027-01-03") == -1);
+
+    // Learned from a model, kept with its date, and shown with today's.
+    Toy toy(masha(Lang::En));
+    Understanding u = chat("How nice!");
+    u.memories.push_back({"", "plans", "Going to Granny's tomorrow."});
+    u.memories.push_back({"", "plans", "Flies to the moon tomorrow.", World::Pretend});
+    toy.say("we go to granny's tomorrow", &u);
+    CHECK_EQ(toy.saved().memories[0].text, "Going to Granny's on December 24.");
+    CHECK_EQ(toy.saved().memories[1].text, "Flies to the moon tomorrow.");
+    toy.restart("2026-12-24T10:00");
+    CHECK(contains(brain::userMessage(toy.s->context(), "hi"), "2026-12-24, 10:00"));
+
+    // The hello: "today" on the day, and not a word when it is over. An older
+    // save has the word itself.
+    const auto hello = [](const char* now) {
+        ChildProfile p;
+        p.lang = Lang::En;
+        p.childName = "Mia";
+        p.toyName = "Bobo";
+        p.introduced = true;
+        p.memories.push_back({"2026-12-20", "plans", "Going to Granny's on December 24."});
+        p.memories.push_back({"2026-12-23", "plans", "Baking a cake tomorrow."});
+        brain::MemoryProfileStore store;
+        store.save(p.serialize());
+        brain::IntroductionScenario s(store, Lang::En);
+        s.setClock([now] { return std::string(now); });
+        return s.start().say;
+    };
+    CHECK(contains(hello("2026-12-24T13:00"), "Baking a cake today"));
+    CHECK(!contains(hello("2026-12-26T13:00"), "cake"));
+    CHECK(!contains(hello("2026-12-26T13:00"), "Granny"));
+}
+
+// "Yes, I remember Rex the dinosaur!" from Gemma, told of no dinosaur.
+void testNoInventedMemory() {
+    ChildProfile none = masha();
+    const auto reply = [](const ChildProfile& p, const char* asked, const char* said, std::vector<brain::Exchange> recent = {}) {
+        brain::DialogueContext c = doneCtx(p);
+        c.lang = Lang::Ru;
+        c.recent = std::move(recent);
+        const auto u = brain::parseUnderstanding(std::string(R"({"intent":"chat","remember":[{"topic":"pets","fact":"Dinosaur"}],"reaction":")") + said + "\"}", c, asked);
+        return u ? u->reaction : std::string("?");
+    };
+    const std::string en = "Oh, I don't remember that. Will you tell me?", ru = "Ой, этого я не помню. Расскажешь мне?";
+    CHECK_EQ(reply(none, "do you remember my dinosaur?", "Yes, Mia, I do remember Rex the dinosaur!"), en);
+    CHECK_EQ(reply(none, "а ты помнишь моего динозавра?", "Конечно помню! Он очень большой."), ru);
+    CHECK_EQ(reply(none, "а ты помнишь, как зовут мою собаку?", "Я помню, её зовут Рекс!"), ru);
+    // Asked again, the first question is still no memory.
+    CHECK_EQ(reply(none, "ну ты помнишь моего динозавра?", "Да, помню!", {{"ты помнишь моего динозавра?", ru}}), ru);
+    // Honest answers, and what is no question about the child, stay.
+    CHECK_EQ(reply(none, "а ты помнишь моего динозавра?", "Нет, не помню. Какой он?"), "Нет, не помню. Какой он?");
+    CHECK_EQ(reply(none, "ты помнишь сказку про репку?", "Помню! Дед тянул репку."), "Помню! Дед тянул репку.");
+    CHECK_EQ(reply(none, "ты меня помнишь?", "Конечно помню!"), "Конечно помню!");
+    CHECK_EQ(reply(none, "ты помнишь мой любимый цвет?", "Помню, синий!"), "Помню, синий!");
+    // Told, in a field, or just now: nothing to doubt.
+    ChildProfile p = masha();
+    p.remember({"2026-08-02", "pets", "Есть игрушечный динозавр Боб."});
+    p.tell({"fav_food", "блины"});
+    CHECK_EQ(reply(p, "а ты помнишь моего динозавра?", "Конечно помню Боба!"), "Конечно помню Боба!");
+    CHECK_EQ(reply(p, "ты помнишь, что я люблю кушать?", "Помню, блины!"), "Помню, блины!");
+    CHECK_EQ(reply(p, "а ты помнишь моё лакомство?", "Помню, это блины!"), "Помню, это блины!");
+    CHECK_EQ(reply(none, "а ты помнишь мой самокат?", "Помню, он красный!", {{"у меня новый самокат, красный", "Здорово!"}}), "Помню, он красный!");
+    // The model is told beside the question as well.
+    CHECK(contains(brain::userMessage(doneCtx(none), "а ты помнишь моего динозавра?"), "No memory fits"));
+    CHECK(!contains(brain::userMessage(doneCtx(p), "а ты помнишь моего динозавра?"), "No memory fits"));
+    CHECK(!contains(brain::userMessage(doneCtx(none), "расскажи про динозавра"), "No memory fits"));
+    // No pet, toy or brother in the instructions that a model could take for one.
+    for (const char* name : {"Рекс", "Rex", "called Tom"}) CHECK(!contains(brain::systemPrompt(doneCtx(none)), name));
+}
+
 }  // namespace
 
 int main() {
@@ -554,7 +659,8 @@ int main() {
         {"outdated", testOutdated},
         {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"fact print", testFactPrint},
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
-        {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged}};
+        {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
+        {"dates", testDates},                 {"no invented memory", testNoInventedMemory}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();

@@ -196,6 +196,15 @@ Reply IntroductionScenario::start() {
         }
     }
     if (profile_.practice.expire(today_)) save();
+    // Saved before the toy put dates in place of "tomorrow". A grown-up's words stay.
+    bool dated = false;
+    for (auto& m : profile_.memories) {
+        if (m.world != World::Real || m.kept || m.topic == "concern") continue;
+        const std::string text = withDates(m.text, m.day);
+        dated = dated || text != m.text;
+        m.text = text;
+    }
+    if (dated) save();
     syncCompanion();
     misses_ = silences_ = 0;
     pending_.clear();
@@ -258,6 +267,10 @@ namespace {
 bool isKnown(const Memory& m) {
     return m.topic != "concern" && !m.text.empty() && m.world == World::Real && !m.past;
 }
+// ...and not a plan whose day has gone by.
+bool isCurrent(const Memory& m, const std::string& today) {
+    return isKnown(m) && !(m.topic == "plans" && daysSince(m.text, m.day, today) > 0);
+}
 }  // namespace
 
 // One thing the toy knows, a different kind each time ("" if nothing).
@@ -270,7 +283,7 @@ std::string IntroductionScenario::recallFact() {
     if (!profile_.animal.empty()) kinds.push_back(2);
     const Memory* memory = nullptr;  // the newest (never a concern)
     for (auto it = profile_.memories.rbegin(); it != profile_.memories.rend() && !memory; ++it)
-        if (isKnown(*it)) memory = &*it;
+        if (isCurrent(*it, today_)) memory = &*it;
     if (memory) kinds.push_back(3);
     if (kinds.empty()) return "";
     const int kind = kinds[wording_.choose(kinds.size())];
@@ -282,7 +295,7 @@ std::string IntroductionScenario::recallFact() {
         case 1: add(Line::RecallColour, {{"fact", t(c->ru, c->en)}}); break;
         case 2: add(Line::RecallAnimal, {{"fact", profile_.animal}}); break;
         default: {
-            std::u32string m = toU32(memory->text);
+            std::u32string m = toU32(withDayWords(memory->text, today_));
             if (m.back() == '.' || m.back() == '!') m.pop_back();
             add(Line::RecallMemory, {{"fact", toUtf8(m)}});
         }
@@ -339,8 +352,8 @@ Reply IntroductionScenario::recall() {
         say += t(" А любимое животное — " + profile_.animal + ".", " And your favourite animal is " + profile_.animal + ".");
     // A recent memory shows the toy really remembers (never a concern).
     for (auto it = profile_.memories.rbegin(); it != profile_.memories.rend(); ++it) {
-        if (!isKnown(*it)) continue;
-        std::u32string m = toU32(it->text);
+        if (!isCurrent(*it, today_)) continue;
+        std::u32string m = toU32(withDayWords(it->text, today_));
         if (m.back() == '.' || m.back() == '!') m.pop_back();
         say += t(" А ещё я помню: ", " I also remember this: ") + toUtf8(m) + ".";
         break;
@@ -617,7 +630,7 @@ std::string IntroductionScenario::recallAsked(const std::string& text) const {
     for (const size_t i : relevantMemories(profile_, q, 3, true)) {
         const Memory& m = profile_.memories[i];
         if (m.past || m.world != World::Real) continue;
-        std::u32string f = toU32(m.text);
+        std::u32string f = toU32(withDayWords(m.text, today_));
         if (!f.empty() && (f.back() == '.' || f.back() == '!')) f.pop_back();
         return toUtf8(f);
     }
@@ -676,6 +689,7 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
     } else if (u) {
         for (Memory m : u->memories) {
             m.day = today_;
+            if (m.world == World::Real) m.text = withDates(m.text, today_);  // "tomorrow" is only true today
             changed = profile_.remember(m) || changed;
         }
         for (const Memory& m : u->outdated) changed = profile_.outdate(m) || changed;

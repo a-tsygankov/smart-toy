@@ -19,7 +19,18 @@ DayPart dayPart(const std::string& localTime);
 // the clock went back.
 int64_t minutesBetween(const std::string& from, const std::string& to);
 
-// "Wednesday morning, 08:10", or "" if unknown; for the prompt.
+// "Wednesday morning, 2026-12-23, 08:10", or "" if unknown; for the prompt.
 std::string describeMoment(const std::string& localTime);
+
+// "Going to Granny's tomorrow" said on day ("2026-12-23") is "Going to
+// Granny's on December 24": a memory read later must not count from the day it
+// is read. Russian and English; also today, yesterday, tonight, the day after
+// tomorrow. The text stays as it is when day is unreadable.
+std::string withDates(const std::string& text, const std::string& day);
+// The way back for saying it aloud on today: "Going to Granny's today".
+std::string withDayWords(const std::string& text, const std::string& today);
+// How long ago the last date in a text was, for one said on day: -1 if it has
+// none or it is still to come (today is 0).
+int daysSince(const std::string& text, const std::string& day, const std::string& today);
 
 }  // namespace toy::brain
