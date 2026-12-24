@@ -764,6 +764,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Gemini, on Andrey's PC** (build 729b9c6, `gemini-flash-lite-latest`, five tries): 60 of 60 on the two memory conversations, against 57 of 60 the day before. Rex's new home was saved five times out of five. Five tries are few, so the half-saved change stays on the list. Gemma and Qwen weren't asked.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 88 web tests pass; the parent page tried in Chromium against a stand-in server, not on the hosted one.
 
+## December 24, 2026 · Maths homework help
+
+- Andrey: "Continue working without supervision." Read as the next step in the review of the Learning Companion proposal: help with maths homework from age 7 ([ADR 0021](adr/0021-maths-homework-help.md)).
+- The child says a sum; the toy says back what it heard, waits for a try, gives up to three hints, then the answer and a similar sum. The toy's own code does the arithmetic, whole numbers up to 1000 and simple fractions, in Russian and English.
+- Choices made without asking: hints come before the answer, and the answer comes in the end unless a grown-up switches it off in the parent app; a sum asked in passing is answered at once; word problems are not solved, the child is asked which sum it is; homework sums count in the maths results and hard ones come back in the sums game.
+- Found on the way: "не понимаю" was taken for "say it again" everywhere; in homework it now asks for a hint.
+- Every hint was checked over some thousands of sums: it does not say the answer, and what the toy says can be heard again as the same sum.
+- **Not tried:** a child's speech, a real language model in the homework talk (the new conversation `homework-ru` is ready for it), the browser build before GitHub makes it.
+- Checks: all 49 desktop tests of a build without the window pass; all 89 web tests pass.
+
 ## December 24, 2026 · The toy remembers that the cat is ill
 
 - The winter story showed it every time: "мне сегодня грустно, Тири заболел" got a kind answer, and Gemini saved nothing. The likely reason is the prompt: it says to leave out what is already known, and the cat is known, and it warns against health details.

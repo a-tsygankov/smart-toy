@@ -37,4 +37,4 @@ Lines in `brain.profile`: `sum=7x4|<repeats done>|<comes back>|<last asked>`, `m
 - The desktop simulator notes and repeats sums but has no parent app, so results are seen and deleted only on the hosted page.
 - Nothing shows yet that children learn more. The tests cover the rules, not learning.
 - Fixed gaps are the baseline the proposal asks for; an adaptive scheduler such as FSRS would have to beat them.
-- Next in the review of the proposal: maths homework help from age 7, then simple reminders.
+- Next in the review of the proposal: maths homework help from age 7 (built, [ADR 0021](0021-maths-homework-help.md)), then simple reminders.

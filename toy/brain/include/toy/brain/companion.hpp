@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "toy/brain/age.hpp"
+#include "toy/brain/homework.hpp"
 #include "toy/brain/music.hpp"
 #include "toy/brain/practice.hpp"
 #include "toy/brain/songs.hpp"
@@ -109,6 +110,8 @@ const std::vector<Joke>& jokes(Lang lang);
 //   Picnic:    «я беру в поход…»: a list that grows, said again each turn.
 //   Letter:    a word that starts with a sound (answer = the letter).
 //   Maths:     sums made up for the band as it goes (no items).
+//   Homework:  the child says a sum from school and the toy helps with hints
+//              (ADR 0021, companion_homework.cpp; no items, never offered).
 // Transform answers written in digits ("8") are compared as numbers.
 // Story, Open and Builder use the model's reaction to the child's words when
 // there is one, and fixed lines offline.
@@ -120,6 +123,7 @@ const std::vector<Joke>& jokes(Lang lang);
 enum class WordEngine : uint8_t {
     YesNo, Gap, Transform, Colour, Story, Open, Builder, Chain, Three, Picnic, Letter, Maths,
     Guesser, Hider, Rule, Spell,
+    Homework,
     Move, Freeze  // movement on trust: the toy waits and praises; Freeze sings a line first
 };
 
@@ -339,6 +343,24 @@ private:
     // A hard sum that may come back now, if any.
     std::optional<Sum> dueSum() const;
     void noteSum(SumOutcome o);
+    // Homework (companion_homework.cpp). The first one sees every turn: a call
+    // for help, a plain "сколько будет семь на восемь?", or a sum under way.
+    std::optional<CompanionReply> homework(const std::string& utterance, const Understanding* u, Lang lang);
+    std::optional<CompanionReply> homeworkTurn(const std::string& utterance, const Understanding* u, Lang lang);
+    bool homeworking() const { return game_ == Game::Word && word_ && word_->engine == WordEngine::Homework; }
+    bool schoolAge() const { return childBand_ == AgeBand::SevenEight || childBand_ == AgeBand::NinePlus; }
+    bool tellsAnswers() const { return !practice_ || practice_->tellAnswers; }
+    CompanionReply startHomework(Lang lang, const std::string& lead);
+    CompanionReply askExercise(Lang lang, const std::string& lead);
+    CompanionReply takeExercise(const HeardExercise& h, const std::string& utterance, Lang lang, const std::string& lead);
+    CompanionReply homeworkSays(const std::string& say, bool showSum = true) const;
+    CompanionReply judgeWork(const WorkAnswer& w, const std::string& utterance, Lang lang);
+    CompanionReply homeworkHint(Lang lang, const std::string& lead);
+    CompanionReply tellWork(Lang lang, const std::string& lead);
+    CompanionReply nextExercise(Lang lang, const std::string& lead);
+    CompanionReply endHomework(Lang lang);
+    CompanionReply homeworkSilence(Lang lang);
+    void noteWork(SumOutcome o);
     std::string wordQuestion(Lang lang) const;
     // Twenty questions, the secret rule and spelling.
     CompanionReply guesserNext(Lang lang, const std::string& lead);
@@ -448,6 +470,8 @@ private:
     Practice* practice_ = nullptr;
     std::string today_;
     bool practiceChanged_ = false;
+    Exercise work_;                      // Homework: the sum under way
+    bool workOwn_ = false;               // Homework: the toy made it up, to try the same way again
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
     std::vector<size_t> alive_;          // Guesser: animals that still fit the answers

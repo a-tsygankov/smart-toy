@@ -1262,6 +1262,7 @@ void testWordGames() {
 
     // Every game has items with answers in Russian, and in English except «назови ласково».
     for (const auto& g : brain::wordGames()) {
+        if (g.engine == brain::WordEngine::Homework) continue;  // the child brings the sums
         CHECK(!brain::wordItems(g, Lang::Ru).empty() || g.engine == brain::WordEngine::Maths);
         CHECK(std::string(g.id) == "diminutive" || g.engine == brain::WordEngine::Maths ||
               !brain::wordItems(g, Lang::En).empty());

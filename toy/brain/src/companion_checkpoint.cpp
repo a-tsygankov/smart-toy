@@ -77,6 +77,10 @@ std::string Companion::checkpoint() const {
         put("sum_key", sum_.key());
         num("sum_flags", (again_ ? 1 : 0) + (hinted_ ? 2 : 0));
     }
+    if (homeworking()) {
+        put("work", work_.key());
+        num("work_own", workOwn_ ? 1 : 0);
+    }
     put("source", source_);
     for (const auto& s : said_) put("said", s);
     for (const auto& s : list_) put("list", s);
@@ -109,9 +113,9 @@ bool Companion::restore(const std::string& text) {
     if (game == Game::Word) {
         word = findWordGame(str("word"));
         if (!word || word->engine == WordEngine::Move || word->engine == WordEngine::Freeze) return false;
-        items = word->engine == WordEngine::Maths ? 1 : static_cast<long>(wordItems(*word, lang).size());
+        items = word->engine == WordEngine::Maths || word->engine == WordEngine::Homework ? 1 : static_cast<long>(wordItems(*word, lang).size());
     }
-    const bool usesItem = game == Game::Riddle || game == Game::Animal || (word && word->engine != WordEngine::Maths);
+    const bool usesItem = game == Game::Riddle || game == Game::Animal || (word && word->engine != WordEngine::Maths && word->engine != WordEngine::Homework);
     long item = 0, target, tries, clue, firstClue, level, ownMax, round, step, low, high, trait, asked, lead, leadStep;
     if ((usesItem && !number(kv, "item", 0, items - 1, item)) || !number(kv, "target", -1000000, 1000000, target) ||
         !number(kv, "tries", 0, 1000, tries) || !number(kv, "clue", 0, 100, clue) ||
@@ -147,6 +151,12 @@ bool Companion::restore(const std::string& text) {
         sum = Sum::parse(str("sum_key"));
         if (!sum || sum->answer() != target || !number(kv, "sum_flags", 0, 3, sumFlags)) return false;
     }
+    std::optional<Exercise> work;
+    long workOwn = 0;
+    if (word && word->engine == WordEngine::Homework) {
+        work = Exercise::parse(str("work"));
+        if (step > 2 || (step > 0 && !work) || str("question").empty() || !number(kv, "work_own", 0, 1, workOwn)) return false;
+    }
     const std::string source = str("source");
     if (blocked_.count(source)) return false;  // a grown-up marked it meanwhile
 
@@ -177,6 +187,8 @@ bool Companion::restore(const std::string& text) {
     question_ = str("question");
     sumCaption_ = str("sum");
     sum_ = sum.value_or(Sum{});
+    work_ = work.value_or(Exercise{});
+    workOwn_ = workOwn != 0;
     again_ = sumFlags & 1;
     hinted_ = sumFlags & 2;
     sumsAsked_.clear();
