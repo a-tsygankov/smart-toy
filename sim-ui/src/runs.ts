@@ -80,9 +80,7 @@ export interface RunTurn {
   checks: RunCheck[];
   calls: Record<string, unknown>[];
 }
-export interface RunRecord { format: number; head: RunHead; scenario: Scenario; opening: string; turns: RunTurn[]; prompts: Record<string, string>; profile: Record<string, unknown>;
-  /** A story's: what the device remembers at its end. */
-  state?: { at: string; profile: string; talk: string } }
+export interface RunRecord { format: number; head: RunHead; scenario: Scenario; opening: string; turns: RunTurn[]; prompts: Record<string, string>; profile: Record<string, unknown> }
 
 /** Runs that were started together. */
 export interface Batch { id: string; at: string; origin: string; runs: RunHead[]; scenarios: number; models: string[]; passed: number; checks: number }
@@ -216,6 +214,62 @@ export function ownScenario(id: string, title: string, lang: string, text: strin
   const turns = text.split("\n").map((l) => l.trim()).filter(Boolean).map((l): ScenarioTurn => (/^\((silence|тишина)\)$/i.test(l) ? { silence: true } : { child: l }));
   if (!turns.some((t) => t.child)) return null;
   return { id, title: title.trim() || turns.find((t) => t.child)!.child!.slice(0, 40), lang, group: "own", turns, ...(profile ? { profile } : {}) };
+}
+
+/** What a line may expect (scenario_run.cpp, kExpectations; docs/protocols/story-v1.md). */
+export const EXPECTATIONS = ["child", "toy", "age", "colour", "animal", "step", "says", "saysNot", "game", "concern", "remembers", "imagines", "knows", "outdates", "asks", "lang", "intent", "activity", "wish", "correct", "remembersNot", "over", "talk"];
+const isTime = (at: unknown): at is string => typeof at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at) && new Date(at + "Z").toJSON()?.slice(0, 16) === at;
+
+/** Why a conversation from a file cannot be played, or "". The simulator checks again before a run. */
+export function storyProblem(v: unknown): string {
+  const s = v as Scenario, object = (o: unknown): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o);
+  if (!object(v)) return "it is not a conversation";
+  if (typeof s.id !== "string" || !/^[\w-]{1,80}$/.test(s.id)) return "its id must be 1 to 80 letters a to z, digits, - or _";
+  if (typeof s.title !== "string" || !s.title.trim()) return "it has no title";
+  if (s.about !== undefined && typeof s.about !== "string") return "its “about” is not a text";
+  if (s.lang !== "ru" && s.lang !== "en") return "its language is not ru or en";
+  if (!Array.isArray(s.turns) || !s.turns.length) return "it has no lines";
+  const dated = s.turns.some((t) => t?.at), most = dated ? 600 : 60;
+  if (s.turns.length > most) return `it has more than ${most} lines`;
+  let clock = "";
+  for (const [i, turn] of s.turns.entries()) {
+    const t = turn as ScenarioTurn & Record<string, unknown>, line = `line ${i + 1}`;
+    if (!object(t) || (typeof t.child !== "string" && t.silence !== true)) return `${line} says nothing`;
+    if (t.note !== undefined && typeof t.note !== "string") return `${line} has a note that is not a text`;
+    if (dated && !i && !t.at) return "line 1 has no time, and later ones do";
+    if (t.at !== undefined) {
+      if (!isTime(t.at)) return `${line} has a time that cannot be read: ${String(t.at)}. Write it like 2026-12-16T17:30`;
+      if (t.at < clock) return `${line} is earlier than the line before it`;
+      clock = t.at;
+    } else if (clock) clock = new Date(Date.parse(clock + "Z") + 60000).toJSON().slice(0, 16);
+    for (const list of ["expect", "must", "hello"]) {
+      if (t[list] !== undefined && !object(t[list])) return `${line} has “${list}” that is not a list of expectations`;
+      const unknown = Object.keys(t[list] ?? {}).find((k) => !EXPECTATIONS.includes(k));
+      if (unknown) return `${line} expects something unknown: ${unknown}`;
+    }
+    if (t.right !== undefined && (!object(t.right) || !t.right.reaction)) return `${line} has a right answer that says nothing`;
+  }
+  return "";
+}
+
+/** The conversations in a file, {"scenarios": […]}. Throws with a reason a person can act on. */
+export function readStories(text: string): Scenario[] {
+  let v: { format?: unknown; version?: unknown; scenarios?: unknown };
+  try { v = JSON.parse(text.replace(/^\uFEFF/, "")); } catch (e) { throw new Error(`This is not a story file: ${e instanceof Error ? e.message : String(e)}.`); }
+  if (v?.format === "smart-toy-story" && v.version !== 1) throw new Error("This story file is of a newer version. Update the simulator.");
+  const list: unknown[] = Array.isArray(v?.scenarios) ? v.scenarios : [];
+  if (!list.length) throw new Error("There is no story in this file.");
+  for (const [i, s] of list.entries()) {
+    const problem = storyProblem(s);
+    if (problem) throw new Error(`“${(s as Scenario)?.title || (s as Scenario)?.id || `Story ${i + 1}`}”: ${problem}.`);
+  }
+  return list as Scenario[];
+}
+
+/** A conversation as a file, to change or to share. Its place in this simulator's list stays out. */
+export function storyFile(s: Scenario): string {
+  const { group: _, ...story } = s;
+  return JSON.stringify({ format: "smart-toy-story", version: 1, scenarios: [story] }, null, 2) + "\n";
 }
 
 export const isRecord = (v: unknown): v is RunRecord => {

@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as F from "../public/parent/toy-file.js";
-import { storyFile } from "../public/toy-state.js";
 
 const source = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const now = new Date("2026-12-24T12:00:00Z"), at = F.localTime(now);
@@ -88,15 +87,6 @@ test("unsaved edits and a toy that has just saved come first", async () => {
   s.read = async () => { const r = await read(); s.v[F.PROFILE] = "9"; return r; };
   assert.equal((await ask({ do: "load", text })).text, "409");
   assert.equal(s.texts[F.PROFILE], PROFILE);
-});
-
-test("a story's memory becomes a file with the grown-up's own marks", () => {
-  const record = { head: { at: "2026-12-24T10:00:00Z", build: "abc" }, state: { at: "2026-12-20T20:40", profile: PROFILE, talk: talk("2026-12-20T20:40") } };
-  const mine = F.writeFile({ [F.PROFILE]: "version=2\n", [F.MARKS]: NOTE }, at, now.toISOString());
-  const s = F.readFile(storyFile(record, mine));
-  assert.equal(s.origin, "story");
-  assert.equal(s.texts[F.PROFILE], PROFILE);
-  assert.equal(s.texts[F.MARKS], NOTE);
 });
 
 test("the limits are the toy's own", () => {

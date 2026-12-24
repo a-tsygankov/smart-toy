@@ -2,6 +2,8 @@
 
 What a written conversation looks like, what a run of it records, and how the simulators' pages ask for one. Decision: [ADR 0014](../adr/0014-written-conversations-to-compare-models.md); stories: [ADR 0020](../adr/0020-stories-that-fast-forward.md).
 
+To write a story, start with [story files](story-v1.md); this page is for developers.
+
 ## A scenario
 
 `web/public/scenarios.json` holds `groups` (`id`, `title`) and `scenarios`:

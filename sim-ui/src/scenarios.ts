@@ -1,7 +1,7 @@
 import { h, icon, keep } from "./dom.js";
 import type { Hint } from "./hint.js";
 import { LAB, side } from "./hint-words.js";
-import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, seconds, later, passed, sideBySide, storyDays } from "./runs.js";
+import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, readStories, seconds, later, passed, sideBySide, storyDays, storyFile } from "./runs.js";
 import type { Column, OffStory, RunHead, RunModel, RunOff, RunPlan, RunRecord, RunTurn, Scenario } from "./runs.js";
 
 /** What the simulator does for the panel. A rejection's message is shown. */
@@ -17,8 +17,6 @@ export interface ScenarioHost {
   run(id: string): Promise<RunRecord>;
   keep(record: RunRecord): Promise<void>;
   forget(id: string): Promise<void>;
-  /** Offers the memory a story left (record.state) to the device itself. Absent: no such button. */
-  adopt?(record: RunRecord): void;
 }
 
 export interface ScenarioPanelOptions {
@@ -39,6 +37,8 @@ export interface ScenarioPanelOptions {
   knownProfile(lang: string): Record<string, unknown>;
   /** Shown under the form for a scenario of one's own. */
   ownHint: string;
+  /** Where the format of a story file is described. */
+  storyFormat: string;
 }
 
 /** What the simulator tells while scenarios run. */
@@ -56,6 +56,12 @@ export type RunEvent =
 const shortName = (id: string): string => id.replace(/^([^/]+)\/(?:.*\/)?/, "$1 · ").replace(/:free$|\.gguf$/i, "");
 const when = (iso: string): string => { const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+function download(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 const LOOK = "Pause after this line";
 const clock = (at: string): string => { const d = new Date(at); return isNaN(+d) ? at : d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
@@ -224,25 +230,32 @@ export class ScenarioPanel {
 
   private over(): void {
     this.running = false;
+    this.alone();
     this.progress.hidden = true;
     this.go.disabled = false;
     this.count();
   }
 
-  private async run(): Promise<void> {
+  /** Plays what is ticked, or only this one. */
+  private async run(only?: Scenario): Promise<void> {
     if (this.running) {
       this.o.host.stop();
       this.go.textContent = "Stopping…";
       this.go.disabled = true;
       return;
     }
-    const plan = this.wanted();
+    const plan = { ...this.wanted(), ...(only ? { scenarios: [only] } : {}) };
+    if (!plan.models.length) { this.problem.textContent = "Choose a model first."; this.problem.scrollIntoView({ block: "nearest" }); return; }
     this.problem.textContent = "";
     this.running = true;
+    this.alone();
     this.go.textContent = "Stop";
     try { await this.o.host.start(plan); }
     catch (e) { this.over(); this.problem.textContent = message(e); }
   }
+
+  /** One run at a time: the stories' own buttons wait for its end. */
+  private alone(): void { for (const b of this.list.querySelectorAll<HTMLButtonElement>(".su-lab-forward")) b.disabled = this.running; }
 
   private wanted(): RunPlan {
     const all = [...this.o.scenarios, ...this.own];
@@ -309,9 +322,11 @@ export class ScenarioPanel {
         const box = h("input", { type: "checkbox", checked: this.picked.has(s.id), onchange: () => { if (box.checked) this.picked.add(s.id); else this.picked.delete(s.id); state(); this.count(); } });
         const node = h("div", { class: "su-lab-scenario" },
           h("label", { class: "su-pick", hint: this.o.abouts?.[s.id] ?? s.about }, box, h("span", {}, s.title, h("small", {}, `${s.lang.toUpperCase()}, ${s.turns.length} ${s.turns.length === 1 ? "line" : "lines"}${storyDays(s) ? ` over ${storyDays(s)} days` : ""}`))),
+          storyDays(s) ? h("button", { type: "button", class: "su-button su-lab-forward", disabled: this.running, "aria-label": `Fast-forward ${s.title}`, hint: LAB.forward, onclick: () => void this.run(s) }, "Fast-forward") : "",
           h("details", {}, h("summary", { "aria-label": `Read ${s.title}`, hint: LAB.read }, "Read"), s.about ? h("p", {}, s.about) : "",
             h("ol", {}, ...s.turns.map((t) => h("li", {}, t.at ? h("small", {}, clock(t.at)) : "", t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))),
-            g.id === "own" ? h("button", { type: "button", class: "su-button", hint: LAB.removeOwn, onclick: () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); } }, "Delete") : ""));
+            h("div", { class: "su-row" }, h("button", { type: "button", class: "su-button", hint: LAB.saveStory, onclick: () => download(`${s.id}.json`, storyFile(s)) }, "Save as a file"),
+            g.id === "own" ? h("button", { type: "button", class: "su-button", hint: LAB.removeOwn, onclick: () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); } }, "Delete") : "")));
         return { box, s, node };
       });
       all.addEventListener("change", () => { for (const b of boxes) { b.box.checked = all.checked; if (all.checked) this.picked.add(b.s.id); else this.picked.delete(b.s.id); } state(); this.count(); });
@@ -327,7 +342,10 @@ export class ScenarioPanel {
     const known = h("input", { type: "checkbox", role: "switch" }), problem = h("p", { class: "su-problem", role: "alert" });
     title.setAttribute("aria-label", "Name of the conversation");
     text.setAttribute("aria-label", "What is said");
-    return h("details", { class: "su-lab-own" }, h("summary", { hint: LAB.own }, icon("plus"), "Write your own"),
+    const file = h("input", { type: "file", accept: "application/json,.json", hidden: true });
+    file.addEventListener("change", () => { void this.addFile(file.files?.[0]); file.value = ""; });
+    return h("div", {}, h("div", { class: "su-row" }, h("button", { type: "button", class: "su-button", hint: LAB.openStory, onclick: () => file.click() }, "Open a story file"), h("a", { class: "su-lab-format", href: this.o.storyFormat, target: "_blank", rel: "noopener" }, "How to write one"), file),
+      h("details", { class: "su-lab-own" }, h("summary", { hint: LAB.own }, icon("plus"), "Write your own"),
       h("button", { type: "button", class: "su-button", hint: LAB.take, onclick: () => {
         const c = this.o.conversation();
         if (!c.lines.length) { problem.textContent = "Nothing was said in this window yet."; return; }
@@ -346,7 +364,22 @@ export class ScenarioPanel {
         this.picked.add(s.id);
         title.value = text.value = "";
         this.storeOwn();
-      } }, "Add it"));
+      } }, "Add it")));
+  }
+
+  /** Stories from a file join the list under Your own; one with the same id takes the earlier one's place. */
+  private async addFile(file?: File): Promise<void> {
+    if (!file) return;
+    this.problem.textContent = "";
+    try {
+      if (file.size > 1024 * 1024) throw new Error("The file is too big to be a story.");
+      for (const s of readStories(await file.text())) {
+        const id = this.o.scenarios.some((b) => b.id === s.id) ? `own-${s.id}`.slice(0, 80) : s.id, had = this.own.findIndex((o) => o.id === id);
+        this.own.splice(had < 0 ? this.own.length : had, had < 0 ? 0 : 1, { ...s, id, group: "own" });
+        this.picked.add(id);
+      }
+      this.storeOwn();
+    } catch (e) { this.problem.textContent = message(e); this.problem.scrollIntoView({ block: "nearest" }); }
   }
 
   private storeOwn(): void {
@@ -450,11 +483,10 @@ export class ScenarioPanel {
     const lines = sideBySide(records), seen = lines.filter((l) => !this.onlyDifferent || l.differs);
     this.detail.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table su-lab-talk" },
       h("caption", {}, this.name(row)),
-      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s, i) => {
-        const th = this.head(s.col, cols), r = records[i];
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s) => {
+        const th = this.head(s.col, cols);
         if (s.many) th.append(h("small", {}, `try ${s.run.attempt}`));
         if (s.run.stopped) th.append(h("small", {}, s.run.stopped));
-        if (r?.state?.profile && this.o.host.adopt) th.append(h("button", { type: "button", class: "su-button su-lab-adopt", hint: LAB.adopt, onclick: () => this.o.host.adopt!(r) }, "Keep this memory"));
         return th;
       }))),
       h("tbody", {},
@@ -498,9 +530,7 @@ export class ScenarioPanel {
     const ids = this.chosenRuns().map((r) => r.id);
     if (!ids.length) return;
     try {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(await Promise.all(ids.map((id) => this.record(id))))], { type: "application/json" }));
-      h("a", { href: url, download: `scenario-runs-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      download(`scenario-runs-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`, JSON.stringify(await Promise.all(ids.map((id) => this.record(id)))));
     } catch (e) { this.table.prepend(h("p", { class: "su-problem", role: "alert" }, "Not saved: " + message(e))); }
   }
 

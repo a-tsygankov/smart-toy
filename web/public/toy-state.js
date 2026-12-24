@@ -41,21 +41,10 @@ function download(name, text) {
 }
 
 /**
- * The memory a played story leaves, as a file (scenario_run.cpp, "state"). The
- * marks are the grown-up's own: toy, this toy's file, gives them.
- */
-export function storyFile(record, toy) {
-  const lines = (text) => (text ?? "").split("\n").filter(Boolean), { state, head } = record;
-  return JSON.stringify({ format: "smart-toy-state", version: 1, at: state.at, saved: head.at, origin: "story", build: head.build,
-    profile: lines(state.profile), talk: lines(state.talk), marks: JSON.parse(toy).marks ?? [] });
-}
-
-/**
  * o: { ask({ do, text, asIfNow }) -> { ok, text, about }: the toy's answer,
  *      changed(): the toy is another one now,
  *      fixedDates: this page cannot move dates }
- * Returns { node, opened(): look whether there is a toy to go back to,
- *           offer(make): shows the file that make(this toy's file) gives, to load it }.
+ * Returns { node, opened(): look whether there is a toy to go back to }.
  */
 export function statePanel(o) {
   let file = "";
@@ -108,17 +97,13 @@ export function statePanel(o) {
     const { about } = await ask({ do: "look", text });
     file = text;
     head.textContent = who(about);
-    inside.textContent = `${contents(about)}. ${about.origin === "story" ? "The story ended" : "Saved"} ${when(about)}.`;
+    inside.textContent = `${contents(about)}. Saved ${when(about)}.`;
     // Dates still to come would confuse the toy.
     move.checked = about.minutesAgo < 0;
     warn.textContent = "The toy will forget what it knows now. You can go back for seven days.";
     found.hidden = false;
     replace.focus();
     found.scrollIntoView?.({ block: "nearest" });
-  }
-  function offer(make) {
-    close();
-    void attempt(async () => show(make((await ask({ do: "save" })).text)));
   }
   async function done(message) {
     close();
@@ -131,5 +116,5 @@ export function statePanel(o) {
     back.hidden = !about;
     if (about) back.textContent = "Go back to " + who(about);
   }
-  return { node, offer, opened: () => void look().catch(() => { back.hidden = true; }) };
+  return { node, opened: () => void look().catch(() => { back.hidden = true; }) };
 }

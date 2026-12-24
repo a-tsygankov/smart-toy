@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batches, byConversation, columns, comparable, conversations, isRecord, later, overview, ownScenario, passed, sideBySide, storyDays } from "../dist/runs.js";
+import { batches, byConversation, columns, comparable, conversations, isRecord, later, overview, ownScenario, passed, readStories, sideBySide, storyDays, storyFile, storyProblem } from "../dist/runs.js";
 
 const head = (o = {}) => ({
   id: "1-0", at: "t", batch: "1", origin: "web", build: "", scenario: { id: "s", title: "S", lang: "ru", version: "v1" },
@@ -84,4 +84,30 @@ test("answers off the story are counted, and mended runs are a column of their o
   assert.deepEqual(overview(cols).find((r) => r.label === "Off the story").text, ["3", "1"]);
   assert.equal(overview(columns([head()])).some((r) => r.label === "Off the story"), false);
   assert.equal(columns([head(), head({ id: "1-1", offStory: "mark" })]).length, 1); // runs from before stories
+});
+
+const story = (...turns) => ({ id: "trip", title: "A trip", lang: "en", turns });
+
+test("a story goes to a file and back, without its place in the list", () => {
+  const s = { ...story({ child: "hi", at: "2026-12-14T07:40" }, { silence: true }), profile: { child: "Emma" } };
+  assert.deepEqual(readStories("\uFEFF" + storyFile({ ...s, group: "own" })), [s]);
+  assert.throws(() => readStories("hello"), /not a story file/);
+  assert.throws(() => readStories("null"), /no story/);
+  assert.throws(() => readStories(JSON.stringify({ format: "smart-toy-story", version: 2, scenarios: [s] })), /newer version/);
+  assert.throws(() => readStories(JSON.stringify({ scenarios: [s, null] })), /“Story 2”: it is not a conversation/);
+});
+
+test("what is wrong with a story is said, with its line", () => {
+  const at = "2026-12-14T07:40";
+  for (const [turns, why] of [
+    [[], /no lines/], [[{ note: "x" }], /line 1 says nothing/], [[{ child: "a" }, { child: "b", at }], /line 1 has no time/],
+    [[{ child: "a", at: "2026-02-30T07:40" }], /cannot be read/], [[{ child: "a", at: "14 December" }], /cannot be read/],
+    [[{ child: "a", at }, { child: "b", at: "2026-12-13T07:40" }], /line 2 is earlier/],
+    [[{ child: "a", at }, { child: "b" }, { child: "c", at }], /line 3 is earlier/], // line 2 is a minute later
+    [[{ child: "a", must: { remember: "cat" } }], /unknown: remember/], [[{ child: "a", expect: "cat" }], /not a list/],
+    [[{ child: "a", right: { intent: "chat" } }], /says nothing/], [Array(61).fill({ child: "a" }), /more than 60/],
+  ]) assert.match(storyProblem(story(...turns)), why);
+  assert.match(storyProblem({ ...story({ child: "a" }), lang: "de" }), /language/);
+  assert.match(storyProblem({ ...story({ child: "a" }), id: "../a" }), /id/);
+  assert.equal(storyProblem(story(...Array(61).fill({ child: "a" }).map((t, i) => (i ? t : { ...t, at })))), "");
 });

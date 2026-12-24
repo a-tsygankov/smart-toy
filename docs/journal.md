@@ -820,10 +820,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Not tried:** a real graphics chip, a phone, Safari, and the ESP32 board. The plush face takes about 1.5 times longer to draw than before on a PC.
 - Checks: all 97 web tests pass; all 49 desktop tests of a build without the window pass.
 
-## December 24, 2026 · A story's memory stays in the toy
+## December 24, 2026 · Stories from a file, and the toy's file in the parent app
 
-- Andrey: run the one-week story for one account and keep its memory; fast-forward stories and memory import and export from the simulators' pages, maybe from the parent app.
-- Playing stories and the toy's file were in both simulators already. Missing was the way from one to the other: **Keep this memory** beside a played story.
-- **The run:** week-kisa-ru with Gemini Flash-Lite on build 2c278f7, 58 of 58 checks, 7 days in 37 seconds. Its memory was put into the account in the database, as the button would do it, with a copy of the earlier toy for Go back. One wrong fact is in it: dinosaurs count as a pet. No check catches that yet.
-- **The parent app** saves and loads the toy's file.
-- Checks: web 103, sim-ui 40 tests. The button tried in Chromium on the desktop simulator's page, the parent app against a local server. **Not tried:** Safari, a real phone, the button on the hosted page.
+- Andrey: fast-forward a particular story in the simulators, with a public description of the format; memory import and export in the simulators and in the parent app.
+- **Stories:** a Fast-forward button at each one, stories opened from a file and saved to one, and [how to write a story](protocols/story-v1.md). Its example is played by the tests' own reader and was played by toy-sim.
+- **Memory:** both simulators had import and export already (Memory and marks). The parent app has them now.
+- **A week for one account:** week-kisa-ru with Gemini Flash-Lite on build 2c278f7, 58 of 58 checks, 7 days in 37 seconds. Andrey asked to keep this one memory, so it was put into the account by hand, with a copy of the earlier toy for Go back. One wrong fact is in it: dinosaurs count as a pet. No check catches that yet.
+- A button that gives any story's memory to the toy was built the same day and taken out before the merge: keeping it was meant for that one run.
+- Checks: web 105, sim-ui 42 tests. Stories tried in Chromium on the desktop simulator's page without a model, the parent app against a local server. **Not tried:** Safari, a real phone, the hosted page.
