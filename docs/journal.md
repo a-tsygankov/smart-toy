@@ -715,3 +715,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Search by meaning tried for the first time ([method](../bench/memory/README.md), multilingual-e5-small, cloud container): 28 of 40 in full size, 26 in 8 bits, against 36 for words with the same places; together 36. Not adopted. The questions favour words, since both have the same author.
 - Found while reading the code: marks and comments carry the memory along, so Forget does not reach those copies; a grown-up cannot lock the toy's nickname or the favourite colour and animal. Neither is fixed here.
 - Checks: 46 of 47 desktop tests passed and `fur` was skipped; every diagram was drawn with Mermaid 11.
+
+## December 24, 2026 · What a model is told
+
+- Andrey asked for diagrams and examples of how the memory works: what goes to the model with a question, a morning hello and other common moments, where it comes from and what it changes. New [section 2](design/memory-engine-v2.md#2-what-the-model-is-told) of the memory architecture; the rest of the document reworded to read more easily.
+- Sources: two recorded Gemini Flash-Lite runs of December 24 (`20261224042224746-2` and `-5`), the toy's greetings and messages printed from the code at 2318604, and Gemma 3 4B (Q4_K_M, llama.cpp b13683) in the cloud container.
+- **Gemma invents a memory.** Asked "do you remember my dinosaur?" with no facts known, it named Rex four times out of four. The name is an example in the toy's instructions. With "a toy dinosaur called Spike" known, it named Spike three times out of three. Gemini was not tried.
+- **Plans go stale.** On the day of the visit the toy can greet with "I also remember this: Going to Granny's tomorrow." Models get the weekday and time, but no date. Adding the date alone changed nothing for Gemma in one try.
+- Nothing was fixed; both are first in the document's next steps.
