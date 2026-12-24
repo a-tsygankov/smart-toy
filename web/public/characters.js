@@ -1,6 +1,6 @@
 /* Browser-only companion art; no changes to toy brain or hardware. */
 (function(root){
-  const ids=['plush','fox','robot','owl','axolotl','trumbo','piko','momo'];
+  const ids=['plush','fox','robot','owl','axolotl','trumbo','piko','momo','bubo'];
   const key='toy.character.v1';
   function valid(id){return ids.includes(id)?id:'plush'}
   function load(storage){try{return valid(storage.getItem(key)||'trumbo')}catch{return 'trumbo'}}
