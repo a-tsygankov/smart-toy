@@ -228,6 +228,83 @@ export async function parentHistory(env: Env, user: string, url: URL): Promise<u
 	return rows.results;
 }
 
+const FORGOTTEN = "[forgotten]";
+const FORGET_BATCH = 5; // a row can hold half a megabyte: the parent app asks again for the next ones
+// Words that say nothing about which fact it is.
+const PLAIN = new Set(["есть", "был", "была", "живёт", "живет", "любит", "нравится", "зовут", "его", "она", "the", "has", "have", "had", "likes", "loves", "called", "named", "his", "her", "and", "lives"]);
+
+const wordsOf = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// Takes one forgotten fact out of a string or of the strings in a JSON value.
+// Its own words go wherever they stand; a line of talk goes as a whole when it
+// holds every telling word of the fact ("у меня есть собака Рекс"). The same
+// thing said in quite other words stays.
+export function forgetIn(text: string): (v: unknown) => unknown {
+	const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const inJson = JSON.stringify(text).slice(1, -1); // as it stands in a cut-off JSON text
+	const exact = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set([inJson, text])].map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+	const all = [...new Set(wordsOf(text).filter((w) => w.length >= 3))];
+	const telling = all.filter((w) => !PLAIN.has(w));
+	// Without the ending: "собаку" is "собака".
+	const stems = (telling.length >= 2 ? telling : all).map((w) => (w.length <= 4 ? w : w.slice(0, Math.min(5, w.length - 1))));
+	const tells = (line: string) => {
+		if (stems.length < 2 || line.length > 400) return false;
+		const said = wordsOf(line);
+		return stems.every((s) => said.some((w) => w.startsWith(s)));
+	};
+	const clean = (v: unknown): unknown => {
+		if (Array.isArray(v)) return v.map(clean);
+		if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]));
+		if (typeof v !== "string") return v;
+		if (/^\s*[[{]/.test(v)) {
+			// A request to a model is kept as the JSON text it was.
+			try {
+				const was = JSON.parse(v), now = clean(was);
+				return JSON.stringify(now) === JSON.stringify(was) ? v : JSON.stringify(now);
+			} catch {}
+		}
+		return v.replace(exact, FORGOTTEN).split("\n").map((l) => (tells(l) ? FORGOTTEN : l)).join("\n");
+	};
+	return clean;
+}
+
+// Forget in the parent app: {texts, after} clears these facts from the next few
+// of the grown-up's own marks and comments, {after, more} says where to go on.
+// Only rows stored since migration 0010; what the grown-up wrote stays.
+export async function forgetInComments(env: Env, user: string, req: Request): Promise<Response> {
+	const b = (await req.json().catch(() => null)) as { texts?: unknown; after?: unknown } | null;
+	const texts = Array.isArray(b?.texts) ? b.texts.filter((t): t is string => typeof t === "string" && t.trim() !== "" && t.length <= 1000) : [];
+	if (!texts.length || texts.length > 300) return json({ error: "which facts?" }, 400);
+	const after = Number(b?.after) || 0;
+	const rows = await env.DB.prepare("SELECT id, line, state, log, llm FROM comments WHERE user = ? AND forgettable = 1 AND id > ? ORDER BY id LIMIT ?")
+		.bind(user, after, FORGET_BATCH)
+		.all<{ id: number; line: string; state: string; log: string; llm: string }>();
+	const cleaners = texts.map(forgetIn);
+	const clean = (v: string) => cleaners.reduce((s, f) => f(s) as string, v);
+	let cleared = 0;
+	for (const r of rows.results) {
+		const now = { line: clean(r.line), state: clean(r.state), log: clean(r.log), llm: clean(r.llm) };
+		if (now.line === r.line && now.state === r.state && now.log === r.log && now.llm === r.llm) continue;
+		// It was talked about here, so the pictures may show it: they go too.
+		const turns = (s: string) => {
+			try {
+				return JSON.stringify(JSON.parse(s).turns);
+			} catch {
+				return s;
+			}
+		};
+		const talked = now.line !== r.line || now.log !== r.log || turns(now.state) !== turns(r.state);
+		await env.DB.prepare(
+			`UPDATE comments SET line = ?, state = ?, log = ?, llm = ?${talked ? ", screenshot = '', screenshot_now = '', screenshot_window = ''" : ""} WHERE id = ? AND user = ?`,
+		)
+			.bind(now.line, now.state, now.log, now.llm, r.id, user)
+			.run();
+		cleared++;
+	}
+	const last = rows.results.at(-1)?.id ?? after;
+	return json({ cleared, after: last, more: rows.results.length === FORGET_BATCH });
+}
+
 // ------------------------------------------------------------------ LLM proxy
 
 interface Provider {
@@ -368,8 +445,8 @@ export async function saveComment(env: Env, user: string, req: Request): Promise
 	const text = str(b.text, 2000);
 	if (kind !== "mark" && !text.trim()) return json({ error: "empty comment" }, 400);
 	const row = await env.DB.prepare(
-		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now, screenshot_window)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		`INSERT INTO comments (created_at, user, kind, category, text, better, line, source, build, state, log, llm, screenshot, screenshot_now, screenshot_window, forgettable)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING id`,
 	)
 		.bind(
 			new Date().toISOString(),
@@ -662,6 +739,7 @@ export default {
 		}
 		if (path === "/api/comments" && req.method === "POST") return saveComment(env, user, req);
 		if (path === "/api/parent/state" && req.method === "GET") return json(await parentState(env, user));
+		if (path === "/api/parent/forget" && req.method === "POST") return forgetInComments(env, user, req);
 		if (path === "/api/parent/history" && req.method === "GET") return json(await parentHistory(env, user, url));
 		if (path === "/api/runs" || path.startsWith("/api/runs/")) return runs(env, user, req, path.slice("/api/runs/".length));
 		if (path === "/api/findings" || path.startsWith("/api/findings/")) return findings(env, user, req, path.slice("/api/findings/".length));
