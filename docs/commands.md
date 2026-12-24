@@ -198,4 +198,4 @@ smart-toy deploy setup    # accounts, keys and passcode, once (Windows; see web/
 - **Ports, on this computer only:** simulator 8770, browser simulator 8787, llama.cpp 8080, Neutrino-2 8000, Ollama 11434.
 - **Keys:** it never reads or prints the `*.local.*` files. Which online models there are is asked by `toy-sim --list-models`.
 - **The scripts in `toy/tools/` still work** (`run-sim`, `get-models`, `get-llm`, `start-llm`). `smart-toy` uses the download scripts among them. Do not mix `run-sim` with it: `smart-toy stop` closes that simulator, but not the model `run-sim` started.
-- **Tested** on every change by GitHub on Windows, macOS and Linux (`.github/workflows/cli.yml`), with the real simulator, llama.cpp and a tiny model.
+- **Tested** by GitHub on Windows and Linux in every pull request that changes it, and on macOS too once it is on `main` (`.github/workflows/cli.yml`), with the real simulator, llama.cpp and a tiny model.

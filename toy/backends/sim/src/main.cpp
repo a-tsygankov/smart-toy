@@ -485,6 +485,8 @@ int main(int argc, char** argv) {
     core::parseFaceStyle(opt.face, coreCfg.face);
     coreCfg.character.lively = !opt.calm;
     if (!opt.headless) coreCfg.calmFrameIntervalMs = 66;  // an open window should not keep the PC busy
+    // With no window and no picture to save, drawing is nearly all of the run's work.
+    if (opt.headless && opt.screenshot.empty()) coreCfg.pictureEvery = 6;
     if (!opt.headless) coreCfg.maxCaptureMs = 20000;  // a child may think aloud; the window ends the turn
     coreCfg.handsFree = opt.handsFree;
     coreCfg.together = opt.handsFree;

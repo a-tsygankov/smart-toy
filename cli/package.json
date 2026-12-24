@@ -1,6 +1,6 @@
 {
   "name": "smart-toy-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "One command for the models, the simulators, the tests and the deployment (docs/commands.md)",
   "type": "module",

@@ -80,6 +80,17 @@ async function sha256(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/** Hugging Face now and then refuses a machine that asks a lot, for a moment: ask up to four times. */
+async function request(url: string, headers: Record<string, string>): Promise<Response> {
+  for (let wait = 2; ; wait *= 2) {
+    const r = await fetch(url, { headers });
+    if (wait > 8 || ![403, 408, 429, 500, 502, 503, 504].includes(r.status)) return r;
+    await r.body?.cancel();
+    say(`  The server answered ${r.status}; asking again in ${wait} seconds.`);
+    await sleep(wait * 1000);
+  }
+}
+
 /** Goes on where a stopped download ended. */
 export async function download(url: string, to: string, expected: { bytes?: number; sha256?: string } = {}): Promise<void> {
   mkdirSync(dirname(to), { recursive: true });
@@ -98,7 +109,7 @@ export async function download(url: string, to: string, expected: { bytes?: numb
     have = 0;
   }
   if (!expected.bytes || have < expected.bytes) {
-    const r = await fetch(url, { headers: have ? { range: `bytes=${have}-` } : {} });
+    const r = await request(url, have ? { range: `bytes=${have}-` } : {});
     // 416: nothing is missing any more, only the end of the work.
     if (r.status === 416 && have) return finish();
     if (!r.ok || !r.body) throw new Trouble(`The download was refused (${r.status}): ${url}`);
