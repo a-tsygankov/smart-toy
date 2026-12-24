@@ -116,6 +116,11 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (opt.listModels) {
+        const auto web = sim::makeHttpClient();
+        return sim::listModelsCommand(web.get(), llmProviders(opt));
+    }
+
     if (!opt.scenarios.empty()) {
         const auto web = sim::makeHttpClient();
         return sim::runScenarioCommand(opt, web.get(), llmProviders(opt), sim::simBuildSha());

@@ -61,6 +61,9 @@ private:
 // toy-sim --scenarios: plays them, prints a table and keeps the records, on
 // the server too. "send" only sends the ones that wait.
 // Returns the exit code: 0 when every run came to its end.
+// --list-models: "provider/model" lines, best first, and "! provider: why" for
+// those without a list. 1 when no provider has one.
+int listModelsCommand(brain::HttpClient* http, const std::vector<brain::ProviderConfig>& providers);
 int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<brain::ProviderConfig> providers, const std::string& build);
 
 }  // namespace toy::sim

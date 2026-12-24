@@ -1,0 +1,101 @@
+name: cli
+
+# smart-toy, the one command (docs/commands.md), on the three systems it is for:
+# its own tests, then the real programs: builds the simulator, installs
+# llama.cpp with a tiny model, starts and stops everything.
+on:
+  push:
+    branches: [main]
+    paths: &paths ["cli/**", "smart-toy.*", "toy/tools/get-llm.*", "toy/tools/start-llm.*", "web/public/scenarios.json", ".github/workflows/cli.yml"]
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - run: npm ci
+        working-directory: cli
+      - run: npm run typecheck
+        working-directory: cli
+      - run: npm test
+        working-directory: cli
+
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, toy: ./smart-toy.sh }
+          - { os: windows-2022, toy: .\smart-toy }
+          - { os: macos-latest, toy: ./smart-toy.sh }
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      TINY: https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libcurl4-openssl-dev ninja-build
+      - run: ${{ matrix.toy }} doctor
+      - run: ${{ matrix.toy }} sim build
+      - name: A local model - install, choose, start
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ${{ matrix.toy }} models install $env:TINY
+          ${{ matrix.toy }} models use stories260K
+          ${{ matrix.toy }} models start
+          ${{ matrix.toy }} models list
+      - name: The simulator - start, change its model, stop
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ${{ matrix.toy }} start --no-open
+          ${{ matrix.toy }} status
+          ${{ matrix.toy }} models use default
+          ${{ matrix.toy }} models use stories260K
+          ${{ matrix.toy }} sim logs --lines 15
+          ${{ matrix.toy }} stop
+          ${{ matrix.toy }} status
+          if ((${{ matrix.toy }} status) -match "runs on|\(process") { throw "something still runs" }
+      - name: Conversations without a model
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ${{ matrix.toy }} test talk quick --model script --keep-here
+          ${{ matrix.toy }} test results
+      - name: Newer llama.cpp, and the model deleted
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ${{ matrix.toy }} models update
+          ${{ matrix.toy }} models remove stories260K
+      - name: The browser simulator, and what is online
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ${{ matrix.toy }} web build
+          ${{ matrix.toy }} web start
+          ${{ matrix.toy }} web stop
+          ${{ matrix.toy }} deploy status
+      - if: failure()
+        run: Get-ChildItem .toy-sim/logs -ErrorAction SilentlyContinue | ForEach-Object { "== $_"; Get-Content $_ -Tail 60 }

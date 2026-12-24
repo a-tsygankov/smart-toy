@@ -689,3 +689,14 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Checked.** 46 toy tests and 72 web tests (fur is skipped without a graphics chip), and the parent page in Chromium at desktop and phone size with made-up data.
 - **Limits.** Typed and scripted answers only, no child's speech. The toy cannot tell a brother or sister from the child.
 - **Next.** Maths homework help from age 7, if Andrey wants it.
+
+## December 24, 2026 · one command for models, simulators, tests and deployment
+
+- **Asked by Andrey:** scripts to install, update, run, stop and check local models and simulators, to choose a model from a list of local and online ones, to run test sets and update deployments, with the commands and scenarios documented.
+- **Built (architecture handoff revision 77, [guide](commands.md)).** `smart-toy`, one command on Windows, macOS and Linux. It uses the download scripts that were there and replaces starting things by hand.
+- **Decided on the way.** One choice of model, shared with the simulator's page. A chosen local model is asked alone, as "My own server" already was, so nothing goes online by surprise. `deploy start` asks before it deploys.
+- **Added to the simulator.** It lists the models its keys give, takes one of them by name, and closes on request with everything saved.
+- **Checked.** On Linux, by hand: a small Qwen model from Hugging Face installed, chosen, started and stopped, the simulator opened, switched between models and closed, conversations played, and the page of the hosted simulator served with a stand-in for the compiled toy. 47 toy, 72 web, 38 interface and 14 command tests pass. Windows and macOS: by GitHub's machines.
+- **Neutrino-2.** On a Windows card with 8 GB it is started with the launcher from the laptop test of the same day (`cli/neutrino-8gb.py`), for fermion 0.3.23 only. The launcher ran there; starting it through `smart-toy` was not tried.
+- **Found by GitHub's Windows machine.** Started from PowerShell 7, the download scripts could not unpack llama.cpp, because Windows PowerShell got the newer version's modules. `smart-toy` now keeps them apart.
+- **Pending.** Not tried on Andrey's PC yet, because it was busy with that test.
