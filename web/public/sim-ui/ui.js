@@ -1,6 +1,6 @@
 import { captureWindow } from "./capture.js";
 import { h, icon, keep } from "./dom.js";
-import { hintWords, joinHints, setHint } from "./hint.js";
+import { hintWords, setHint } from "./hint.js";
 import { marked, UI } from "./hint-words.js";
 import { Hints } from "./hints.js";
 import { MarkForm } from "./mark.js";
@@ -80,7 +80,7 @@ export class SimUi {
         this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
         const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", hint: UI.fold, onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
         const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content, s.wide));
-        this.root = h("div", { class: "su" }, h("header", { class: "su-top" }, h("h1", {}, o.title), this.health, h("nav", { "aria-label": "Pages" }, ...extra, this.sheetButton("settings", "Settings", UI.settings, "gear", this.settings.node), this.sheetButton("help", "Help", UI.help, "help", this.helpView()))), this.banner, h("main", { class: "su-main" }, h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption), h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)), h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))), this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
+        this.root = h("div", { class: "su" }, h("header", { class: "su-top" }, h("h1", {}, o.title), this.health, h("nav", { "aria-label": "Pages" }, ...extra, this.sheetButton("settings", "Settings", UI.settings, "gear", this.settings.node), this.sheetButton("help", "Help", UI.help, "help", this.helpView()))), this.banner, h("main", { class: "su-main" }, h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption), h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)), h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, mark))), this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
         mount.append(this.root);
         this.hints = new Hints(document.body, o.storageKey);
         this.healthBox.addEventListener("toggle", (e) => { if (e.newState === "closed")
@@ -229,24 +229,6 @@ export class SimUi {
     }
     control(name, label, hint, run) {
         return h("button", { type: "button", class: "su-control", hint, onclick: run }, icon(name), h("span", {}, label));
-    }
-    // Starting over forgets the conversation, so it takes a second press.
-    restart() {
-        const label = h("span", {}, "Restart");
-        let timer;
-        const calm = () => { clearTimeout(timer); timer = undefined; label.textContent = "Restart"; delete b.dataset.sure; };
-        const b = h("button", { type: "button", class: "su-control", hint: joinHints(this.o.restartHint, UI.twice), onclick: () => {
-                if (timer) {
-                    calm();
-                    this.talk.abort();
-                    this.o.onRestart();
-                    return;
-                }
-                label.textContent = "Sure?";
-                b.dataset.sure = "";
-                timer = setTimeout(calm, 3000);
-            } }, icon("restart"), label);
-        return b;
     }
     sheetButton(id, title, hint, iconName, content, wide = false) {
         const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close", hint: id === "settings" ? UI.close : UI.closeSheet }, icon("close"));

@@ -222,20 +222,30 @@ void testLiveToy() {
     CHECK_EQ(scenario.context().recent.empty() ? "" : scenario.context().recent.front().child, "привет");
     CHECK(contains(desk.undoable(now), "\"child\":\"Маша\""));
 
-    CHECK_EQ(desk.undo(), "");
+    CHECK_EQ(desk.undo(now), "");
     core.beginAgain();
     core.tick();
     CHECK_EQ(scenario.profile().childName, "Маша");
     CHECK(feedback.empty());
     CHECK_EQ(scenario.context().gameKind, "riddle");  // on with it
-    CHECK_EQ(desk.undoable(now), "");
-    CHECK(!desk.undo().empty());
+    CHECK(contains(desk.undoable(now), "\"child\":\"Андрюша\""));  // the way back has a way back
 
-    // "Start over" forgets everybody, a copy for undo() included; so do seven days.
-    CHECK_EQ(desk.load(bridge::writeState(saved()), true, now), "");
-    CHECK(!desk.undoable(now).empty());
+    // "Start over" forgets the child, but keeps a copy, and a toy that has
+    // hardly met the next child does not push it out. Seven days later it goes.
     scenario.reset();
-    CHECK_EQ(desk.undoable(now), "");
+    core.beginAgain();
+    core.tick();
+    CHECK(scenario.profile().childName.empty());
+    CHECK(contains(desk.undoable(now), "\"child\":\"Маша\""));
+    scenario.answer("Петя");
+    scenario.answer("да");
+    CHECK_EQ(scenario.profile().childName, "Петя");
+    scenario.reset();
+    CHECK(contains(desk.undoable(now), "\"child\":\"Маша\""));
+    CHECK_EQ(desk.undo(now), "");
+    core.beginAgain();
+    core.tick();
+    CHECK_EQ(scenario.profile().childName, "Маша");
     const std::string today = brain::isoUtcNow().substr(0, 10);
     profile.save(masha.serialize());
     CHECK_EQ(desk.load(bridge::writeState(saved()), false, now), "");
@@ -294,6 +304,16 @@ void testCommand() {
     CHECK(!changed && contains(a.getString("text"), "2026-12-13|pets|"));
     CHECK(ask("undoable", "", changed)["about"].isNull());  // nobody was known before
     CHECK(!ask("load", "x", changed)["ok"].boolean() && !changed);
+    const auto n = ask("stats", "", changed)["about"];
+    CHECK(!changed && n["facts"].num() == 5 && n["most"].num() == 300 && n["marks"].num() == 1 && n["bytes"].num() > 100);
+    double byTopic = 0;
+    for (const auto& t : n["topics"].items()) byTopic += t.items()[1].num();
+    CHECK(byTopic + n["concerns"].num() == n["facts"].num());
+    CHECK(n["real"].num() + n["imagined"].num() + n["past"].num() + n["over"].num() + n["concerns"].num() == n["facts"].num());
+    CHECK(ask("forget", "", changed)["ok"].boolean() && changed);
+    CHECK_EQ(ask("undoable", "", changed)["about"].getString("child"), "Андрюша");
+    CHECK(ask("undo", "", changed)["ok"].boolean() && changed);
+    CHECK(contains(ask("save", "", changed).getString("text"), "Андрюша"));
     CHECK(!ask("dance", "", changed)["ok"].boolean());
 }
 

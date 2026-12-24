@@ -13,7 +13,8 @@ What a toy knows lived in one place: a folder on the PC, or the server under a r
 - **An import replaces, it does not merge.** Two children's facts must not mix, and merging two histories of one child has no right answer for facts that changed.
 - **Checked first.** The person sees whose toy it is, how much it knows and when it was saved. A file that is damaged, too big, from a newer version or with impossible dates is refused, and the toy stays as it was.
 - **Dates stay as they were.** On request all of them move together, as if the file had been saved just now: "three days ago" stays three days ago, also inside a fact ("on December 26"). The birthday never moves. For a file from later than now, such as the end of a fast-forwarded story, this is switched on beforehand.
-- **A way back.** The replaced toy is kept under `brain.before_import` for seven days. Starting over deletes it, and so does Forget in the parent app, so that nothing forgotten returns. The button is **Undo the last load…**; it first shows the earlier toy and asks.
+- **A way back.** The replaced toy is kept under `brain.before_import` for seven days. Since December 24, 2026 (Andrey: "protect story/memory/toy from accidental removal") this also holds when the toy starts over, and bringing the earlier toy back keeps the present one in its place. A toy that has only just met somebody does not push out a copy that knows more. Forget in the parent app still deletes the copy, so that nothing forgotten returns.
+- **Nothing goes at one press.** Loading, bringing back and starting over show what comes and what goes, and ask. Said aloud, "давай заново" gets a question first; only a plain yes counts, not a model's reading and not silence.
 - **What is too old stays out.** A talk is saved only while the toy could still go on with it (12 hours; a game 3).
 
 ## Consequences

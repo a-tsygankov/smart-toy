@@ -182,6 +182,7 @@ Step IntroductionScenario::firstMissing() const {
 
 Reply IntroductionScenario::start() {
     tellTime();
+    forgetAsked_ = false;
     std::string text;
     profile_ = store_.load(text) ? ChildProfile::parse(text) : ChildProfile{};
     if (text.empty()) profile_.lang = defaultLang_;
@@ -401,8 +402,9 @@ void IntroductionScenario::stopped() {
 }
 
 void IntroductionScenario::reset() {
-    store_.clear();
     if (onForget_) onForget_();
+    store_.clear();
+    forgetAsked_ = false;
     // The grown-up's topics to avoid are family rules: "start over" keeps them,
     // and their switches for maths.
     const bool practiceOn = profile_.practice.on, tellAnswers = profile_.practice.tellAnswers;
@@ -429,6 +431,7 @@ Reply IntroductionScenario::noAnswer() {
     tellTime();
     activeAt_ = now_;
     syncCompanion();
+    forgetAsked_ = false;  // silence is no yes
     if (step_ == Step::Done) {
         if (smallTalk_ != SmallTalk::None) {  // a shy child: something easier
             smallTalk_ = SmallTalk::None;
@@ -568,6 +571,7 @@ DialogueContext IntroductionScenario::context() const {
 Certainty IntroductionScenario::certainty(const std::string& text) const {
     const std::vector<std::string> w = words(text);
     if (w.empty()) return Certainty::Sure;  // nothing to ask about
+    if (forgetAsked_ && parseYesNo(text) != YesNo::Unclear) return Certainty::Sure;
     // The rules have their own fixed answers for these.
     if (safety::concernIn(text) || isRestartRequest(text) || languageRequest(text)) return Certainty::Sure;
     if (safety::dangerIn(text) != safety::Danger::None) return Certainty::None;
@@ -880,6 +884,20 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         return rules();
     };
 
+    // Only a plain yes, as the rules hear it, makes the toy forget. Anything
+    // else is a no, and is answered as what it is.
+    if (forgetAsked_) {
+        forgetAsked_ = false;
+        const YesNo sure = isRestartRequest(text) ? YesNo::Unclear : parseYesNo(text);
+        if (sure == YesNo::Yes) {
+            reset();
+            return start();
+        }
+        if (sure == YesNo::No) {
+            const std::string kept = t("Хорошо, я всё помню! ", "Okay, I remember everything! ");
+            return reply(companion_.playing() ? kept + t("Играем дальше!", "Let's play on!") : kept + offer(), true);
+        }
+    }
     // Starting over forgets the child, so the model's word alone is not
     // enough while a game runs or when the child is giving up a guess
     // ("сдаюсь" in a riddle once read as "start over").
@@ -887,6 +905,10 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
         u && u->intent == Intent::Restart && !companion_.playing() && !companion_.choosing() && !givesUp(text) &&
         !ordersTheModel(text);
     if (isRestartRequest(text) || modelRestart) {
+        if (step_ == Step::Done) {
+            forgetAsked_ = true;
+            return reply(t("Тогда я забуду всё, что знаю про тебя. Точно забыть?", "Then I will forget all I know about you. Really forget?"), true);
+        }
         reset();
         return start();
     }

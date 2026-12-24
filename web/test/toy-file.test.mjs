@@ -48,12 +48,15 @@ test("a toy saved in the parent app comes back the same", async () => {
   assert.deepEqual([about.child, about.toy, about.age, about.facts, about.about, about.games, about.marks, about.talk, about.minutesAgo], ["Маша", "Пушок", 5, 1, 1, 4, 1, true, 0]);
   assert.equal((await there({ do: "load", text: file })).ok, true);
   for (const key of [F.PROFILE, F.MARKS, F.TALK]) assert.equal(other.texts[key], s.texts[key], key);
-  // And the earlier one can be had back, once.
+  // And the earlier one can be had back, and then this one again.
   assert.equal((await there({ do: "undoable" })).about.child, "Петя");
   assert.equal((await there({ do: "undo" })).ok, true);
   assert.match(other.texts[F.PROFILE], /child_name=Петя/);
   assert.equal(other.texts[F.TALK], undefined);
-  assert.equal((await there({ do: "undoable" })).about, null);
+  assert.equal((await there({ do: "undoable" })).about.child, "Маша");
+  // Петя is hardly known: loading over him keeps the copy that knows more.
+  assert.equal((await there({ do: "load", text: file })).ok, true);
+  assert.equal((await there({ do: "undoable" })).about.child, "Маша");
 });
 
 test("an old talk stays out, and an old copy is not offered", async () => {

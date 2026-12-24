@@ -30,6 +30,10 @@ A saved toy ([ADR 0019](../adr/0019-the-toy-as-a-file.md)). Code: `toy/bridge/to
 
 Refused: over 900 KB, another format, a version above 1, broken UTF-8, more facts or marks than a toy keeps, a text over 600 characters, a date that does not exist, no `at`. Lines a toy does not know are left out, and an unknown topic becomes `other`. A talk that cannot be read, or that is over 32 KB, is left out.
 
+## stats
+
+What the memory window counts (`StateDesk::stats`): `{since, lastTalk, facts, most, real, over, past, imagined, concerns, kept, week, about, fields, fieldsAll, topics, games, sumsAlone, sumsHelped, sumsTold, sumsWaiting, marks, bytes}`. `real`, `over`, `past`, `imagined` and `concerns` add up to `facts`. `week` counts facts and answers of the last seven days. `topics` and `games` are lists of `[name, times]`, the most first. `bytes` is the size of the profile.
+
 ## about
 
 What a page shows before an import: `{child, toy, age, lang, facts, about, games, marks, talk, at, saved, origin, minutesAgo}`. The numbers count entries, `games` counts how often any was played, `talk` tells whether the last exchanges will go on now, and `minutesAgo` is -1 for a state from later than now.

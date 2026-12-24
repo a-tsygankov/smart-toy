@@ -1,6 +1,6 @@
 import { captureWindow } from "./capture.js";
 import { h, icon, keep } from "./dom.js";
-import { hintWords, joinHints, setHint, type Hint } from "./hint.js";
+import { hintWords, setHint, type Hint } from "./hint.js";
 import { marked, UI } from "./hint-words.js";
 import { Hints } from "./hints.js";
 import { MarkForm } from "./mark.js";
@@ -98,7 +98,7 @@ export class SimUi {
       h("main", { class: "su-main" },
         h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption),
         h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
-        h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))),
+        h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, mark))),
       this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
     mount.append(this.root);
 
@@ -246,20 +246,6 @@ export class SimUi {
 
   private control(name: string, label: string, hint: Hint, run: () => void): HTMLButtonElement {
     return h("button", { type: "button", class: "su-control", hint, onclick: run }, icon(name), h("span", {}, label));
-  }
-
-  // Starting over forgets the conversation, so it takes a second press.
-  private restart(): HTMLButtonElement {
-    const label = h("span", {}, "Restart");
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const calm = () => { clearTimeout(timer); timer = undefined; label.textContent = "Restart"; delete b.dataset.sure; };
-    const b = h("button", { type: "button", class: "su-control", hint: joinHints(this.o.restartHint, UI.twice), onclick: () => {
-      if (timer) { calm(); this.talk.abort(); this.o.onRestart(); return; }
-      label.textContent = "Sure?";
-      b.dataset.sure = "";
-      timer = setTimeout(calm, 3000);
-    } }, icon("restart"), label);
-    return b;
   }
 
   private sheetButton(id: string, title: string, hint: Hint, iconName: string, content: HTMLElement, wide = false): HTMLElement {

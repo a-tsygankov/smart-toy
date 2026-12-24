@@ -15,6 +15,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   return el;
 }
 
+/** A button for what cannot be taken back: the first press asks, the second one within a few seconds does it. */
+export function sureButton(label: string, hint: Hint, run: () => void): HTMLButtonElement {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const calm = () => { clearTimeout(timer); timer = undefined; b.textContent = label; delete b.dataset.sure; };
+  const b = h("button", { type: "button", class: "su-button", hint, onclick: () => {
+    if (timer) { calm(); run(); return; }
+    b.textContent = "Sure?";
+    b.dataset.sure = "";
+    timer = setTimeout(calm, 4000);
+  }, onblur: calm }, label);
+  return b;
+}
+
 const PATHS: Record<string, string> = {
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6",
   micOff: "M9 9v2a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3M5.5 11a6.5 6.5 0 0 0 10.2 5.3M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21M9 21h6M4 4l16 16",

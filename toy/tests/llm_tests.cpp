@@ -553,6 +553,12 @@ void testScenarioWithUnderstanding() {
     CHECK(s.lang() == Lang::En);
     u = said(Intent::Restart);
     s.answer("let's begin again", &u);
+    CHECK_EQ(s.profile().childName, std::string("Маша"));  // it asks first
+    auto yes = said(Intent::Yes);
+    s.answer("hmm", &yes);  // a model's yes is not enough
+    CHECK_EQ(s.profile().childName, std::string("Маша"));
+    s.answer("let's begin again", &u);
+    s.answer("yes");
     CHECK(s.step() == Step::AskName);
     CHECK(s.profile().childName.empty());
 }

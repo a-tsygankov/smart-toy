@@ -377,7 +377,22 @@ void testScenarioRestart() {
     CHECK_EQ(s.profile().toyName, std::string("Киса"));
 
     // A full restart: the store is wiped and the intro runs from the top.
+    // It asks first; anything but a yes keeps the memory.
     brain::Reply r = s.answer("давай заново");
+    CHECK(r.expectAnswer && contains(r.say, "Точно забыть?"));
+    CHECK(s.certainty("да") == brain::Certainty::Sure);
+    r = s.answer("нет");
+    CHECK(contains(r.say, "всё помню"));
+    s.answer("давай заново");
+    s.answer("загадай загадку");
+    s.answer("да");  // about something else by now
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    s.answer("давай заново");
+    s.noAnswer();
+    s.answer("да");
+    CHECK_EQ(s.profile().childName, std::string("Андрюша"));
+    s.answer("давай заново");
+    r = s.answer("да");
     CHECK(s.step() == Step::AskName);
     CHECK(contains(r.say, "Как тебя зовут?"));
     CHECK(s.profile().childName.empty());
@@ -501,7 +516,9 @@ void testScenarioRussian() {
     CHECK(r.hasAccent);
 
     // "Давай заново" forgets everything.
-    r = tomorrow.answer("давай заново");
+    tomorrow.answer("давай заново");
+    CHECK(tomorrow.step() == Step::Done);
+    r = tomorrow.answer("да");
     CHECK(tomorrow.step() == Step::AskName);
     CHECK(tomorrow.profile().childName.empty());
 }
@@ -611,7 +628,8 @@ void testScenarioReset() {
     CHECK(s.profile().introduced);
 
     // After the introduction: everything is forgotten, the greeting is the first one.
-    brain::Reply r = s.answer("Давай познакомимся заново");
+    s.answer("Давай познакомимся заново");
+    brain::Reply r = s.answer("да, точно");
     CHECK(s.step() == Step::AskName);
     CHECK(s.profile().childName.empty());
     CHECK(s.profile().toyName.empty());

@@ -26,7 +26,6 @@ export const ROLE = {
   note: hint("A note from the toy's brain: how it understood the child, or what went wrong. A child never hears it.", "Пометка от «мозга» игрушки: как она поняла ребёнка или что не вышло. Ребёнок этого не слышит."),
 };
 
-export const RESTART = hint("The toy forgets the child and starts again from hello.", "Игрушка забудет ребёнка и начнёт знакомство заново.");
 export const SHEET = {
   memory: hint("Memory and marks: what the toy knows about the child, and every line somebody marked.", "Память и отметки: что игрушка знает о ребёнке и какие реплики отметили."),
   scenarios: hint("Conversations: play written talks with different models and compare how the toy does.", "Разговоры: проиграть готовые диалоги с разными моделями и сравнить."),
@@ -165,7 +164,25 @@ export const STATE = {
   move: hint("Three days before saving becomes three days before today. Off: every date stays as it was. Birthdays never move.", "То, что было за три дня до сохранения, станет «три дня назад». Если выключить, даты останутся прежними. День рождения не меняется."),
   replace: hint("The toy takes this memory instead of its own and says hello again.", "Игрушка возьмёт эту память вместо своей и поздоровается заново."),
   cancel: hint("Leaves the toy as it is.", "Оставить игрушку как есть."),
-  undo: hint("Shows the toy as it was before the last file, and asks before bringing it back.", "Покажет, какой игрушка была до загрузки файла, и переспросит, прежде чем её вернуть."),
+  undo: hint("Shows the toy as it was before the last file or before it started over, and asks first.", "Покажет, какой игрушка была до загрузки файла или до знакомства заново, и переспросит."),
+  forget: hint("The toy forgets the child and starts again from hello. It asks first, and keeps the earlier toy for seven days.", "Игрушка забудет ребёнка и начнёт знакомство заново. Сначала переспросит, а прежнюю сохранит на семь дней."),
+  stats: hint("How much the toy knows. Counted when you open this window.", "Сколько игрушка знает. Считается, когда вы открываете это окно."),
+};
+
+/** The rows of "In numbers" (toy-state.js, statRows). */
+export const STAT = {
+  "Remembers since": hint("The day of the oldest thing it still knows.", "День самого старого, что она ещё помнит."),
+  "Last talk": hint("When the child last said something, to within a few minutes.", "Когда ребёнок говорил с ней в последний раз, с точностью до нескольких минут."),
+  Facts: hint("When it is full, the oldest things make room. What a grown-up kept goes last.", "Когда место кончится, уйдёт самое старое. То, что сохранил взрослый, уходит последним."),
+  "Kinds of facts": hint("Over by now: past plans and old feelings. It keeps them but doesn't bring them up.", "Over by now: прошедшие планы и старые чувства. Она их хранит, но сама о них не заговорит."),
+  Topics: hint("What the facts are about, the biggest first.", "О чём эти факты, сначала самые частые темы."),
+  "New this week": hint("Facts and answers from the last seven days.", "Факты и ответы за последние семь дней."),
+  "Kept by a grown-up": hint("Facts somebody confirmed on the page for grown-ups. The toy doesn't change them.", "Факты, которые подтвердили на странице для взрослых. Игрушка их не меняет."),
+  "Answers about the child": hint("Favourite food, friends, fears and the like, filled in as they talk.", "Любимая еда, друзья, страхи и подобное. Заполняется в разговорах."),
+  Games: hint("How many times they played, and what most.", "Сколько раз играли и во что чаще."),
+  Sums: hint("How the maths went in the last 12 months.", "Как шли примеры за последние 12 месяцев."),
+  "Marks it learns from": hint("Lines a grown-up marked. The toy doesn't repeat them.", "Реплики, которые отметил взрослый. Игрушка их не повторяет."),
+  Size: hint("How much room the memory takes.", "Сколько места занимает память."),
 };
 
 // ------------------------------------------------------------------ the language model sheet

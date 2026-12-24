@@ -126,7 +126,6 @@ export interface SimUiCallbacks {
   onText(text: string): void;
   onStop(): void;
   onMute(muted: boolean): void;
-  onRestart(): void;
   onSetting(id: string, value: string | number | boolean): void;
   /** Resolves with the words to confirm it; a rejection keeps the form open. */
   onMark(draft: MarkDraft): Promise<string>;
@@ -143,7 +142,6 @@ export interface SimUiOptions extends SimUiCallbacks {
   topics: MarkTopic[];
   help: HelpSection[];
   textPlaceholder: string;
-  restartHint: Hint;
   /** Who the lines in the conversation belong to. */
   roleHints?: Partial<Record<Role, Hint>>;
   noteMax: number;

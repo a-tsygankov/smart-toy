@@ -89,6 +89,14 @@ export function fileDesk(o, clock = () => new Date()) {
       return clock() - Date.parse(s.saved) <= UNDO_DAYS * 86400000 ? s : null;
     } catch { return null; }
   };
+  // Keeps the present toy for undo, unless it has only just met somebody and the kept copy knows more (StateDesk::keepCopy).
+  const keepCopy = async (texts) => {
+    const p = parseProfile(texts[PROFILE] ?? "");
+    const knows = p.fields.introduced === "1" || p.memories.length || p.about.length || p.games.length;
+    if (!knows && texts[BEFORE]) return;
+    if (texts[PROFILE] || parseFeedback(texts[MARKS]).notes.length) await o.put(BEFORE, writeFile(texts, localTime(clock()), clock().toISOString(), o.build?.()));
+    else await o.remove(BEFORE);
+  };
   const replace = async (state, versions) => {
     // The profile first: when the toy saved meanwhile, nothing has changed yet.
     for (const key of [PROFILE, MARKS, TALK]) {
@@ -106,16 +114,18 @@ export function fileDesk(o, clock = () => new Date()) {
       const state = readFile(text), now = localTime(clock());
       if (minutes(state.at) > minutes(now)) throw new Error("This file is from later than now. Load it in the simulator, which can move its dates.");
       const { texts, versions } = await o.read();
-      if (texts[PROFILE] || parseFeedback(texts[MARKS]).notes.length) await o.put(BEFORE, writeFile(texts, now, clock().toISOString(), o.build?.()));
-      else await o.remove(BEFORE);
+      await keepCopy(texts);
       await replace(state, versions);
       return {};
     },
     async undo() {
       const { texts, versions } = await o.read(), state = undoable(texts);
       if (!state) throw new Error("There is nothing to go back to.");
+      const present = texts[PROFILE] || parseFeedback(texts[MARKS]).notes.length ? writeFile(texts, localTime(clock()), clock().toISOString(), o.build?.()) : "";
       await replace(state, versions);
-      await o.remove(BEFORE);
+      // The way back has a way back.
+      if (present) await o.put(BEFORE, present);
+      else await o.remove(BEFORE);
       return {};
     },
     async undoable() {

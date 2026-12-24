@@ -149,11 +149,14 @@ public:
     Reply noAnswer();
     // Physical stop: forget the re-prompt state, keep what was learned.
     void stopped();
-    // Forget the child and start again.
+    // Forget the child and start again. At once: who asks for it by talking is
+    // asked "really?" first, when the toy knows them already.
     void reset();
-    // Called when that happens, for whatever else the host keeps about the child.
+    // Called just before that happens, while everything is still in the stores.
     void setOnForget(std::function<void()> f) { onForget_ = std::move(f); }
 
+    // The toy's local time, "" without a clock.
+    std::string now() const { return clock_ ? clock_() : now_; }
     Step step() const { return step_; }
     Lang lang() const { return profile_.lang; }
     const ChildProfile& profile() const { return profile_; }
@@ -222,6 +225,7 @@ private:
     std::string asked_;         // the question as it was asked (for askedStep_)
     Step askedStep_ = Step::Done;
     bool askBoth_ = false;      // confirming the child's name and the toy's together
+    bool forgetAsked_ = false;  // "really forget everything?" waits for a yes
     bool keptAge_ = false;      // the age came along with another answer
     SmallTalk smallTalk_ = SmallTalk::None;
     Reply lastReply_;           // for "что? повтори"

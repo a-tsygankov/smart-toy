@@ -3,12 +3,11 @@
 // Pure functions, tested in web/test/toy-ui.test.mjs; the desktop toy-sim embeds the file.
 import "./diagnostics.js";
 import { joinHints } from "./sim-ui/hint.js";
-import { ACTION, CHOICE, HEALTH, MODE, RESTART, ROLE, SET, TOPIC, VALUE } from "./toy-hints.js";
+import { ACTION, CHOICE, HEALTH, MODE, ROLE, SET, TOPIC, VALUE } from "./toy-hints.js";
 const { describeProvider } = globalThis.ToyDiagnostics;
 
 export const NOTE_MAX = 500;
 export const TEXT_PLACEHOLDER = "Type what the child says";
-export const RESTART_HINT = RESTART;
 export const ROLE_HINTS = ROLE;
 export const WHO = { device: "Toy", person: "Child", note: "Brain" };
 
@@ -160,7 +159,7 @@ export const help = (more = []) => [
     ["Type", "The box above the conversation says what the child would say. It works while muted, too."],
     ["Stop", "The toy falls silent at once. A turn that is still listening is thrown away."],
     ["Mute", "Switches the microphone off, like the switch on the toy."],
-    ["Restart", "The toy forgets the child and starts again. Press twice."],
+    ["Start over", "Under Memory and marks. The toy forgets the child after you confirm, and the earlier toy can be brought back for seven days. Said aloud, the toy asks first, too."],
   ] },
   { title: "The toy", items: [
     ["Tap the toy", "It giggles. Trumbo's ears answer too."],

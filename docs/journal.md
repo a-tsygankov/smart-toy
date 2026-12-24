@@ -834,3 +834,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Andrey: the loaded one-week story disappeared after the update.
 - **Found:** at 21:15 UTC the account's memory became the toy from before the story, and the kept copy was gone. Nothing in the deployment writes there; going back does exactly these two things. Presses are not logged, so this is the likely cause, not a proven one. The button read "Go back to Андрюша and Киса", the names of both toys.
 - **Done:** the memory was put back from the recorded run. The button is now "Undo the last load…", shows what the earlier toy knows and asks first (UI 0.19.1, parent app 0.7.1).
+
+## December 24, 2026 · The toy's memory protected from accidents
+
+- Andrey: protect story, memory and toy from accidental removal, take the reset button off the main page, show statistics in the memory window.
+- **Done:** Restart moved into Memory and marks as Start over…, with a confirmation; a spoken "давай заново" is asked back; every replaced toy is kept for seven days, also after starting over and after going back; deletes ask; the parent app names what a save removes; the memory window has "In numbers".
+- **Found on the way:** the hosted page saved without looking at the version, so a page left open on another phone could write its old toy over a newer one, or over a grown-up's edits. It now stops and asks for a reload.
+- **Changed on purpose:** starting over used to delete the kept copy, so that nothing forgotten returned. Now it makes one. Forget in the parent app still deletes it.

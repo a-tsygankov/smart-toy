@@ -7,6 +7,7 @@
 
 #include "toy/brain/json.hpp"
 #include "toy/brain/llm.hpp"  // isoUtcNow
+#include "toy/brain/memory.hpp"  // isOver
 #include "toy/brain/moment.hpp"
 #include "toy/brain/practice.hpp"  // addDays
 #include "toy/brain/text.hpp"
@@ -209,8 +210,21 @@ std::string describeState(const ToyState& s, const std::string& now) {
 
 // ------------------------------------------------------------------ a live toy
 StateDesk::StateDesk(Host host) : host_(std::move(host)) {
-    // "Start over" forgets the child: the copy kept for undo() goes as well.
-    host_.scenario.setOnForget([this] { host_.before.clear(); });
+    // A child, or a slip of the finger, can make the toy start over (ADR 0019).
+    host_.scenario.setOnForget([this] {
+        const std::string now = host_.scenario.now();
+        keepCopy(now.size() >= 16 ? now : brain::isoUtcNow().substr(0, 16));
+    });
+}
+
+bool StateDesk::keepCopy(const std::string& now) {
+    std::string profile, had;
+    host_.profile.load(profile);
+    const auto p = brain::ChildProfile::parse(profile);
+    const bool knows = p.introduced || !p.memories.empty() || !p.about.empty() || !p.games.empty();
+    if (!knows && host_.before.load(had)) return true;
+    if (profile.empty() && host_.feedback.empty()) return host_.before.clear();
+    return host_.before.save(save(now));
 }
 
 void StateDesk::tidy(const std::string& now) {
@@ -251,9 +265,7 @@ std::string StateDesk::load(const std::string& text, bool asIfNow, const std::st
     host_.profile.load(old.profile);
     host_.talk.load(old.talk);
     if (!host_.feedback.empty()) old.marks = host_.feedback.serialize();
-    // A toy that knows nobody is nothing to go back to.
-    const std::string before = old.profile.empty() && old.marks.empty() ? "" : save(now);
-    if (before.empty() ? !host_.before.clear() : !host_.before.save(before)) return "The toy could not keep a copy of itself first. Is the disk full?";
+    if (!keepCopy(now)) return "The toy could not keep a copy of itself first. Is the disk full?";
     if (const std::string why = put(s); !why.empty()) {
         put(old);
         return why;
@@ -261,13 +273,16 @@ std::string StateDesk::load(const std::string& text, bool asIfNow, const std::st
     return "";
 }
 
-std::string StateDesk::undo() {
+std::string StateDesk::undo(const std::string& now) {
     std::string text, problem;
     ToyState s;
     if (!host_.before.load(text)) return "There is nothing to go back to.";
     if (!readState(text, s, problem)) return problem;
+    ToyState old;
+    host_.profile.load(old.profile);
+    const std::string present = old.profile.empty() && host_.feedback.empty() ? "" : save(now);
     if (const std::string why = put(s); !why.empty()) return why;
-    host_.before.clear();
+    if (present.empty() || !host_.before.save(present)) host_.before.clear();
     return "";
 }
 
@@ -275,6 +290,58 @@ std::string StateDesk::undoable(const std::string& now) const {
     std::string text, problem;
     ToyState s;
     return host_.before.load(text) && readState(text, s, problem) ? describeState(s, now) : "";
+}
+
+std::string StateDesk::stats(const std::string& now) const {
+    std::string text;
+    host_.profile.load(text);
+    const auto p = brain::ChildProfile::parse(text);
+    const std::string today = now.substr(0, 10);
+    int real = 0, imagined = 0, past = 0, over = 0, kept = 0, concerns = 0, week = 0, fields = 0;
+    std::string first;
+    const auto seen = [&](const std::string& day) {
+        if (isDay(day) && (first.empty() || day < first)) first = day;
+        int days = 0;
+        return isDay(day) && brain::daysApart(day, today, days) && days >= 0 && days < 7;
+    };
+    std::vector<std::pair<std::string, int>> topics;
+    for (const auto& m : p.memories) {
+        week += seen(m.day);
+        if (m.topic == "concern") {
+            ++concerns;
+            continue;
+        }
+        kept += m.kept;
+        if (m.past) ++past;
+        else if (m.world != brain::World::Real) ++imagined;
+        else if (brain::isOver(m, today)) ++over;
+        else ++real;
+        const auto it = std::find_if(topics.begin(), topics.end(), [&m](const auto& t) { return t.first == m.topic; });
+        if (it == topics.end()) topics.emplace_back(m.topic, 1);
+        else ++it->second;
+    }
+    for (const auto& a : p.about) week += seen(a.day);
+    for (const auto& f : brain::aboutFields()) fields += !p.aboutOf(f.id).empty();
+    std::stable_sort(topics.begin(), topics.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string byTopic, games;
+    for (const auto& [topic, n] : topics) byTopic += (byTopic.empty() ? "[" : ",[") + json::quote(topic) + "," + std::to_string(n) + "]";
+    auto played = p.games;
+    std::stable_sort(played.begin(), played.end(), [](const auto& a, const auto& b) { return a.times > b.times; });
+    for (const auto& g : played) games += (games.empty() ? "[" : ",[") + json::quote(g.id) + "," + std::to_string(g.times) + "]";
+    int alone = 0, helped = 0, told = 0;
+    for (const auto& m : p.practice.months) {
+        alone += m.alone;
+        helped += m.helped;
+        told += m.told;
+    }
+    return "{\"since\":" + json::quote(first) + ",\"lastTalk\":" + json::quote(p.lastTalk) + number("facts", static_cast<int64_t>(p.memories.size())) +
+           number("most", static_cast<int64_t>(brain::ChildProfile::kMaxMemories)) + number("real", real) + number("imagined", imagined) +
+           number("past", past) + number("over", over) + number("kept", kept) + number("concerns", concerns) + number("week", week) +
+           number("about", static_cast<int64_t>(p.about.size())) + number("fields", fields) +
+           number("fieldsAll", static_cast<int64_t>(brain::aboutFields().size())) + ",\"topics\":[" + byTopic + "],\"games\":[" + games + "]" +
+           number("sumsAlone", alone) + number("sumsHelped", helped) + number("sumsTold", told) +
+           number("sumsWaiting", static_cast<int64_t>(p.practice.hard.size())) + number("marks", static_cast<int64_t>(host_.feedback.notes().size())) +
+           number("bytes", static_cast<int64_t>(text.size())) + "}";
 }
 
 std::string StateDesk::command(const json::Value& m, const std::string& now, bool& changed) {
@@ -291,10 +358,15 @@ std::string StateDesk::command(const json::Value& m, const std::string& now, boo
         problem = load(text, asIfNow, now);
         changed = problem.empty();
     } else if (what == "undo") {
-        problem = undo();
+        problem = undo(now);
         changed = problem.empty();
     } else if (what == "undoable") {
         about = undoable(now);
+    } else if (what == "stats") {
+        about = stats(now);
+    } else if (what == "forget") {
+        host_.scenario.reset();
+        changed = true;
     } else {
         problem = "unknown request " + what;
     }

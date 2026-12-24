@@ -1,4 +1,4 @@
-import { h, icon, keep } from "./dom.js";
+import { h, icon, keep, sureButton } from "./dom.js";
 import { LAB, side } from "./hint-words.js";
 import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, readStories, seconds, later, passed, sideBySide, storyDays, storyFile } from "./runs.js";
 const shortName = (id) => id.replace(/^([^/]+)\/(?:.*\/)?/, "$1 · ").replace(/:free$|\.gguf$/i, "");
@@ -259,7 +259,7 @@ export class ScenarioPanel {
                         this.picked.add(s.id);
                     else
                         this.picked.delete(s.id); state(); this.count(); } });
-                const node = h("div", { class: "su-lab-scenario" }, h("label", { class: "su-pick", hint: this.o.abouts?.[s.id] ?? s.about }, box, h("span", {}, s.title, h("small", {}, `${s.lang.toUpperCase()}, ${s.turns.length} ${s.turns.length === 1 ? "line" : "lines"}${storyDays(s) ? ` over ${storyDays(s)} days` : ""}`))), storyDays(s) ? h("button", { type: "button", class: "su-button su-lab-forward", disabled: this.running, "aria-label": `Fast-forward ${s.title}`, hint: LAB.forward, onclick: () => void this.run(s) }, "Fast-forward") : "", h("details", {}, h("summary", { "aria-label": `Read ${s.title}`, hint: LAB.read }, "Read"), s.about ? h("p", {}, s.about) : "", h("ol", {}, ...s.turns.map((t) => h("li", {}, t.at ? h("small", {}, clock(t.at)) : "", t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))), h("div", { class: "su-row" }, h("button", { type: "button", class: "su-button", hint: LAB.saveStory, onclick: () => download(`${s.id}.json`, storyFile(s)) }, "Save as a file"), g.id === "own" ? h("button", { type: "button", class: "su-button", hint: LAB.removeOwn, onclick: () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); } }, "Delete") : "")));
+                const node = h("div", { class: "su-lab-scenario" }, h("label", { class: "su-pick", hint: this.o.abouts?.[s.id] ?? s.about }, box, h("span", {}, s.title, h("small", {}, `${s.lang.toUpperCase()}, ${s.turns.length} ${s.turns.length === 1 ? "line" : "lines"}${storyDays(s) ? ` over ${storyDays(s)} days` : ""}`))), storyDays(s) ? h("button", { type: "button", class: "su-button su-lab-forward", disabled: this.running, "aria-label": `Fast-forward ${s.title}`, hint: LAB.forward, onclick: () => void this.run(s) }, "Fast-forward") : "", h("details", {}, h("summary", { "aria-label": `Read ${s.title}`, hint: LAB.read }, "Read"), s.about ? h("p", {}, s.about) : "", h("ol", {}, ...s.turns.map((t) => h("li", {}, t.at ? h("small", {}, clock(t.at)) : "", t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))), h("div", { class: "su-row" }, h("button", { type: "button", class: "su-button", hint: LAB.saveStory, onclick: () => download(`${s.id}.json`, storyFile(s)) }, "Save as a file"), g.id === "own" ? sureButton("Delete", LAB.removeOwn, () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); }) : "")));
                 return { box, s, node };
             });
             all.addEventListener("change", () => { for (const b of boxes) {
@@ -314,6 +314,8 @@ export class ScenarioPanel {
                 throw new Error("The file is too big to be a story.");
             for (const s of readStories(await file.text())) {
                 const id = this.o.scenarios.some((b) => b.id === s.id) ? `own-${s.id}`.slice(0, 80) : s.id, had = this.own.findIndex((o) => o.id === id);
+                if (had >= 0 && storyFile(this.own[had]) !== storyFile({ ...s, id }) && !confirm(`“${this.own[had].title}” is in your list already. Replace it with the one from the file?`))
+                    continue;
                 this.own.splice(had < 0 ? this.own.length : had, had < 0 ? 0 : 1, { ...s, id, group: "own" });
                 this.picked.add(id);
             }
@@ -381,14 +383,7 @@ export class ScenarioPanel {
                     this.shown.add(b.id);
                 else
                     this.shown.delete(b.id); this.drawTable(); } });
-            const remove = h("button", { type: "button", class: "su-button", hint: LAB.remove }, "Delete");
-            remove.addEventListener("click", () => { if (remove.dataset.armed)
-                void this.forget(b.runs);
-            else {
-                remove.dataset.armed = "true";
-                remove.textContent = "Sure?";
-            } });
-            remove.addEventListener("blur", () => { delete remove.dataset.armed; remove.textContent = "Delete"; });
+            const remove = sureButton("Delete", LAB.remove, () => void this.forget(b.runs));
             return h("div", { class: "su-lab-batch" }, h("label", { class: "su-pick", hint: LAB.batch }, box, h("span", {}, when(b.at), h("small", {}, `${b.scenarios === 1 ? b.runs[0].scenario.title : b.scenarios + " conversations"} · ${b.models.map((m) => this.label(m)).join(", ")} · ${b.origin}`))), h("span", { class: "su-lab-score", hint: LAB.score }, b.checks ? `${Math.round((100 * b.passed) / b.checks)}%` : "–"), remove);
         }));
         this.drawTable();

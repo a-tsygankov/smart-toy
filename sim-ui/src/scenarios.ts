@@ -1,4 +1,4 @@
-import { h, icon, keep } from "./dom.js";
+import { h, icon, keep, sureButton } from "./dom.js";
 import type { Hint } from "./hint.js";
 import { LAB, side } from "./hint-words.js";
 import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, readStories, seconds, later, passed, sideBySide, storyDays, storyFile } from "./runs.js";
@@ -326,7 +326,7 @@ export class ScenarioPanel {
           h("details", {}, h("summary", { "aria-label": `Read ${s.title}`, hint: LAB.read }, "Read"), s.about ? h("p", {}, s.about) : "",
             h("ol", {}, ...s.turns.map((t) => h("li", {}, t.at ? h("small", {}, clock(t.at)) : "", t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))),
             h("div", { class: "su-row" }, h("button", { type: "button", class: "su-button", hint: LAB.saveStory, onclick: () => download(`${s.id}.json`, storyFile(s)) }, "Save as a file"),
-            g.id === "own" ? h("button", { type: "button", class: "su-button", hint: LAB.removeOwn, onclick: () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); } }, "Delete") : "")));
+            g.id === "own" ? sureButton("Delete", LAB.removeOwn, () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); }) : "")));
         return { box, s, node };
       });
       all.addEventListener("change", () => { for (const b of boxes) { b.box.checked = all.checked; if (all.checked) this.picked.add(b.s.id); else this.picked.delete(b.s.id); } state(); this.count(); });
@@ -375,6 +375,7 @@ export class ScenarioPanel {
       if (file.size > 1024 * 1024) throw new Error("The file is too big to be a story.");
       for (const s of readStories(await file.text())) {
         const id = this.o.scenarios.some((b) => b.id === s.id) ? `own-${s.id}`.slice(0, 80) : s.id, had = this.own.findIndex((o) => o.id === id);
+        if (had >= 0 && storyFile(this.own[had]!) !== storyFile({ ...s, id }) && !confirm(`“${this.own[had]!.title}” is in your list already. Replace it with the one from the file?`)) continue;
         this.own.splice(had < 0 ? this.own.length : had, had < 0 ? 0 : 1, { ...s, id, group: "own" });
         this.picked.add(id);
       }
@@ -434,9 +435,7 @@ export class ScenarioPanel {
     this.batchBox.replaceChildren(...(all.length ? [h("p", { class: "su-small" }, "Tick one or more to compare.")] : [h("p", {}, "No runs yet. Choose conversations and models under Run.")]),
       ...all.map((b) => {
         const box = h("input", { type: "checkbox", checked: this.shown.has(b.id), onchange: () => { if (box.checked) this.shown.add(b.id); else this.shown.delete(b.id); this.drawTable(); } });
-        const remove = h("button", { type: "button", class: "su-button", hint: LAB.remove }, "Delete");
-        remove.addEventListener("click", () => { if (remove.dataset.armed) void this.forget(b.runs); else { remove.dataset.armed = "true"; remove.textContent = "Sure?"; } });
-        remove.addEventListener("blur", () => { delete remove.dataset.armed; remove.textContent = "Delete"; });
+        const remove = sureButton("Delete", LAB.remove, () => void this.forget(b.runs));
         return h("div", { class: "su-lab-batch" }, h("label", { class: "su-pick", hint: LAB.batch }, box, h("span", {}, when(b.at),
           h("small", {}, `${b.scenarios === 1 ? b.runs[0]!.scenario.title : b.scenarios + " conversations"} · ${b.models.map((m) => this.label(m)).join(", ")} · ${b.origin}`))),
           h("span", { class: "su-lab-score", hint: LAB.score }, b.checks ? `${Math.round((100 * b.passed) / b.checks)}%` : "–"), remove);
