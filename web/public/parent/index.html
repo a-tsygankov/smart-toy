@@ -12,7 +12,7 @@
 </head>
 <body class="parent">
 <header>
-  <h1>For grown-ups <small class="dim">Parent app 0.5.0</small></h1>
+  <h1>For grown-ups <small class="dim">Parent app 0.6.0</small></h1>
   <a href="/" class="dim">Open the toy</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
@@ -39,6 +39,8 @@
     <form id="childForm" class="fields" autocomplete="off">
       <label>Child's name <input name="child_name" maxlength="40"></label>
       <label>The toy's nickname <input name="toy_name" maxlength="40"></label>
+      <label>Favourite colour <select name="colour"><option value="">Not known</option></select></label>
+      <label>Favourite animal <input name="animal" maxlength="40"></label>
       <label>Birthday <input name="birthday" type="date">
         <span class="dim">The toy never asks a child for a date. With a birthday, the age follows it.</span></label>
       <label>Age the child said <input name="age" type="number" min="0" max="14" inputmode="numeric">
@@ -56,8 +58,6 @@
       <label>Language
         <select name="lang"><option value="ru">Russian</option><option value="en">English</option></select></label>
       <dl class="facts">
-        <dt><span data-fact="colour">Favourite colour</span></dt><dd id="colour">–</dd>
-        <dt><span data-fact="animal">Favourite animal</span></dt><dd id="animal">–</dd>
         <dt><span data-fact="introduced">Introduction</span></dt><dd id="introduced">–</dd>
       </dl>
     </form>

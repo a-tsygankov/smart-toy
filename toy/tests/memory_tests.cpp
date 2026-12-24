@@ -293,6 +293,43 @@ void testGrownUp() {
     CHECK(after.locked == p.locked && after.forgotten == p.forgotten);
 }
 
+// The toy's nickname and the two favourites: talk changes them until a grown-up types them.
+void testGrownUpFavourites() {
+    Understanding u = chat();
+    u.intent = Intent::Answer;
+    u.toyName = "Бублик";
+    u.colourId = "red";
+    u.animal = "лисы";
+    for (const bool locked : {false, true}) {
+        ChildProfile p = masha();
+        p.toyName = "Пушок";
+        p.colourId = "blue";
+        p.animal = "котики";
+        if (locked) p.locked = {"toy_name", "colour", "animal"};
+        Toy toy(p);
+        toy.say("теперь я люблю красный и лис, а ты Бублик", &u);
+        const ChildProfile after = toy.saved();
+        CHECK_EQ(after.toyName, "Пушок");
+        CHECK_EQ(after.colourId, locked ? "blue" : "red");
+        CHECK_EQ(after.animal, locked ? "котики" : "лисы");
+    }
+
+    // Typed before the first talk: the toy says its name and does not ask for one.
+    ChildProfile p;
+    p.toyName = "Пушок";
+    p.colourId = "blue";
+    p.locked = {"toy_name", "colour"};
+    Toy toy(p);
+    CHECK(contains(toy.say("меня зовут Маша, а ты Бублик"), "Маша"));
+    const std::string named = toy.say("да");
+    CHECK(contains(named, "Меня зовут Пушок"));
+    CHECK(toy.s->step() == brain::Step::AskAge);
+    toy.say("мне пять");
+    CHECK(toy.s->step() == brain::Step::AskAnimal);
+    CHECK_EQ(toy.saved().toyName, "Пушок");
+    CHECK_EQ(toy.saved().colourId, "blue");
+}
+
 // The same numbers as the parent app (web/test/parent.test.mjs has this table).
 void testFactPrint() {
     CHECK_EQ(brain::factPrint("Папа потерял работу."), brain::factPrint("работу папа ПОТЕРЯЛ!"));
@@ -815,7 +852,7 @@ int main() {
         {"old fact found", testOldFactFound}, {"same word", testSameWord}, {"worlds", testWorlds},
         {"having is no name", testHavingIsNoName},
         {"outdated", testOutdated},
-        {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"fact print", testFactPrint},
+        {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"grown-up favourites", testGrownUpFavourites},   {"fact print", testFactPrint},
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
         {"dates", testDates},                 {"no invented memory", testNoInventedMemory},

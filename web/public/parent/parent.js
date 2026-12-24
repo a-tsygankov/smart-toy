@@ -3,13 +3,13 @@
 // when the toy saved something meanwhile (409), the same edits are applied to
 // its newest version and nothing the toy learned is lost.
 import {
-  ABOUT_FIELDS, addAvoid, bandFor, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
+  ABOUT_FIELDS, addAvoid, bandFor, COLOURS, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
   serializeFeedback, serializeProfile, SUM_KINDS, today, validBirthday, WORLDS,
 } from "./model.js";
 import { setHint } from "/sim-ui/hint.js";
 import { Hints } from "/sim-ui/hints.js";
 import { PARENT, PARENT_ITEM } from "/toy-hints.js";
-import { applyOps, markKey, memoryKey, opsTouch, setOp } from "./ops.js";
+import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, setOp } from "./ops.js";
 
 const $ = (id) => document.getElementById(id);
 const PROFILE = "brain.profile", FEEDBACK = "brain.feedback";
@@ -73,7 +73,7 @@ function renderChild(keepForm) {
   const f = view.profile.fields;
   const form = $("childForm");
   if (!keepForm) {
-    for (const name of ["child_name", "toy_name", "birthday", "age", "lang"]) form.elements[name].value = f[name] ?? "";
+    for (const name of ["child_name", "toy_name", "colour", "animal", "birthday", "age", "lang"]) form.elements[name].value = f[name] ?? "";
     form.elements.band.value = ["2", "3-4", "5-6", "7-8"].includes(f.band) ? f.band : f.band?.startsWith("9") ? "9-10" : "";
     if (!f.lang) form.elements.lang.value = "ru";
   }
@@ -85,8 +85,6 @@ function renderChild(keepForm) {
   const birthday = form.elements.birthday;
   birthday.max = now;
   birthday.setCustomValidity(validBirthday(birthday.value, now) ? "" : "A birthday 1 to 14 years ago, please.");
-  $("colour").textContent = f.colour || "–";
-  $("animal").textContent = f.animal || "–";
   $("introduced").textContent = f.introduced === "1" ? "finished" : f.child_name ? "in progress" : "not started";
   $("noToy").hidden = Boolean(server[PROFILE].text);
 }
@@ -229,6 +227,17 @@ async function put(key, text) {
   });
 }
 
+// Marks and comments took a copy of the memory along: a few of them at a time.
+async function forgetCopies(texts) {
+  for (let after = 0, more = texts.length > 0; more;) {
+    const r = await api("/api/parent/forget", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texts, after }),
+    });
+    if (!r.ok) throw new Error(`forgotten by the toy, but not yet in marks and comments (${r.status}): press Save again`);
+    ({ after, more } = await r.json());
+  }
+}
+
 async function save() {
   if (saving || !dirty()) return;
   const form = $("childForm");
@@ -266,6 +275,7 @@ async function save() {
       // What is forgotten must not come back with the toy kept from before an import.
       if (ops.some((op) => op.t === "forget"))
         await api("/api/storage/brain.before_import", { method: "DELETE" });
+      if (key === PROFILE) await forgetCopies(forgottenTexts(ops));
       ops = ops.filter((op) => !opsTouch([op], key));
     }
     compute();
@@ -318,6 +328,7 @@ function main() {
   new Hints(document.body, "toy.ui");
   for (const b of document.querySelectorAll("[role=tab]")) b.addEventListener("click", () => selectTab(b.dataset.tab));
   const form = $("childForm");
+  form.elements.colour.append(...Object.entries(COLOURS).map(([id, name]) => el("option", { value: id }, name)));
   form.addEventListener("input", (e) => {
     const t = e.target;
     if (!t.name) return;
