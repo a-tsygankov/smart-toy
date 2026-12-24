@@ -43,7 +43,16 @@ export interface RunOptions {
   env?: Record<string, string>;
 }
 
-const environment = (extra?: Record<string, string>): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
+/**
+ * Without PSModulePath on Windows: started from PowerShell 7, it makes
+ * powershell.exe load that version's modules, and Expand-Archive fails.
+ * PowerShell sets its own when there is none.
+ */
+function environment(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  if (WINDOWS) for (const name of Object.keys(env)) if (name.toLowerCase() === "psmodulepath") delete env[name];
+  return env;
+}
 
 /** Runs a program with its output on the screen; its exit code. */
 export function run(program: string, args: string[], options: RunOptions = {}): Promise<number> {

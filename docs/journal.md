@@ -698,4 +698,5 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Added to the simulator.** It lists the models its keys give, takes one of them by name, and closes on request with everything saved.
 - **Checked.** On Linux, by hand: a small Qwen model from Hugging Face installed, chosen, started and stopped, the simulator opened, switched between models and closed, conversations played, and the page of the hosted simulator served with a stand-in for the compiled toy. 47 toy, 72 web, 38 interface and 14 command tests pass. Windows and macOS: by GitHub's machines.
 - **Neutrino-2.** On a Windows card with 8 GB it is started with the launcher from the laptop test of the same day (`cli/neutrino-8gb.py`), for fermion 0.3.23 only. The launcher ran there; starting it through `smart-toy` was not tried.
+- **Found by GitHub's Windows machine.** Started from PowerShell 7, the download scripts could not unpack llama.cpp, because Windows PowerShell got the newer version's modules. `smart-toy` now keeps them apart.
 - **Pending.** Not tried on Andrey's PC yet, because it was busy with that test.
