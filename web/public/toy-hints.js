@@ -165,7 +165,7 @@ export const STATE = {
   move: hint("Three days before saving becomes three days before today. Off: every date stays as it was. Birthdays never move.", "То, что было за три дня до сохранения, станет «три дня назад». Если выключить, даты останутся прежними. День рождения не меняется."),
   replace: hint("The toy takes this memory instead of its own and says hello again.", "Игрушка возьмёт эту память вместо своей и поздоровается заново."),
   cancel: hint("Leaves the toy as it is.", "Оставить игрушку как есть."),
-  undo: hint("Brings back the toy as it was before the last file. What it has learned since then is lost.", "Вернёт игрушку такой, какой она была до загрузки файла. Всё, что она узнала после, пропадёт."),
+  undo: hint("Shows the toy as it was before the last file, and asks before bringing it back.", "Покажет, какой игрушка была до загрузки файла, и переспросит, прежде чем её вернуть."),
 };
 
 // ------------------------------------------------------------------ the language model sheet

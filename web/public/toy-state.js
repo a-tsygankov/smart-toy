@@ -6,6 +6,8 @@ import { STATE } from "./toy-hints.js";
 
 export const MAX_BYTES = 900 * 1024; // kMaxStateBytes
 
+const REPLACE = "Replace the toy's memory";
+
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 /** "Андрюша and Киса": who a state is about. */
@@ -47,22 +49,36 @@ function download(name, text) {
  * Returns { node, opened(): look whether there is a toy to go back to }.
  */
 export function statePanel(o) {
-  let file = "";
+  let file = "", undo = false; // what the box asks about: a file, or the toy from before
   const button = (label, hint, run) => h("button", { type: "button", class: "su-button", hint, onclick: run }, label);
   const input = h("input", { type: "file", accept: ".json,application/json", hidden: true, "aria-label": "A saved toy", onchange: chosen });
-  const back = button("Go back", STATE.undo, () => attempt(async () => {
-    await ask({ do: "undo" });
-    await done("The toy is back as it was before.");
+  const back = button("Undo the last load…", STATE.undo, () => attempt(async () => {
+    close();
+    const { about } = await ask({ do: "undoable" });
+    if (!about) { back.hidden = true; throw new Error("There is nothing to go back to."); }
+    undo = true;
+    moveLabel.hidden = true;
+    head.textContent = "Before the last load: " + who(about);
+    inside.textContent = `${contents(about)}. Kept ${when(about)}.`;
+    warn.textContent = "The toy will forget everything it knows now, and this cannot be undone. Save it to a file first if you may want it back.";
+    replace.textContent = "Bring back the earlier toy";
+    reveal();
   }));
   back.hidden = true;
   const head = h("p", { class: "state-who" }), inside = h("p", {}), warn = h("p", {});
   const move = h("input", { type: "checkbox" });
-  const replace = button("Replace the toy's memory", STATE.replace, () => attempt(async () => {
+  const replace = button(REPLACE, STATE.replace, () => attempt(async () => {
+    if (undo) {
+      await ask({ do: "undo" });
+      await done("The toy is back as it was before the last load.");
+      return;
+    }
     await ask({ do: "load", text: file, asIfNow: move.checked });
     await done("Loaded. The toy starts talking with this memory.");
   }));
-  const found = h("div", { class: "state-found", role: "group", "aria-label": "The chosen file" }, head, inside,
-    o.fixedDates ? "" : h("label", { hint: STATE.move }, move, " Move all dates, as if it was saved just now"), warn, replace, " ", button("Cancel", STATE.cancel, close));
+  const moveLabel = h("label", { hint: STATE.move }, move, " Move all dates, as if it was saved just now");
+  const found = h("div", { class: "state-found", role: "group", "aria-label": "What the toy would get" }, head, inside,
+    moveLabel, warn, replace, " ", button("Cancel", STATE.cancel, close));
   found.hidden = true;
   const problem = h("p", { class: "state-problem", role: "alert" }), news = h("p", { class: "state-news", role: "status" });
   const node = h("div", { class: "state" },
@@ -84,7 +100,12 @@ export function statePanel(o) {
     problem.textContent = news.textContent = "";
     try { await job(); } catch (e) { problem.textContent = e.message; } finally { busy = false; }
   }
-  function close() { found.hidden = true; file = ""; }
+  function close() { found.hidden = true; file = ""; undo = false; }
+  function reveal() {
+    found.hidden = false;
+    replace.focus();
+    found.scrollIntoView?.({ block: "nearest" });
+  }
   function chosen() {
     const f = input.files[0];
     close();
@@ -101,9 +122,9 @@ export function statePanel(o) {
     // Dates still to come would confuse the toy.
     move.checked = about.minutesAgo < 0;
     warn.textContent = "The toy will forget what it knows now. You can go back for seven days.";
-    found.hidden = false;
-    replace.focus();
-    found.scrollIntoView?.({ block: "nearest" });
+    moveLabel.hidden = !!o.fixedDates;
+    replace.textContent = REPLACE;
+    reveal();
   }
   async function done(message) {
     close();
@@ -114,7 +135,6 @@ export function statePanel(o) {
   async function look() {
     const { about } = await ask({ do: "undoable" });
     back.hidden = !about;
-    if (about) back.textContent = "Go back to " + who(about);
   }
   return { node, opened: () => void look().catch(() => { back.hidden = true; }) };
 }
