@@ -8,8 +8,11 @@ import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.11.0"; // the same as web/public/version.json
-const FACE = [["face", "Drawn face"]];
+const UI_VERSION = "0.13.0"; // the same as web/public/version.json
+const FACE = [["bubo","Bubo · 3D"],["face", "Drawn face"]];
+let buboSelected=false;try{buboSelected=localStorage.getItem("toy.local.bubo")==="1"}catch{}
+let buboLook={material:1,quality:0,drawing:0,rotation:18,autoRotate:false,movement:0,preview:0},bubo=null,buboFailed=false,buboEpoch=performance.now();
+const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const FACE_STYLES = [["plush", "Plush"], ["classic", "Classic"], ["eye", "One goggle eye"]];
 const LOUD = 0.12; // microphone level that counts as speech
 
@@ -25,11 +28,20 @@ canvas.className = "toy-canvas";
 canvas.setAttribute("role", "img");
 canvas.setAttribute("aria-label", "The toy");
 const ctx = canvas.getContext("2d");
+function drawBubo(now){
+ const view={...buboLook,time:(now-buboEpoch)/1000,rotation:buboLook.rotation*Math.PI/180+(buboLook.autoRotate&&!reduced.matches?now*.00035:0),reduced:reduced.matches};
+ canvas.classList.remove("round");
+ if(!buboLook.drawing&&!buboFailed){try{bubo??=new BuboFur();const picture=bubo.draw(view,now,live);if(bubo.pace.lost)throw Error("GPU too slow");if(canvas.width!==picture.width||canvas.height!==picture.height)canvas.width=canvas.height=picture.width;ctx.drawImage(picture,0,0);return;}catch(e){buboFailed=true;console.warn("Bubo:",e);}}
+ const w=buboLook.quality?480:360;if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;BuboFur.fallback(ctx,w,w,view,live);
+}
+let buboLast=0;function animateBubo(now){requestAnimationFrame(animateBubo);if(!buboSelected||document.hidden){bubo?.pace.pause();return;}if(now-buboLast>=32){buboLast=now;drawBubo(now);}}
+requestAnimationFrame(animateBubo);
 function showPicture(buffer) {
   const head = new DataView(buffer), width = head.getUint16(2, true), height = head.getUint16(4, true);
   // Drawn with the next frame, and only then is another asked for: a hidden
   // window costs the toy nothing.
   requestAnimationFrame(() => {
+    if(buboSelected){if(socket?.readyState===WebSocket.OPEN)socket.send("ok");return;}
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     canvas.classList.toggle("round", head.getUint8(1) === 1);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer, 8), width, height), 0, 0);
@@ -45,22 +57,23 @@ const pointOn = (e) => { const b = canvas.getBoundingClientRect(); return { x: (
 canvas.addEventListener("pointerdown", (e) => {
   if (!e.isPrimary || e.button) return;
   canvas.setPointerCapture(e.pointerId);
-  drag = { startX: e.clientX, startY: e.clientY, at: pointOn(e), moved: false };
+  drag = { startX: e.clientX, startY: e.clientY, at: pointOn(e), moved: false };if(buboSelected){drag.hit=bubo&&!buboFailed&&!buboLook.drawing?bubo.pick(drag.at.x,drag.at.y):null;drag.angle=buboLook.rotation;}
 });
 canvas.addEventListener("pointermove", (e) => {
   if (!drag || !e.isPrimary) return;
   if (!drag.moved) {
     if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 8) return;
     drag.moved = true;
-    send("hand", { do: "down", ...drag.at });
+    if(!buboSelected)send("hand", { do: "down", ...drag.at });
   }
+  if(buboSelected){const p=pointOn(e);if(drag.hit&&bubo){const hit=bubo.pick(p.x,p.y);if(hit&&bubo.stroke(drag.hit,hit,performance.now()))drag.hit=hit;}else buboLook.rotation=Math.round(((drag.angle+(p.x-drag.at.x)*280+180)%360+360)%360-180);return;}
   send("hand", { do: "move", ...pointOn(e) });
 });
 canvas.addEventListener("pointerup", () => {
-  if (drag) drag.moved ? send("hand", { do: "up" }) : send("tap", drag.at);
+  if (drag) {if(!drag.moved)send("tap",drag.at);else if(!buboSelected)send("hand",{do:"up"}); }
   drag = null;
 });
-canvas.addEventListener("pointercancel", () => { if (drag?.moved) send("hand", { do: "up" }); drag = null; });
+canvas.addEventListener("pointercancel", () => { if (drag?.moved&&!buboSelected) send("hand", { do: "up" }); drag = null; });
 
 function snapshot() {
   try {
@@ -115,9 +128,9 @@ const signed = (n) => (n > 0 ? "+" : "") + n;
 
 // ------------------------------------------------------------------ settings
 function showSettings() {
-  const k = info.looks, three = k.character !== "face", item = (id, label, kind, value, hint, more) => ({ id, label, kind, value, hint, ...more });
-  const character = three ? T.LOOKS.character[Number(k.character)][0] : "face";
-  const looks = { character, ...(three ? { material: k.material, quality: k.quality, ...(character === "trumbo" ? { drawing: k.drawing } : {}),
+  const k = info.looks, three = buboSelected||k.character !== "face", item = (id, label, kind, value, hint, more) => ({ id, label, kind, value, hint, ...more });
+  const character = buboSelected?"bubo":three ? T.LOOKS.character[Number(k.character)][0] : "face";
+  const looks = buboSelected?{character,...buboLook,material:String(buboLook.material),quality:String(buboLook.quality),drawing:String(buboLook.drawing),movement:String(buboLook.movement),preview:String(buboLook.preview)}:{ character, ...(three ? { material: k.material, quality: k.quality, ...(character === "trumbo" ? { drawing: k.drawing } : {}),
     rotation: k.rotation, autoRotate: k.autoRotate, movement: k.movement, preview: k.preview } : {}) };
   ui.setSettings([
     { id: "talk", title: "Voice and language", hint: GROUP.talk, open: true, items: [
@@ -139,7 +152,7 @@ function showSettings() {
         item("face", "Face", "select", info.face, SET.face, { options: T.choices(FACE_STYLES) }),
         item("screen", "Screen", "select", info.screen, SET.screen, { options: T.choices(info.screens) }),
       ]),
-      item("drawnBy", "Drawn by", "info", info.drawnBy, SET.drawnBy),
+      item("drawnBy", "Drawn by", "info", buboSelected?(buboFailed||buboLook.drawing?"Processor · Bubo illustration":"Graphics chip · Bubo"):info.drawnBy, SET.drawnBy),
       item("lively", "Small moods of its own", "toggle", info.lively, SET.lively),
     ] },
     ...(info.llmChoice ? [{ id: "model", title: "Language model", hint: GROUP.model, items: T.modelItems(info.llmChoice.use === "own", USUAL) }] : []),
@@ -161,6 +174,8 @@ function showSettings() {
 }
 function onSetting(id, value) {
   if (id === "llmChange") return llmPanel.open();
+  if(id==="character"){buboSelected=value==="bubo";try{localStorage.setItem("toy.local.bubo",buboSelected?"1":"0")}catch{}if(buboSelected){buboLook.material=1;buboLook.drawing=0;buboFailed=false;buboEpoch=performance.now();showSettings();return;}}
+  if(buboSelected&&id in buboLook){buboLook[id]=id==="autoRotate"?Boolean(value):Number(value);if(id==="drawing"){buboFailed=false;bubo?.pace.reset();}if(id==="movement"||id==="preview")buboEpoch=performance.now();showSettings();return;}
   if (id === "character") value = value === "face" ? "face" : String(T.LOOKS.character.findIndex(([name]) => name === value));
   if (id === "favourite" && value === "") return;
   set(id, value);
