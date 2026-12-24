@@ -74,6 +74,40 @@ std::vector<brain::ProviderConfig> llmProviders(const sim::Options& opt) {
 }
 }  // namespace
 
+namespace {
+// --export-state and --import-state: the toy in --storage, without starting it.
+int stateFiles(const sim::Options& opt, brain::Lang lang, hal::Storage& storage, const std::string& now) {
+    if (opt.storageDir.empty()) {
+        std::fprintf(stderr, "toy-sim: this toy keeps nothing: give its folder with --storage\n");
+        return 2;
+    }
+    bridge::HalProfileStore profile(storage), talk(storage, "brain.talk"), marks(storage, "brain.feedback"),
+        before(storage, "brain.before_import");
+    brain::IntroductionScenario scenario(profile, lang);
+    std::string text;
+    brain::FeedbackBook feedback = marks.load(text) ? brain::FeedbackBook::parse(text) : brain::FeedbackBook{};
+    bridge::StateDesk desk({scenario, feedback, profile, talk, marks, before, "desktop", sim::simBuildSha()});
+    std::string problem;
+    if (!opt.exportState.empty()) {
+        const std::string file = desk.save(now);
+        std::ofstream f(std::filesystem::u8path(opt.exportState), std::ios::binary | std::ios::trunc);
+        f << file;
+        f.close();
+        if (!f) problem = "cannot write " + opt.exportState;
+        else std::printf("Saved the toy to %s: %s\n", opt.exportState.c_str(), sim::stateLine(file, now).c_str());
+    }
+    if (problem.empty() && !opt.importState.empty()) {
+        std::ifstream f(std::filesystem::u8path(opt.importState), std::ios::binary);
+        const std::string file{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+        if (!f) problem = "cannot read " + opt.importState;
+        else problem = desk.load(file, opt.importAsIfNow, now);
+        if (problem.empty()) std::printf("The toy now knows what is in %s: %s\n", opt.importState.c_str(), sim::stateLine(desk.save(now), now).c_str());
+    }
+    if (!problem.empty()) std::fprintf(stderr, "toy-sim: %s\n", problem.c_str());
+    return problem.empty() ? 0 : 1;
+}
+}  // namespace
+
 int main(int argc, char** argv) {
     const auto startedAt = std::chrono::steady_clock::now();
 #ifdef _WIN32
@@ -199,6 +233,9 @@ int main(int argc, char** argv) {
             std::printf("%s", sim::feedbackReport(brain::FeedbackBook::parse(marks)).c_str());
         return 0;
     }
+    const std::string timeNow = opt.now.empty() ? sim::localTimeString() : opt.now;
+    if (!opt.exportState.empty() || !opt.importState.empty())
+        return stateFiles(opt, lang, board.storage, timeNow);
     if (opt.exportMarks) {
         // One-time export of the saved marks (sim_cloud_marks.hpp, exportedMark).
         std::string text;
@@ -353,12 +390,15 @@ int main(int argc, char** argv) {
     // A grown-up's marks on what the toy said (feedback.hpp): kept apart from
     // the profile, so "start over" keeps them.
     bridge::HalProfileStore feedbackStore(board.storage, "brain.feedback");
+    bridge::HalProfileStore beforeStore(board.storage, "brain.before_import");
     brain::FeedbackBook feedback;
     {
         std::string text;
         if (feedbackStore.load(text)) feedback = brain::FeedbackBook::parse(text);
     }
     scenario.setFeedback(&feedback);
+    bridge::StateDesk state({scenario, feedback, profileStore, talkStore, feedbackStore, beforeStore, "desktop", sim::simBuildSha()});
+    if (!opt.headless) state.tidy(timeNow);
     // Different jokes and riddles each run in the window; headless runs stay repeatable.
     if (!opt.headless)
         scenario.setSeed(static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()));
@@ -474,6 +514,7 @@ int main(int argc, char** argv) {
         app.favouritesStore = &favouritesStore;
         app.hearing = recognizer.name();
         app.feedback = &feedback;
+        app.state = &state;
         app.feedbackStore = &feedbackStore;
         app.models = models.get();
         app.llm = app.chain = models ? models->chain() : nullptr;

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "toy/brain/practice.hpp"  // addDays
 #include "toy/brain/text.hpp"
 
 namespace toy::brain {
@@ -211,6 +212,17 @@ size_t dateAt(const std::vector<Piece>& v, size_t i, Date& out, Lang& lang) {
     out = {month(v[i + 2].key, kMonthsRu), number(v[i].key)};
     return out.month && out.day ? 2 : 0;
 }
+
+// The nearest such date to the day it was said: a year is never told.
+bool nearest(const Date& d, int64_t said, int64_t& out) {
+    for (int64_t off = 0; off <= 183; ++off)
+        for (const int64_t at : {said + off, said - off})
+            if (const Date x = dateOf(at); x.month == d.month && x.day == d.day) {
+                out = at;
+                return true;
+            }
+    return false;
+}
 }  // namespace
 
 std::string withDates(const std::string& text, const std::string& day) {
@@ -288,18 +300,47 @@ int daysSince(const std::string& text, const std::string& day, const std::string
         Date d;
         Lang lang = Lang::En;
         if (!dateAt(v, i, d, lang)) continue;
-        // The nearest such date to the day it was said: a year is never told.
-        for (int64_t off = 0; off <= 183; ++off) {
-            const Date after = dateOf(said + off), before = dateOf(said - off);
-            const bool a = after.month == d.month && after.day == d.day, b = before.month == d.month && before.day == d.day;
-            if (!a && !b) continue;
-            const int64_t at = a ? said + off : said - off;
-            last = any ? std::max(last, at) : at;
-            any = true;
-            break;
-        }
+        int64_t at = 0;
+        if (!nearest(d, said, at)) continue;
+        last = any ? std::max(last, at) : at;
+        any = true;
     }
     return any && now >= last ? static_cast<int>(now - last) : -1;
+}
+
+std::string moveDates(const std::string& text, const std::string& day, int days) {
+    int64_t said = 0;
+    if (!days || !parseDay(day, said)) return text;
+    std::vector<Piece> v = pieces(text);
+    bool changed = false;
+    for (size_t i = 0; i < v.size(); ++i) {
+        Date d;
+        Lang lang = Lang::En;
+        int64_t at = 0;
+        const size_t n = dateAt(v, i, d, lang);
+        if (!n || !nearest(d, said, at)) continue;
+        replace(v, i, n, sayDate(at + days, lang));
+        changed = true;
+    }
+    return changed ? joined(v) : text;
+}
+
+std::string addMinutes(const std::string& localTime, int64_t minutes) {
+    Stamp s;
+    if (!parse(localTime, s)) return "";
+    const int64_t all = s.day * 1440 + s.hour * 60 + s.minute + minutes;
+    if (all < 0) return "";
+    const int left = static_cast<int>(all % 1440);
+    char clock[16];
+    std::snprintf(clock, sizeof clock, "T%02d:%02d", left / 60, left % 60);
+    return addDays("1970-01-01", static_cast<int>(all / 1440)) + clock;
+}
+
+bool daysApart(const std::string& from, const std::string& to, int& out) {
+    int64_t a = 0, b = 0;
+    if (!parseDay(from.substr(0, 10), a) || !parseDay(to.substr(0, 10), b)) return false;
+    out = static_cast<int>(b - a);
+    return true;
 }
 
 }  // namespace toy::brain

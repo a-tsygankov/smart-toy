@@ -12,6 +12,7 @@
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/voices.hpp"
 #include "toy/bridge/local_brain_link.hpp"
+#include "toy/bridge/toy_state.hpp"
 #include "toy/core/toy_core.hpp"
 
 namespace toy::sim {
@@ -38,6 +39,8 @@ struct App {
     // A grown-up's marks on the toy's lines (X / F6 in the window, "mark" in scripts).
     brain::FeedbackBook* feedback = nullptr;
     brain::ProfileStore* feedbackStore = nullptr;
+    // Saves the toy's state to a file and takes one (the page's Memory sheet).
+    bridge::StateDesk* state = nullptr;
     // Sends new marks to the hosted simulator's D1 database; null when off (--cloud-marks).
     CloudMarks* cloudMarks = nullptr;
     // The run's conversation, for the window's log (L). Fed by logSpeech.
@@ -85,6 +88,8 @@ std::string profileLine(App& app);
 // What the toy remembers about the child, as readable text (--show-memory).
 // "  [story]" after a memory that is not simply true, or "".
 std::string memoryNote(const brain::Memory& m);
+// "Маша and Киса, 12 facts, 2 marks" for a state file.
+std::string stateLine(const std::string& file, const std::string& now);
 std::string memoryReport(const brain::ChildProfile& p);
 // The grown-up's marks, readable (--show-memory, F6).
 std::string feedbackReport(const brain::FeedbackBook& book);

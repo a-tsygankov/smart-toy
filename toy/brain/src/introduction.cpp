@@ -211,6 +211,10 @@ Reply IntroductionScenario::start() {
     offeredToyName_.clear();
     askBoth_ = keptAge_ = false;
     smallTalk_ = SmallTalk::None;
+    askedStep_ = Step::Done;
+    asked_.clear();
+    recent_.clear();
+    companion_.stop();
     lastHeardAt_ = profile_.lastTalk;
     // Lines written long ago may ask about something long over.
     if (!today_.empty()) {
@@ -387,6 +391,7 @@ void IntroductionScenario::stopped() {
 
 void IntroductionScenario::reset() {
     store_.clear();
+    if (onForget_) onForget_();
     // The grown-up's topics to avoid are family rules: "start over" keeps them,
     // and their switch for maths practice.
     const bool practiceOn = profile_.practice.on;
