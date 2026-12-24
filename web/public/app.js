@@ -11,7 +11,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.14.0"; // the same as version.json
+const UI_VERSION = "0.14.1"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -288,8 +288,8 @@ canvas.className = "toy-canvas";
 const ctx = canvas.getContext("2d");
 let character = ToyCharacters.load(localStorage), characterState = {};
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const threeIds=["trumbo","piko","momo"];
-const FLAT = [["bubo","Bubo · 3D"],["plush", "Original plush"], ["fox", "Foxy · fox"], ["robot", "Pip · robot"], ["owl", "Ollie · owl"], ["axolotl", "Bubbles · axolotl"]];
+const threeIds=["trumbo"];
+const FLAT = [["bubo","Bubo · 3D"],["plush", "Original plush"], ["robot", "Pip · robot"]];
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 // "coat", not the older "material": everyone starts on long fur once.

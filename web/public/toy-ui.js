@@ -40,7 +40,7 @@ export function markKind(draft) {
 }
 
 export const LOOKS = {
-  character: [["trumbo", "Trumbo · 3D"], ["piko", "Piko · 3D"], ["momo", "Momo · 3D"]],
+  character: [["trumbo", "Trumbo · 3D"]],
   material: [["0", "Plush fabric"], ["1", "Long fur"], ["2", "Smooth skin"], ["4", "Velvet"], ["6", "Short fur"]],
   quality: [["0", "Balanced"], ["1", "Detailed"]],
   drawing: [["0", "Graphics chip · soft fur"], ["1", "Processor"]],

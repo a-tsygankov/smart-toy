@@ -862,7 +862,7 @@ void Window::runAction(ActionId id, int arg) {
             note(std::string("mood: ") + core::toString(m));
             break;
         }
-        case A::Character: companionId_ = (companionId_ + 2) % 4 - 1; break;
+        case A::Character: companionId_ = companionId_ < 0 ? 0 : -1; break;
         case A::Material:
             materialId_ = companion3d::nextMaterial(materialId_);
             furPace_.reset();
@@ -2821,7 +2821,7 @@ void Window::pageSet(const std::string& id, const brain::json::Value& v) {
     } else if (id == "band" && app_.scenario) {
         app_.scenario->setBandOverride(word);
     } else if (id == "character") {
-        companionId_ = word == "face" ? -1 : std::clamp(number, 0, 2);
+        companionId_ = word == "face" ? -1 : 0;
     } else if (id == "material") {
         materialId_ = companion3d::validMaterial(number);
         furPace_.reset();
