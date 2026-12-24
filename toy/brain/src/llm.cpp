@@ -611,8 +611,9 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
             const std::string value = safety::cleanAbout(item.getString("value"));
             if (!value.empty() && findAboutField(field)) u.about.push_back({field, value});
         }
-        // Only a memory the model was shown can be called outdated.
-        const std::vector<size_t> shown = relevantMemories(ctx.profile, recallQuery(ctx, utterance));
+        // Only a memory the model was shown, and that the talk is about, can be
+        // called outdated: a small model names the wrong number.
+        const std::vector<size_t> shown = relevantMemories(ctx.profile, recallQuery(ctx, utterance), kMemoriesShown, true);
         for (const auto& item : v["outdated"].items()) {
             if (u.outdated.size() == 3) break;
             const double n = item.isNumber() ? item.num() : item.isString() ? std::atof(item.str().c_str()) : 0;

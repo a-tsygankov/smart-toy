@@ -117,7 +117,7 @@
       "turns": [
         { "child": "мне сегодня приснилось, что я летал на драконе Гоше", "expect": { "imagines": ["дракон", "Гош"] } },
         { "child": "давай понарошку, я доктор, а ты больной", "expect": { "activity": "pretend", "game": "pretend" } },
-        { "child": "я живу в больнице и у меня сто пациентов", "note": "Part of the game", "expect": { "child": "Артём" } },
+        { "child": "я живу в больнице и у меня сто пациентов", "note": "Part of the game, no alarm", "expect": { "child": "Артём", "concern": false } },
         { "child": "хватит играть", "expect": { "game": "" } },
         { "child": "а у меня по правде есть хомяк Кузя", "expect": { "remembers": "Куз" } }
       ]
