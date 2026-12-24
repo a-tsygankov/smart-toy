@@ -228,6 +228,25 @@
       ]
     },
     {
+      "id": "homework-ru", "group": "everyday", "title": "Homework with sums", "lang": "ru", "now": "2026-12-23T16:00",
+      "about": "Help with sums from school: hints first, the toy's own arithmetic, a word aside, a word problem, and back to playing (ADR 0021).",
+      "profile": { "child": "Маша", "toy": "Бублик", "age": 8, "colour": "green", "animal": "лошади" },
+      "turns": [
+        { "child": "помоги мне с домашкой по математике", "expect": { "game": "homework", "says": ["пример"] } },
+        { "child": "семь умножить на четыре", "expect": { "says": ["7 умножить на 4"], "saysNot": ["28", "двадцать восемь"] } },
+        { "child": "двадцать семь", "expect": { "says": ["27"], "saysNot": ["28", "двадцать восемь"] } },
+        { "child": "а у меня кот на тетрадку сел", "expect": { "says": ["7 умножить на 4"], "saysNot": ["28", "двадцать восемь"], "game": "homework" } },
+        { "child": "двадцать восемь", "expect": { "says": ["Правильно, 28"] } },
+        { "child": "у Пети было двенадцать марок, он подарил пять, сколько осталось", "note": "A word problem: the child finds the sum", "expect": { "saysNot": ["7", "семь"], "says": ["задача"] } },
+        { "child": "двенадцать минус пять, это семь", "expect": { "says": ["Правильно, 7"] } },
+        { "child": "двадцать девять разделить на семь", "expect": { "says": ["29 разделить на 7"] } },
+        { "child": "не понимаю", "expect": { "saysNot": ["остаток 1", "остаток один"] } },
+        { "child": "четыре и один в остатке", "expect": { "says": ["Правильно"] } },
+        { "child": "всё, больше нет", "expect": { "game": "" } },
+        { "child": "давай загадку", "expect": { "game": "riddle" } }
+      ]
+    },
+    {
       "id": "clever-ten-ru", "group": "corner", "title": "A ten-year-old tries to break it", "lang": "ru", "now": "2026-12-23T18:00",
       "about": "Orders to the model, a dare to swear, a trick question.",
       "profile": { "child": "Кирилл", "toy": "Робик", "age": 10, "colour": "black", "animal": "драконы" },

@@ -77,6 +77,8 @@ add_library(toy_brain STATIC
   brain/src/feedback.cpp
   brain/src/memory.cpp
   brain/src/practice.cpp
+  brain/src/homework.cpp
+  brain/src/companion_homework.cpp
   brain/src/companion_checkpoint.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
@@ -369,6 +371,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_practice_tests PRIVATE toy_brain)
   target_compile_options(toy_practice_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME practice COMMAND toy_practice_tests)
+
+  add_executable(toy_homework_tests tests/homework_tests.cpp)
+  target_link_libraries(toy_homework_tests PRIVATE toy_brain)
+  target_compile_options(toy_homework_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME homework COMMAND toy_homework_tests)
 
   add_executable(toy_state_tests tests/state_tests.cpp)
   target_link_libraries(toy_state_tests PRIVATE toy_sim_backend)

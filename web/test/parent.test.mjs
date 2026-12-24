@@ -228,7 +228,20 @@ test("maths practice (ADR 0018) round trips, broken lines are dropped", () => {
   const text = PROFILE.replace("memory=2026-12-14", "practice=0\nsum=7x4|0|2026-12-25|2026-12-24\nmaths=2026-12|x|3|1|2\nmaths=2026-12|-|0|1|0\nmemory=2026-12-14");
   assert.equal(serializeProfile(parseProfile(text)), text);
   const p = parseProfile("sum=7x|0|2026-12-25|2026-12-24\nsum=7x4|9|2026-12-25|2026-12-24\nsum=7x4\nmaths=2026-12|?|1|0|0\nmaths=|||\n").practice;
-  assert.deepEqual(p, { on: true, hard: [], months: [] });
+  assert.deepEqual(p, { on: true, tellAnswers: true, hard: [], months: [] });
+});
+
+test("homework (ADR 0021): the answers switch and dividing round trip", () => {
+  const text = PROFILE.replace("memory=2026-12-14", "homework=hints\nsum=28:4|0|2026-12-25|2026-12-24\nmaths=2026-12|:|1|0|0\nmemory=2026-12-14");
+  const profile = parseProfile(text);
+  assert.equal(serializeProfile(profile), text);
+  assert.equal(profile.practice.tellAnswers, false);
+  assert.equal(profile.practice.hard[0].sum, "28:4");
+  const ops = setOp(setOp([{ t: "practiceOn", v: false }], { t: "tellAnswers", v: false }), { t: "tellAnswers", v: true });
+  assert.equal(ops.length, 2);
+  const after = applyOps(ops, { profile, feedback: parseFeedback("") }).profile.practice;
+  assert.deepEqual([after.on, after.tellAnswers], [false, true]);
+  assert.equal(parseProfile(PROFILE).practice.tellAnswers, true);
 });
 
 test("a grown-up removes a sum, deletes all results, switches practice off", () => {
@@ -236,7 +249,7 @@ test("a grown-up removes a sum, deletes all results, switches practice off", () 
   const feedback = parseFeedback("");
   const after = (ops) => applyOps(ops, { profile, feedback }).profile.practice;
   assert.deepEqual(after([{ t: "sumForget", key: "7x4" }]).hard.map((h) => h.sum), ["8+5"]);
-  assert.deepEqual(after([{ t: "practiceClear" }]), { on: true, hard: [], months: [] });
+  assert.deepEqual(after([{ t: "practiceClear" }]), { on: true, tellAnswers: true, hard: [], months: [] });
   const ops = setOp(setOp([], { t: "practiceOn", v: false }), { t: "practiceOn", v: true });
   assert.equal(ops.length, 1);
   assert.equal(after([{ t: "practiceOn", v: false }]).on, false);

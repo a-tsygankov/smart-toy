@@ -404,14 +404,15 @@ void IntroductionScenario::reset() {
     store_.clear();
     if (onForget_) onForget_();
     // The grown-up's topics to avoid are family rules: "start over" keeps them,
-    // and their switch for maths practice.
-    const bool practiceOn = profile_.practice.on;
+    // and their switches for maths.
+    const bool practiceOn = profile_.practice.on, tellAnswers = profile_.practice.tellAnswers;
     std::vector<std::string> avoid = std::move(profile_.avoidTopics);
     profile_ = ChildProfile{};
     profile_.lang = defaultLang_;
     profile_.avoidTopics = std::move(avoid);
     profile_.practice.on = practiceOn;
-    if (!profile_.avoidTopics.empty() || !practiceOn) save();
+    profile_.practice.tellAnswers = tellAnswers;
+    if (!profile_.avoidTopics.empty() || !practiceOn || !tellAnswers) save();
     recent_.clear();
     if (talkStore_) talkStore_->clear();
     step_ = Step::AskName;
@@ -630,7 +631,7 @@ Certainty IntroductionScenario::certainty(const std::string& text) const {
 
 void IntroductionScenario::countGame(const std::string& before) {
     const std::string now = companion_.state().kind;
-    if (now.empty() || now == before || now == "more" || now == "choosing") return;
+    if (now.empty() || now == before || now == "more" || now == "choosing" || now == "homework") return;
     profile_.played(now, today_);
     save();
 }
@@ -1155,6 +1156,8 @@ std::optional<Reply> IntroductionScenario::actTurn(const std::string& text, cons
         if (intro) return thenAsk(line(Line::SayAgain));  // in other words, if there are some
         if (companion_.playing()) {
             const GameState g = companion_.state();
+            // "Не понимаю" about a sum from school asks for help, not for the same words.
+            if (g.kind == "homework" && asksForExplaining(text)) return std::nullopt;
             Reply r = lastReply_;
             // In games of turns the question leans on what the toy said ("your letter is…").
             const bool turns = g.kind == "chain" || g.kind == "cities" || g.kind == "picnic" || g.kind == "rule";
@@ -1223,7 +1226,7 @@ std::optional<Reply> IntroductionScenario::smallTalkTurn(const std::string& text
     smallTalk_ = SmallTalk::None;
     // "Давай играть!" is a better answer than any.
     if ((u && (u->activity != Activity::None || u->wish != Wish::None)) || activityRequest(text) != Activity::None ||
-        gameWish(text).wish == Wish::Lead)
+        gameWish(text).wish == Wish::Lead || hearExercise(text).exercise)
         return std::nullopt;
     const Scene name{SceneKind::Caption, profile_.childName, 0, 0};
     if (u && !u->reaction.empty()) {

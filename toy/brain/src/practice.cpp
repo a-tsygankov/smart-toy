@@ -77,10 +77,10 @@ std::string addDays(const std::string& day, int days) {
 std::string Sum::key() const { return op ? std::to_string(a) + op + std::to_string(b) : ""; }
 
 std::optional<Sum> Sum::parse(const std::string& key) {
-    const size_t at = key.find_first_of("+-x");
+    const size_t at = key.find_first_of("+-x:");
     if (at == std::string::npos) return std::nullopt;
     const int a = count(key.substr(0, at), 999), b = count(key.substr(at + 1), 999);
-    if (a < 0 || b < 0 || (key[at] == '-' && b > a)) return std::nullopt;
+    if (a < 0 || b < 0 || (key[at] == '-' && b > a) || (key[at] == ':' && (b == 0 || a % b))) return std::nullopt;
     return Sum{key[at], a, b};
 }
 
@@ -136,7 +136,7 @@ bool Practice::expire(const std::string& today) {
 bool Practice::readyForMore() const {
     int alone = 0, all = 0;
     for (const auto& m : months) {
-        if (m.op == 'x') continue;
+        if (m.op == 'x' || m.op == ':') continue;
         alone += m.alone;
         all += m.alone + m.helped + m.told;
     }
@@ -146,6 +146,7 @@ bool Practice::readyForMore() const {
 std::string Practice::serialize() const {
     std::ostringstream o;
     if (!on) o << "practice=0\n";
+    if (!tellAnswers) o << "homework=hints\n";
     // sum=<sum>|<repeats that went well>|<comes back>|<last asked>
     for (const auto& h : hard) o << "sum=" << h.sum.key() << "|" << h.stage << "|" << h.due << "|" << h.last << "\n";
     // maths=<month>|<kind>|<alone>|<helped>|<told>
@@ -159,6 +160,10 @@ bool Practice::read(const std::string& key, const std::string& value) {
         on = value != "0";
         return true;
     }
+    if (key == "homework") {
+        tellAnswers = value != "hints";
+        return true;
+    }
     if (key != "sum" && key != "maths") return false;
     const auto f = split(value);
     if (key == "sum") {
@@ -168,7 +173,7 @@ bool Practice::read(const std::string& key, const std::string& value) {
         if (s && stage >= 0 && isDay(f[2]) && isDay(f[3])) hard.push_back({*s, stage, f[2], f[3]});
         return true;
     }
-    if (f.size() != 5 || f[1].size() != 1 || !isMonth(f[0]) || std::string("+-x").find(f[1]) == std::string::npos) return true;
+    if (f.size() != 5 || f[1].size() != 1 || !isMonth(f[0]) || std::string("+-x:").find(f[1]) == std::string::npos) return true;
     const int alone = count(f[2], 99999), helped = count(f[3], 99999), told = count(f[4], 99999);
     if (alone >= 0 && helped >= 0 && told >= 0 && months.size() < 100) months.push_back({f[0], f[1][0], alone, helped, told});
     return true;

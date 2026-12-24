@@ -50,6 +50,14 @@ std::optional<int> parseAge(const std::string& utterance);
 // last number that is not part of the sum itself. Nothing for two numbers with
 // "или" / "or", or for a fraction: better ask again than hear a wrong one.
 std::optional<int> parseNumberAnswer(const std::string& utterance);
+
+// Every whole number in what was said, each with its words [from, to). Splits
+// "twenty-eight" in ws into two words.
+struct SpokenNumber {
+    int value;
+    size_t from, to;
+};
+std::vector<SpokenNumber> spokenNumbers(std::vector<std::string>& ws);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);
 

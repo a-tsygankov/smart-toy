@@ -139,8 +139,9 @@ function renderMemories() {
 }
 
 function renderPractice() {
-  const { on, hard, months } = view.profile.practice;
+  const { on, tellAnswers, hard, months } = view.profile.practice;
   $("practiceOn").checked = on;
+  $("tellAnswers").checked = tellAnswers;
   $("practiceMonths").replaceChildren(months.length
     ? el("table", { class: "counts" },
         el("thead", {}, el("tr", {}, ...["Month", "Sums", "Alone", "With help", "Toy told"].map((h) => el("th", { scope: "col" }, h)))),
@@ -148,7 +149,7 @@ function renderPractice() {
           el("tr", {}, ...[m.month, SUM_KINDS[m.op], m.alone, m.helped, m.told].map((v) => el("td", {}, String(v)))))))
     : el("p", { class: "dim" }, "Nothing yet. Ask the toy: “let's do some sums”."));
   $("practiceSums").replaceChildren(...hard.slice().sort((a, b) => a.due.localeCompare(b.due)).map((h) => {
-    const text = h.sum.replace("x", " × ").replace("+", " + ").replace("-", " − ");
+    const text = h.sum.replace("x", " × ").replace("+", " + ").replace("-", " − ").replace(":", " ÷ ");
     return el("li", {},
       el("span", { class: "text" }, text),
       el("span", { class: "dim" }, h.due <= today() ? "next time they do sums" : `from ${h.due}`),
@@ -343,6 +344,7 @@ function main() {
     $("avoidInput").value = "";
   });
   $("practiceOn").addEventListener("change", (e) => edit({ t: "practiceOn", v: e.target.checked }));
+  $("tellAnswers").addEventListener("change", (e) => edit({ t: "tellAnswers", v: e.target.checked }));
   $("practiceClear").addEventListener("click", () => edit({ t: "practiceClear" }));
   $("save").addEventListener("click", save);
   $("discard").addEventListener("click", () => { ops = []; compute(); render(); status("Changes discarded."); });

@@ -492,13 +492,22 @@ std::optional<Piece> numberPiece(const std::string& w) {
     if (in(w, {"годик", "полтора"})) return std::nullopt;
     for (const auto& n : kNumbers)
         if (w == n.word) return Piece{n.value, n.value == 0 ? 0 : n.value < 10 ? 1 : 2};
+    // Other cases, met in a sum said aloud ("из двенадцати вычесть пять"). Kept
+    // apart from the numbers an age is read from.
+    static const NumberWord kCases[] = {
+        {"одну", 1}, {"одной", 1}, {"двум", 2}, {"трем", 3}, {"четырем", 4}, {"одиннадцати", 11}, {"двенадцати", 12},
+        {"тринадцати", 13}, {"четырнадцати", 14}, {"пятнадцати", 15}, {"шестнадцати", 16}, {"семнадцати", 17},
+        {"восемнадцати", 18}, {"девятнадцати", 19}, {"двухсот", 200}, {"трехсот", 300}, {"четырехсот", 400},
+        {"пятисот", 500}, {"шестисот", 600}, {"семисот", 700}, {"восьмисот", 800}, {"девятисот", 900}};
+    for (const auto& n : kCases)
+        if (w == n.word) return Piece{n.value, n.value >= 100 ? 4 : n.value < 10 ? 1 : 2};
     return std::nullopt;
 }
 }  // namespace
 
-std::optional<int> parseNumberAnswer(const std::string& u) {
+std::vector<SpokenNumber> spokenNumbers(std::vector<std::string>& said) {
     Words ws;
-    for (const auto& w : words(u)) {  // "twenty-eight" is two words
+    for (const auto& w : said) {  // "twenty-eight" is two words
         const size_t dash = w.find('-');
         if (dash != std::string::npos && numberPiece(w.substr(0, dash)) && numberPiece(w.substr(dash + 1))) {
             ws.push_back(w.substr(0, dash));
@@ -507,11 +516,7 @@ std::optional<int> parseNumberAnswer(const std::string& u) {
             ws.push_back(w);
         }
     }
-    struct Found {
-        int value;
-        size_t from, to;  // words [from, to)
-    };
-    std::vector<Found> found;
+    std::vector<SpokenNumber> found;
     for (size_t i = 0; i < ws.size();) {
         auto p = numberPiece(ws[i]);
         // "This one", "an easy one": no number.
@@ -543,11 +548,18 @@ std::optional<int> parseNumberAnswer(const std::string& u) {
         }
         found.push_back({value, from, i});
     }
+    said = std::move(ws);
+    return found;
+}
+
+std::optional<int> parseNumberAnswer(const std::string& u) {
+    Words ws = words(u);
+    const std::vector<SpokenNumber> found = spokenNumbers(ws);
     if (found.empty()) return std::nullopt;
 
     std::optional<int> last;
     for (size_t k = 0; k < found.size(); ++k) {
-        const Found& f = found[k];
+        const SpokenNumber& f = found[k];
         const std::string before = f.from ? ws[f.from - 1] : "", after = f.to < ws.size() ? ws[f.to] : "";
         const bool numberBefore = k > 0 && found[k - 1].to + 1 == f.from;
         if (before == "или" || before == "or") return std::nullopt;
