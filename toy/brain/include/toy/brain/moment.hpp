@@ -33,4 +33,12 @@ std::string withDayWords(const std::string& text, const std::string& today);
 // none or it is still to come (today is 0).
 int daysSince(const std::string& text, const std::string& day, const std::string& today);
 
+// The local time so many minutes later (or earlier); "" if unreadable.
+std::string addMinutes(const std::string& localTime, int64_t minutes);
+// Whole calendar days from one local time or day to another, negative when it
+// is earlier. False if either is unreadable.
+bool daysApart(const std::string& from, const std::string& to, int& out);
+// The dates in a text said on day, all moved by so many days.
+std::string moveDates(const std::string& text, const std::string& day, int days);
+
 }  // namespace toy::brain

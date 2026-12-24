@@ -262,6 +262,9 @@ async function save() {
         }
       }
       if (merged) status("The toy had saved something meanwhile; your changes were applied to its newest version.");
+      // What is forgotten must not come back with the toy kept from before an import.
+      if (ops.some((op) => op.t === "forget"))
+        await api("/api/storage/brain.before_import", { method: "DELETE" });
       ops = ops.filter((op) => !opsTouch([op], key));
     }
     compute();

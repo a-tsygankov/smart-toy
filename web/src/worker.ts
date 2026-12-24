@@ -31,7 +31,7 @@ export interface Env {
 const COOKIE = "toy_session";
 const SESSION_DAYS = 30;
 const STORAGE_KEY = /^brain\.[a-z0-9_.-]{1,40}$/; // brain.profile, brain.voice, brain.feedback
-const MAX_BLOB = 512 * 1024;
+const MAX_BLOB = 1024 * 1024; // brain.before_import is a whole saved toy, up to 900 KB
 
 // The two headers that make the page cross-origin isolated, which the
 // WebAssembly threads (SharedArrayBuffer) need.

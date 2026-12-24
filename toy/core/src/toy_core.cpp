@@ -90,6 +90,20 @@ void ToyCore::begin() {
     drawEyes(now);
 }
 
+void ToyCore::beginAgain() {
+    if (!begun_ || !brain_) return;  // begin() is still to come
+    const uint64_t now = b_.clock.nowMs();
+    wake(now);
+    silenceAll();
+    brain_->stopped();
+    status_.awaitingAnswer = false;
+    status_.hasAccent = false;  // the other child's colour
+    brain_->begin();
+    if (status_.mode == Mode::Resting) return;
+    status_.mode = Mode::Thinking;
+    thinkingSinceMs_ = now;
+}
+
 void ToyCore::tick() {
     if (!begun_) begin();
     const uint64_t now = b_.clock.nowMs();

@@ -83,7 +83,8 @@ target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
 # --- Bridge: the local brain behind the core's BrainLink ---------------------
 add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp
-  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp bridge/src/perf_rows.cpp)
+  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp bridge/src/perf_rows.cpp
+  bridge/src/toy_state.cpp)
 target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
@@ -132,7 +133,7 @@ if(EMSCRIPTEN)
     -sMODULARIZE=1
     -sEXPORT_NAME=createToy
     -sENVIRONMENT=web,worker
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_own_done,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_state,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_own_done,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
   return()
 endif()
@@ -166,7 +167,7 @@ if(TOY_BUILD_SIM)
   file(GLOB TOY_SIM_UI_JS RELATIVE "${TOY_WEB_PUBLIC}" CONFIGURE_DEPENDS "${TOY_WEB_PUBLIC}/sim-ui/*.js")
   set(TOY_UI_PAIRS "")
   set(TOY_UI_DEPENDS "")
-  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-hints.js toy-ui.css own-llm.js own-llm-panel.js own-llm.css scenario-lab.js scenarios.json diagnostics.js favicon.svg fur.js trumbo-fur.js bubo-fur.js)
+  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-hints.js toy-state.js toy-ui.css own-llm.js own-llm-panel.js own-llm.css scenario-lab.js scenarios.json diagnostics.js favicon.svg fur.js trumbo-fur.js bubo-fur.js)
     list(APPEND TOY_UI_PAIRS "/${f}=${TOY_WEB_PUBLIC}/${f}")
     list(APPEND TOY_UI_DEPENDS "${TOY_WEB_PUBLIC}/${f}")
   endforeach()
@@ -369,6 +370,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_compile_options(toy_practice_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME practice COMMAND toy_practice_tests)
 
+  add_executable(toy_state_tests tests/state_tests.cpp)
+  target_link_libraries(toy_state_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_state_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME state COMMAND toy_state_tests)
+
   # How well old facts are found, against the memory before ADR 0017. --check
   # fails when it finds fewer than it did when it was built; times are printed only.
   add_executable(toy_memory_bench tests/memory_bench.cpp)
@@ -495,6 +501,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   # Nothing stored yet: --show-memory says so and exits.
   add_test(NAME sim_show_memory COMMAND toy-sim --headless --storage "" --show-memory)
   set_tests_properties(sim_show_memory PROPERTIES PASS_REGULAR_EXPRESSION "does not know anyone yet")
+
+  # One toy's state into another's folder (ADR 0019), and a file that is none.
+  add_test(NAME sim_state_files
+    COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/state-files
+            -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_ru.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/state_files_run.cmake)
 
   # The introduction scenario, headless, in Russian and in English.
   add_test(NAME sim_intro_ru

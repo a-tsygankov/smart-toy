@@ -6,5 +6,12 @@
 .known dd { margin: 0; overflow-wrap: anywhere; }
 .su-sheet h3 { margin: 20px 0 8px; font-size: 15px; }
 .su-sheet h3:first-child { margin-top: 4px; }
+.state > p { margin: 0 0 10px; }
+.state > .su-button { margin-bottom: 6px; }
+.state-found { margin: 12px 0; padding: 12px; border: 1px solid var(--su-dim); border-radius: 10px; }
+.state-found p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.state-found label { display: block; margin: 0 0 8px; }
+.state-who { font-weight: 600; }
+.state-problem:empty { display: none; }
 .marks { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--su-dim); }
 .marks .who { font-weight: 600; color: var(--su-ink); }
