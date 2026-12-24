@@ -110,7 +110,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-talk small { display: block; font-size: 13px; text-align: left; }
 .su-talk[data-phase="holding"], .su-talk[data-phase="latched"], .su-talk[data-phase="finishing"] { background: var(--su-live); color: var(--su-on-live) !important; }
 .su-talk[data-phase="closing"] { background: var(--su-dim); color: var(--su-surface) !important; }
-.su-controls { display: grid; grid-template-columns: repeat(4, minmax(68px, 1fr)); gap: 8px; flex: 1 1 300px; }
+.su-controls { display: grid; grid-template-columns: repeat(3, minmax(68px, 1fr)); gap: 8px; flex: 1 1 300px; }
 .su-control { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 68px; padding: 0 4px; border: 1px solid var(--su-line); border-radius: 16px; background: var(--su-surface); font-size: 13px !important; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .su-control:hover { border-color: var(--su-accent); }
 .su-control:active { background: var(--su-bg); }

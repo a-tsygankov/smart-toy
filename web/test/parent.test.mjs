@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ABOUT_FIELDS, addAvoid, bandFor, COLOURS, currentAge, factPrint, parseFeedback, parseProfile, serializeFeedback, serializeProfile, validBirthday,
 } from "../public/parent/model.js";
-import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, setOp } from "../public/parent/ops.js";
+import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, removals, setOp } from "../public/parent/ops.js";
 
 // What toy/brain/src/profile.cpp writes (format version 2 plus the parent keys).
 const PROFILE = `version=2
@@ -255,4 +255,10 @@ test("a grown-up removes a sum, deletes all results, switches practice off", () 
   assert.equal(after([{ t: "practiceOn", v: false }]).on, false);
   assert.ok(opsTouch(ops, "brain.profile") && !opsTouch(ops, "brain.feedback"));
   assert.equal(profile.practice.hard.length, 2); // the server's version is untouched
+});
+
+test("what saving removes is said before", () => {
+  assert.deepEqual(removals([{ t: "forget", key: "a" }, { t: "forget", key: "b" }, { t: "markDelete", key: "c" }, { t: "avoidRemove", v: "x" }, { t: "practiceClear" }, { t: "about", k: "pets", v: " " }]),
+    ["2 facts", "1 answer", "1 mark", "1 topic to avoid", "all maths results"]);
+  assert.deepEqual(removals([{ t: "field", k: "age", v: "6" }, { t: "keep", key: "a", v: true }, { t: "about", k: "pets", v: "кот" }]), []);
 });

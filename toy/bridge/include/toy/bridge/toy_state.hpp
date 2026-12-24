@@ -47,7 +47,7 @@ public:
         brain::ProfileStore& profile;
         brain::ProfileStore& talk;
         brain::ProfileStore& marks;
-        brain::ProfileStore& before;  // the toy as it was before an import, for undo()
+        brain::ProfileStore& before;  // the toy as it was before an import or a "start over", for undo()
         std::string origin, build;
     };
     // How long undo() stays possible.
@@ -64,18 +64,24 @@ public:
     // Replaces everything the toy knows. "" when done, else why not, and then
     // nothing has changed. The host then makes the toy begin again.
     std::string load(const std::string& text, bool asIfNow, const std::string& now);
-    // The toy as it was before the last load(). "" when done.
-    std::string undo();
+    // The toy as it was before the last load() or before it forgot the child;
+    // the present one is kept in its place, so this can be undone too. "" when done.
+    std::string undo(const std::string& now);
     // describeState() of that toy, or "" when there is none.
     std::string undoable(const std::string& now) const;
+    // What the toy knows, in numbers, as JSON (docs/protocols/toy-state-v1.md).
+    std::string stats(const std::string& now) const;
     // What a page asks: do = save, look (what is in this file), load, undo,
-    // undoable; text = the file; asIfNow. Returns the fields of the answer:
+    // undoable, stats, forget (start over: the page has asked the person); text = the file; asIfNow. Returns the fields of the answer:
     // "ok":…,"text":…(the file, or why not),"about":…(describeState, or null).
     // changed: the toy is to begin again.
     std::string command(const brain::json::Value& m, const std::string& now, bool& changed);
 
 private:
     std::string put(const ToyState& s);
+    // Keeps the present toy for undo(). A toy that has only just met somebody
+    // does not push out a copy that knows more. False when it cannot be kept.
+    bool keepCopy(const std::string& now);
     Host host_;
 };
 

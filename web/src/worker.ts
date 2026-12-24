@@ -170,6 +170,13 @@ function bytes(v: ArrayBuffer | number[] | Uint8Array): Uint8Array {
 	return v instanceof Uint8Array ? v : new Uint8Array(v as ArrayBuffer);
 }
 
+// The toy page's own toy, each blob with the version it sends back when it saves.
+export async function listVersioned(env: Env, user: string): Promise<Record<string, { value: string; updated: string }>> {
+	const rows = await env.DB.prepare("SELECT key, value, updated_at FROM blobs WHERE user = ?").bind(user).all<BlobRow>();
+	return Object.fromEntries(rows.results.map((r) => [r.key, { value: b64url(bytes(r.value)), updated: r.updated_at }]));
+}
+
+// The same without versions, for pages from before December 24, 2026 that are still open.
 async function listBlobs(env: Env, user: string): Promise<Record<string, string>> {
 	const rows = await env.DB.prepare("SELECT key, value FROM blobs WHERE user = ?").bind(user).all<{
 		key: string;
@@ -696,11 +703,12 @@ export default {
 		if (path === "/api/me") {
 			return json({ user, providers: providersFor(env), access: Boolean(env.ACCESS_AUD), build: env.BUILD_SHA ?? "" });
 		}
-		if (path === "/api/storage" && req.method === "GET") return json(await listBlobs(env, user));
+		if (path === "/api/storage" && req.method === "GET")
+			return json(url.searchParams.has("versions") ? await listVersioned(env, user) : await listBlobs(env, user));
 		if (path.startsWith("/api/storage/")) {
 			const key = decodeURIComponent(path.slice("/api/storage/".length));
 			if (!STORAGE_KEY.test(key)) return json({ error: "unknown key" }, 400);
-			// The parent app sends the version it edited; the toy page does not.
+			// Both pages send the version they started from, so that an old open page cannot save over newer memory.
 			const base = req.headers.get("x-base-updated");
 			if (base !== null && (req.method === "PUT" || req.method === "DELETE")) {
 				const conflict = await staleBase(env, user, key, base);

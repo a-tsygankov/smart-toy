@@ -1,7 +1,7 @@
 // The desktop simulator's side of the shared interface (sim-ui/, ADR 0010).
 // The toy, its microphone and its voice are in toy-sim; this page shows what
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
-import { h, PerfPanel, SimUi } from "./sim-ui/index.js";
+import { h, PerfPanel, SimUi, sureButton } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
 import { statePanel } from "./toy-state.js";
@@ -9,7 +9,7 @@ import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.19.1"; // the same as web/public/version.json
+const UI_VERSION = "0.20.0"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["robot","Pip · robot"],["face", "Drawn face"]];
 // Bubo and Pip are drawn by this page, from the toy's live state; toy-sim draws the others.
 const OWN = ["bubo", "robot"];
@@ -190,6 +190,7 @@ function onSetting(id, value) {
 
 // The sheet with what the toy knows and the saved marks.
 const toyFile = statePanel({
+  live: true,
   ask: (request) => ask("state", request),
   changed() {}, // toy-sim sends the new memory by itself
 });
@@ -199,7 +200,7 @@ const button = (label, hint, run) => h("button", { type: "button", class: "su-bu
 const sendNow = button("Send now", KNOW.sync, () => send("sync"));
 {
   const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
-  memory.append(title("About the child", KNOW.about), known, title("The toy as a file", STATE.title), toyFile.node, title("Marks the toy learns from", KNOW.marks), marks, title("Sent to the reviewers", KNOW.sent), cloud, sendNow);
+  memory.append(title("About the child", KNOW.about), known, title("In numbers", STATE.stats), toyFile.stats, title("The toy as a file", STATE.title), toyFile.node, title("Marks the toy learns from", KNOW.marks), marks, title("Sent to the reviewers", KNOW.sent), cloud, sendNow);
 }
 function showMemory() {
   known.textContent = info.memory || "Nothing yet.";
@@ -215,7 +216,7 @@ function showMemory() {
     row.append(who, ` · ${m.day} · ${m.child || "family"} · band ${m.band || "?"}${m.active ? "" : " · off"} · ${m.source}\n  “${m.line}”` +
       (m.note ? "\n  note: " + m.note : "") + (m.better ? "\n  better: “" + m.better + "”" : "") + "\n",
       button(m.active ? "Switch off" : "Switch on", KNOW.toggle, () => send("note", { do: "toggle", index, line: m.line })), " ",
-      button("Delete", KNOW.remove, () => send("note", { do: "delete", index, line: m.line })));
+      sureButton("Delete", KNOW.remove, () => send("note", { do: "delete", index, line: m.line })));
     return row;
   }));
   if (!info.marks?.length) marks.textContent = "No marks yet. Use the flag beside any of the toy's lines.";
@@ -303,7 +304,7 @@ const perfPanel = new PerfPanel({
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
-  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT, roleHints: T.ROLE_HINTS,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, roleHints: T.ROLE_HINTS,
   help: T.help([{ title: "About this window", items: [
     ["Where the toy runs", "In toy-sim on this computer. Closing this window stops it."],
     ["Speech", "Your PC's microphone and speaker. The recognition and the voice run on this computer."],
@@ -319,7 +320,6 @@ const ui = new SimUi(document.body, {
   onText(text) { send("say", { text }); },
   onStop() { send("stop"); },
   onMute(on) { if (on && ui.talk.listening) ui.talk.abort(); send("mute", { on }); },
-  onRestart() { send("restart"); },
   onSetting, onMark,
   onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { send("check-llm"); ui.toast("Asking the models…"); } },
 });

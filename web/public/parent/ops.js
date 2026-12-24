@@ -13,6 +13,16 @@ const FIELDS = new Set(["child_name", "toy_name", "birthday", "age", "band", "la
 
 // The facts these edits forget, in their own words: the server clears them from
 // marks and comments too. A key holds the text, so a second try still knows it.
+/** What saving these edits removes for good, in words: ["2 facts", "1 mark"]. */
+export function removals(ops) {
+  const n = (one, test) => { const k = ops.filter(test).length; return k ? `${k} ${one}${k === 1 ? "" : "s"}` : ""; };
+  return [
+    n("fact", (op) => op.t === "forget"), n("answer", (op) => op.t === "about" && !op.v.trim()), n("mark", (op) => op.t === "markDelete"),
+    n("topic", (op) => op.t === "avoidRemove").replace(/topics?$/, (w) => w + " to avoid"), n("sum", (op) => op.t === "sumForget"),
+    ops.some((op) => op.t === "practiceClear") ? "all maths results" : "",
+  ].filter(Boolean);
+}
+
 export const forgottenTexts = (ops) => ops.filter((op) => op.t === "forget").map((op) => op.key.split("|").slice(2).join("|"));
 
 // Which blob an operation changes.

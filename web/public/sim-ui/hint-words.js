@@ -18,7 +18,6 @@ export const UI = {
     closeSheet: hint("Closes this sheet. Keyboard: Escape.", "Закрывает окно. На клавиатуре: Escape."),
     draft: hint("Opens the mark you haven't sent yet, just as you left it.", "Открывает неотправленную отметку, какой вы её оставили."),
     flag: hint("Marks this line: wrong, too hard, misheard… A picture of the window goes with it.", "Отметить эту реплику: ошибка, слишком сложно, не расслышала… Снимок окна приложится сам."),
-    twice: hint("Press twice.", "Нажмите два раза."),
     windowGroup: hint("How this window looks and helps. The toy doesn't change.", "Вид окна и подсказки. На игрушку не влияет."),
     theme: hint("Light, dark, or whatever this device is set to.", "Светлые, тёмные или как настроено на устройстве."),
     hints: hint("Short explanations like this one. Point at something, move to it with Tab, or hold a finger on it. Underlined words need only a tap.", "Короткие пояснения вроде этого. Наведите мышь, перейдите клавишей Tab или подержите палец. На подчёркнутых словах хватит касания."),

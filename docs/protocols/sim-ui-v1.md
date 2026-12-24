@@ -43,5 +43,5 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `lineText`, `lineRole` (used when the line is from an earlier run), `at` (when Mark was pressed), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
 | `scenarios` | [Scenario runs](scenario-run-v1.md) |
 | `perf` | `request`, `days`: rows of the performance log |
-| `state` | `request`, `do` (`save`, `look`, `load`, `undo`, `undoable`), `text` (the file), `asIfNow`: [the toy as a file](toy-state-v1.md) |
+| `state` | `request`, `do` (`save`, `look`, `load`, `undo`, `undoable`, `stats`, `forget`), `text` (the file), `asIfNow`: [the toy as a file](toy-state-v1.md) |
 | `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

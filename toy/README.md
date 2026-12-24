@@ -81,7 +81,7 @@ The first time the toy listens, macOS asks whether the terminal app may use the 
 `toy-sim` opens its window through Edge or Chrome (without them, in the default browser): the same interface as the [hosted simulator](../web/README.md), with the toy at 480×480 or larger ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)). The toy, its microphone, recognition and voice still run in `toy-sim`; the page is served to this computer only. The console prints its address. Closing the window ends the simulator.
 
 - **Hold to talk**, or tap once to start and once more to stop. Space does the same. **Type** above the conversation instead, also while muted.
-- **Stop, Mute, Restart, Mark** are beside it and never scroll away. The six indicators on top (toy, mood, LLM, microphone, voice, memory) open for details.
+- **Stop, Mute, Mark** are beside it and never scroll away. The six indicators on top (toy, mood, LLM, microphone, voice, memory) open for details.
 - **Settings** hold the voice, pitch, favourites, character, coat, age band, battery, temperature and the rest. **Memory and marks** shows what the toy knows, the marks (switch off or delete) and what still waits to be sent. **Help** explains every control, and each has a hint.
 - **Mark** any line with its flag, or this moment with the button. A picture of the window goes with it unless you switch it off. Minimise the form to read the conversation; what you wrote stays until you save or discard it.
 
@@ -143,7 +143,7 @@ When the simulator starts, the toy introduces itself and gets to know the child,
 4. It asks the favourite colour; the display turns that colour and the toy's eyes keep it from then on.
 5. It asks the favourite animal, sums up what it learned and celebrates with confetti.
 
-Everything is saved in the child's profile (`.toy-sim/brain.profile.bin`). Next time the toy greets the child by name, or carries on where it stopped. "Давай заново" / "start over" (or F5) forgets the child and starts again; "говори по-английски" / "speak Russian" switches language, and so does a whole answer in the other language. If nobody answers a question, the toy asks once more after about 9 seconds and then waits for a squeeze.
+Everything is saved in the child's profile (`.toy-sim/brain.profile.bin`). Next time the toy greets the child by name, or carries on where it stopped. "Давай заново" / "start over" (or F5) makes a toy that knows the child ask whether it should really forget; a plain "да" / "yes" forgets the child and starts again; "говори по-английски" / "speak Russian" switches language, and so does a whole answer in the other language. If nobody answers a question, the toy asks once more after about 9 seconds and then waits for a squeeze.
 
 **Talking to the toy.** Hold **Space** (or the mouse on the screen), speak into the PC microphone and let go: the toy recognises Russian or English speech with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and NVIDIA Parakeet TDT 0.6B v3, the pick from the [speech engine comparison](../docs/research/speech-engines-ru-en.md). The model runs offline on the CPU, about half a second for a short answer. Download it once (about 520 MB) from the repository root:
 

@@ -25,7 +25,7 @@ Both simulators are built from the same C++ and the same page. They differ only 
 ```mermaid
 flowchart TB
     subgraph page["Control page · the same in both"]
-        UI["sim-ui: talk, type, Stop, Mute,<br/>Restart, Mark, settings, indicators"]
+        UI["sim-ui: talk, type, Stop, Mute,<br/>Mark, settings, indicators"]
         WORDS["toy-ui.js: the toy's words and settings"]
     end
     subgraph toy["The toy · the same C++ in both"]
@@ -275,7 +275,7 @@ One online request may take 4.5 s, and all of them together 6 s. A local model h
 | **Type** | Text goes in as if heard | The same | If the rules need help |
 | **Stop** | Silence, turn dropped | The same | No. A late answer is thrown away |
 | **Mute** | Microphone off, typing works | The same | No |
-| **Restart** | Says "давай заново" (start over) for the child | The same | No, the rules know it |
+| **Start over** (Memory and marks) | The toy forgets the child after a confirmation | The same | No, the rules know it |
 | **Language** | Asked as a child would | The same | No, the rules know it |
 | **LLM indicator, check** | Asks each provider for its model list | The same, through the Worker | A free request, no quota used |
 | **Use the LLM** | Switches models on or off | Not there | No |

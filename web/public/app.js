@@ -4,6 +4,7 @@
 // keeps the reviewer's toy memory on the server. The toy itself (core + brain)
 // is toy-web.wasm.
 import { h, PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
+import { Saver } from "./save.js";
 import * as T from "./toy-ui.js";
 import { CHOICE, GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
 import { statePanel } from "./toy-state.js";
@@ -12,7 +13,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.19.1"; // the same as version.json
+const UI_VERSION = "0.20.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -89,47 +90,23 @@ async function api(path, init) {
 }
 
 // ------------------------------------------------------------------ storage
-// Writes go back to the server, newest value per key, a moment after the toy saves.
-const pendingWrites = new Map();
-let writeTimer = 0;
-// Keys a grown-up changed in the parent app (ADR 0008) since this page loaded:
-// the toy here holds an older copy, so it stops writing them until reloaded.
-const staleKeys = new Set();
-function queueWrite(key, bytes) {
-  if (staleKeys.has(key)) return;
-  pendingWrites.set(key, bytes);
-  clearTimeout(writeTimer);
-  writeTimer = setTimeout(flushWrites, 400);
-}
-async function flushWrites() {
-  const items = [...pendingWrites];
-  pendingWrites.clear();
-  for (const [key, bytes] of items) {
-    try {
-      await api("/api/storage/" + encodeURIComponent(key), bytes === null
-        ? { method: "DELETE" }
-        : { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } }).then((r) => {
-          if (!r.ok) throw new Error("HTTP " + r.status);
-        });
-      parts.storage.saves++;
-      parts.storage.lastSavedAt = new Date().toISOString();
-    } catch (e) {
-      parts.storage.failures++;
-      parts.storage.failedAt = new Date().toISOString();
-      parts.storage.lastError = key + ": " + e.message;
-      console.warn("save failed", key, e);
-    }
-  }
-  if (items.some(([k]) => k === "brain.feedback")) loadMarks();
-  showStatus();
-}
-addEventListener("pagehide", () => { if (pendingWrites.size) flushWrites(); });
+// Writes go back to the server a moment after the toy saves (save.js).
+const saver = new Saver({
+  api,
+  saved() { parts.storage.saves++; parts.storage.lastSavedAt = new Date().toISOString(); },
+  failed(key, e) {
+    parts.storage.failures++;
+    parts.storage.failedAt = new Date().toISOString();
+    parts.storage.lastError = key + ": " + e.message;
+    console.warn("save failed", key, e);
+  },
+  changed() { parentChanged = true; showBanner(); },
+  flushed(keys) { if (keys.includes("brain.feedback")) loadMarks(); showStatus(); },
+});
+addEventListener("pagehide", () => { if (saver.waiting.size) saver.flush(); });
 try {
   new BroadcastChannel("smart-toy").onmessage = (e) => {
-    if (e.data?.type !== "settings-changed") return;
-    for (const key of e.data.keys ?? []) { staleKeys.add(key); pendingWrites.delete(key); }
-    parentChanged = true;
-    showBanner();
+    if (e.data?.type === "settings-changed") saver.changedElsewhere(e.data.keys ?? []);
   };
 } catch {}
 
@@ -461,8 +438,8 @@ function handleEvents() {
     else if (e.type === "scenario") { if (e.event.ev === "models") modelsAsked?.(e.event); else panel.event(e.event); }
     else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.a, e.b); }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
-    else if (e.type === "store") queueWrite(e.a, b64ToBytes(e.b));
-    else if (e.type === "remove") queueWrite(e.a, null);
+    else if (e.type === "store") saver.queue(e.a, b64ToBytes(e.b));
+    else if (e.type === "remove") saver.queue(e.a, null);
   }
 }
 
@@ -499,7 +476,7 @@ function showStatus() {
     voice: { off: voiceMode === "none", speaking: speaking(), name: voiceMode === "babble" ? "Toy babble" : voice?.name.replace(/^(Microsoft|Google) /, "").replace(/ Online.*| - .*/, ""),
       problem: voiceMode === "browser" ? (voice ? parts.voice.lastError && "Last error: " + parts.voice.lastError : "This browser has no voice for this language.") : "",
       details: voiceMode === "browser" && voice ? [voice.name + " (" + voice.lang + ")"] : [] },
-    saving: { waiting: pendingWrites.size > 0, failed: saveFailing(), details: [parts.storage.lastSavedAt ? "Last saved at " + clock(parts.storage.lastSavedAt) : "Nothing new to save yet", ...(saveFailing() ? [parts.storage.lastError] : [])] },
+    saving: { waiting: saver.waiting.size > 0, failed: saveFailing(), details: [parts.storage.lastSavedAt ? "Last saved at " + clock(parts.storage.lastSavedAt) : "Nothing new to save yet", ...(saveFailing() ? [parts.storage.lastError] : [])] },
   }));
   showSettings(s);
   showKnown(s);
@@ -551,10 +528,11 @@ function onSetting(id, value) {
 
 // The sheet with what the toy knows, and every reviewer's marks.
 const toyFile = statePanel({
+  live: true,
   async ask(request) {
     if (!M) return { ok: false, text: "The toy is still loading." };
     // The toy here holds an older copy than the server.
-    if (parentChanged) return { ok: false, text: "A grown-up changed the toy's settings. Reload the toy first." };
+    if (parentChanged) return { ok: false, text: "The toy's memory was changed on another page or device. Reload the toy first." };
     return JSON.parse(withString(JSON.stringify(request), (p) => takeString(M._toy_state(p))));
   },
   changed() { hush(); band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || ""; showStatus(); },
@@ -565,7 +543,7 @@ marks.className = "marks";
 marks.textContent = "Loading…";
 {
   const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
-  memory.append(title("About the child", KNOW.about), known, title("The toy as a file", STATE.title), toyFile.node, title("Marks from all reviewers", KNOW.marks), marks);
+  memory.append(title("About the child", KNOW.about), known, title("In numbers", STATE.stats), toyFile.stats, title("The toy as a file", STATE.title), toyFile.node, title("Marks from all reviewers", KNOW.marks), marks);
 }
 function showKnown(s) {
   const rows = [["Child", s.child], ["Toy's name", s.toy], ["Age", s.age], ["Colour", s.colour], ["Animal", s.animal], ["Memories", s.memories], ["Age band", s.band], ["Language", s.lang], ["Your marks", s.marks]];
@@ -667,7 +645,7 @@ function toyContext() {
           mode: voiceMode, supported: "speechSynthesis" in window, chosen: voice ? voice.name + " (" + voice.lang + ")" : "",
           voices: voices.length, audio: audio ? audio.state : "not started", ...parts.voice,
         },
-        storage: { ...parts.storage, waiting: pendingWrites.size, parentChanged: staleKeys.size > 0 },
+        storage: { ...parts.storage, waiting: saver.waiting.size, parentChanged: saver.stale.size > 0 },
         toy: details.toy,
         page: {
           online: navigator.onLine, upSeconds: Math.round(performance.now() / 1000), threads: Boolean(window.crossOriginIsolated),
@@ -796,7 +774,7 @@ const perfPanel = new PerfPanel({
 // ------------------------------------------------------------------ start
 const ui = new SimUi(document.body, {
   title: "Smart toy simulator", version: UI_VERSION, storageKey: "toy.ui", noteMax: T.NOTE_MAX,
-  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, restartHint: T.RESTART_HINT, roleHints: T.ROLE_HINTS,
+  topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, roleHints: T.ROLE_HINTS,
   help: T.help([{ title: "About this page", items: [
     ["Who it is for", "Grown-up reviewers only."],
     ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
@@ -811,7 +789,6 @@ const ui = new SimUi(document.body, {
   onText: sayTyped,
   onStop() { hush(); M?._toy_press(2); },
   onMute(on) { muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
-  onRestart() { sayTyped(lang === "en" ? "start over" : "давай заново"); },
   onSetting, onMark,
   onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
 });
@@ -828,7 +805,7 @@ const llmPanel = ownLlmPanel({
   async save(choice) {
     try { saveChoice(localStorage, withSavedKey(choice, loadChoice(localStorage))); } catch { throw new Error("This browser did not let the page save the choice."); }
     clearTimeout(writeTimer);
-    await flushWrites();
+    await saver.flush();
     location.reload();
   },
 });
@@ -837,7 +814,7 @@ ui.setHealth(T.healthItems({ mode: "idle", llmChange: true, llm: { state: "unche
 
 // One thing at a time: a grown-up's change first, then a new version.
 function showBanner() {
-  if (parentChanged) ui.setBanner("A grown-up changed the toy's settings. Until you reload, this page keeps them as they were.", "Reload the toy", () => location.reload());
+  if (parentChanged) ui.setBanner("The toy's memory was changed on another page or device. Reload to get it: until then nothing new is saved here.", "Reload the toy", () => location.reload());
   else if (updateReady) ui.setBanner("A new version of the simulator is ready.", "Update", () => { versions.markUpdateReload(updateReady); location.reload(); });
 }
 const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.json", onUpdate(v) { updateReady = v; showBanner(); } });
@@ -847,11 +824,12 @@ async function main() {
   user = me.user;
   online = me.providers;
   buildSha = me.build || "";
-  const blobs = await (await api("/api/storage")).json();
+  const blobs = await (await api("/api/storage?versions=1")).json();
   if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
   M = await createToy({ locateFile: (f) => "/" + f, ownLlm: (call) => request(llmChoice, call) });
-  for (const [key, b64] of Object.entries(blobs)) {
-    const bytes = b64ToBytes(b64);
+  for (const [key, { value, updated }] of Object.entries(blobs)) {
+    saver.versions.set(key, updated);
+    const bytes = b64ToBytes(value);
     const p = M._malloc(bytes.length || 1);
     M.HEAPU8.set(bytes, p);
     withString(key, (k) => M._toy_preload(k, p, bytes.length));

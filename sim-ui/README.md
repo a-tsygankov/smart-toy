@@ -1,6 +1,6 @@
 # sim-ui
 
-The interface of a talking device's simulator: the device's picture, a talk button that is held or tapped, Stop, Mute, Restart and Mark, a strip of indicators that stays in view, typing above a scrolling conversation, settings, help, popup hints and a form for marks with a picture of the window. TypeScript, no framework, no runtime dependency.
+The interface of a talking device's simulator: the device's picture, a talk button that is held or tapped, Stop, Mute and Mark, a strip of indicators that stays in view, typing above a scrolling conversation, settings, help, popup hints and a form for marks with a picture of the window. TypeScript, no framework, no runtime dependency.
 
 It knows nothing about a particular device. The simulator supplies the words, the settings and the picture, and gets a callback for each control. Used by the hosted and the desktop simulator ([ADR 0010](../docs/adr/0010-one-interface-for-both-simulators.md)).
 
@@ -13,7 +13,7 @@ const ui = new SimUi(document.body, {
   help: [{ title: "Talking", items: [["Hold to talk", "Hold, speak, let go."]] }],
   textPlaceholder: "Type what the person says", restartHint: "The robot forgets everything.",
   talk: { begin() {}, async end() {}, cancel() {} },
-  onText(text) {}, onStop() {}, onMute(on) {}, onRestart() {}, onSetting(id, value) {},
+  onText(text) {}, onStop() {}, onMute(on) {}, onSetting(id, value) {},
   async onMark(draft) { return "Saved."; },
 });
 ui.stage.append(canvas);

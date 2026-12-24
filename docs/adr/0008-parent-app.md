@@ -42,7 +42,7 @@ Build the first version **on the hosted simulator**, as a second page of the sam
 
 - `GET /api/parent/state`: `{ user, build, blobs: { key: { text, updated } } }` for the signed-in user.
 - `GET /api/parent/history?limit=100`: own rows from `comments` (id, time, kind, category, text, better, line, source).
-- `PUT|DELETE /api/storage/<key>` accept an optional `x-base-updated` header; a mismatch returns 409 `{ updated, text }`. The toy page does not send it, so its behaviour is unchanged. PUT now returns `{ ok, updated }`.
+- `PUT|DELETE /api/storage/<key>` accept an optional `x-base-updated` header; a mismatch returns 409 `{ updated, text }`. Since UI 0.20.0 the toy page sends it too (`GET /api/storage?versions=1` gives the versions): a page left open elsewhere stops saving and asks to be reloaded, where before it wrote its old toy over the new one. PUT now returns `{ ok, updated }`.
 
 No D1 migration is needed.
 

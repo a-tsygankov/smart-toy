@@ -9,9 +9,9 @@ import {
 import { setHint } from "/sim-ui/hint.js";
 import { Hints } from "/sim-ui/hints.js";
 import { PARENT, PARENT_ITEM } from "/toy-hints.js";
-import { statePanel } from "/toy-state.js";
+import { GAME_TEXT, statePanel } from "/toy-state.js";
 import { fileDesk, TALK } from "./toy-file.js";
-import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, setOp } from "./ops.js";
+import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, removals, setOp } from "./ops.js";
 
 const $ = (id) => document.getElementById(id);
 const PROFILE = "brain.profile", FEEDBACK = "brain.feedback";
@@ -24,11 +24,6 @@ const TOPIC_TEXT = {
   activities: "Activities", plans: "Plans", feelings: "Feelings", other: "Other",
 };
 const WORLD_TEXT = { real: "Real life", pretend: "Pretend play", story: "A story", dream: "A dream", unsure: "Not sure" };
-const GAME_TEXT = {
-  riddle: "riddles", number: "guess the number", animal: "guess the animal", song: "songs", tune: "guess the tune", story: "making up a story",
-  pretend: "pretend play", eat: "eat it or not", child_riddle: "the child's own riddles",
-};
-
 let server = { [PROFILE]: { text: "", updated: "" }, [FEEDBACK]: { text: "", updated: "" } };
 let ops = [];
 let view = null;
@@ -246,6 +241,8 @@ async function save() {
   if (saving || !dirty()) return;
   const form = $("childForm");
   if (!form.reportValidity()) { selectTab("child"); return; }
+  const gone = removals(ops);
+  if (gone.length && !confirm(`Saving removes ${gone.join(", ")} for good. Go on?`)) return;
   saving = true;
   $("save").disabled = true;
   status("Saving…");
@@ -384,7 +381,10 @@ function main() {
   $("tellAnswers").addEventListener("change", (e) => edit({ t: "tellAnswers", v: e.target.checked }));
   $("practiceClear").addEventListener("click", () => edit({ t: "practiceClear" }));
   $("save").addEventListener("click", save);
-  $("discard").addEventListener("click", () => { ops = []; compute(); render(); status("Changes discarded."); });
+  $("discard").addEventListener("click", () => {
+    if (ops.length > 1 && !confirm(`Discard ${ops.length} unsaved changes?`)) return;
+    ops = []; compute(); render(); status("Changes discarded.");
+  });
   $("updateNow").addEventListener("click", () => {
     if (dirty() && !confirm("Save or discard your changes first, or they will be lost. Reload anyway?")) return;
     waiting?.postMessage("skip-waiting");

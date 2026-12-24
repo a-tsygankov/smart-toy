@@ -14,7 +14,7 @@ const settings = () => ui.setSettings([
 
 const ui = new SimUi(document.body, {
   title: "Toy simulator", version: "demo", storageKey: "sim-ui.demo", noteMax: 500,
-  textPlaceholder: "Type what the child says", restartHint: "The toy forgets the child and starts again.",
+  textPlaceholder: "Type what the child says",
   topics: [
     { id: "too_hard", label: "Too hard", on: ["device"], better: true, noteOptional: true },
     { id: "rude", label: "Rude", on: ["device"], better: true, noteOptional: true, hint: "Not how one talks to a child." },
@@ -23,7 +23,7 @@ const ui = new SimUi(document.body, {
   help: [{ title: "Talking", items: [["Hold to talk", "Listens while held."], ["Space", "The same, from the keyboard."]] }],
   talk: { begin: () => health("listening"), end: () => { said("person", "Привет!"); health("idle"); }, cancel: () => health("idle") },
   onText: (t) => said("person", t, { meta: "typed" }),
-  onStop: () => ui.toast("Stopped"), onMute: () => {}, onRestart: () => ui.clearLines(),
+  onStop: () => ui.toast("Stopped"), onMute: () => {},
   onSetting: (id, v) => { values[id] = v; settings(); },
   onMark: async (draft) => { globalThis.lastMark = draft; return "Mark saved"; },
 });
