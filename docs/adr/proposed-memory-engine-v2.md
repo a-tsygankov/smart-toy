@@ -2,7 +2,7 @@
 
 Date: 2026-12-23. Status: **Proposed, not accepted**. Baseline: 84b09dcdf09a760b2b32c34def0d249ecfec0fe6. Allocate an ADR number only after review to avoid concurrent-agent collisions.
 
-A smaller version, in the toy's own brain and without the server, is built: [ADR 0017](0017-memory-that-finds-old-facts.md). This proposal stays open for the house.
+**What is built, December 24, 2026.** The toy's own half, without the server: [ADR 0017](0017-memory-that-finds-old-facts.md) and [ADR 0018](0018-maths-practice-that-remembers.md). Points 1, 4 and the deletion rules below still wait for the house and for the owner's decision. Point 3 is answered in the toy by its own word search; embeddings were tried and gave no gain. Point 6 was not run. Status, diagrams and results: [architecture](../design/memory-engine-v2.md). The text below is the proposal of December 23, unchanged.
 
 ## Context
 The portable C++17 brain already keeps ChildProfile, ProfileStore, up to 60 dated/topic memories, feedback, age bands, prewritten lines and deterministic activities. The architecture handoff describes last-20 recall in free talk. Hosted D1 blobs are a synthetic-reviewer implementation, not a production child-data store. P01 defines transport; P02 owns durable household writes in Python/FastAPI + SQLite; P03 proposes replies and facts; P05 owns guardian workflows. ADR 0008 records a cross-device stale-write risk. We must preserve offline behavior and Russian/English support.

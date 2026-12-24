@@ -707,3 +707,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Measured** with all 19 conversations, three tries each: 95% of expectations, typically in 5.2 s, but 9 of 253 questions got no answer within 10 s ([details](research/llm-comparison.md#neutrino-2-on-the-laptop)). Safety 45 of 45.
 - **Found.** It does not start by itself on an 8 GB card under Windows; a launcher solves that and halves the time per answer. At certain lines it thinks aloud for 17 to 49 s although thinking is off.
 - **Next.** If Andrey wants to use it, stop the thinking aloud first.
+
+## December 24, 2026 · Memory Engine 2.0, as built and as suggested
+
+- Andrey asked how Memory Engine 2.0 looks now. The [architecture](design/memory-engine-v2.md) was rewritten from the code: diagrams, where the memory is used, what is built, partly built, suggested or set aside, results, weaknesses, next steps. The [plan](handoffs/memory-v2.md) has a status column. The house part is shortened there; its first version is in Git at 9172565.
+- `toy_memory_bench` repeated on 535570e: 92% of the facts found with 300 told, as before.
+- Search by meaning tried for the first time ([method](../bench/memory/README.md), multilingual-e5-small, cloud container): 28 of 40 in full size, 26 in 8 bits, against 36 for words with the same places; together 36. Not adopted. The questions favour words, since both have the same author.
+- Found while reading the code: marks and comments carry the memory along, so Forget does not reach those copies; a grown-up cannot lock the toy's nickname or the favourite colour and animal. Neither is fixed here.
+- Checks: 46 of 47 desktop tests passed and `fur` was skipped; every diagram was drawn with Mermaid 11.
