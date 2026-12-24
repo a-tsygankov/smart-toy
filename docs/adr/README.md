@@ -21,3 +21,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0015](0015-performance-log.md) | A performance log in both simulators | Accepted |
 | [0017](0017-memory-that-finds-old-facts.md) | Memory that finds old facts, and tells real from pretend | Accepted |
 | [0018](0018-maths-practice-that-remembers.md) | Maths practice that remembers | Accepted |
+| [0020](0020-stories-that-fast-forward.md) | Stories that fast-forward days and months | Accepted |

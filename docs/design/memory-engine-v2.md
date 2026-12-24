@@ -76,6 +76,9 @@ stateDiagram-v2
 - Nothing said in a made-up game is saved as real, whatever the model says.
 - An imaginary fact that the child takes back is dropped.
 - A forgotten fact leaves a number made from its words. The same words are not learnt again; other words for the same thing can be.
+- **Some facts are over by themselves**, worked out from the day they were told, with nothing written: a feeling after 7 days, a plan the day after its date, a plan without a date after 30 days, or a year if it names a season, a birthday or holidays. The toy keeps them, doesn't bring them up, and tells the model they are over, so it can ask how the museum was. They are still found when the child asks.
+- A toy that stays switched on follows the same clock: its game is gone after 3 hours, the last talk after 12.
+- [Stories](../adr/0020-stories-that-fast-forward.md) play days and months in minutes to check all this with a real model.
 - When the 300 places are full, the first to go is what is no longer true, then the imaginary, then the oldest real fact. Kept facts and worries go last.
 
 ### How a fact is found
