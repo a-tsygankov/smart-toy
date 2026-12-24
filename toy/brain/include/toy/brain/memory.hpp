@@ -81,6 +81,9 @@ struct PetHealth {
 std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utterance);
 // Whether a memory says that this pet is ill (any pet when the list is empty).
 bool saysIll(const Memory& m, const std::vector<std::string>& pet = {});
+// "Болел на прошлой неделе", "Бабушка заболела": models save it now and then,
+// though they are told not to. Not about a pet.
+bool tellsPersonsIllness(const ChildProfile& p, const std::string& fact);
 
 // Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою
 // собаку?", "do you remember my dog?").

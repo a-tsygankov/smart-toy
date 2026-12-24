@@ -777,8 +777,14 @@ void testPetHealth() {
         if (got != text) std::printf("    %s: %s\n", said, got.c_str());
         CHECK_EQ(got, text);
     }
-    for (const char* said : {"Тири выздоровел!", "Тири больше не болеет", "Тири уже поправился"}) CHECK(petHealth(known, said) && !petHealth(known, said)->ill);
+    for (const char* said : {"Тири выздоровел!", "Тири больше не болеет", "Тири уже поправился", "Тири уже здоров, колбасу съел"}) CHECK(petHealth(known, said) && !petHealth(known, said)->ill);
     CHECK(!petHealth(known, "Тири ещё не выздоровел"));
+
+    // Filed under pets or feelings, it is over after a week.
+    CHECK(isOver({"2026-12-01", "pets", cat}, "2026-12-20") && !isOver({"2026-12-01", "pets", cat}, "2026-12-05"));
+    CHECK(!isOver({"2026-12-01", "pets", "Есть кот Тири."}, "2026-12-20"));
+    CHECK(tellsPersonsIllness(known, "Болел на прошлой неделе и кашлял, но уже выздоровел.") && tellsPersonsIllness(known, "Бабушка заболела."));
+    CHECK(!tellsPersonsIllness(known, cat) && !tellsPersonsIllness(known, "Тири заболел.") && !tellsPersonsIllness(known, "Болеет за «Спартак»."));
 
     MemoryProfileStore store;
     store.save(known.serialize());

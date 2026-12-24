@@ -183,7 +183,7 @@ bool isOver(const Memory& m, const std::string& today) {
     const int64_t minutes = minutesBetween(m.day + "T00:00", today + "T00:00");
     if (minutes < 0) return false;
     const int64_t days = minutes / 1440;
-    if (m.topic == "feelings") return days > kFeelingDays;
+    if (m.topic == "feelings" || (m.topic == "pets" && saysIll(m))) return days > kFeelingDays;
     if (m.topic != "plans") return false;
     if (hasDate(m.text)) return daysSince(m.text, m.day, today) > 0;
     // "Летом поедет на море": as far ahead as a year. "Скоро в цирк" is not.
@@ -373,11 +373,32 @@ bool saysIll(const Memory& m, const std::vector<std::string>& pet) {
     return pet.empty() || std::any_of(w.begin(), w.end(), [&](const std::string& x) { return std::find(pet.begin(), pet.end(), x) != pet.end(); });
 }
 
-std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utterance) {
-    static const std::set<std::string> kWell = {"выздоровел", "выздоровела", "поправился", "поправилась", "better", "recovered"};
-    static const std::set<std::string> kKinds = {
+namespace {
+const std::set<std::string>& petKinds() {
+    static const std::set<std::string> k = {
         "кот", "кошка", "котик", "кошечка", "котенок", "собака", "собачка", "пес", "щенок", "хомяк", "хомячок", "попугай", "попугайчик",
         "рыбка", "кролик", "черепаха", "cat", "kitten", "dog", "puppy", "hamster", "parrot", "budgie", "fish", "rabbit", "bunny", "turtle"};
+    return k;
+}
+}  // namespace
+
+bool tellsPersonsIllness(const ChildProfile& p, const std::string& fact) {
+    const auto w = words(fact);
+    bool ill = false;
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (oneOfWords(w[i], petKinds())) return false;
+        // "Болеет за «Спартак»" is no illness.
+        if (oneOfWords(w[i], {"болел", "болела"}) || oneOfWords(w[i], illWords())) ill = ill || i + 1 >= w.size() || w[i + 1] != "за";
+    }
+    if (!ill) return false;
+    for (const std::string& known : p.aboutOf("pets"))
+        for (const auto& k : words(known))
+            if (std::find(w.begin(), w.end(), k) != w.end()) return false;
+    return true;
+}
+
+std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utterance) {
+    static const std::set<std::string> kWell = {"выздоровел", "выздоровела", "поправился", "поправилась", "здоров", "здорова", "better", "recovered"};
     static const std::set<std::string> kOwn = {"мой", "моя", "наш", "наша", "меня", "нас", "my", "our"};
     // Between the pet and the verb.
     static const std::set<std::string> kBetween = {"сегодня", "вчера", "опять", "снова", "сильно", "очень", "немного", "немножко", "тоже", "уже",
@@ -431,7 +452,7 @@ std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utt
             }
             if (name.empty()) {
                 const bool own = std::any_of(w.begin(), w.end(), [](const std::string& x) { return oneOfWords(x, kOwn); });
-                if (!own || !oneOfWords(who, kKinds)) continue;
+                if (!own || !oneOfWords(who, petKinds())) continue;
                 name = who;
                 out.pet = {who};
             }

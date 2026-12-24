@@ -286,8 +286,7 @@ std::string basePrompt() {
            "goes in child_name, toy_name, age, colour or animal this turn (no \"Likes cats\" when animal is cats, no "
            "\"Named the toy Bobo\"), small talk, "
            "questions to the toy, and anything identifying or private: addresses, phone numbers, surnames, school or "
-           "kindergarten names, health details of people. News about someone already in known is new and belongs here: a known pet that fell ill "
-           "today (topic feelings), a friend who moved away. Usually the list is empty.\n"
+           "kindergarten names, health details of people (a pet that is ill is fine). Usually the list is empty.\n"
            "  world says where it is true: real = the child's life; pretend = a role or make-believe (\"I'm the captain, we "
            "fly to the moon\"); story = happens in a tale; dream = the child dreamt it; unsure = it could be either (\"a "
            "dragon lives in our cellar\"). A real toy's name is real, its adventures are not. Never correct the child about "
@@ -629,6 +628,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
                                         w[0] == "asks" || w[0] == "asked")
             continue;
         Memory m{"", topic, fact};
+        if (tellsPersonsIllness(ctx.profile, fact) && !isImagining(ctx.gameKind)) continue;
         const bool named = parseWorld(lower(item.getString("world")), m.world);
         // In a story or make-believe, what a model calls real may be the game's.
         if (isImagining(ctx.gameKind)) {
