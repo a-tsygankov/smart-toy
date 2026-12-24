@@ -668,9 +668,11 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
     // Fit the child's age (a model's joke needs its question and answer), and
     // never repeat a line a grown-up marked.
     if (!u.reaction.empty()) {
+        // An answer to a question needs more room, and so does a tale.
+        const size_t extraWords = asksQuestion(utterance) || contains(utterance, "?") ? 6 : asksForTale(utterance) ? 4 : 0;
         u.reaction = safety::fitToBand(u.reaction, say, rules(ctx.band),
                                        u.activity == Activity::Joke ? std::max<size_t>(2, maxSentences) : maxSentences,
-                                       asksQuestion(utterance) || contains(utterance, "?") ? 6 : 0);
+                                       extraWords);
         if (u.reaction.empty()) u.noReaction = std::string("dropped: does not fit age band ") + toString(ctx.band);
     }
     for (const auto& n : ctx.notes)

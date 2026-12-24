@@ -744,3 +744,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Tried in real pages in the cloud container: a made-up Андрюша with a toy called Киса, from the desktop simulator to the browser one and back. The profile lines were the same apart from the time of the last talk, the marks were the same, the browser toy still knew him after a reload, and "Go back" restored the earlier toy.
 - **Not tried:** Windows, Safari, a real phone, a file near the size limit through the server.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 81 web tests pass.
+
+## December 24, 2026 · The toy continues a tale
+
+- **From the feedback report of the day (#6).** At ages 3-4 the toy began a tale and answered "а дальше" with an offer of jokes: the model's next sentences had 9 to 11 words, the limit is 8, and the whole answer was dropped. Andrey asked to go on without supervision, so the report's recommended fix was built.
+- **Built (architecture handoff revision 83).** When the child asks for a tale or its next part, a sentence may have 4 more words. "Продолжай" while the toy waits for a choice of game stays with the model's tale and no longer starts "Репка".
+- **Checked.** The three dropped sentences, as recorded, now pass, and there is a test with them. Not played with a real model.
+- **Next.** A tale told by the toy as a game, with a beginning, two or three short sentences a turn and an ending: today each part is one chat reply, and the child has to ask for the next.

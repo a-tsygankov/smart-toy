@@ -1145,6 +1145,59 @@ void testFitToBand() {
     CHECK(u && u->reaction == "Котик!");
 }
 
+// Feedback of December 23, 2026 (#6): the toy began a tale for a four-year-old,
+// and the model's next sentences were thrown away as too long.
+void testTaleGoesOn() {
+    for (const char* s : {"А дальше.", "дальше", "Окей, птичка умела летать, а дальше", "Вот продолжай.", "и что потом?",
+                          "а потом?", "ты же мне сказку рассказывал", "and then?", "go on", "what happened next"})
+        CHECK(brain::asksToGoOn(s));
+    for (const char* s : {"а потом мы пошли домой", "мы живём дальше от школы", "я рассказывал маме", "расскажи сказку",
+                          "then we went home", ""})
+        CHECK(!brain::asksToGoOn(s));
+    CHECK(brain::asksForTale("Расскажи мне сказку на ночь."));
+    CHECK(brain::asksForTale("tell me a story"));
+    CHECK(!brain::asksForTale("у меня есть кот"));
+
+    brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
+    ctx.band = brain::AgeBand::ThreeFour;
+    const auto said = [&ctx](const std::string& utterance, const std::string& reaction) {
+        const auto u = brain::parseUnderstanding(
+            R"({"intent":"answer","lang":"ru","activity":"none","reaction":")" + reaction + "\"}", ctx, utterance);
+        return u ? u->reaction : std::string("?");
+    };
+    const std::string dolphin = "Тучка полетела к синему морю и встретила весёлого дельфина.";
+    const std::string friends = "Жил-была тучка, и она полетела над зелёным лесом искать новых друзей.";
+    const std::string rainbow = "Маленькая тучка летела на восток и увидела весёлую радугу!";
+    const std::string goOn = "Не ну ты же мне сказку рассказывал про тучку, которая любила летать. Вот продолжай.";
+    CHECK_EQ(said("Окей, птичка умела летать, а дальше", dolphin), dolphin);
+    CHECK_EQ(said(goOn, friends), friends);
+    CHECK_EQ(said("А дальше.", rainbow), rainbow);
+    // Only for a tale, and not without a limit.
+    CHECK(said("у меня есть тучка", dolphin).empty());
+    CHECK(said("А дальше.", "Тучка полетела к синему морю и встретила там весёлого дельфина и его друзей китов.").empty());
+
+    // While the toy waits for a choice of game, "продолжай" is not a request
+    // for a built-in tale, unless the model has no words of its own.
+    for (const bool words : {true, false}) {
+        brain::Companion c;
+        c.setBand(brain::AgeBand::ThreeFour);
+        c.offer(Lang::Ru);
+        brain::Understanding u;
+        u.intent = brain::Intent::Answer;
+        if (words) u.reaction = friends;
+        const auto r = c.turn(goOn, &u, Lang::Ru, "Маша");
+        CHECK(words ? !r : r && r->source.rfind("story.ru.", 0) == 0);
+        if (words) CHECK(!c.playing());
+    }
+    // A plain request still starts one.
+    brain::Companion c;
+    c.offer(Lang::Ru);
+    brain::Understanding u;
+    u.reaction = "Хорошо!";
+    const auto r = c.turn("расскажи сказку", &u, Lang::Ru, "Маша");
+    CHECK(r && r->source.rfind("story.ru.", 0) == 0);
+}
+
 void testFeedbackBook() {
     brain::FeedbackBook book;
     brain::SaidLine joke{"Почему рыбки не играют в футбол? Они боятся сетки!", Lang::Ru, "joke.ru.1"};
@@ -2228,6 +2281,7 @@ int main() {
         {"companion", testCompanion},
         {"age bands", testAgeBands},
         {"fit to band", testFitToBand},
+        {"a tale goes on", testTaleGoesOn},
         {"feedback book", testFeedbackBook},
         {"prompt band and notes", testPromptBandAndNotes},
         {"companion bands", testCompanionBands},

@@ -1790,7 +1790,9 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     Activity a = u ? u->activity : activityRequest(utterance, choosing);
     // A word of a game's name is enough only in a short answer to the offer:
     // when the model read a longer sentence as talk, it is talk.
-    if (u && a == Activity::None && choosing) a = activityRequest(utterance, words(utterance).size() <= 3);
+    // "Ты же рассказывал сказку, продолжай": the model goes on with its own.
+    if (u && a == Activity::None && choosing && (u->reaction.empty() || !asksToGoOn(utterance)))
+        a = activityRequest(utterance, words(utterance).size() <= 3);
     // "Сколько будет семь умножить на восемь?" wants the answer, not the sums game.
     if (u && a == Activity::Maths && !u->reaction.empty() && asksSum(utterance)) a = Activity::None;
     // "Надоело", "хватит" as well: a model may only say something kind about it.
