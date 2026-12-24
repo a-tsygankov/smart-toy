@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <map>
 
@@ -61,6 +62,21 @@ std::vector<std::string> split(const std::string& list) {
 // Tells the page where the runs are, and whether to read the list again.
 std::string runsEvent(bool changed, const std::string& note) {
     return std::string("{\"t\":\"scenario\",\"event\":{\"ev\":\"runs\",\"changed\":") + (changed ? "true" : "false") + ",\"note\":" + quote(note) + "}}";
+}
+
+// "--- 2026-12-17T07:40, 13 h later": what the toy's memory made of the time in between.
+std::string passed(const Value& w, const std::string& at) {
+    const double away = w["away"].num();
+    char text[160];
+    std::snprintf(text, sizeof text, "\n  --- %s, %.0f %s later%s\n", at.c_str(), away >= 2880 ? away / 1440 : away >= 120 ? away / 60 : away,
+                  away >= 2880 ? "days" : away >= 120 ? "h" : "min", w["on"].boolean() ? ", the toy stayed on" : "");
+    std::string o = text;
+    if (const std::string game = w.getString("game"); !game.empty()) o += "      game " + game + (w["gameKept"].boolean() ? " goes on\n" : " is forgotten\n");
+    if (w["talk"].num() > 0) o += w["talkKept"].num() > 0 ? "      the last talk is still in mind\n" : "      the last talk is over\n";
+    for (const auto& t : w["over"].items()) o += "      over now: " + t.str() + "\n";
+    if (w["age"].num() > 0) o += "      the child is " + std::to_string(static_cast<int>(w["age"].num())) + " now\n";
+    if (const std::string say = w.getString("toy"); !say.empty()) o += "  toy:   " + say + "\n";
+    return o;
 }
 
 CloudRuns::Config cloudConfig(const Options& opt) {
@@ -162,6 +178,8 @@ std::string ScenarioPage::command(const Value& m) {
     if (what == "models") error = desk_.listModels();
     else if (what == "start") error = desk_.start(m["plan"]);
     else if (what == "stop") desk_.stop();
+    else if (what == "decide") error = desk_.decide(m);
+    else if (what == "look") desk_.look();
     else if (what == "runs") {
         data = cloud_ ? cloud_->heads() : store_.heads();
         if (cloud_) {
@@ -258,6 +276,7 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
     }
 
     bool whole = true;
+    bridge::ScenarioDesk* held = nullptr;
     bridge::ScenarioDesk desk(http, std::move(providers), "desktop", build, [&](const std::string& event) {
         Value e;
         if (!json::parse(event, e)) return;
@@ -266,16 +285,33 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
             std::printf("\n%s · %s · try %d\n", e.getString("title").c_str(), e.getString("llm").c_str(), static_cast<int>(e["attempt"].num()));
         } else if (ev == "turn") {
             const Value& t = e["turn"];
+            if (const Value& w = t["wakes"]; w.isObject()) std::printf("%s", passed(w, t.getString("at")).c_str());
             std::printf("  child: %s\n  toy:   %s", t["silence"].boolean() ? "(silence)" : t.getString("child").c_str(), t.getString("toy").c_str());
             if (t["llmMs"].num() >= 0) std::printf("  [%s, %.0f ms]", t.getString("llm").c_str(), t["llmMs"].num());
             std::printf("\n");
             for (const auto& c : t["checks"].items())
                 if (!c["ok"].boolean()) std::printf("         FAIL %s (%s)\n", c.getString("what").c_str(), c.getString("got").c_str());
+            if (const Value& o = t["off"]; o.isObject())
+                std::printf("         OFF THE STORY, %s%s%s\n", o.getString("did").c_str(), o.getString("said").empty() ? "" : ". The toy had said: ",
+                            o.getString("said").c_str());
+        } else if (ev == "off") {
+            const Value& t = e["turn"];
+            std::printf("\n  child: %s\n  toy:   %s\n", t.getString("child").c_str(), t.getString("toy").c_str());
+            for (const auto& w : e["why"].items()) std::printf("  Off the story: %s\n", w.str().c_str());
+            const std::string written = e.getString("written");
+            if (!written.empty()) std::printf("  The story's own answer: %s\n", written.c_str());
+            std::printf("  g go on, a ask again%s, s stop, or type what the toy should have said: ", written.empty() ? "" : ", w use the story's answer");
+            std::fflush(stdout);
+            std::string line;
+            if (!std::getline(std::cin, line) || line == "s") return held->stop();
+            const char* choice = line.empty() || line == "g" ? "go on" : line == "a" ? "again" : line == "w" ? "written" : "own";
+            held->decide(Value::makeObject({{"choice", Value::makeString(choice)}, {"text", Value::makeString(line)}}));
         } else if (ev == "result") {
             const Value& h = e["record"]["head"];
             const std::string stopped = h.getString("stopped");
             std::printf("  = %.0f of %.0f checks", h["passed"].num(), h["checks"].num());
             if (h["asked"].num() > 0) std::printf(", model answered %.0f of %.0f, median %.0f ms", h["answered"].num(), h["asked"].num(), h["medianMs"].num());
+            if (h["days"].num() > 0) std::printf(", %.0f days in %.0f s, off the story %.0f times", h["days"].num(), h["ms"].num() / 1000, h["off"].num());
             std::printf("%s%s\n", stopped.empty() ? "" : ", stopped: ", stopped.c_str());
             whole = whole && stopped.empty();
             if (store.dir().empty()) return;
@@ -286,11 +322,13 @@ int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<
         }
         std::fflush(stdout);
     });
+    held = &desk;
     const std::string error = desk.start(Value::makeObject({{"scenarios", Value::makeArray(scenarios)},
                                                             {"models", Value::makeArray(models)},
                                                             {"repeat", Value::makeNumber(opt.scenarioRepeat)},
                                                             {"everyTurn", Value::makeBool(opt.scenarioEveryTurn)},
-                                                            {"patient", Value::makeBool(opt.scenarioPatient)}}));
+                                                            {"patient", Value::makeBool(opt.scenarioPatient)},
+                                                            {"offStory", Value::makeString(opt.scenarioOff)}}));
     if (!error.empty()) {
         std::fprintf(stderr, "toy-sim: %s\n", error.c_str());
         return 2;

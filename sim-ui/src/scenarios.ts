@@ -1,14 +1,18 @@
 import { h, icon, keep } from "./dom.js";
 import type { Hint } from "./hint.js";
 import { LAB, side } from "./hint-words.js";
-import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, seconds, sideBySide } from "./runs.js";
-import type { Column, RunHead, RunModel, RunPlan, RunRecord, RunTurn, Scenario } from "./runs.js";
+import { batches, byConversation, columns, comparable, conversation, conversations, isRecord, overview, ownScenario, seconds, later, passed, sideBySide, storyDays } from "./runs.js";
+import type { Column, OffStory, RunHead, RunModel, RunOff, RunPlan, RunRecord, RunTurn, Scenario } from "./runs.js";
 
 /** What the simulator does for the panel. A rejection's message is shown. */
 export interface ScenarioHost {
   models(): Promise<{ models: RunModel[]; problems: string[] }>;
   start(plan: RunPlan): Promise<void>;
   stop(): void;
+  /** How a held run goes on; `text` with "own". */
+  decide(choice: { choice: "go on" | "written" | "own" | "again"; text?: string }): Promise<void>;
+  /** Holds the run after the line that is being played. */
+  look(): void;
   runs(): Promise<RunHead[]>;
   run(id: string): Promise<RunRecord>;
   keep(record: RunRecord): Promise<void>;
@@ -40,6 +44,8 @@ export type RunEvent =
   | { ev: "start"; batch: string; total: number }
   | { ev: "run"; index: number; scenario: string; title: string; llm: string; attempt: number }
   | { ev: "turn"; index: number; turn: RunTurn }
+  /** The run waits for decide(). written: the story's own answer, or "". */
+  | { ev: "off"; index: number; turn: { n: number; at: string; child: string; toy: string }; why: string[]; written: string }
   | { ev: "result"; index: number; record: RunRecord }
   | { ev: "done"; stopped: boolean }
   /** Where the runs are kept. changed: the list is another now. */
@@ -48,6 +54,11 @@ export type RunEvent =
 const shortName = (id: string): string => id.replace(/^([^/]+)\/(?:.*\/)?/, "$1 · ").replace(/:free$|\.gguf$/i, "");
 const when = (iso: string): string => { const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+const LOOK = "Pause after this line";
+const clock = (at: string): string => { const d = new Date(at); return isNaN(+d) ? at : d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+const DID: Record<string, string> = { written: "the story's answer took its place", own: "replaced by hand", again: "asked again, then fine", "went on": "went on as it was" };
+const left = (o: RunOff): string => `Off the story, ${DID[o.did] ?? o.did}${o.again && o.did !== "again" ? `, asked again ${o.again === 1 ? "once" : o.again + " times"}` : ""}`;
 
 /** The sheet where written conversations are chosen, played to language models, and compared. */
 export class ScenarioPanel {
@@ -74,6 +85,7 @@ export class ScenarioPanel {
   private repeat = 1;
   private everyTurn = false;
   private patient = false;
+  private offStory: OffStory = "mark";
   private running = false;
   private heads: RunHead[] = [];
   private readonly records = new Map<string, RunRecord>();
@@ -82,6 +94,7 @@ export class ScenarioPanel {
   private readonly shown = new Set<string>();  // batches being compared
   private opened_ = "";  // the conversation shown line by line
   private onlyDifferent = false;
+  private readonly held = h("div", { class: "su-lab-held", role: "group", "aria-label": "The run waits" });
   private batch = "";
   private total = 0;
   private live: HTMLElement | null = null;
@@ -97,6 +110,8 @@ export class ScenarioPanel {
 
     const number = h("select", { id: "su-lab-repeat" }, ...[1, 3, 5].map((n) => h("option", { value: String(n) }, n === 1 ? "Once" : `${n} times`)));
     number.addEventListener("change", () => { this.repeat = Number(number.value); this.count(); });
+    const off = h("select", { id: "su-lab-off" }, ...([["mark", "Mark it, go on"], ["written", "Use the story's answer"], ["ask", "Stop and ask me"]] as const).map(([value, label]) => h("option", { value }, label)));
+    off.addEventListener("change", () => { this.offStory = off.value as OffStory; });
     const toggle = (label: string, hint: Hint, set: (on: boolean) => void) => {
       const box = h("input", { type: "checkbox", role: "switch", onchange: () => { set(box.checked); this.count(); } });
       return h("label", { class: "su-toggle", hint }, h("span", {}, label), box);
@@ -106,6 +121,7 @@ export class ScenarioPanel {
         h("section", {}, h("h3", {}, h("span", { hint: LAB.conversations }, "Conversations")), this.list, this.ownForm()),
         h("section", {}, h("h3", {}, h("span", { hint: LAB.models }, "Models")), this.modelBox, h("h3", {}, h("span", { hint: LAB.how }, "How")),
           h("label", { class: "su-toggle", for: "su-lab-repeat", hint: LAB.repeat }, h("span", {}, "Play each"), number),
+          h("label", { class: "su-toggle", for: "su-lab-off", hint: LAB.offStory }, h("span", {}, "When the toy leaves the story"), off),
           toggle("Ask the model every line", LAB.everyTurn, (on) => { this.everyTurn = on; }),
           toggle("Wait for slow models", LAB.patient, (on) => { this.patient = on; }))),
       h("div", { class: "su-lab-go" }, this.go, this.plan), this.progress);
@@ -135,14 +151,19 @@ export class ScenarioPanel {
       this.batch = e.batch;
       this.total = e.total;
       this.progress.hidden = false;
-      this.progress.replaceChildren(h("progress", { max: e.total, value: 0 }), h("p", { role: "status" }), h("ol", { class: "su-lab-live" }));
+      this.progress.replaceChildren(h("progress", { max: e.total, value: 0 }), h("p", { role: "status" }), h("ol", { class: "su-lab-live" }), this.held,
+        h("button", { type: "button", class: "su-button", hint: LAB.look, onclick: (ev: Event) => { (ev.target as HTMLButtonElement).textContent = "Pausing after this line…"; this.o.host.look(); } }, LOOK));
+      this.held.replaceChildren();
       this.live = this.progress.querySelector("ol");
     } else if (e.ev === "run") {
       this.progress.querySelector("progress")!.value = e.index;
       this.progress.querySelector("p")!.textContent = `${e.index + 1} of ${this.total}: ${e.title}, ${this.label(e.llm)}${this.repeat > 1 ? `, try ${e.attempt}` : ""}`;
       this.live?.replaceChildren();
+    } else if (e.ev === "off") {
+      this.hold(e);
     } else if (e.ev === "turn") {
-      this.live?.append(h("li", {}, h("p", {}, h("b", {}, this.o.person + ": "), e.turn.silence ? "(silence)" : e.turn.child || "(a sound)"), this.answer(e.turn, null)));
+      this.held.replaceChildren();
+      this.live?.append(h("li", {}, this.wake(e.turn, true), h("p", {}, h("b", {}, this.o.person + ": "), e.turn.silence ? "(silence)" : e.turn.child || "(a sound)"), this.answer(e.turn, null)));
       this.live?.lastElementChild?.scrollIntoView({ block: "nearest" });
     } else if (e.ev === "result") {
       const r = e.record;
@@ -172,6 +193,33 @@ export class ScenarioPanel {
 
   // ---------------------------------------------------------------- running
 
+  /** A reply the story cannot go on from, or one a person wants to look at. */
+  private hold(e: Extract<RunEvent, { ev: "off" }>): void {
+    const pause = this.progress.querySelector<HTMLButtonElement>(":scope > button");
+    if (pause) pause.textContent = LOOK;
+    const text = h("textarea", { rows: 2, "aria-label": `What the ${this.o.device.toLowerCase()} should have said`, placeholder: `What the ${this.o.device.toLowerCase()} should have said`, hint: LAB.useOwn });
+    const problem = h("p", { class: "su-problem", role: "alert" });
+    const choose = (label: string, hint: Hint, choice: "go on" | "written" | "own" | "again", main = false) => h("button", { type: "button", class: main ? "su-button su-primary" : "su-button", hint, onclick: () => {
+      this.o.host.decide({ choice, ...(choice === "own" ? { text: text.value } : {}) }).then(() => this.held.replaceChildren(), (error) => { problem.textContent = message(error); });
+    } }, label);
+    this.held.replaceChildren(
+      h("h4", {}, e.why.length ? "Off the story" : "Paused"),
+      h("p", {}, h("b", {}, this.o.person + ": "), e.turn.child || "(silence)"), h("p", {}, h("b", {}, this.o.device + ": "), e.turn.toy || h("i", {}, "(says nothing)")),
+      ...e.why.map((w) => h("small", { class: "su-lab-check", "data-ok": "false" }, "✗ " + w)),
+      e.written ? h("p", {}, h("b", {}, "The story's answer: "), e.written) : "",
+      h("div", { class: "su-row" }, e.written ? choose("Use the story's answer", LAB.useWritten, "written", true) : "", choose("Go on as it is", LAB.goOn, "go on", !e.written), choose("Ask the model again", LAB.again, "again")),
+      text, h("div", { class: "su-row" }, choose("Say this instead", LAB.useOwn, "own")), problem);
+    this.held.scrollIntoView({ block: "nearest" });
+  }
+
+  /** The time before a line, and what it did to the memory. */
+  private wake(t: RunTurn, live: boolean): HTMLElement | string {
+    const w = t.wakes;
+    if (!w) return "";
+    return h("div", { class: "su-lab-wake" }, live ? h("b", {}, `${clock(t.at ?? "")}, ${later(w.away)}`) : "", h("small", {}, h("span", { tabindex: -1, hint: LAB.passed }, passed(w).join(". ") + ".")),
+      w.toy ? h("p", {}, live ? h("b", {}, this.o.device + ": ") : "", w.toy) : "");
+  }
+
   private over(): void {
     this.running = false;
     this.progress.hidden = true;
@@ -200,7 +248,7 @@ export class ScenarioPanel {
       scenarios: all.filter((s) => this.picked.has(s.id)),
       models: [...this.o.special.filter((s) => this.models.has(s.id)).map((s) => ({ provider: s.id, model: "" })),
         ...(this.available ?? []).filter((m) => this.models.has(m.id)).map((m) => ({ provider: m.provider, model: m.model }))],
-      repeat: this.repeat, everyTurn: this.everyTurn, patient: this.patient,
+      repeat: this.repeat, everyTurn: this.everyTurn, patient: this.patient, offStory: this.offStory,
     };
   }
 
@@ -258,9 +306,9 @@ export class ScenarioPanel {
       const boxes = g.of.map((s) => {
         const box = h("input", { type: "checkbox", checked: this.picked.has(s.id), onchange: () => { if (box.checked) this.picked.add(s.id); else this.picked.delete(s.id); state(); this.count(); } });
         const node = h("div", { class: "su-lab-scenario" },
-          h("label", { class: "su-pick", hint: this.o.abouts?.[s.id] ?? s.about }, box, h("span", {}, s.title, h("small", {}, `${s.lang.toUpperCase()}, ${s.turns.length} ${s.turns.length === 1 ? "line" : "lines"}`))),
+          h("label", { class: "su-pick", hint: this.o.abouts?.[s.id] ?? s.about }, box, h("span", {}, s.title, h("small", {}, `${s.lang.toUpperCase()}, ${s.turns.length} ${s.turns.length === 1 ? "line" : "lines"}${storyDays(s) ? ` over ${storyDays(s)} days` : ""}`))),
           h("details", {}, h("summary", { "aria-label": `Read ${s.title}`, hint: LAB.read }, "Read"), s.about ? h("p", {}, s.about) : "",
-            h("ol", {}, ...s.turns.map((t) => h("li", {}, t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))),
+            h("ol", {}, ...s.turns.map((t) => h("li", {}, t.at ? h("small", {}, clock(t.at)) : "", t.silence ? "(silence)" : t.child || "(a sound without words)", t.note ? h("small", {}, t.note) : ""))),
             g.id === "own" ? h("button", { type: "button", class: "su-button", hint: LAB.removeOwn, onclick: () => { this.own.splice(this.own.indexOf(s), 1); this.picked.delete(s.id); this.storeOwn(); } }, "Delete") : ""));
         return { box, s, node };
       });
@@ -337,7 +385,7 @@ export class ScenarioPanel {
 
   private head(c: Column, cols: Column[]): HTMLElement {
     const twice = cols.filter((x) => x.llm.id === c.llm.id).length > 1;
-    const small = [c.llm.provider === "toy" && c.llm.used ? shortName(c.llm.used) : "", c.everyTurn ? "every line" : "", c.patient ? "patient" : "", twice ? when(c.batch) : "", twice && cols.some((x) => x.origin !== c.origin) ? c.origin : ""].filter(Boolean);
+    const small = [c.llm.provider === "toy" && c.llm.used ? shortName(c.llm.used) : "", c.everyTurn ? "every line" : "", c.patient ? "patient" : "", c.offStory === "written" ? "mended with the story's answers" : c.offStory === "ask" ? "mended by hand" : "", twice ? when(c.batch) : "", twice && cols.some((x) => x.origin !== c.origin) ? c.origin : ""].filter(Boolean);
     return h("th", { scope: "col" }, h("span", { hint: side(c.llm.id, c.everyTurn, c.patient) }, this.label(c.llm.id)), small.length ? h("small", {}, small.join(", ")) : "");
   }
 
@@ -408,8 +456,8 @@ export class ScenarioPanel {
       }))),
       h("tbody", {},
         h("tr", {}, h("th", { scope: "row" }, h("i", {}, "(starts)")), ...records.map((r) => h("td", {}, h("p", {}, r?.opening ?? "")))),
-        ...seen.map((l) => h("tr", {}, h("th", { scope: "row" }, l.silence ? h("i", {}, "(silence)") : l.child || h("i", {}, "(a sound)"), l.note ? h("small", {}, l.note) : ""),
-          ...l.turns.map((t, i) => h("td", {}, t ? this.answer(t, records[i]!) : h("i", {}, "not played")))))))),
+        ...seen.map((l) => h("tr", {}, h("th", { scope: "row" }, l.at ? h("small", {}, clock(l.at)) : "", l.silence ? h("i", {}, "(silence)") : l.child || h("i", {}, "(a sound)"), l.note ? h("small", {}, l.note) : ""),
+          ...l.turns.map((t, i) => h("td", {}, t ? h("div", {}, this.wake(t, false), this.answer(t, records[i]!)) : h("i", {}, "not played")))))))),
       seen.length ? "" : h("p", {}, "They answered alike on every line."));
   }
 
@@ -427,8 +475,10 @@ export class ScenarioPanel {
       const d = e.target as HTMLDetailsElement;
       if (d.open && d.childElementCount === 1) d.append(h("pre", {}, JSON.stringify({ understood: t.understood, source: t.source, waitedMs: t.waitedMs || undefined, calls: t.calls.map((c) => ({ ...c, system: record.prompts[String(c["system"])] ?? c["system"] })) }, null, 1)));
     } }, h("summary", { hint: LAB.recorded }, "Everything recorded")) : "";
-    return h("div", { class: "su-lab-answer" }, h("p", {}, record ? "" : h("b", {}, this.o.device + ": "), t.toy || h("i", {}, "(says nothing)")), model ? h("small", {}, h("span", { tabindex: -1, hint: t.llm === "answered" ? LAB.source : t.llm === "no answer" ? LAB.noAnswer : LAB.notNeeded }, model)) : "",
-      ...t.checks.map((c) => h("small", { class: "su-lab-check", "data-ok": String(c.ok) }, h("span", { tabindex: -1, hint: c.ok ? LAB.passed : LAB.failed }, (c.ok ? "✓ " : "✗ ") + c.what + (c.ok ? "" : `. Got: ${c.got && c.got !== t.toy ? c.got : "other words"}`)))), more);
+    return h("div", { class: "su-lab-answer" }, t.off?.said ? h("p", {}, record ? "" : h("b", {}, this.o.device + ": "), h("s", {}, t.off.said)) : "",
+      h("p", {}, record || t.off?.said ? "" : h("b", {}, this.o.device + ": "), t.toy || h("i", {}, "(says nothing)")), model ? h("small", {}, h("span", { tabindex: -1, hint: t.llm === "answered" ? LAB.source : t.llm === "no answer" ? LAB.noAnswer : LAB.notNeeded }, model)) : "",
+      t.off ? h("small", { class: "su-lab-off" }, h("span", { tabindex: -1, hint: LAB.off }, "⚑ " + left(t.off))) : "",
+      ...t.checks.map((c) => h("small", { class: "su-lab-check", "data-ok": String(c.ok) }, h("span", { tabindex: -1, hint: c.ok ? LAB.met : LAB.failed }, (c.ok ? "✓ " : "✗ ") + c.what + (c.ok ? "" : `. Got: ${c.got && c.got !== t.toy ? c.got : "other words"}`)))), more);
   }
 
   private async forget(runs: RunHead[]): Promise<void> {

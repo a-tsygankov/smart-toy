@@ -372,6 +372,9 @@ std::optional<CompanionReply> Companion::followWish(const std::string& utterance
         if (game_ == Game::Lead && w.wish == Wish::Lead) return std::nullopt;
     }
     if (w.wish == Wish::None) return std::nullopt;
+    // "Летим дальше!", "теперь ты": said inside the child's own make-believe.
+    if (game_ == Game::Word && word_ && word_->engine == WordEngine::Story && step_ >= kOwnRoles && w.wish != Wish::Other)
+        return std::nullopt;
     if (game_ == Game::Lead) {
         // Words of the child's own riddle or story are not wishes.
         const bool open = leadStep_ == LeadStep::Ask;

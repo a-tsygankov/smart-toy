@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batches, byConversation, columns, comparable, conversations, isRecord, overview, ownScenario, sideBySide } from "../dist/runs.js";
+import { batches, byConversation, columns, comparable, conversations, isRecord, later, overview, ownScenario, passed, sideBySide, storyDays } from "../dist/runs.js";
 
 const head = (o = {}) => ({
   id: "1-0", at: "t", batch: "1", origin: "web", build: "", scenario: { id: "s", title: "S", lang: "ru", version: "v1" },
@@ -67,4 +67,21 @@ test("a conversation of one's own", () => {
 test("only a record is taken for one", () => {
   assert.equal(isRecord(record()), true);
   for (const bad of [null, {}, { ...record(), format: 2 }, { ...record(), head: head({ id: "../a" }) }]) assert.equal(isRecord(bad), false);
+});
+
+test("a story: its days, the time between talks and what it did to the memory", () => {
+  assert.equal(storyDays({ turns: [{ child: "a", at: "2026-12-14T07:40" }, { child: "b" }, { child: "c", at: "2026-12-20T18:00" }] }), 7);
+  assert.equal(storyDays({ turns: [{ child: "a" }] }), 0);
+  assert.deepEqual([later(40), later(600), later(4 * 1440)], ["40 min later", "10 h later", "4 days later"]);
+  const wake = { away: 600, on: false, toy: "Hi", game: "riddles", gameKept: false, talk: 4, talkKept: 4, over: ["was ill"], linesDropped: 0, facts: 1 };
+  assert.deepEqual(passed(wake), ["The game (riddles) is forgotten", "The last talk is still in mind", "Over now: was ill", "1 fact kept"]);
+  assert.equal(sideBySide([record({ ...turn("Hi"), at: "2026-12-14T07:40", wakes: wake })])[0].at, "2026-12-14T07:40");
+});
+
+test("answers off the story are counted, and mended runs are a column of their own", () => {
+  const cols = columns([head({ off: 3, offStory: "mark" }), head({ id: "1-1", off: 1, mended: 1, offStory: "written" })]);
+  assert.equal(cols.length, 2);
+  assert.deepEqual(overview(cols).find((r) => r.label === "Off the story").text, ["3", "1"]);
+  assert.equal(overview(columns([head()])).some((r) => r.label === "Off the story"), false);
+  assert.equal(columns([head(), head({ id: "1-1", offStory: "mark" })]).length, 1); // runs from before stories
 });

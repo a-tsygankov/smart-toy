@@ -20,9 +20,22 @@ struct RecallQuery {
     std::string said;     // the child's words
     std::string around;   // the toy's question, the last exchanges, the game
     bool imagining = false;  // a story or pretend play is running
+    std::string today = {};  // "2026-12-24": what is over by then waits to be asked about
 };
 
 constexpr size_t kMemoriesShown = 20;
+
+// How long a feeling or an illness counts as how the child is now, and a plan
+// without a date as still to come: a month, or a year when it names a season, a
+// birthday or the like.
+constexpr int kFeelingDays = 7;
+constexpr int kPlanDays = 30;
+constexpr int kFarPlanDays = 365;
+// It was so when it was said, but its time has passed by today: a feeling of
+// last week, a plan whose day is gone. The toy keeps it and finds it when the
+// talk is about it, and does not bring it up by itself. Worked out from the day
+// it was said; nothing is written. False for what a grown-up kept.
+bool isOver(const Memory& m, const std::string& today);
 
 // Indexes into profile.memories, best first, at most max. Never a concern.
 // What is no longer true, and what is not real, comes only when the talk is
@@ -33,7 +46,8 @@ std::vector<size_t> relevantMemories(const ChildProfile& p, const RecallQuery& q
 
 // "2026-12-20 pets: Есть собака Рекс.", "2026-12-20 pretend, pets: ...",
 // "2026-12-20 no longer true, pets: ...": a memory as a model reads it.
-std::string describeMemory(const Memory& m);
+// With today, "2026-12-01 over, plans: ..." when its time has passed.
+std::string describeMemory(const Memory& m, const std::string& today = {});
 
 // Whether two words are likely forms of one ("собака", "собаку"). Match keys.
 bool sameWord(const std::u32string& a, const std::u32string& b);
@@ -46,6 +60,13 @@ World worldOf(const std::string& gameKind);
 
 // Offline: "моя любимая еда — пицца", "I want to be a doctor when I grow up",
 // "я боюсь темноты". Only plain statements about the child.
+// A saved fact said to the child it is about: "У него есть кот" -> "У тебя есть
+// кот", "Любит кашу" -> "Ты любишь кашу", "Has a cat" -> "You have a cat".
+// "" when that cannot be told by its words, such as "Его брат в школе".
+std::string toldToChild(const std::string& fact, const std::string& childName, Lang lang);
+// A first letter in capitals, the rest as it is.
+std::string upperFirst(const std::string& s);
+
 std::vector<About> aboutFromWords(const std::string& utterance);
 
 // Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою

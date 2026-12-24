@@ -9,7 +9,7 @@ import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.15.0"; // the same as web/public/version.json
+const UI_VERSION = "0.16.0"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["face", "Drawn face"]];
 let buboSelected=false;try{buboSelected=localStorage.getItem("toy.local.bubo")==="1"}catch{}
 let buboLook={material:1,quality:0,drawing:0,rotation:18,autoRotate:false,movement:0,preview:0},bubo=null,buboFailed=false,buboEpoch=performance.now();
@@ -268,6 +268,8 @@ const { panel, sheet } = await scenarioLab({
     models: () => new Promise((ok, fail) => { modelsAsked = ok; lab("models").catch(fail); }),
     start: (plan) => lab("start", { plan }),
     stop() { lab("stop").catch(() => {}); },
+    decide: (choice) => lab("decide", choice),
+    look() { lab("look").catch(() => {}); },
     runs: () => lab("runs"),
     run: (id) => lab("run", { id }),
     keep: (record) => lab("keep", { record }),

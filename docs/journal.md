@@ -745,6 +745,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Not tried:** Windows, Safari, a real phone, a file near the size limit through the server.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 81 web tests pass.
 
+## December 24, 2026 · Stories that fast-forward
+
+- Andrey asked for scenarios that run a day or months of talk quickly, with the right dates, real model answers and a mark where a reply leaves the story, and for a one-week story with Андрюша, 7, and the toy Киса. Built for both simulators and the command line ([ADR 0020](adr/0020-stories-that-fast-forward.md)).
+- Time now does more in the toy itself: feelings and plans are over after a while, and a toy left on forgets a game and a talk like one that was switched off.
+- Played with Gemini Flash-Lite and Gemma 3 4B on Andrey's PC, the replies read, the toy fixed, and played again: 57 of 58 at best for the week ([results](research/llm-comparison.md#a-week-and-a-winter-fast-forwarded)). Remembering and pretend play from before: 54 of 54 with Gemini after the fixes.
+- A third round of three weeks met 57, 56 and 55 of 58. The riddle on Tuesday morning was gone. Fixed after it and checked only without a model: a fact sent as a bare sentence, a plan without its "tomorrow", and "всё, хватит уроков" answered with a riddle.
+- Open: a model still loses a fact now and then, and the toy does not notice. "Боюсь темноты" is kept as "темноты", not "темнота". A saved illness of a person is unwanted on purpose, so the story does not ask for it.
+- **Not tried:** the stories with Llama on the hosted page, and Safari.
+- Checks: all desktop tests pass, `fur` skipped (no graphics in the container); web, sim-ui and command tests pass.
+
 ## December 24, 2026 · Forget reaches marks and comments, and locks for the rest
 
 - Andrey: "Continue working without supervision." The coordinator read that as a yes to the two open gaps and to another round with Gemini.

@@ -29,6 +29,8 @@ std::string describeMoment(const std::string& localTime);
 std::string withDates(const std::string& text, const std::string& day);
 // The way back for saying it aloud on today: "Going to Granny's today".
 std::string withDayWords(const std::string& text, const std::string& today);
+// Whether a text names a date ("on December 24", "24 декабря").
+bool hasDate(const std::string& text);
 // How long ago the last date in a text was, for one said on day: -1 if it has
 // none or it is still to come (today is 0).
 int daysSince(const std::string& text, const std::string& day, const std::string& today);

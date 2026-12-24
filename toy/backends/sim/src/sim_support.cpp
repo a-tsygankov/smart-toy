@@ -60,7 +60,10 @@ void printUsage(const char* prog) {
         "  --list-models            print the models every provider offers this computer, one\n"
         "                           provider/model a line, best first, and exit; asks only for\n"
         "                           the lists, which costs nothing\n"
-        "  --scenario-patient       wait up to a minute for an answer\n"
+        "  --scenario-patient       wait up to a minute for an answer (always in a story)\n"
+        "  --scenario-off mark|written|ask  a reply the story cannot go on from: mark it and\n"
+        "                           go on, put the story's own answer in its place, or ask\n"
+        "                           here (ADR 0020; default mark)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
         "                           a forgotten word quickly (default on; off headless)\n"
@@ -268,6 +271,9 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.listModels = true;
         } else if (a == "--scenario-patient") {
             o.scenarioPatient = true;
+        } else if (a == "--scenario-off" && i + 1 < argc) {
+            o.scenarioOff = argv[++i];
+            if (o.scenarioOff != "mark" && o.scenarioOff != "written" && o.scenarioOff != "ask") return fail("--scenario-off takes mark, written or ask");
         } else if (a == "--calm") {
             o.calm = true;
         } else if (a == "--hands-free" && i + 1 < argc) {
