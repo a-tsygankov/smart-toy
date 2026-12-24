@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  ABOUT_FIELDS, addAvoid, bandFor, currentAge, factPrint, parseFeedback, parseProfile, serializeFeedback, serializeProfile, validBirthday,
+  ABOUT_FIELDS, addAvoid, bandFor, COLOURS, currentAge, factPrint, parseFeedback, parseProfile, serializeFeedback, serializeProfile, validBirthday,
 } from "../public/parent/model.js";
-import { applyOps, markKey, memoryKey, opsTouch, setOp } from "../public/parent/ops.js";
+import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, setOp } from "../public/parent/ops.js";
 
 // What toy/brain/src/profile.cpp writes (format version 2 plus the parent keys).
 const PROFILE = `version=2
@@ -203,8 +204,24 @@ test("a grown-up fills the fields: theirs stay, deleted ones are not learned aga
 test("a name or an age a grown-up typed is locked against talk, clearing it unlocks", () => {
   const p = parseProfile(PROFILE), feedback = parseFeedback("");
   const set = applyOps([{ t: "field", k: "child_name", v: "Мария" }, { t: "field", k: "age", v: "6" }, { t: "field", k: "toy_name", v: "Бим" }], { profile: p, feedback }).profile;
-  assert.deepEqual(set.locked, ["child_name", "age"]);
-  assert.deepEqual(applyOps([{ t: "field", k: "age", v: "0" }], { profile: set, feedback }).profile.locked, ["child_name"]);
+  assert.deepEqual(set.locked, ["child_name", "age", "toy_name"]);
+  assert.deepEqual(applyOps([{ t: "field", k: "age", v: "0" }], { profile: set, feedback }).profile.locked, ["child_name", "toy_name"]);
+  // The favourites, by the names toy/brain/src/introduction.cpp asks for.
+  const favourites = setOp(setOp([], { t: "field", k: "colour", v: "red" }), { t: "field", k: "animal", v: "лисы" });
+  const out = applyOps(favourites, { profile: p, feedback }).profile;
+  assert.deepEqual([out.fields.colour, out.fields.animal, out.locked], ["red", "лисы", ["colour", "animal"]]);
+  assert.deepEqual(applyOps([{ t: "field", k: "colour", v: "" }], { profile: out, feedback }).profile.locked, ["animal"]);
+});
+
+test("the colours are the brain's own", () => {
+  const nlu = readFileSync(new URL("../../toy/brain/src/nlu.cpp", import.meta.url), "utf8");
+  const list = nlu.slice(nlu.indexOf("& colours()"), nlu.indexOf("findColour("));
+  assert.deepEqual(Object.keys(COLOURS), [...list.matchAll(/\{"(\w+)", 0x/g)].map((m) => m[1]));
+});
+
+test("what Forget sends to the server is the fact itself, bars and all", () => {
+  const m = { day: "2026-12-14", topic: "pets", text: "Есть кот | Мурзик" };
+  assert.deepEqual(forgottenTexts([{ t: "forget", key: memoryKey(m) }, { t: "keep", key: "x|y|z", v: true }]), ["Есть кот | Мурзик"]);
 });
 
 test("maths practice (ADR 0018) round trips, broken lines are dropped", () => {
