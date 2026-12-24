@@ -326,7 +326,8 @@ function drawFur(now) {
   if(character==="trumbo"&&(!TrumboFur.has(material)||!M._toy_trumbo_pose))return false;
   try {
     fur=character==="bubo"?(bubo??=new BuboFur()):(trumbo??=new TrumboFur(M));
-    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now,{...characterState,listening:ui.talk.listening,speaking:speaking()});
+    const live=character==="bubo"?JSON.parse(takeString(M._toy_status())):characterState;
+    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now,{...live,listening:ui.talk.listening,speaking:speaking()});
     if(fur.pace.lost){furFailures=9;console.warn("Fur: too slow on this device's graphics chip");return false}
     if(canvas.width!==picture.width||canvas.height!==picture.height){canvas.width=picture.width;canvas.height=picture.height}
     ctx.drawImage(picture,0,0);
@@ -526,7 +527,7 @@ function showSettings(s) {
 }
 function onSetting(id, value) {
   if (id in look) setLook(id, value);
-  else if (id === "character") { character = ToyCharacters.save(localStorage, value); furShown=false;furFailures=0;furRetryAt=0;fur=null;drag=null;if(character==="bubo"){setLook("material","1");setLook("drawing","0");}showCharacter(); }
+  else if (id === "character") { character = ToyCharacters.save(localStorage, value); furShown=false;furFailures=0;furRetryAt=0;fur=null;drag=null;if(character==="bubo"){try{if(!localStorage.getItem("toy.bubo.initialized")){setLook("material","1");setLook("drawing","0");localStorage.setItem("toy.bubo.initialized","1");}}catch{look.material=1;look.drawing=0;}}showCharacter(); }
   else if (id === "voice") {
     voiceMode = value;
     localStorage.setItem("toy.voice", voiceMode);
