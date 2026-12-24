@@ -1065,6 +1065,36 @@ bool asksQuestion(const std::string& u) {
     return w[0] == "how" && in(w[1], {"do", "does", "many", "much", "old", "big", "come"});
 }
 
+bool asksToGoOn(const std::string& u) {
+    const Words w = words(u);
+    const auto starts = [&w](std::initializer_list<const char*> stems) {
+        return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+            return std::any_of(stems.begin(), stems.end(), [&](const char* s) { return x.rfind(matchKey(s), 0) == 0; });
+        });
+    };
+    if (starts({"продолж"}) || (starts({"рассказывал"}) && hasPhrase(u, {"ты", "ты же", "ты мне"}))) return true;
+    if (hasPhrase(u, {"что дальше", "что было дальше", "что будет дальше", "рассказывай дальше", "расскажи дальше", "что потом",
+                      "что было потом", "go on", "keep going", "then what", "what happened next", "what happens next",
+                      "carry on with", "continue the story", "you were telling"}))
+        return true;
+    // "А дальше?", "птичка умела летать, а дальше": the last words. In the
+    // middle they tell something ("а потом мы пошли домой").
+    if (w.empty()) return false;
+    const std::string& last = w.back();
+    const std::string before = w.size() > 1 ? w[w.size() - 2] : "";
+    if (last == matchKey("дальше")) return w.size() == 1 || in(before, {"а", "и", "ну", "давай"});
+    if (last == matchKey("потом")) return w.size() > 1 && in(before, {"а", "и"});
+    if (last == "then") return before == "and";
+    return last == "continue" && w.size() <= 3;
+}
+
+bool asksForTale(const std::string& u) {
+    const Words w = words(u);
+    return asksToGoOn(u) || std::any_of(w.begin(), w.end(), [](const std::string& x) {
+               return x.rfind(matchKey("сказк"), 0) == 0 || x == "story" || x == "stories" || x == "tale";
+           });
+}
+
 bool isMaybe(const std::string& u) {
     if (hasPhrase(u, {"может быть", "не уверен", "не уверена", "не точно", "не совсем", "not sure", "kind of", "sort of",
                       "i think so", "i guess"}))

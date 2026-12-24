@@ -746,6 +746,19 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
             changed = profile_.tell(a) || changed;
         }
     }
+    // "Мне грустно, Тири заболел": models answer kindly and save nothing, as
+    // the pet is known already. And a pet that is well again is not ill.
+    if (!r.concern && step_ == Step::Done && !inGame)
+        if (const auto pet = petHealth(profile_, raw)) {
+            if (pet->ill) {
+                const bool saved = u && std::any_of(u->memories.begin(), u->memories.end(), [](const Memory& m) { return saysIll(m); });
+                if (!saved) changed = profile_.remember({today_, "feelings", pet->text}) || changed;
+            } else {
+                const std::vector<Memory> before = profile_.memories;
+                for (const Memory& m : before)
+                    if (m.world == World::Real && saysIll(m, pet->pet)) changed = profile_.outdate(m) || changed;
+            }
+        }
     if (changed) save();
 }
 

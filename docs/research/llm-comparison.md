@@ -54,12 +54,14 @@ December 24, 2026, desktop simulator on Andrey's PC. The two [stories](../adr/00
 | feca023 | Gemini Flash-Lite, 2 tries | 53, 54 of 58 | 2, 1 | 10, 11 of 13 | 3, 2 | 0.7 s |
 | 8627ee0 | Gemini Flash-Lite, 3 tries | 54, 56, 57 of 58 | 2, 1, 1 | 13 of 14 each | 1 each | 0.7 s |
 | c8c992f | Gemini Flash-Lite, 3 tries | 57, 56, 55 of 58 | 1, 1, 0 | 13 of 14 each | 1 each | 0.7 s |
+| 810dd0f | Gemini Flash-Lite, 3 tries | 58, 57, 58 of 58 | 0 each | 13, 12, 13 of 14 | 1, 2, 1 | 0.7 s |
+| f42aa6a | Gemini Flash-Lite, 3 tries | 57, 58, 57 of 58 | – | 14 of 14 each | – | – |
 | feca023 | Gemma 3 4B, 1 try | 33 of 58 | 15 | 9 of 13 | 2 | 6 s |
 | 8627ee0 | Gemma 3 4B, 1 try | 39 of 58 | 13 | 8 of 14 | 3 | 5.5 s |
 
 The later builds have fixes in the toy and a few changed expectations, so the rows of different builds are not a fair race.
 
-- **Gemini** plays a week in 36 seconds. On Sunday it knew the cat, the spaceship, the hated porridge and the museum in nearly every try, and that nobody lives on Mars. It loses single facts, each try others: the brother, the encyclopedia, tidying the room. "Мне грустно, Тири заболел" gets a kind reply and was not saved in any of eight tries. Once it sent a fact as a bare sentence instead of an object, which the toy threw away, and once it left "tomorrow" out of a plan; the toy now handles both.
+- **Gemini** plays a week in 36 seconds. On Sunday it knew the cat, the spaceship, the hated porridge and the museum in nearly every try, and that nobody lives on Mars. It loses single facts, each try others: the brother, the encyclopedia, tidying the room. "Мне грустно, Тири заболел" gets a kind reply and was not saved by the model in any of 14 tries with this prompt; since revision 85 the toy's own rule saves it. "А какую книжку я читаю?" is the weak spot left: missed in 4 of the last 6 weeks, though the encyclopedia was in the memories. Once it sent a fact as a bare sentence instead of an object, which the toy threw away, and once it left "tomorrow" out of a plan; the toy now handles both.
 - **Gemma** talks nicely and remembers badly. It saves what it knows itself ("Синий – это цвет неба") and repeats old facts instead of the new one. It is no use for a toy that should remember.
 - **Reading the replies showed more than the checks.** The captain and his helper became a doctor and a patient, because the toy started its own script. It asked "помнишь сказку, где Тири ел рыбку?" about a tale nobody told. It answered "мама опять кашу сварила" with a riddle. All three are fixed.
 - A week with Gemini costs about 45 requests, plus one after each talk for the next day's greetings.

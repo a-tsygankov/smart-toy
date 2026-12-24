@@ -745,6 +745,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Not tried:** Windows, Safari, a real phone, a file near the size limit through the server.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 81 web tests pass.
 
+## December 24, 2026 · The toy continues a tale
+
+- **From the feedback report of the day (#6).** At ages 3-4 the toy began a tale and answered "а дальше" with an offer of jokes: the model's next sentences had 9 to 11 words, the limit is 8, and the whole answer was dropped. Andrey asked to go on without supervision, so the report's recommended fix was built.
+- **Built (architecture handoff revision 85).** When the child asks for a tale or its next part, a sentence may have 4 more words. "Продолжай" while the toy waits for a choice of game stays with the model's tale and no longer starts "Репка".
+- **Checked.** The three dropped sentences, as recorded, now pass, and there is a test with them. Not played with a real model.
+- **Next.** A tale told by the toy as a game, with a beginning, two or three short sentences a turn and an ending: today each part is one chat reply, and the child has to ask for the next.
+
 ## December 24, 2026 · Stories that fast-forward
 
 - Andrey asked for scenarios that run a day or months of talk quickly, with the right dates, real model answers and a mark where a reply leaves the story, and for a one-week story with Андрюша, 7, and the toy Киса. Built for both simulators and the command line ([ADR 0020](adr/0020-stories-that-fast-forward.md)).
@@ -773,3 +780,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Every hint was checked over some thousands of sums: it does not say the answer, and what the toy says can be heard again as the same sum.
 - **Not tried:** a child's speech, a real language model in the homework talk (the new conversation `homework-ru` is ready for it), the browser build before GitHub makes it.
 - Checks: all 49 desktop tests of a build without the window pass; all 89 web tests pass.
+
+## December 24, 2026 · The toy remembers that the cat is ill
+
+- The winter story showed it every time: "мне сегодня грустно, Тири заболел" got a kind answer, and Gemini saved nothing. The likely reason is the prompt: it says to leave out what is already known, and the cat is known, and it warns against health details.
+- **Fix.** A rule finds a pet of the child's that is ill and saves it when the model did not. It ends after a week, or when the child says the pet is well.
+- **Tried and taken back:** a sentence in the prompt saying that news about someone known is new. With it Gemini saved the illness 3 times out of 3 on Andrey's PC, but also the child's own illness (3 of 3 weeks, 1 of 3 before), and it lost the hated tidying twice. The rule does not depend on it.
+- That run also showed that "Тири уже здоров" did not end the illness, and that an illness filed under pets never ended. Both fixed. A person's illness that a model saves is now dropped.
+- **On purpose:** only pets the toy knows, or "мой кот", "у нас собака". A person's illness is not saved, nor one in a cartoon or a tale. A child who is only sad is still left to the model.
