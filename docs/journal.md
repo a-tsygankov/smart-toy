@@ -788,3 +788,21 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tried and taken back:** a sentence in the prompt saying that news about someone known is new. With it Gemini saved the illness 3 times out of 3 on Andrey's PC, but also the child's own illness (3 of 3 weeks, 1 of 3 before), and it lost the hated tidying twice. The rule does not depend on it.
 - That run also showed that "Тири уже здоров" did not end the illness, and that an illness filed under pets never ended. Both fixed. A person's illness that a model saves is now dropped.
 - **On purpose:** only pets the toy knows, or "мой кот", "у нас собака". A person's illness is not saved, nor one in a cartoon or a tale. A child who is only sad is still left to the model.
+
+## December 24, 2026 · Faster tests, and only the ones a change needs
+
+- Andrey: "Optimize project test executions, try, conditions to run." Read as: change when each GitHub check runs, make the tests faster, and try it on real runs. Not read as adding automatic retries, because a retry can hide a real fault.
+- **Where the time went.** The tests ran one after another. A simulator run with no window still drew every frame: 24 of 25 samples of the longest test were in the face drawing. The fur test took 6 of the Mac's 9 minutes without a graphics chip. Older runs of a pull request kept waiting for a Mac after a newer push.
+- **Measured on GitHub**, whole job. Before: five or six runs on December 24. After: [PR 113](https://github.com/a-tsygankov/smart-toy/pull/113), one or two runs, the shorter one with compiled files kept from the run before.
+
+  | Job | Before | After |
+  |---|---|---|
+  | Linux | 6:26 to 7:24 | 2:14, then 1:29 |
+  | Without SDL | 10:29 to 13:42 | 2:31, then 1:43 |
+  | Windows | 5:54 to 10:35 | 4:13 |
+
+- The output of all 13 test scripts is the same with fewer pictures, apart from the frame count.
+- **The command test's 403.** It was put down to Hugging Face. The logs say otherwise: GitHub's own API refuses an address after 60 anonymous questions an hour, and its test machines share addresses. The download scripts now use a token when there is one.
+- Choices made without asking: a pull request is tried on a Mac only when it touches what differs there, everything else on `main`; a deployment that has started is never stopped by a newer one.
+- Windows is now the slowest: 2:28 of its 4:13 is compiling, and Visual Studio's files are not kept between runs.
+- **Not tried yet:** the Mac workflow, which was still waiting for a machine.
