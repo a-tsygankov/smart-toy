@@ -700,3 +700,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Neutrino-2.** On a Windows card with 8 GB it is started with the launcher from the laptop test of the same day (`cli/neutrino-8gb.py`), for fermion 0.3.23 only. The launcher ran there; starting it through `smart-toy` was not tried.
 - **Found by GitHub's Windows machine.** Started from PowerShell 7, the download scripts could not unpack llama.cpp, because Windows PowerShell got the newer version's modules. `smart-toy` now keeps them apart.
 - **Pending.** Not tried on Andrey's PC yet, because it was busy with that test.
+
+## December 24, 2026 · Neutrino-2 on the laptop
+
+- **Asked by Andrey:** install Neutrino-2 on the laptop, connect it to the simulator and run all tests, to see how fast and how accurate it is.
+- **Measured** with all 19 conversations, three tries each: 95% of expectations, typically in 5.2 s, but 9 of 253 questions got no answer within 10 s ([details](research/llm-comparison.md#neutrino-2-on-the-laptop)). Safety 45 of 45.
+- **Found.** It does not start by itself on an 8 GB card under Windows; a launcher solves that and halves the time per answer. At certain lines it thinks aloud for 17 to 49 s although thinking is off.
+- **Next.** If Andrey wants to use it, stop the thinking aloud first.
