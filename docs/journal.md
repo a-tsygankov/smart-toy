@@ -793,7 +793,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 
 - Andrey: "Optimize project test executions, try, conditions to run." Read as: change when each GitHub check runs, make the tests faster, and try it on real runs. Not read as adding automatic retries, because a retry can hide a real fault.
 - **Where the time went.** The tests ran one after another. A simulator run with no window still drew every frame: 24 of 25 samples of the longest test were in the face drawing. The fur test took 6 of the Mac's 9 minutes without a graphics chip. Older runs of a pull request kept waiting for a Mac after a newer push.
-- **Measured on GitHub**, whole job. Before: five or six runs on December 24. After: [PR 113](https://github.com/a-tsygankov/smart-toy/pull/113), one or two runs, the shorter one with compiled files kept from the run before.
+- **Measured on GitHub**, whole job. Before: four runs on December 24. After: [PR 113](https://github.com/a-tsygankov/smart-toy/pull/113), one or two runs, the shorter one with compiled files kept from the run before.
 
   | Job | Before | After |
   |---|---|---|
