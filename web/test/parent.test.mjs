@@ -206,3 +206,23 @@ test("a name or an age a grown-up typed is locked against talk, clearing it unlo
   assert.deepEqual(set.locked, ["child_name", "age"]);
   assert.deepEqual(applyOps([{ t: "field", k: "age", v: "0" }], { profile: set, feedback }).profile.locked, ["child_name"]);
 });
+
+test("maths practice (ADR 0018) round trips, broken lines are dropped", () => {
+  const text = PROFILE.replace("memory=2026-12-14", "practice=0\nsum=7x4|0|2026-12-25|2026-12-24\nmaths=2026-12|x|3|1|2\nmaths=2026-12|-|0|1|0\nmemory=2026-12-14");
+  assert.equal(serializeProfile(parseProfile(text)), text);
+  const p = parseProfile("sum=7x|0|2026-12-25|2026-12-24\nsum=7x4|9|2026-12-25|2026-12-24\nsum=7x4\nmaths=2026-12|?|1|0|0\nmaths=|||\n").practice;
+  assert.deepEqual(p, { on: true, hard: [], months: [] });
+});
+
+test("a grown-up removes a sum, deletes all results, switches practice off", () => {
+  const profile = parseProfile(PROFILE + "sum=7x4|0|2026-12-25|2026-12-24\nsum=8+5|1|2026-12-27|2026-12-24\nmaths=2026-12|x|3|1|2\n");
+  const feedback = parseFeedback("");
+  const after = (ops) => applyOps(ops, { profile, feedback }).profile.practice;
+  assert.deepEqual(after([{ t: "sumForget", key: "7x4" }]).hard.map((h) => h.sum), ["8+5"]);
+  assert.deepEqual(after([{ t: "practiceClear" }]), { on: true, hard: [], months: [] });
+  const ops = setOp(setOp([], { t: "practiceOn", v: false }), { t: "practiceOn", v: true });
+  assert.equal(ops.length, 1);
+  assert.equal(after([{ t: "practiceOn", v: false }]).on, false);
+  assert.ok(opsTouch(ops, "brain.profile") && !opsTouch(ops, "brain.feedback"));
+  assert.equal(profile.practice.hard.length, 2); // the server's version is untouched
+});

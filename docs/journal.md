@@ -680,3 +680,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Fixed (architecture handoff revision 75).** "Давай понарошку" now always starts the game; without it, made-up patients set off an alarm for a grown-up once. A model can no longer mark an unrelated fact as outdated, as Gemma did.
 - **Pending.** Qwen: its server did not answer on port 8080.
 - **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
+
+## December 24, 2026 · maths practice that remembers
+
+- **Asked by Andrey:** analyze the Learning Companion proposal; of the first steps suggested, he chose maths practice that remembers.
+- **Built (architecture handoff revision 76, [ADR 0018](adr/0018-maths-practice-that-remembers.md)).** From age 7 the toy notes how its sums went and brings hard ones back after 1, 3, 7, 14 and 30 days. The parent app shows the results, deletes them and can switch this off. Kept 12 months, not sent to models.
+- **Found and fixed.** Answers to sums were read as ages: "сто двадцать" was 100 and "семь... нет, восемь" was 7. A model could also declare a sum right without a number.
+- **Checked.** 46 toy tests and 72 web tests (fur is skipped without a graphics chip), and the parent page in Chromium at desktop and phone size with made-up data.
+- **Limits.** Typed and scripted answers only, no child's speech. The toy cannot tell a brother or sister from the child.
+- **Next.** Maths homework help from age 7, if Andrey wants it.

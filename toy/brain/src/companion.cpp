@@ -399,6 +399,14 @@ std::string Companion::listChoices(Lang lang, size_t n, const Choice* without) {
                    rest.end());
     offered_.assign(1, rest.front());
     rest.erase(rest.begin());
+    // Hard sums are waiting: sums are one of the games named. Only named.
+    if (n > 2 && dueSum())
+        for (auto it = rest.begin(); it != rest.end(); ++it)
+            if (it->word && it->word->engine == WordEngine::Maths) {
+                offered_.push_back(*it);
+                rest.erase(it);
+                break;
+            }
     while (offered_.size() < n && !rest.empty()) {
         const size_t i = next(static_cast<uint32_t>(rest.size()));
         offered_.push_back(rest[i]);
@@ -750,6 +758,7 @@ CompanionReply Companion::startWord(const WordGame& g, Lang lang, const std::str
     word_ = lastWord_ = &g;
     lang_ = lang;
     round_ = 0;
+    sumsAsked_.clear();
     danceSong_ = false;
     std::string intro = t(lang, g.introRu, g.introEn);
     if (std::string(g.id) == "copy" && band_ != AgeBand::Two && band_ != AgeBand::ThreeFour)
@@ -764,7 +773,7 @@ CompanionReply Companion::nextWordItem(Lang lang, const std::string& lead) {
         source_ = "game.maths";
         CompanionReply r;
         r.expectAnswer = true;
-        r.say = lead + question_;
+        r.say = lead + (again_ ? t(lang, "Этот пример мы уже встречали. ", "We've seen this one before. ") : "") + question_;
         r.show = CompanionReply::Show::Caption;
         r.caption = sumCaption_;
         return r;
@@ -1257,8 +1266,19 @@ std::optional<CompanionReply> Companion::playLetter(const std::string& utterance
 
 void Companion::makeSum(Lang lang) {
     auto n = [&](int lo, int hi) { return lo + static_cast<int>(next(static_cast<uint32_t>(hi - lo + 1))); };
-    std::string a, b, op, opEn, sign;
     int x = 0, y = 0;
+    hinted_ = again_ = false;
+    sum_ = {};
+    // Every other sum may be one that was hard before, so there is always
+    // something new and the go never becomes a row of failures.
+    if (round_ % 2 == 1)
+        if (const auto back = dueSum()) {
+            sum_ = *back;
+            again_ = true;
+            sumsAsked_.insert(sum_.key());
+            askSum(lang);
+            return;
+        }
     const bool young = band_ == AgeBand::Two || band_ == AgeBand::ThreeFour;
     if (band_ == AgeBand::FiveSix && next(2) == 0) {
         // Which number is missing: 2, 3, _, 5.
@@ -1273,7 +1293,13 @@ void Companion::makeSum(Lang lang) {
     int kind = 0;  // 0 plus, 1 minus, 2 times
     if (young) { x = n(1, 3); y = n(1, 2); }
     else if (band_ == AgeBand::FiveSix) { x = n(1, 5); y = n(1, 5); }
-    else if (band_ == AgeBand::SevenEight) {
+    else if (band_ == AgeBand::SevenEight && practising() && practice_->readyForMore() && next(2) == 0) {
+        // Sums up to 24 go well: bigger ones and the first times tables.
+        kind = static_cast<int>(next(3));
+        static const int kFirstTables[] = {2, 3, 5, 10};
+        if (kind == 2) { x = kFirstTables[next(4)]; y = n(2, 9); }
+        else { x = n(10, 60); y = n(5, 39); if (kind == 1 && y > x) std::swap(x, y); }
+    } else if (band_ == AgeBand::SevenEight) {
         kind = static_cast<int>(next(2));
         x = n(5, 15); y = n(1, 9);
         if (kind == 1 && y > x) std::swap(x, y);
@@ -1282,13 +1308,56 @@ void Companion::makeSum(Lang lang) {
         if (kind == 2) { x = n(2, 9); y = n(2, 9); }
         else { x = n(10, 60); y = n(5, 39); if (kind == 1 && y > x) std::swap(x, y); }
     }
-    target_ = kind == 0 ? x + y : kind == 1 ? x - y : x * y;
+    sum_ = {"+-x"[kind], x, y};
+    askSum(lang);
+}
+
+void Companion::askSum(Lang lang) {
+    const int x = sum_.a, y = sum_.b, kind = sum_.op == '+' ? 0 : sum_.op == '-' ? 1 : 2;
+    target_ = sum_.answer();
     const char* ru[] = {" плюс ", " минус ", " умножить на "};
     const char* en[] = {" plus ", " minus ", " times "};
     const char* sg[] = {" + ", " - ", " x "};
     question_ = t(lang, "Сколько будет " + std::to_string(x) + ru[kind] + std::to_string(y) + "?",
                   "What is " + std::to_string(x) + en[kind] + std::to_string(y) + "?");
     sumCaption_ = std::to_string(x) + sg[kind] + std::to_string(y) + " = ?";
+}
+
+bool Companion::practising() const {
+    return practice_ && practice_->on && !today_.empty() && (childBand_ == AgeBand::SevenEight || childBand_ == AgeBand::NinePlus);
+}
+
+std::optional<Sum> Companion::dueSum() const {
+    if (!practising() || level_ < 0) return std::nullopt;  // "полегче" means no hard ones now
+    const bool all = band_ == AgeBand::NinePlus || practice_->readyForMore();
+    return practice_->due(today_, [&](const Sum& s) {
+        return !sumsAsked_.count(s.key()) && (all || (s.op != 'x' && s.a + s.b <= 24));
+    });
+}
+
+void Companion::noteSum(SumOutcome o) {
+    if (!practising() || !sum_.op) return;
+    practice_->record(sum_, o, today_);
+    practiceChanged_ = true;
+}
+
+// The next step towards the answer, never the answer itself.
+std::string Companion::sumHint(Lang lang) const {
+    auto s = [](int v) { return std::to_string(v); };
+    const int x = sum_.a, y = sum_.b;
+    if (sum_.op == 'x' && y > 1)
+        return s(x) + t(lang, " умножить на ", " times ") + s(y - 1) + t(lang, " будет ", " is ") + s(x * (y - 1)) +
+               t(lang, ". Прибавь ещё ", ". Add one more ") + s(x) + ". ";
+    if (sum_.op == '+' && y > 10 && y % 10)
+        return t(lang, "Сначала прибавь ", "First add ") + s(y - y % 10) + t(lang, ", а потом ", ", then ") + s(y % 10) + ". ";
+    if (sum_.op == '-' && y > 10 && y % 10)
+        return t(lang, "Сначала отними ", "First take away ") + s(y - y % 10) + t(lang, ", а потом ", ", then ") + s(y % 10) + ". ";
+    if (sum_.op == '+' && x > 10 && x % 10 && y < 10 && x % 10 + y > 10)
+        return t(lang, "Сначала прибавь ", "First add ") + s(10 - x % 10) + t(lang, ", а потом ещё ", ", then ") +
+               s(y - (10 - x % 10)) + ". ";
+    if (sum_.op == '-' && x > 10 && x % 10 && y < 10 && y > x % 10)
+        return t(lang, "Сначала отними ", "First take away ") + s(x % 10) + t(lang, ", а потом ещё ", ", then ") + s(y - x % 10) + ". ";
+    return t(lang, "Посчитай на пальчиках! ", "Try counting on your fingers! ");
 }
 
 std::optional<CompanionReply> Companion::playMaths(const std::string& utterance, const Understanding* u, Lang lang,
@@ -1303,20 +1372,12 @@ std::optional<CompanionReply> Companion::playMaths(const std::string& utterance,
         return nextWordItem(lang, lead + " ");
     };
     const std::string answer = std::to_string(target_);
-    if (givesUp(utterance)) return advance(t(lang, "Ответ: ", "The answer is ") + answer + ".");
-    // "три плюс четыре будет семь": the number after "будет" / "равно" / "is".
-    std::string tail = utterance;
-    {
-        const auto ws = words(utterance);
-        for (size_t i = 0; i < ws.size(); ++i)
-            if (ws[i] == "будет" || ws[i] == "равно" || ws[i] == "is" || ws[i] == "equals" || ws[i] == "makes") {
-                tail.clear();
-                for (size_t k = i + 1; k < ws.size(); ++k) tail += ws[k] + " ";
-            }
+    if (givesUp(utterance)) {
+        noteSum(SumOutcome::Told);
+        return advance(t(lang, "Ответ: ", "The answer is ") + answer + ".");
     }
-    const std::optional<int> got = parseAge(tail);
-    if (!got) {
-        if (u && u->correct && *u->correct) return advance(t(lang, "Правильно, ", "Right, ") + answer + "!");
+    const std::optional<int> got = parseNumberAnswer(utterance);
+    if (!got) {  // a model's word that it was right is not enough: only a number counts
         if (u && u->intent == Intent::Chat) return std::nullopt;
         CompanionReply r;
         r.expectAnswer = true;
@@ -1326,18 +1387,28 @@ std::optional<CompanionReply> Companion::playMaths(const std::string& utterance,
         return r;
     }
     if (*got == target_) {
-        CompanionReply r = advance(t(lang, "Правильно, ", "Right, ") + answer + "!");
-        return r;
+        // "Я же сказал двадцать восемь": right all along, the toy misheard.
+        const auto ws = words(utterance);
+        const bool saidSo = hasPhrase(joined(ws), {"я сказал", "я сказала", "я же сказал", "я же сказала", "я говорил", "я говорила",
+                                                   "я говорю", "i said", "i told you"});
+        const bool alone = !hinted_ && (tries_ == 0 || saidSo);
+        noteSum(alone ? SumOutcome::Alone : SumOutcome::Helped);
+        const bool easierNow = alone && again_;
+        return advance(t(lang, "Правильно, ", "Right, ") + answer + "!" +
+                       (easierNow ? t(lang, " А раньше было трудно.", " That one used to be tricky.") : ""));
     }
     if (tries_++ == 0) {
         CompanionReply r;
         r.expectAnswer = true;
-        r.say = (*got < target_ ? t(lang, "Чуть больше! ", "A bit more! ") : t(lang, "Чуть меньше! ", "A bit less! ")) +
+        // Said back from seven on: the child notices when the toy misheard.
+        const bool sayBack = band_ == AgeBand::SevenEight || band_ == AgeBand::NinePlus;
+        r.say = (sayBack ? std::to_string(*got) + "? " : "") + (*got < target_ ? t(lang, "Чуть больше! ", "A bit more! ") : t(lang, "Чуть меньше! ", "A bit less! ")) +
                 question_;
         r.show = CompanionReply::Show::Caption;
         r.caption = sumCaption_;
         return r;
     }
+    noteSum(SumOutcome::Told);
     return advance(t(lang, "Почти! Ответ: ", "Close! The answer is ") + answer + ".");
 }
 

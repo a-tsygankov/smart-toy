@@ -20,3 +20,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0014](0014-written-conversations-to-compare-models.md) | Written conversations to compare language models | Accepted |
 | [0015](0015-performance-log.md) | A performance log in both simulators | Accepted |
 | [0017](0017-memory-that-finds-old-facts.md) | Memory that finds old facts, and tells real from pretend | Accepted |
+| [0018](0018-maths-practice-that-remembers.md) | Maths practice that remembers | Accepted |
