@@ -1,8 +1,8 @@
 // Bubo: independent procedural geometry for the shared WebGL2 shell renderer.
 ((root)=>{
 const TAU=2*Math.PI, clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const colors=[[.29,.105,.48],[.43,.19,.65],[.92,.84,.67],[.16,.055,.24],[.35,.14,.53],[.98,.95,.86],[.48,.14,.74],[.025,.012,.045],[.23,.08,.33],[.35,.13,.55],[.12,.025,.13],[.62,.31,.83]];
-const tips=colors.map((c,i)=>i===0||i===1||i===9?c.map((v,j)=>Math.min(1,v*1.35+[.13,.07,.18][j])):c);
+const colors=[[.33,.18,.48],[.39,.23,.55],[.92,.84,.67],[.16,.055,.24],[.35,.14,.53],[.98,.95,.86],[.44,.22,.68],[.025,.012,.045],[.23,.08,.33],[.36,.21,.51],[.12,.025,.13],[.62,.31,.83]];
+const tips=colors.map((c,i)=>i===0||i===1||i===9?c.map((v,j)=>Math.min(1,v*1.22+[.12,.085,.13][j])):c);
 function geometry(){
  const p=[],n=[],tag=[],solid=[],coat=[];
  function surface(b,c,f,fn,rows=20,cols=40,reverse=false){
@@ -25,20 +25,20 @@ function geometry(){
   },24,48,true);
  }
  // Local origins for limbs; body, eye and horns are one upper-body assembly.
- egg(0,0,v=>v[2]<.16?1:Math.max(0,Math.min(1,(Math.hypot(v[0]/.36,(v[1]-.30)/.34)-.78)*2.4,(Math.hypot(v[0]/.31,(v[1]+.055)/.13)-.8)*2.5)),0,.04,0,.57,.79,.43,.12);
+ egg(0,0,v=>v[2]<.16?1:Math.max(.065,Math.min(1,.10+(Math.hypot(v[0]/.37,(v[1]-.30)/.34)-.70)*2.6,.20+(Math.abs(v[1]-(-.075+.12*(v[0]/.24)**2))/.15)*.65)),0,.04,0,.57,.79,.43,.12);
  egg(1,0,.91,0,-.17,0,.18,.30,.19);
  egg(2,0,.91,0,-.17,0,.18,.30,.19);
  egg(3,9,.55,0,0,.07,.20,.13,.23);
  egg(4,9,.55,0,0,.07,.20,.13,.23);
- egg(0,1,.12,0,.32,.363,.325,.302,.10);
- egg(5,5,0,0,0,0,.29,.267,.145);
- egg(6,6,0,0,0,0,.197,.194,.068);
- egg(6,7,0,0,0,.056,.132,.135,.035);
- egg(6,5,0,-.05,.062,.085,.035,.033,.012);
+ egg(0,1,.22,0,.32,.337,.323,.300,.096);
+ egg(5,5,0,0,0,0,.284,.266,.112);
+ egg(6,6,0,0,0,0,.203,.200,.041);
+ egg(6,7,0,0,0,.029,.139,.140,.018);
+ egg(6,5,0,-.05,.062,.043,.026,.026,.007);
  // upper and lower eyelids close by scaling the visible eye and iris.
  // Curved smile, a tubular arc conforming to the face.
- surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.018+.012*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.475-.22*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12,true);
- egg(7,10,0,0,0,0,.14,.063,.034);
+ surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.009+.006*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.467-.30*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12,true);
+ egg(7,10,0,0,0,0,.115,.056,.013);
  // Smooth tapered curved horns, no fur.
  for(const side of [-1,1])surface(0,2,0,(u,v)=>{
   const q=v*TAU,r=.116*Math.pow(1-u,.8)+.001;
@@ -98,9 +98,9 @@ function matrices(m,v){
  if(peek){mat(1,-.36,.15,.60,2.25);mat(2,.36,.15,.60,-2.25);}else{mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);}
  mat(3,-.23,-.72+Math.max(0,step),0,-step,1,1,1,false);
  mat(4,.23,-.72+Math.max(0,-step),0,step,1,1,1,false);
- mat(5,0,.32,.44,0,1,eye,1);
- mat(6,gx,.32+gy,.565,0,1,eye,1);
- mat(7,0,-.075,.478,0,1,mouth,1);
+ mat(5,0,.32,.41,0,1,eye,.68+.32*eye);
+ mat(6,gx,.32+gy,.41+.099*(.68+.32*eye),0,1,eye,.75+.25*eye);
+ mat(7,0,-.075,.464,0,1,mouth,1);
 }
 class BuboFur{
  constructor(canvas=document.createElement("canvas")){this.canvas=canvas;this.renderer=new root.FurRenderer(canvas);this.renderer.zoom=.39;this.model=this.renderer.load(geometry());this.pace=new root.TrumboFur.Pace();this.state={rotation:0,tilt:.07,time:0,dt:.033,puff:0,droop:0,ripple:0,tremble:0,ground:[.82,.77,.80]};this.last=0;this.petted=-10000;canvas.addEventListener("webglcontextlost",()=>{this.broken=true;});}
@@ -112,7 +112,7 @@ class BuboFur{
   const target=new Float32Array(this.model.bones*12);matrices(target,v);const blend=!this.last||view.reduced?1:1-Math.exp(-dt*14);for(let i=0;i<target.length;i++)this.model.matrices[i]+=(target[i]-this.model.matrices[i])*blend;
   s.dt=dt;this.last=now;s.rotation=view.rotation||0;s.time=view.reduced?0:view.time;s.puff=v.kind==="surprised"?.55:0;s.droop=v.kind==="sad"?.55:0;s.ripple=view.reduced?0:Math.max(0,1-(now-this.petted)/800)*.35;
   const base=root.TrumboFur.COATS[view.material]||root.TrumboFur.COATS[1];
-  const coat=view.material===1?{...base,length:.215,curl:.58,clump:.72,lean:.9,thickness:.73,density:76,layers:48}:base;
+  const coat=view.material===1?{...base,length:.20,curl:.36,clump:.48,lean:1.12,thickness:.57,density:78,layers:48,soft:.14}:base;
   this.renderer.relax(this.model,s.dt,7);this.renderer.draw(this.model,{...coat,layers:view.material===2?0:Math.max(6,Math.round(coat.layers*detail))},s);return this.canvas;
  }
  pick(x,y){return this.renderer.pick(this.model,x,y,this.state);}
