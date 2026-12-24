@@ -163,6 +163,7 @@ window.FurRenderer = class {
       gl.uniform4f(u.uMood, state.puff, state.droop, state.ripple, state.tremble);
       gl.uniform4f(u.uLook, coat.shine, coat.toon || 0, state.time, coat.glow);
       gl.uniform1f(u.uSoft, coat.soft || 0);
+      if(u.uWave) gl.uniform1f(u.uWave, coat.wave || 0);
       gl.bindVertexArray(m.vao[pass]);
       if (pass) {
         if (m.combed) {
@@ -262,6 +263,7 @@ layout(location=0) in vec4 aPos;layout(location=1) in vec4 aNor;layout(location=
 uniform sampler2D uBones;uniform int uBoneCount;uniform ivec4 uEarBones;uniform vec4 uEars[2];
 uniform vec3 uView;uniform vec2 uScale;uniform vec3 uPalette[12],uTips[12];
 uniform vec4 uShape,uFlow,uMood,uLook;
+uniform float uWave;
 mat4x3 bone(int b){return mat4x3(texelFetch(uBones,ivec2(0,b),0).xyz,texelFetch(uBones,ivec2(1,b),0).xyz,texelFetch(uBones,ivec2(2,b),0).xyz,texelFetch(uBones,ivec2(3,b),0).xyz);}
 // The ears bend like cloth: the same arcs as bendEar in companion3d.hpp.
 void arc(inout float c,inout float d,inout float nc,inout float nd,float from,float len,float degrees){
@@ -324,17 +326,24 @@ void main(){
  // A hair keeps its length: what leans over does not also stand up.
  vec3 tip=normalize(n+side)*len;
  vec3 offset=mix(n*len,tip,h)*h;
+ // Optional coherent S-shaped locks. Zero for existing characters.
+ vec3 crossFlow=cross(n,groom+vec3(.001,0.,.001));
+ float phase=sin(rest.x*17.+rest.y*13.+float(b)*2.)*2.;
+ float bend=sin(h*7.+phase)-sin(phase);
+ offset+=crossFlow*(uWave*len*.23*h*bend);
  offset-=n*dot(offset,n)*.55*aComb.w;
  offset+=n*.0015;
  vT=seen(normalize(mix(n,normalize(n+side*2.),h)));vN=seen(n);vH=h;vOpen=max(aNor.w,0.);vLong=part;
  vRoot=uPalette[c];vTip=uTips[c];
  gl_Position=project(at+offset);
- if(part<.02)gl_Position=vec4(2.,2.,2.,1.);
+ // Do not move individual masked vertices off-screen: mixed triangles stretch.
+ // The fragment stage discards the zero-length portion.
 }`;
 const SHELL_FS = `
 in vec3 vRest,vN,vT;in float vH,vOpen,vLong;flat in vec3 vRoot,vTip;out vec4 o;
 uniform sampler3D uStrands,uClumps;uniform vec4 uShape,uFlow,uMood,uLook;uniform float uSoft;
 void main(){
+ if(vLong<.02)discard;
  vec3 q=vRest;vec4 lock=texture(uClumps,q/16./2.);
  q+=(lock.xyz-.5)*2.*2.*uFlow.x*vH*vH;
  float a=vH*9.+lock.w*12.;q+=uFlow.y*(.3+vH)*vec3(sin(a),cos(a),sin(a+2.));
