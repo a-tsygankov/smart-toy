@@ -1065,6 +1065,7 @@ void ToyCore::drawEyes(uint64_t now) {
     if (mouthOpen_ < 0.01f) mouthOpen_ = 0.0f;
     pose.mouthOpen = mouthOpen_;
     status_.mouthOpen = mouthOpen_;
+    status_.mouthWide = pose.mouthWide;
     const float hiss = status_.mode == Mode::Speaking ? speechHiss_ : 0.0f;
     mouthTeeth_ += (hiss - mouthTeeth_) * 0.5f;
     pose.mouthTeeth = mouthTeeth_;

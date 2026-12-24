@@ -580,6 +580,8 @@ EMSCRIPTEN_KEEPALIVE char* toy_status() {
             "\",\"muted\":" + (t.muteSwitch ? "true" : "false") + ",\"turns\":" + std::to_string(c.turns) +
             ",\"bit\":\"" + core::toString(c.bit) + "\",\"bitPhase\":" + std::to_string(c.bitPhase) +
             ",\"mouthOpen\":" + std::to_string(c.mouthOpen) + ",\"songBeat\":" + std::to_string(c.songBeat) +
+            ",\"mouthWide\":" + std::to_string(c.mouthWide) + ",\"hearLevel\":" + std::to_string(c.hearLevel) +
+            ",\"moodLevel\":" + std::to_string(c.faceMoodLevel) + ",\"awaiting\":" + (c.awaitingAnswer ? "true" : "false") +
             ",\"lastSaid\":\"" + jsonEscape(t.link.lastSaid().text) + "\",\"lastSource\":\"" +
             jsonEscape(t.link.lastSaid().source) + "\"}";
     }

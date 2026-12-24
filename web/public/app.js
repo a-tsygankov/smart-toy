@@ -12,7 +12,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.17.0"; // the same as version.json
+const UI_VERSION = "0.18.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -291,6 +291,7 @@ let character = ToyCharacters.load(localStorage), characterState = {};
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const threeIds=["trumbo"];
 const FLAT = [["bubo","Bubo · 3D"],["plush", "Original plush"], ["robot", "Pip · robot"]];
+const pip = new PipRobot();
 const pref=(key, fallback)=>{try{return localStorage.getItem("toy.3d."+key)??fallback}catch{return fallback}};
 const persist=(key,value)=>{try{localStorage.setItem("toy.3d."+key,value)}catch{}};
 // "coat", not the older "material": everyone starts on long fur once.
@@ -311,7 +312,7 @@ function showCharacter() {
   const name = [...T.LOOKS.character, ...FLAT].find(([id]) => id === character)?.[1] ?? character;
   canvas.setAttribute("aria-label", "Toy character: " + name);
   canvas.setAttribute("role", "img");
-  canvas.classList.toggle("round", !threeIds.includes(character) && character !== "bubo");
+  canvas.classList.toggle("round", character === "plush");
 }
 let lastDraw=-100,previewEpoch=performance.now(),renderRetryAt=0;
 const companionAngle=now=>look.rotation*Math.PI/180+(look.autoRotate&&!reducedMotion.matches?now*.00035:0);
@@ -320,6 +321,8 @@ const companionTime=now=>(look.movement||look.preview?Math.max(0,now-previewEpoc
 // Trumbo's layered fur on the graphics chip. Without one, after errors, or when
 // it is too slow here, the processor draws him as before.
 let bubo=null, trumbo=null;
+// What the toy does this moment, for the characters this page moves itself.
+const liveState=()=>({...JSON.parse(takeString(M._toy_status())),listening:ui.talk.listening,speaking:speaking()});
 let fur=null,furFailures=0,furRetryAt=0,furShown=false;
 function drawFur(now) {
   const material=look.material;
@@ -327,8 +330,7 @@ function drawFur(now) {
   if(character==="trumbo"&&(!TrumboFur.has(material)||!M._toy_trumbo_pose))return false;
   try {
     fur=character==="bubo"?(bubo??=new BuboFur()):(trumbo??=new TrumboFur(M));
-    const live=character==="bubo"?JSON.parse(takeString(M._toy_status())):characterState;
-    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now,{...live,listening:ui.talk.listening,speaking:speaking()});
+    const picture=fur.draw({material,quality:look.quality,time:companionTime(now),rotation:companionAngle(now),reduced:reducedMotion.matches,preview:look.preview,movement:look.movement},now,character==="bubo"?liveState():characterState);
     if(fur.pace.lost){furFailures=9;console.warn("Fur: too slow on this device's graphics chip");return false}
     if(canvas.width!==picture.width||canvas.height!==picture.height){canvas.width=picture.width;canvas.height=picture.height}
     ctx.drawImage(picture,0,0);
@@ -398,7 +400,13 @@ function drawFrame(now=performance.now()) {
   perf.pictures++;
   furShown=drawFur(now);
   if(furShown)return;
-  if(character==="bubo"){const w=look.quality?480:360;if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;BuboFur.fallback(ctx,w,w,{time:companionTime(now),preview:look.preview,movement:look.movement,reduced:reducedMotion.matches},{...characterState,listening:ui.talk.listening,speaking:speaking()});return;}
+  if(character==="bubo"){const w=look.quality?480:360;if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;BuboFur.fallback(ctx,w,w,{time:companionTime(now),preview:look.preview,movement:look.movement,reduced:reducedMotion.matches},liveState());return;}
+  if(character==="robot"){
+    const w=look.quality?960:640;
+    if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;
+    pip.draw(ctx,w,{time:companionTime(now),preview:look.preview,movement:look.movement,reduced:reducedMotion.matches},now,liveState());
+    return;
+  }
   if(threeIds.includes(character)&&M._toy_companion_mesh&&now>=renderRetryAt){
     try {
     const w=look.quality?480:360,h=w;
@@ -416,10 +424,8 @@ function drawFrame(now=performance.now()) {
   if (ptr) {
     const w = M._toy_frame_width(), h = M._toy_frame_height();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    if (character === "plush"||threeIds.includes(character)) {
-      const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
-      ctx.putImageData(img, 0, 0);
-    } else ToyCharacters.draw(ctx,w,h,character,now,{...characterState,listening:ui.talk.listening,speaking:speaking()},reducedMotion.matches);
+    const img = new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, ptr, w * h * 4).slice(), w, h);
+    ctx.putImageData(img, 0, 0);
   }
 }
 
@@ -511,7 +517,7 @@ function showSettings(s) {
       { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: voiceMode !== "browser" },
     ] },
     { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
-      ...T.looksItems({ character, ...(three ? { material: String(look.material), quality: String(look.quality), ...(["trumbo","bubo"].includes(character) ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate, movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
+      ...T.looksItems({ character, ...(three ? { material: String(look.material), ...(["trumbo","bubo"].includes(character) ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate } : {}), ...(three || character === "robot" ? { quality: String(look.quality), movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
       { id: "drawingInfo", label: "Drawn by", kind: "info", value: drawingText(), hint: SET.drawnBy },
     ] },
     { id: "model", title: "Language model", hint: GROUP.model, items: T.modelItems(llmChoice.use === "own", "Online models") },

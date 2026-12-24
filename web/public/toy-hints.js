@@ -94,7 +94,7 @@ export const SET = {
   character: hint("Who the toy is on the screen. Its mind stays the same.", "Кто на экране. Ум у всех один."),
   material: hint("What the character is made of.", "Из чего сделан персонаж."),
   quality: hint("How finely the character is drawn.", "Насколько подробно нарисован персонаж."),
-  drawing: hint("Which part of this device draws Trumbo.", "Чем устройство рисует Трумбо."),
+  drawing: hint("Which part of this device draws the character.", "Чем устройство рисует персонажа."),
   rotation: hint("Turns the character: 0° faces you, 180° shows its back. Or drag beside it.", "Поворачивает персонажа: 0° — лицом к вам, 180° — спиной. Можно и тянуть рядом с ним."),
   autoRotate: hint("The character goes round by itself, to see it from every side.", "Персонаж медленно крутится сам, видно со всех сторон."),
   movement: hint("Repeats one movement. Automatic lets the talk decide.", "Повторяет одно движение. Automatic: движения подбираются по разговору."),

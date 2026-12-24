@@ -64,7 +64,7 @@ export function looksItems(v, more = []) {
     { id: "drawing", label: "Drawing", kind: "select", options: choices(LOOKS.drawing, CHOICE.drawing), hint: SET.drawing },
     { id: "rotation", label: "Turned by", kind: "range", min: -180, max: 180, unit: "°", hint: SET.rotation },
     { id: "autoRotate", label: "Turn slowly", kind: "toggle", hint: SET.autoRotate },
-    { id: "movement", label: "Movement", kind: "select", options: choices(v.character === "bubo" ? ["Automatic","Stretch on toes","Wave one hand","Gesture with both hands","Jump","Cheer","Dance","Playful tilt","Peekaboo"].map((label,i)=>[String(i),label]) : LOOKS.movement), hint: SET.movement },
+    { id: "movement", label: "Movement", kind: "select", options: choices(["bubo", "robot"].includes(v.character) ? ["Automatic","Stretch on toes","Wave one hand","Gesture with both hands","Jump","Cheer","Dance","Playful tilt","Peekaboo"].map((label,i)=>[String(i),label]) : LOOKS.movement), hint: SET.movement },
     { id: "preview", label: "Show as if", kind: "select", options: choices(LOOKS.preview), hint: SET.preview },
   ];
   return all.filter((i) => v[i.id] !== undefined).map((i) => ({ ...i, value: v[i.id] }));

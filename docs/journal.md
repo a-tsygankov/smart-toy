@@ -788,3 +788,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tried and taken back:** a sentence in the prompt saying that news about someone known is new. With it Gemini saved the illness 3 times out of 3 on Andrey's PC, but also the child's own illness (3 of 3 weeks, 1 of 3 before), and it lost the hated tidying twice. The rule does not depend on it.
 - That run also showed that "Тири уже здоров" did not end the illness, and that an illness filed under pets never ended. Both fixed. A person's illness that a model saves is now dropped.
 - **On purpose:** only pets the toy knows, or "мой кот", "у нас собака". A person's illness is not saved, nor one in a cartoon or a tale. A child who is only sad is still left to the model.
+
+## December 24, 2026 · Livelier avatars
+
+- Andrey: "Work on following improvements of all avatars." No list came with it, so every avatar was drawn in every mood and movement, and the weakest things were fixed first. A list from Andrey goes before anything below.
+- **Pip** was a flat head that looked the same in six of the seven moods. He is now a whole robot who shows each mood with his screen, arms and aerial, listens, thinks, sings, dozes and plays peekaboo.
+- **Bubo** had one eye that never changed and a mouth that only opened. His pupil, lids, brow and lips now follow the mood, and his arms end in paws. When he thinks, a paw goes to his chin.
+- **Trumbo**: pupils by mood, and the raised trunk no longer covers a whole eye. The trunk still crosses one when he thinks.
+- **Round plush face**: combed fur, a real blink, sleepy and hot eyes that no longer look cross. **Goggle eye**: light in the iris, a fold in the lid, a tear when sad.
+- **Left alone:** the first flat face, and Foxy, Ollie and Bubbles, which are switched off. Piko and Momo were not worked on.
+- **Desktop simulator:** Pip can be chosen there too, next to Bubo.
+- **Tried** in Chromium with software graphics: Pip, Bubo, Trumbo and the plush face on the hosted page with a stand-in server; Pip, Bubo and Trumbo on the desktop page of a real toy-sim. No page errors.
+- **Not tried:** a real graphics chip, a phone, Safari, and the ESP32 board. The plush face takes about 1.5 times longer to draw than before on a PC.
+- Checks: all 97 web tests pass; all 49 desktop tests of a build without the window pass.

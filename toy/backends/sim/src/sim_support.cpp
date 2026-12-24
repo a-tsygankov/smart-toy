@@ -976,6 +976,7 @@ bool writeEyeGallery(const std::string& path, const hal::DisplayInfo& tile, doub
     for (int i = 0; i < core::kMoodCount; ++i) {
         core::EyePose p;
         p.mood = static_cast<core::Mood>(i);
+        p.nowMs = 1900;  // the sad eye's tear is on its way
         p.moodLevel = 1.0f;
         entries.push_back({core::toString(p.mood), p});
     }
