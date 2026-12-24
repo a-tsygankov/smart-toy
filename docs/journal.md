@@ -681,6 +681,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Pending.** Qwen: its server did not answer on port 8080.
 - **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
 
+## December 24, 2026 · feedback report
+
+- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-24](feedback-reports/2026-12-24.md).
+
 ## December 24, 2026 · maths practice that remembers
 
 - **Asked by Andrey:** analyze the Learning Companion proposal; of the first steps suggested, he chose maths practice that remembers.
