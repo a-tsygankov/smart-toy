@@ -628,6 +628,7 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
                                         w[0] == "asks" || w[0] == "asked")
             continue;
         Memory m{"", topic, fact};
+        if (tellsPersonsIllness(ctx.profile, fact) && !isImagining(ctx.gameKind)) continue;
         const bool named = parseWorld(lower(item.getString("world")), m.world);
         // In a story or make-believe, what a model calls real may be the game's.
         if (isImagining(ctx.gameKind)) {
