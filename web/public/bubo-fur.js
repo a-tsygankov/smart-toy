@@ -9,7 +9,7 @@ function geometry(){
   const start=p.length/4;
   for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
    const [v,nm]=fn(i/rows,j/cols);
-   p.push(...v.map(x=>Math.round(x*16384)),0);n.push(...nm.map(x=>Math.round(x*127)),110);tag.push(b,c,Math.round((typeof f==='function'?f(v):f)*255),100);
+   p.push(...v.map(x=>Math.round(x*16384)),0);n.push(...nm.map(x=>Math.round(x*127)),110);tag.push(b,typeof c==='function'?c(i/rows,j/cols):c,Math.round((typeof f==='function'?f(v):f)*255),100);
   }
   for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
    const a=start+i*(cols+1)+j,d=a+cols+1;
@@ -32,7 +32,20 @@ function geometry(){
  egg(4,9,.55,0,0,.07,.20,.13,.23);
  egg(0,1,.22,0,.32,.337,.323,.300,.096);
  egg(5,5,0,0,0,0,.284,.266,.112);
- egg(6,6,0,0,0,0,.203,.200,.041);
+ // Shallow iris dome with deterministic radial pigment and a dark limbal ring.
+ surface(6,(u,v)=>u>.94?8:u<.72?6:(Math.sin(v*TAU*47+u*9)+.55*Math.sin(v*TAU*83-u*17)>.25?11:6),0,(u,v)=>{
+  const q=v*TAU,r=.203*u,z=.041*Math.sqrt(Math.max(0,1-u*u));
+  return [[r*Math.cos(q),r*.985*Math.sin(q),z],[.20*u*Math.cos(q),.20*u*Math.sin(q),Math.sqrt(1-.04*u*u)]];
+ },22,192,true);
+ // Two deformable eyelid caps share the spherical contour of the fixed eye.
+ // Their vertices are updated from the aperture each frame, not scaled with the iris.
+ const lidStart=p.length/4;
+ for(const side of [1,-1])surface(5,1,0,(u,v)=>{
+  const a=(v-.5)*Math.PI, x=.286*Math.sin(a), ry=.268*Math.cos(a);
+  const y=side*ry*(.98+.02*u),z=.116*Math.sqrt(Math.max(0,1-(x/.286)**2-(y/.268)**2))+.007;
+  return [[x,y,z],[x/.286,y/.268,.4]];
+ },12,48,side<0);
+ const lidCount=p.length/4-lidStart;
  egg(6,7,0,0,0,.029,.139,.140,.018);
  egg(6,5,0,-.05,.062,.043,.026,.026,.007);
  // upper and lower eyelids close by scaling the visible eye and iris.
@@ -45,7 +58,7 @@ function geometry(){
   const x=side*(.35+.16*Math.sin(u*Math.PI*.77)),y=.61+.34*u,z=-.025;
   return [[x+r*Math.cos(q),y,z+r*Math.sin(q)],[Math.cos(q),.17,Math.sin(q)].map(k=>k/Math.sqrt(1.0289))];
  },20,24);
- return {name:"Bubo",bones:8,earBones:[-1,-1,-1,-1],centre:.06,floor:-.85,pos:Int16Array.from(p),nor:Int8Array.from(n),tag:Uint8Array.from(tag),solid:Uint16Array.from(solid),coat:Uint16Array.from(coat),palette:()=>colors.flat(),tips:()=>tips.flat()};
+ return {name:"Bubo",lidStart,lidCount,bones:8,earBones:[-1,-1,-1,-1],centre:.06,floor:-.85,pos:Int16Array.from(p),nor:Int8Array.from(n),tag:Uint8Array.from(tag),solid:Uint16Array.from(solid),coat:Uint16Array.from(coat),palette:()=>colors.flat(),tips:()=>tips.flat()};
 }
 function pose(view,state={}){
  const t=view.reduced?0:view.time||0,p=Number(view.preview)||0,m=Number(view.movement)||0;
@@ -84,7 +97,7 @@ function pose(view,state={}){
  if(bit==="double_blink")eye*=1-.95*Math.abs(Math.sin(TAU*phase));
  }
  if(!view.reduced&&kind!=="sleepy"){const b=Math.abs((t%5.4)-5.15);if(b<.12)eye*=.06+.94*b/.12;}
- return {lift,stretch,tilt,lean,left,right,gx,gy,eye:clamp(eye,.03,1.15),mouth,step,armsUp,peek:m===8,kind,breath:1+.012*sin(2.1)};
+ return {lift,stretch,tilt,lean,left,right,gx,gy,eye:clamp(eye,.03,1.15),mouth,step,armsUp,peek:m===8?(view.reduced?1:.5+.5*Math.sin(t*3)):0,kind,breath:1+.012*sin(2.1)};
 }
 function matrices(m,v){
  const {lift,stretch,tilt,lean,left,right,gx,gy,eye,mouth,step,armsUp,breath,peek}=v;
@@ -95,12 +108,27 @@ function matrices(m,v){
   m.set([C*sx,S*sx,0,-S*sy,C*sy,0,0,0,sz,X,Y+lift,z+lean],b*12);
  }
  mat(0,0,0,0,0,breath,stretch,breath);
- if(peek){mat(1,-.36,.15,.60,2.25);mat(2,.36,.15,.60,-2.25);}else{mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);}
+ const mix=(a,b,w)=>a+(b-a)*w;
+ mat(1,mix(-.48,-.28,peek),mix(.08+armsUp,.19,peek),mix(.025,.52,peek),mix(left,2.55,peek));mat(2,mix(.48,.28,peek),mix(.08+armsUp,.19,peek),mix(.025,.52,peek),mix(right,-2.55,peek));
  mat(3,-.23,-.72+Math.max(0,step),0,-step,1,1,1,false);
  mat(4,.23,-.72+Math.max(0,-step),0,step,1,1,1,false);
- mat(5,0,.32,.41,0,1,eye,.68+.32*eye);
- mat(6,gx,.32+gy,.41+.099*(.68+.32*eye),0,1,eye,.75+.25*eye);
+ mat(5,0,.32,.41);
+ mat(6,gx,.32+gy,.509);
  mat(7,0,-.075,.464,0,1,mouth,1);
+}
+function eyelids(m,eye){
+ const open=clamp(eye,0,1), shut=1-open;
+ let at=m.lidStart;
+ for(const side of [1,-1])for(let i=0;i<=12;i++)for(let j=0;j<=48;j++,at++){
+  const a=(j/48-.5)*Math.PI,x=.286*Math.sin(a),ry=.268*Math.cos(a);
+  // Upper lid travels 75% of the aperture; lower lid rises the other 25%.
+  const edge=side===1?1-1.5*shut:-1+.5*shut;
+  const y=ry*(edge+(side-edge)*i/12);
+  const z=.125*Math.sqrt(Math.max(0,1-(x/.286)**2-(y/.268)**2))+.012;
+  const k=at*4,n=[x/.286,y/.268,(z-.012)/.125],len=Math.hypot(...n)||1;
+  m.pos[k]=Math.round(x*16384);m.pos[k+1]=Math.round(y*16384);m.pos[k+2]=Math.round(z*16384);
+  for(let q=0;q<3;q++)m.nor[k+q]=Math.round(n[q]/len*127);
+ }
 }
 class BuboFur{
  constructor(canvas=document.createElement("canvas")){this.canvas=canvas;this.renderer=new root.FurRenderer(canvas);this.renderer.zoom=.39;this.model=this.renderer.load(geometry());this.pace=new root.TrumboFur.Pace();this.state={rotation:0,tilt:.07,time:0,dt:.033,puff:0,droop:0,ripple:0,tremble:0,ground:[.82,.77,.80]};this.last=0;this.petted=-10000;canvas.addEventListener("webglcontextlost",()=>{this.broken=true;});}
@@ -110,9 +138,11 @@ class BuboFur{
   if(this.canvas.width!==size)this.canvas.width=this.canvas.height=size;
   const s=this.state,v=pose(view,live);const dt=this.last?Math.min(.1,(now-this.last)/1000):.033;
   const target=new Float32Array(this.model.bones*12);matrices(target,v);const blend=!this.last||view.reduced?1:1-Math.exp(-dt*14);for(let i=0;i<target.length;i++)this.model.matrices[i]+=(target[i]-this.model.matrices[i])*blend;
+  this.aperture=this.aperture===undefined||view.reduced?v.eye:this.aperture+(v.eye-this.aperture)*(1-Math.exp(-dt*30));
+  eyelids(this.model,this.aperture);this.renderer.reshape(this.model,this.model.lidStart,this.model.lidCount);
   s.dt=dt;this.last=now;s.rotation=view.rotation||0;s.time=view.reduced?0:view.time;s.puff=v.kind==="surprised"?.55:0;s.droop=v.kind==="sad"?.55:0;s.ripple=view.reduced?0:Math.max(0,1-(now-this.petted)/800)*.35;
   const base=root.TrumboFur.COATS[view.material]||root.TrumboFur.COATS[1];
-  const coat=view.material===1?{...base,length:.20,curl:.36,clump:.48,lean:1.12,thickness:.57,density:78,layers:48,soft:.14}:base;
+  const coat=view.material===1?{...base,length:.215,curl:.48,clump:.64,lean:1.04,thickness:.52,density:86,layers:52,soft:.19,wave:.68}:base;
   this.renderer.relax(this.model,s.dt,7);this.renderer.draw(this.model,{...coat,layers:view.material===2?0:Math.max(6,Math.round(coat.layers*detail))},s);return this.canvas;
  }
  pick(x,y){return this.renderer.pick(this.model,x,y,this.state);}
@@ -127,5 +157,5 @@ function fallback(ctx,w,h,view,live){
  egg(0,-29,32,29,"#623690");egg(0,-29,28,25*v.eye,"#fff4df");egg(v.gx*80,-29-v.gy*80,19,19*v.eye,"#9148d2");egg(v.gx*80,-29-v.gy*80,12,13*v.eye,"#170d23");egg(-5+v.gx*80,-35-v.gy*80,3,3*v.eye,"white");
  ctx.beginPath();ctx.moveTo(-22,0);ctx.quadraticCurveTo(0,22,22,0);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#39164d";ctx.stroke();if(v.mouth>.2)egg(0,10,13,7*v.mouth,"#39164d");ctx.restore();
 }
-Object.assign(BuboFur,{geometry,pose,matrices,fallback});root.BuboFur=BuboFur;
+Object.assign(BuboFur,{geometry,pose,matrices,eyelids,fallback});root.BuboFur=BuboFur;
 })(globalThis);
