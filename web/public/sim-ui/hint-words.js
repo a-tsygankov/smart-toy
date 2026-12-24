@@ -52,6 +52,14 @@ export const LAB = {
     repeat: hint("Models answer a little differently each time. Several tries show how steady one is.", "Модели каждый раз отвечают чуть по-разному. Несколько попыток покажут, насколько модель стабильна."),
     everyTurn: hint("Normally the toy understands simple answers by itself and asks the model only when it can't. On: the model gets every line, which is a tougher test.", "Обычно простые ответы игрушка понимает сама, а модель спрашивает, только когда не справилась. Если включить, модель получит каждую реплику: проверка строже."),
     patient: hint("Waits up to a minute for each answer. Off: only as long as a child would wait.", "Ждать каждый ответ до минуты. Если выключить, ждём столько, сколько выдержал бы ребёнок."),
+    offStory: hint("Some lines can't do without the right answer: the toy has to catch the cat's name to be asked about it on Sunday. This is what happens when it doesn't. The miss is always marked and counted.", "На некоторых репликах без верного ответа никак: чтобы в воскресенье спросить про кота, игрушка должна запомнить его имя. Здесь выбираем, что делать, если не вышло. Промах отмечается и считается в любом случае."),
+    look: hint("Stops after this line, so you can read the answer and replace it if it's no good.", "Остановит прогон после этой реплики: можно прочитать ответ и заменить, если он не годится."),
+    goOn: hint("Keeps the toy's answer. Later lines may miss what it didn't catch.", "Оставить ответ игрушки. Дальше ей может не хватить того, что она упустила."),
+    useWritten: hint("The toy says the story's answer instead and remembers what it should have.", "Игрушка скажет ответ из истории и запомнит то, что должна была."),
+    again: hint("The model gets the same line once more.", "Модель получит ту же реплику ещё раз."),
+    useOwn: hint("The toy says these words instead.", "Игрушка скажет вместо этого ваши слова."),
+    passed: hint("What the toy's own rules did with its memory while the child was away.", "Что стало с памятью игрушки, пока ребёнка не было. Всё по её собственным правилам."),
+    off: hint("The story couldn't go on from this answer.", "С таким ответом история дальше не идёт."),
     run: hint("Plays every ticked conversation with every ticked model. While it runs, the same button stops it.", "Проигрывает каждый отмеченный разговор с каждой отмеченной моделью. Пока идёт прогон, эта же кнопка его остановит."),
     plan: hint("Online models have daily limits, and every question counts towards them.", "У онлайн-моделей есть дневной лимит, и каждый вопрос его тратит."),
     own: hint("Add a conversation the list doesn't have.", "Добавить разговор, которого нет в списке."),
@@ -75,7 +83,7 @@ export const LAB = {
     source: hint("Who worded the reply, and how long the model took.", "Чьи это слова и сколько думала модель."),
     notNeeded: hint("The toy understood this line by its own rules, so it didn't ask.", "Эту реплику игрушка поняла сама и модель не спрашивала."),
     noAnswer: hint("The model was asked and gave nothing usable. The toy fell back on its own words.", "Модель спросили, но толку не вышло. Игрушка ответила своими словами."),
-    passed: hint("The toy did what this line expects.", "Игрушка сделала то, чего ждали на этой реплике."),
+    met: hint("The toy did what this line expects.", "Игрушка сделала то, чего ждали на этой реплике."),
     failed: hint("Expected here, but it didn't happen.", "Этого ждали, но не случилось."),
     recorded: hint("The raw data: how the line was understood, and each request to the model with its answer.", "Сырые данные: как поняли реплику, каждый запрос к модели и её ответ."),
 };
@@ -88,6 +96,7 @@ export const MEASURES = {
     slowest: hint("The longest a child would have waited for the model.", "Дольше всего ребёнку пришлось бы ждать модель вот столько."),
     dropped: hint("The model's words that failed the toy's own check for safety, language or age. Fewer is better.", "Слова модели, которые игрушка забраковала: небезопасно, не тот язык или не по возрасту. Чем меньше, тем лучше."),
     tokens: hint("Read and written, as the provider counts them. A token is a piece of a word, and online models bill and limit by them.", "Прочитано и написано, по счёту сервиса. Токен — это кусочек слова: по ним считают и цену, и лимиты."),
+    off: hint("Answers a story couldn't go on from: a name not caught, a game not started. Fewer is better.", "Ответы, с которыми история дальше не шла: не запомнила имя, не начала игру. Чем меньше, тем лучше."),
     cut: hint("Stopped by hand, or the model's quota ran out. Their scores cover only the part that was played.", "Остановили вручную или кончился лимит модели. Оценка только за сыгранную часть."),
 };
 const slow = hint("Nine times out of ten it's faster than this.", "В девяти случаях из десяти быстрее.");

@@ -139,7 +139,9 @@ function show(heads: Head[]): void {
 }
 
 async function talk(args: string[]): Promise<void> {
-  const p = parse(args, ["--patient", "--every-turn", "--keep-here"], ["--model", "--repeat"]);
+  const p = parse(args, ["--patient", "--every-turn", "--keep-here"], ["--model", "--repeat", "--off"]);
+  const off = p.values.get("--off");
+  if (off !== undefined && !["mark", "written", "ask"].includes(off)) throw new Trouble("--off is mark, written or ask.");
   const exe = mustHave();
   const ids = pick(p.words.length ? p.words : ["quick"]);
   const repeat = count(p, "--repeat", 1, 10);
@@ -159,6 +161,7 @@ async function talk(args: string[]): Promise<void> {
       const code = await run(exe, ["--scenarios", ids.join(","), "--scenario-llm", b.llm.join(","), "--scenario-repeat", String(repeat), ...b.options,
         ...(process.env.SMART_TOY_DATA ? ["--storage", DATA] : []),
         ...(p.on.has("--patient") ? ["--scenario-patient"] : []), ...(p.on.has("--every-turn") ? ["--scenario-every-turn"] : []),
+        ...(off ? ["--scenario-off", off] : []),
         ...(p.on.has("--keep-here") ? ["--cloud-marks", "off"] : [])]);
       if (code === 130) throw new Trouble("Stopped.");
       if (code) failed = true;

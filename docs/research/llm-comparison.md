@@ -45,6 +45,26 @@ Evening of December 23, 2026, desktop simulator built from c0a25d3: the two conv
 - **And again on December 24** (build 729b9c6, Gemini only, five tries), after the instructions lost their example names and got the date: **60 of 60**, 0.70 s typical, 0.96 s slowest. Rex's new home was saved all five times. Not wrong, but odd: "Передал привет Рексу?", when nobody had mentioned a hello.
 - **Qwen was not tested.** The model server in the home network did not answer on port 8080.
 
+### A week and a winter, fast-forwarded
+
+December 24, 2026, desktop simulator on Andrey's PC. The two [stories](../adr/0020-stories-that-fast-forward.md): a week with Андрюша and Киса (43 lines) and a winter (9 lines). A reply the story could not go on from was replaced with the story's own answer, and still counts as a miss.
+
+| Build | Model | Week: checks met | Off the story | Winter: checks met | Off the story | Typical answer |
+|---|---|---|---|---|---|---|
+| feca023 | Gemini Flash-Lite, 2 tries | 53, 54 of 58 | 2, 1 | 10, 11 of 13 | 3, 2 | 0.7 s |
+| 8627ee0 | Gemini Flash-Lite, 3 tries | 54, 56, 57 of 58 | 2, 1, 1 | 13 of 14 each | 1 each | 0.7 s |
+| c8c992f | Gemini Flash-Lite, 3 tries | 57, 56, 55 of 58 | 1, 1, 0 | 13 of 14 each | 1 each | 0.7 s |
+| feca023 | Gemma 3 4B, 1 try | 33 of 58 | 15 | 9 of 13 | 2 | 6 s |
+| 8627ee0 | Gemma 3 4B, 1 try | 39 of 58 | 13 | 8 of 14 | 3 | 5.5 s |
+
+The later builds have fixes in the toy and a few changed expectations, so the rows of different builds are not a fair race.
+
+- **Gemini** plays a week in 36 seconds. On Sunday it knew the cat, the spaceship, the hated porridge and the museum in nearly every try, and that nobody lives on Mars. It loses single facts, each try others: the brother, the encyclopedia, tidying the room. "Мне грустно, Тири заболел" gets a kind reply and was not saved in any of eight tries. Once it sent a fact as a bare sentence instead of an object, which the toy threw away, and once it left "tomorrow" out of a plan; the toy now handles both.
+- **Gemma** talks nicely and remembers badly. It saves what it knows itself ("Синий – это цвет неба") and repeats old facts instead of the new one. It is no use for a toy that should remember.
+- **Reading the replies showed more than the checks.** The captain and his helper became a doctor and a patient, because the toy started its own script. It asked "помнишь сказку, где Тири ел рыбку?" about a tale nobody told. It answered "мама опять кашу сварила" with a riddle. All three are fixed.
+- A week with Gemini costs about 45 requests, plus one after each talk for the next day's greetings.
+- **Not played:** Llama on the hosted page, and Qwen.
+
 ### Neutrino-2 on the laptop
 
 December 24, 2026, desktop simulator built from ae1dc95: [Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2) (4.8 GB, fermion-research 0.3.23, thinking off) on the PC's RTX 2000 Ada with 8 GB. All 19 conversations, three tries each.

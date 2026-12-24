@@ -481,6 +481,18 @@ void testScenarioRussian() {
     CHECK(s.profile().introduced);
     CHECK(contains(r.say, "тебе 4 года"));
 
+    // The offered riddle: "а ещё…" tells something, "ещё!" asks for one.
+    for (const auto& [phrase, plays] : {std::pair{"а ещё у меня есть кот, его зовут Тири", false}, {"ещё у нас дома живёт рыбка", false},
+                                        {"хочу ещё", true}, {"а загадай мне ещё одну загадку", true}}) {
+        brain::MemoryProfileStore again(store);
+        brain::IntroductionScenario talk(again, Lang::Ru);
+        talk.start();
+        talk.answer("давай поиграем");
+        const bool started = !contains(talk.answer(phrase).say, "шутку");  // else it offers again
+        if (started != plays) std::printf("    %s\n", phrase);
+        CHECK(started == plays);
+    }
+
     // Next day: the toy remembers.
     brain::IntroductionScenario tomorrow(store, Lang::Ru);
     r = tomorrow.start();

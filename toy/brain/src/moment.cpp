@@ -290,6 +290,15 @@ std::string withDayWords(const std::string& text, const std::string& today) {
     return changed ? joined(v) : text;
 }
 
+bool hasDate(const std::string& text) {
+    const std::vector<Piece> v = pieces(text);
+    Date d;
+    Lang lang = Lang::En;
+    for (size_t i = 0; i < v.size(); ++i)
+        if (dateAt(v, i, d, lang)) return true;
+    return false;
+}
+
 int daysSince(const std::string& text, const std::string& day, const std::string& today) {
     int64_t said = 0, now = 0;
     if (!parseDay(day, said) || !parseDay(today, now)) return -1;
@@ -331,7 +340,7 @@ std::string addMinutes(const std::string& localTime, int64_t minutes) {
     const int64_t all = s.day * 1440 + s.hour * 60 + s.minute + minutes;
     if (all < 0) return "";
     const int left = static_cast<int>(all % 1440);
-    char clock[16];
+    char clock[32];
     std::snprintf(clock, sizeof clock, "T%02d:%02d", left / 60, left % 60);
     return addDays("1970-01-01", static_cast<int>(all / 1440)) + clock;
 }

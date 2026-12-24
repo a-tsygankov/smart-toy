@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 
+#include "toy/brain/moment.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/brain/safety.hpp"
 
@@ -177,9 +178,27 @@ bool sameWord(const std::u32string& a, const std::u32string& b) {
     return n >= 4 ? rest <= 3 : n == 3 && rest <= (cyrillic(a) ? 2u : 1u);
 }
 
-std::string describeMemory(const Memory& m) {
+bool isOver(const Memory& m, const std::string& today) {
+    if (m.kept || m.past || m.world != World::Real) return false;
+    const int64_t minutes = minutesBetween(m.day + "T00:00", today + "T00:00");
+    if (minutes < 0) return false;
+    const int64_t days = minutes / 1440;
+    if (m.topic == "feelings") return days > kFeelingDays;
+    if (m.topic != "plans") return false;
+    if (hasDate(m.text)) return daysSince(m.text, m.day, today) > 0;
+    // "Летом поедет на море": as far ahead as a year. "Скоро в цирк" is not.
+    static const char* const kFar[] = {"летом", "лето", "осень", "зимой", "зима", "весн", "каникул", "год", "рожден", "вырас",
+                                       "summer", "autumn", "winter", "spring", "holiday", "vacation", "year", "birthday", "grow"};
+    for (const auto& w : words(m.text))
+        for (const char* far : kFar)
+            if (w.rfind(far, 0) == 0) return days > kFarPlanDays;
+    return days > kPlanDays;
+}
+
+std::string describeMemory(const Memory& m, const std::string& today) {
     std::string s = m.day.empty() ? "" : m.day + " ";
     if (m.past) s += "no longer true, ";
+    else if (isOver(m, today)) s += "over, ";
     else if (m.world == World::Unsure) s += "maybe not real, ";
     else if (m.world != World::Real) s += std::string(toString(m.world)) + ", ";
     return s + m.topic + ": " + m.text;
@@ -242,7 +261,7 @@ std::vector<size_t> relevantMemories(const ChildProfile& p, const RecallQuery& q
     size_t imaginary = 0;
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         const Memory& m = p.memories[it->i];
-        if (m.past) continue;
+        if (m.past || isOver(m, q.today)) continue;
         if (m.world != World::Real && ++imaginary > (q.imagining ? 6u : 2u)) continue;
         take(it->i);
     }
@@ -274,8 +293,8 @@ namespace {
 std::vector<Token> knownWords(const ChildProfile& p, const std::vector<Exchange>& recent) {
     // The fields in Russian too; aboutFields() has the English.
     static const std::map<std::string, const char*> kRu = {
-        {"fav_food", "еда кушать"},     {"fav_toy", "игрушка"},        {"fav_book", "книга сказка"},
-        {"fav_character", "мультик герой"}, {"fav_song", "песня"},     {"fav_game", "игра играть"},
+        {"fav_food", "еда кушать ем"},     {"fav_toy", "игрушка"},        {"fav_book", "книга книжка сказка читать читаю read"},
+        {"fav_character", "мультик герой смотреть смотрю watch"}, {"fav_song", "песня"},     {"fav_game", "игра играть"},
         {"fav_activity", "занятие делать"}, {"fav_place", "место гулять"}, {"dream_job", "стать вырасту работать"},
         {"sleeps_with", "сплю спать"},  {"family", "семья"},           {"friends", "друзья"},
         {"pets", "питомцы"},            {"learning", "учусь учиться"}, {"dislikes", "не нравится"},
@@ -388,7 +407,8 @@ std::vector<About> aboutFromWords(const std::string& utterance) {
                 const size_t before = static_cast<size_t>(it - w.begin());
                 // "не моя любимая еда", "мамина любимая еда": not about the child's own.
                 static const std::set<std::string> kMine = {"моя", "мой", "мое", "my", "самая", "самый", "у", "меня", "а", "и", "ну",
-                                                            "я", "i", "когда", "and", "well", "очень", "так", "потом"};
+                                                            "я", "i", "когда", "and", "well", "очень", "так", "потом",
+                                                            "тоже", "чуть", "чуть-чуть", "немного", "немножко", "too", "also", "a", "little", "bit"};
                 if (!std::all_of(w.begin(), it, [](const std::string& x) { return kMine.count(x) != 0; })) continue;
                 at = std::max(at == std::string::npos ? 0 : at, before + st.size());
             }
@@ -409,6 +429,127 @@ std::vector<About> aboutFromWords(const std::string& utterance) {
         }
     }
     return out;
+}
+
+std::string upperFirst(const std::string& s) {
+    std::u32string u = toU32(s);
+    if (u.empty()) return s;
+    if ((u[0] >= U'a' && u[0] <= U'z') || (u[0] >= U'а' && u[0] <= U'я')) u[0] -= 32;
+    if (u[0] == U'ё') u[0] = U'Ё';
+    return toUtf8(u);
+}
+
+std::string toldToChild(const std::string& fact, const std::string& childName, Lang lang) {
+    // The words as written, so that names and quotes stay as they are.
+    std::vector<std::string> w;
+    for (size_t at = 0; at < fact.size();) {
+        const size_t end = std::min(fact.find(' ', at), fact.size());
+        if (end > at) w.push_back(fact.substr(at, end - at));
+        at = end + 1;
+    }
+    auto key = [](const std::string& s) {
+        const auto k = words(s);
+        return k.empty() ? std::string() : k.front();
+    };
+    auto isOne = [](const std::string& s, std::initializer_list<const char*> of) {
+        return std::any_of(of.begin(), of.end(), [&](const char* x) { return s == x; });
+    };
+    auto endsWith = [](const std::string& s, const char* end) {
+        const std::string e = end;
+        return s.size() > e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0;
+    };
+    auto lowerFirst = [](std::string s) {
+        std::u32string u = toU32(s);
+        if (!u.empty() && ((u[0] >= U'A' && u[0] <= U'Z') || (u[0] >= U'А' && u[0] <= U'Я'))) u[0] += 32;
+        return toUtf8(u);
+    };
+    auto joinAll = [&] {
+        std::string s;
+        for (const auto& x : w) s += (s.empty() ? "" : " ") + x;
+        return upperFirst(s);
+    };
+    if (w.empty()) return "";
+    const std::string name = words(childName).empty() ? "" : words(childName).front();
+    size_t verb = 0;
+    bool changed = false;
+    if (lang == Lang::Ru) {
+        // The name's stem: "у Андрюши", "Андрюша любит".
+        std::u32string stem = toU32(name);
+        if (stem.size() > 3) stem.pop_back();
+        auto child = [&](const std::string& k) {
+            return isOne(k, {"него", "нее", "ребенка", "мальчика", "девочки"}) || (!stem.empty() && k.rfind(toUtf8(stem), 0) == 0);
+        };
+        if (w.size() > 1 && key(w[0]) == "есть") {
+            w[0] = "есть";
+            w.insert(w.begin(), "У тебя");
+            changed = true;
+        } else if (w.size() > 1 && key(w[0]) == "у" && child(key(w[1]))) {
+            w[1] = "тебя";
+            changed = true;
+        } else if (w.size() > 1 && (isOne(key(w[0]), {"он", "она", "ребенок", "мальчик", "девочка"}) || (!name.empty() && key(w[0]) == name))) {
+            w.erase(w.begin());
+        }
+        // "Летом поедет", "17 декабря пойдёт", "Очень любит": the verb is further on.
+        while (!changed && verb + 1 < w.size()) {
+            const std::string k = key(w[verb]);
+            const bool number = !k.empty() && std::isdigit(static_cast<unsigned char>(k[0]));
+            if (number) verb += 2;
+            else if (isOne(k, {"летом", "зимой", "весной", "осенью", "скоро", "завтра", "сегодня", "вчера", "очень", "не", "больше", "сам",
+                               "сама", "недавно", "иногда", "часто", "тоже"})) ++verb;
+            else break;
+        }
+        if (!changed && verb < w.size()) {
+            static const struct { const char *it, *you; } kEnds[] = {
+                {"ется", "ешься"}, {"ится", "ишься"}, {"ётся", "ёшься"}, {"ет", "ешь"}, {"ит", "ишь"}, {"ёт", "ёшь"}};
+            std::string v = w[verb], tail;
+            while (!v.empty() && (v.back() == '.' || v.back() == ',' || v.back() == '!')) {
+                tail.insert(tail.begin(), v.back());
+                v.pop_back();
+            }
+            const size_t letters = toU32(v).size();
+            for (const auto& e : kEnds)
+                if (letters >= 4 && endsWith(v, e.it)) {
+                    w[verb] = v.substr(0, v.size() - std::string(e.it).size()) + e.you + tail;
+                    changed = true;
+                    break;
+                }
+            for (const char* past : {"ил", "ал", "ел", "ял", "ёл", "ул", "ила", "ала", "ела", "яла", "ился", "ался", "елся", "илась", "алась", "елась"})
+                changed = changed || (letters >= 5 && endsWith(v, past));
+            changed = changed || isOne(key(v), {"был", "была", "ел", "ела"});
+            if (changed) {
+                w.front() = lowerFirst(w.front());
+                w.insert(w.begin(), "Ты");
+            } else if (endsWith(v, "ть")) {
+                return "";  // "Терпеть не может..."
+            }
+        }
+        // Someone else's "he", and "last week", which is not last week any more.
+        for (const auto& x : w) {
+            const std::string k = key(x);
+            if (isOne(k, {"он", "она", "его", "ее", "ему", "ей", "него", "нее", "нему", "ней", "ним", "ребенок", "ребенка"}) ||
+                k.rfind("прошл", 0) == 0 || (!stem.empty() && k.rfind(toUtf8(stem), 0) == 0))
+                return "";
+        }
+        return joinAll();
+    }
+    static const struct { const char *it, *you; } kVerbs[] = {
+        {"has", "have"}, {"is", "are"}, {"was", "were"}, {"likes", "like"}, {"loves", "love"}, {"wants", "want"}, {"lives", "live"},
+        {"plays", "play"}, {"goes", "go"}, {"does", "do"}, {"hates", "hate"}, {"enjoys", "enjoy"}, {"knows", "know"}, {"reads", "read"},
+        {"watches", "watch"}, {"collects", "collect"}, {"learns", "learn"}, {"built", "built"}, {"got", "got"}, {"went", "went"},
+        {"saw", "saw"}, {"made", "made"}, {"learned", "learned"}, {"visited", "visited"}, {"will", "will"}, {"can", "can"}};
+    if (w.size() > 1 && (isOne(key(w[0]), {"he", "she", "child"}) || (!name.empty() && key(w[0]) == name))) w.erase(w.begin());
+    for (const auto& v : kVerbs)
+        if (key(w[0]) == v.it) {
+            w[0] = v.you;
+            w.insert(w.begin(), "You");
+            break;
+        }
+    for (auto& x : w) {
+        const std::string k = key(x);
+        if (isOne(k, {"his", "her", "their"}) && x.size() == k.size()) x = "your";
+        if (isOne(k, {"he", "she", "him", "child", "last"}) || (!name.empty() && k.rfind(name, 0) == 0)) return "";
+    }
+    return joinAll();
 }
 
 std::string factPrint(const std::string& text) {

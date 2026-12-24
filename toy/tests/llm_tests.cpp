@@ -1019,7 +1019,7 @@ void testCompanion() {
     brain::IntroductionScenario s(store, Lang::Ru);
     auto greet = s.start();
     CHECK(greet.expectAnswer);
-    CHECK(contains(greet.say, "Есть собака Шарик"));
+    CHECK(contains(greet.say, "У тебя есть собака Шарик"));
     CHECK(!contains(greet.say, "секрет"));
     CHECK(contains(greet.say, "загадки"));
     auto sr = s.answer("да");  // yes to the offer: some game starts

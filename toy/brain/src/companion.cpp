@@ -82,7 +82,53 @@ bool parseActivity(const std::string& s, Activity& out) {
 
 
 namespace {
+// "Больше не играем": said about playing itself, so plain also in a longer line.
+bool endsPlaying(const std::string& j) {
+    return hasPhrase(j, {"больше не играем", "не играем больше", "хватит играть", "больше не хочу играть", "не хочу больше играть",
+                         "закончим игру", "заканчиваем игру", "конец игры", "игра окончена", "stop playing", "no more games",
+                         "no more playing", "done playing", "game over"});
+}
+
+// "Я капитан, а ты мой помощник", "you're the shopkeeper and I'm buying".
+bool givesRoles(const std::string& utterance) {
+    const auto ws = words(utterance);
+    return hasWord(ws, {"я", "i", "i'm", "i'll"}) && hasWord(ws, {"ты", "you", "you're", "you'll"});
+}
+
+// "А сколько будет семь на восемь?" Only two whole numbers and one sign.
+struct AskedSum {
+    int a, b;
+    char op;
+};
+std::optional<AskedSum> askedSum(const std::string& utterance) {
+    const auto ws = words(utterance);
+    if (!hasPhrase(joined(ws), {"сколько будет", "сколько это", "how much is", "what is", "what's"})) return std::nullopt;
+    for (size_t i = 1; i + 1 < ws.size(); ++i) {
+        char op = 0;
+        size_t next = i + 1;
+        const std::string& w = ws[i];
+        if (w == "плюс" || w == "plus" || w == "+" || hasStem({w}, {"прибави"})) op = '+';
+        else if (w == "минус" || w == "minus" || w == "-" || hasStem({w}, {"отня"})) op = '-';
+        else if (w == "на" || w == "times" || w == "x" || w == "х") op = 'x';
+        else if (hasStem({w}, {"умнож"})) {
+            op = 'x';
+            if (ws[next] == "на") ++next;
+        }
+        if (!op) continue;
+        const auto part = [&](size_t from, size_t to) {
+            std::string s;
+            for (size_t k = from; k < to; ++k) s += (s.empty() ? "" : " ") + ws[k];
+            return parseNumberAnswer(s);
+        };
+        const auto a = part(0, i), b = part(next, ws.size());
+        if (a && b && *a <= 1000 && *b <= 1000) return AskedSum{*a, *b, op};
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 bool asksSum(const std::string& utterance) {
+    if (askedSum(utterance)) return true;
     const auto ws = words(utterance);
     return hasPhrase(joined(ws), {"сколько будет", "how much is", "what is", "what's"}) &&
            hasWord(ws, {"плюс", "минус", "умножить", "разделить", "прибавить", "отнять", "plus", "minus", "times", "divided"});
@@ -93,8 +139,8 @@ Activity activityRequest(const std::string& utterance, bool choosing) {
     const auto ws = words(utterance);
     if (ws.empty()) return Activity::None;
     const std::string j = joined(ws);
-    if (hasPhrase(j, {"хватит", "стоп", "надоело", "не хочу играть", "не буду играть", "stop", "enough",
-                      "stop playing", "no more games"}))
+    if (hasPhrase(j, {"хватит", "стоп", "надоело", "не хочу играть", "не буду играть", "stop", "enough"}) ||
+        endsPlaying(j))
         return Activity::Stop;
     if (hasStem(ws, {"шутк", "шуточ", "анекдот", "пошути", "рассмеши", "joke", "funny"})) return Activity::Joke;
     switch (songRequest(utterance, Lang::Ru).ask) {
@@ -485,6 +531,11 @@ GameState Companion::state() const {
                                        : word_->engine == WordEngine::YesNo ? (it.yes ? "yes" : "no")
                                                                             : std::string(it.answer);
             s = {word_->id, wordQuestion(lang_), answer};
+            if (word_->engine == WordEngine::Story && step_ >= kOwnRoles) {
+                s.question.clear();
+                s.note = "the child chose who is who (see recent): the reaction speaks as the toy's role, moves the play on "
+                         "with one small idea and may end with a short question";
+            }
             break;
         }
         case Game::Song: {
@@ -728,6 +779,7 @@ std::string Companion::wordQuestion(Lang lang) const {
     const WordItem& it = wordItems(*word_, lang)[item_];
     switch (word_->engine) {
         case WordEngine::Story:
+            if (step_ >= kOwnRoles) return t(lang, "Что мы делаем дальше?", "What do we do next?");
             return step_ < static_cast<int>(it.steps.size()) ? std::string(it.steps[step_]) : std::string(it.prompt);
         case WordEngine::Builder: return t(lang, "А что было дальше?", "What happened next?");
         case WordEngine::Open: return step_ == 0 ? std::string(it.prompt) : t(lang, "А почему?", "Why?");
@@ -944,6 +996,15 @@ std::optional<CompanionReply> Companion::playTalk(const std::string& utterance, 
                                                   const Well& well) {
     const WordItem& it = wordItems(*word_, lang_)[item_];
     const bool gaveUp = givesUp(utterance);
+    // "Я капитан, а ты мой помощник": the toy plays that part, not a story of its own.
+    if (word_->engine == WordEngine::Story && step_ >= kOwnRoles) {
+        CompanionReply r;
+        r.expectAnswer = true;
+        r.say = u && !u->reaction.empty() ? u->reaction
+                                          : t(lang, "Здорово придумано! ", "Great idea! ") + wordQuestion(lang_);
+        if (++step_ >= kOwnRoles + 12) game_ = Game::None;  // by now it is talk
+        return r;
+    }
     // The model's words about what the child said, if it has some (no
     // question: the toy asks its own next question).
     const std::string react =
@@ -1293,18 +1354,23 @@ void Companion::makeSum(Lang lang) {
     int kind = 0;  // 0 plus, 1 minus, 2 times
     if (young) { x = n(1, 3); y = n(1, 2); }
     else if (band_ == AgeBand::FiveSix) { x = n(1, 5); y = n(1, 5); }
-    else if (band_ == AgeBand::SevenEight && practising() && practice_->readyForMore() && next(2) == 0) {
+    else if (band_ == AgeBand::SevenEight && practising() && practice_->readyForMore() && !tables_ && next(2) == 0) {
         // Sums up to 24 go well: bigger ones and the first times tables.
         kind = static_cast<int>(next(3));
         static const int kFirstTables[] = {2, 3, 5, 10};
         if (kind == 2) { x = kFirstTables[next(4)]; y = n(2, 9); }
         else { x = n(10, 60); y = n(5, 39); if (kind == 1 && y > x) std::swap(x, y); }
+    } else if (band_ == AgeBand::SevenEight && tables_) {
+        static const int kTables[] = {2, 3, 4, 5, 10};  // asked for by name
+        kind = 2;
+        x = kTables[next(5)];
+        y = n(2, 9);
     } else if (band_ == AgeBand::SevenEight) {
         kind = static_cast<int>(next(2));
         x = n(5, 15); y = n(1, 9);
         if (kind == 1 && y > x) std::swap(x, y);
     } else {
-        kind = static_cast<int>(next(3));
+        kind = tables_ ? 2 : static_cast<int>(next(3));
         if (kind == 2) { x = n(2, 9); y = n(2, 9); }
         else { x = n(10, 60); y = n(5, 39); if (kind == 1 && y > x) std::swap(x, y); }
     }
@@ -1372,6 +1438,21 @@ std::optional<CompanionReply> Companion::playMaths(const std::string& utterance,
         return nextWordItem(lang, lead + " ");
     };
     const std::string answer = std::to_string(target_);
+    // A sum of the child's own in between. Asked back, the toy's own sum is no answer.
+    if (const auto own = askedSum(utterance)) {
+        const int value = own->op == 'x' ? own->a * own->b : own->op == '+' ? own->a + own->b : own->a - own->b;
+        if (value != target_) {
+            CompanionReply r;
+            r.expectAnswer = true;
+            r.say = std::to_string(own->a) +
+                    (own->op == 'x' ? t(lang, " умножить на ", " times ") : own->op == '+' ? t(lang, " плюс ", " plus ") : t(lang, " минус ", " minus ")) +
+                    std::to_string(own->b) + t(lang, " будет ", " is ") + std::to_string(value) + "! " +
+                    t(lang, "А теперь вернёмся к игре. ", "Back to our game. ") + question_;
+            r.show = CompanionReply::Show::Caption;
+            r.caption = sumCaption_;
+            return r;
+        }
+    }
     if (givesUp(utterance)) {
         noteSum(SumOutcome::Told);
         return advance(t(lang, "Ответ: ", "The answer is ") + answer + ".");
@@ -1796,7 +1877,10 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     // "Сколько будет семь умножить на восемь?" wants the answer, not the sums game.
     if (u && a == Activity::Maths && !u->reaction.empty() && asksSum(utterance)) a = Activity::None;
     // "Надоело", "хватит" as well: a model may only say something kind about it.
-    if (u && a == Activity::None && playing() && words(utterance).size() <= 3 && activityRequest(utterance) == Activity::Stop)
+    // ("всё, хватит уроков"), or offer the next game before being asked.
+    const bool names = hasStem(words(utterance), {"дава", "игра", "поигра", "загад", "сказк", "спой", "шутк", "let", "play", "riddle", "story", "sing", "joke"});
+    if (u && (a == Activity::None || !names) && playing() && activityRequest(utterance) == Activity::Stop &&
+        (words(utterance).size() <= 3 || (words(utterance).size() <= 6 && endsPlaying(joined(words(utterance))))))
         a = Activity::Stop;
     // Asking for a song is plain enough for the rules even when a model missed it.
     if (u && a == Activity::None && game_ != Game::Song && game_ != Game::Tune) {
@@ -1870,13 +1954,23 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
         default:
             if (const WordGame* g = findWordGame(a)) {
                 silences_ = 0;
+                tables_ = a == Activity::Maths && hasStem(words(utterance), {"умножен", "умножа", "multiplic", "times"}) &&
+                          (band_ == AgeBand::SevenEight || band_ == AgeBand::NinePlus);
+                if (a == Activity::Pretend && u && !u->reaction.empty() && givesRoles(utterance)) {
+                    startWord(*g, lang, "");
+                    step_ = kOwnRoles;
+                    CompanionReply r;
+                    r.expectAnswer = true;
+                    r.say = u->reaction;
+                    return r;
+                }
                 return startWord(*g, lang, "");
             }
             break;
     }
 
     // A question of the child's own that no rule can answer: say so, then back.
-    if (!u && asksQuestion(utterance) &&
+    if (!u && asksQuestion(utterance) && !(game_ == Game::Word && word_->engine == WordEngine::Maths && askedSum(utterance)) &&
         (game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Tune ||
          (game_ == Game::Word && !talkGame() && word_->engine != WordEngine::Hider && word_->engine != WordEngine::Rule))) {
         CompanionReply r;

@@ -28,12 +28,12 @@ export function batches(heads) {
 export function columns(heads) {
     const by = new Map();
     for (const r of [...heads].sort((a, b) => (a.id.length - b.id.length) || (a.id < b.id ? -1 : 1))) {
-        const key = [r.batch, r.llm.id, r.everyTurn, r.patient].join("|");
+        const key = [r.batch, r.llm.id, r.everyTurn, r.patient, r.offStory ?? "mark"].join("|");
         const had = by.get(key);
         if (had)
             had.runs.push(r);
         else
-            by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, batch: r.batch, origin: r.origin, runs: [r] });
+            by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, offStory: r.offStory ?? "mark", batch: r.batch, origin: r.origin, runs: [r] });
     }
     return [...by.values()];
 }
@@ -73,6 +73,7 @@ export function overview(cols) {
         row("Slowest answer", MEASURES.slowest, false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
         row("Replies thrown away", MEASURES.dropped, false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
         row("Tokens a question", MEASURES.tokens, null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
+        ...(cols.some((c) => c.runs.some((r) => r.off !== undefined)) ? [row("Off the story", MEASURES.off, false, (c) => (c.runs.some((r) => r.off !== undefined) ? sum(c.runs, (r) => r.off ?? 0) : null), (_, v) => String(v))] : []),
         row("Runs cut short", MEASURES.cut, null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
     ];
 }
@@ -89,9 +90,29 @@ export function sideBySide(records) {
         const turns = records.map((r) => r?.turns[i] ?? null), first = turns.find((t) => !!t);
         const written = records.find((r) => r?.scenario.turns[i])?.scenario.turns[i];
         const kinds = new Set(turns.map((t) => t && JSON.stringify([plain(t.toy), t.checks.map((c) => c.ok)])));
-        rows.push({ child: written?.child ?? first.child, silence: first.silence, note: first.note, turns, differs: kinds.size > 1 });
+        rows.push({ child: written?.child ?? first.child, silence: first.silence, note: first.note, at: turns.some((t) => t?.wakes) ? first.at ?? "" : "", turns, differs: kinds.size > 1 });
     }
     return rows;
+}
+/** The days a story takes; 0 for a single talk. */
+export function storyDays(s) {
+    const at = s.turns.map((t) => t.at).filter((t) => !!t);
+    return at.length ? Math.round((Date.parse(at.at(-1).slice(0, 10)) - Date.parse(at[0].slice(0, 10))) / 86400000) + 1 : 0;
+}
+/** "13 h later", "12 days later". */
+export const later = (minutes) => (minutes >= 2880 ? `${Math.round(minutes / 1440)} days` : minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`) + " later";
+/** What became of the device's memory meanwhile, a line each. */
+export function passed(w) {
+    return [
+        w.on ? "Nobody switched it off" : "",
+        w.game ? `The game (${w.game}) ${w.gameKept ? "goes on" : "is forgotten"}` : "",
+        w.talk ? (w.talkKept ? "The last talk is still in mind" : "The last talk is over") : "",
+        ...w.over.map((t) => `Over now: ${t}`),
+        w.linesDropped ? `${w.linesDropped} spare ${w.linesDropped === 1 ? "line" : "lines"} too old to say` : "",
+        w.sumsDropped ? `${w.sumsDropped} old ${w.sumsDropped === 1 ? "sum" : "sums"} dropped` : "",
+        w.age ? `The child is ${w.age} now` : "",
+        `${w.facts} ${w.facts === 1 ? "fact" : "facts"} kept`,
+    ].filter(Boolean);
 }
 /** A scenario from the child's lines, one a line; "(silence)" is one. Null when nothing is said. */
 export function ownScenario(id, title, lang, text, profile) {

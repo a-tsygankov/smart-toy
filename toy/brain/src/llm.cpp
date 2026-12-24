@@ -286,7 +286,7 @@ std::string basePrompt() {
            "goes in child_name, toy_name, age, colour or animal this turn (no \"Likes cats\" when animal is cats, no "
            "\"Named the toy Bobo\"), small talk, "
            "questions to the toy, and anything identifying or private: addresses, phone numbers, surnames, school or "
-           "kindergarten names, health details. Usually the list is empty.\n"
+           "kindergarten names, health details of people (a pet that is ill is fine). Usually the list is empty.\n"
            "  world says where it is true: real = the child's life; pretend = a role or make-believe (\"I'm the captain, we "
            "fly to the moon\"); story = happens in a tale; dream = the child dreamt it; unsure = it could be either (\"a "
            "dragon lives in our cellar\"). A real toy's name is real, its adventures are not. Never correct the child about "
@@ -300,8 +300,8 @@ std::string basePrompt() {
            "нас есть сад\" ends \"Живёт на пятом этаже\"); ALWAYS put what is true now in remember as well. Usually empty. Never because of a game or a "
            "story.\n"
            "- Use known.memories and known.about to talk like a friend who remembers in step done: ask how someone or something in them is. Each "
-           "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real or no "
-           "longer true: speak of those as what they are (\"in our game you were the captain\"), never as real life. A "
+           "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real, no "
+           "longer true or over (it was so then: ask how it went, if at all): speak of those as what they are (\"in our game you were the captain\"), never as real life. A "
            "date in a memory counts from \"now\": a plan for today is today, an earlier one is over. known and recent are ALL you "
            "remember. If asked about something that is not there, also when the child asks whether you remember it, say you do "
            "not remember and ask the child to tell you; never make up a name or anything else. "
@@ -446,6 +446,7 @@ RecallQuery recallQuery(const DialogueContext& ctx, const std::string& utterance
     q.around = ctx.question + " " + ctx.gameQuestion + " " + ctx.gameNote;
     for (const auto& e : ctx.recent) q.around += " " + e.child + " " + e.toy;
     q.imagining = isImagining(ctx.gameKind);
+    q.today = ctx.today;
     return q;
 }
 
@@ -481,7 +482,7 @@ std::string knownJson(const ChildProfile& profile, const RecallQuery& query) {
     std::sort(shown.rbegin(), shown.rend());
     std::string mem;
     for (const size_t i : shown)
-        mem += (mem.empty() ? "" : ",") + json::quote(std::to_string(i + 1) + ") " + describeMemory(profile.memories[i]));
+        mem += (mem.empty() ? "" : ",") + json::quote(std::to_string(i + 1) + ") " + describeMemory(profile.memories[i], query.today));
     if (!mem.empty()) put("memories", "[" + mem + "]");
     return known + "}";
 }
@@ -584,6 +585,18 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
 
     u.childName = capitalizeWords(safety::cleanFact(v.getString("child_name"), 3));
     u.toyName = capitalizeWords(safety::cleanFact(v.getString("toy_name"), 3));
+    // A small model makes up a name nobody said ("Пушистик" for "ты будешь Киса").
+    if (!u.toyName.empty()) {
+        auto start = [](const std::string& w) { return toUtf8(toU32(w).substr(0, 2)); };
+        const std::string named = start(words(u.toyName).empty() ? "" : words(u.toyName).front());
+        const auto said = words(utterance);
+        const bool cyrillic = !named.empty() && static_cast<unsigned char>(named[0]) >= 0x80;
+        const bool sameLetters = std::any_of(said.begin(), said.end(), [&](const std::string& w) {
+            return !w.empty() && (static_cast<unsigned char>(w[0]) >= 0x80) == cyrillic;
+        });
+        if (sameLetters && std::none_of(said.begin(), said.end(), [&](const std::string& w) { return start(w) == named; }))
+            u.toyName.clear();
+    }
     const json::Value& age = v["age"];
     double a = -1;
     if (age.isNumber()) a = age.num();
@@ -601,10 +614,17 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
 
     for (const auto& item : v["remember"].items()) {
         if (u.memories.size() == 3) break;
-        std::string topic = lower(item.getString("topic"));
+        // Now and then Gemini sends the bare sentence instead of an object.
+        std::string topic = item.isString() ? "other" : lower(item.getString("topic"));
         if (!isMemoryTopic(topic)) topic = "other";
-        const std::string fact = safety::cleanMemory(item.getString("fact"));
+        const std::string fact = safety::cleanMemory(item.isString() ? item.str() : item.getString("fact"));
         if (fact.empty()) continue;
+        // "Спрашивает, живёт ли он на Марсе": a question is not something about the child.
+        // Nor is "Синий – это цвет неба": small models save what they know themselves.
+        if (contains(fact, " – это ") || contains(fact, " — это ") || contains(fact, " - это ")) continue;
+        if (const auto w = words(fact); w.empty() || w[0] == "спрашивает" || w[0] == "спросил" || w[0] == "спросила" ||
+                                        w[0] == "asks" || w[0] == "asked")
+            continue;
         Memory m{"", topic, fact};
         const bool named = parseWorld(lower(item.getString("world")), m.world);
         // In a story or make-believe, what a model calls real may be the game's.

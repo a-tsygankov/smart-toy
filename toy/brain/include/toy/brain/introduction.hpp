@@ -186,6 +186,9 @@ private:
     // Facts for later questions said along with this answer.
     void keepExtras(const std::string& text, const Understanding* u);
     void tellTime();
+    // Whether nobody has talked with the toy for longer than this. It may have
+    // been on all the time: the limits of a restart hold for it too.
+    bool leftFor(int minutes) const;
     std::optional<Reply> actTurn(const std::string& text, const Understanding* u);
     std::optional<Reply> smallTalkTurn(const std::string& text, const Understanding* u);
     std::string askSmallTalk(SmallTalk kind);
@@ -213,6 +216,7 @@ private:
     std::function<std::string()> clock_;
     std::string now_;           // local time, "" without a clock
     std::string lastHeardAt_;   // when the child last spoke, to the minute
+    std::string activeAt_;      // the last start, answer or silence
     Wording wording_;
     Companion companion_;
     std::string asked_;         // the question as it was asked (for askedStep_)

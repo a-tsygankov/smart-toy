@@ -11,6 +11,8 @@
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/memory.hpp"
+#include "toy/brain/moment.hpp"
+#include "toy/brain/safety.hpp"
 
 using namespace toy;
 using brain::About;
@@ -689,6 +691,162 @@ void testNoInventedMemory() {
 
 }  // namespace
 
+// Time does the tidying: nothing is written, and nothing is lost.
+void testOver() {
+    using namespace brain;
+    const Memory sad{"2026-12-01", "feelings", "Грустит: кот заболел."}, visit{"2026-12-01", "plans", "2 декабря пойдёт в музей."},
+        circus{"2026-12-01", "plans", "Скоро пойдёт в цирк."}, sea{"2026-12-01", "plans", "Летом поедет на море."},
+        cat{"2026-12-01", "pets", "Есть кот Тири."};
+    CHECK(!isOver(sad, "2026-12-08") && isOver(sad, "2026-12-09"));
+    CHECK(!isOver(visit, "2026-12-02") && isOver(visit, "2026-12-03"));
+    CHECK(!isOver(circus, "2026-12-31") && isOver(circus, "2027-01-01"));
+    CHECK(!isOver(sea, "2027-07-01") && isOver(sea, "2027-12-02"));
+    CHECK(!isOver(cat, "2036-12-01"));
+    CHECK(!isOver(sad, "") && !isOver(sad, "2026-11-01"));  // no clock, or one that went back
+    Memory kept = sad, dream = sad;
+    kept.kept = true;
+    dream.world = World::Dream;
+    CHECK(!isOver(kept, "2027-12-01") && !isOver(dream, "2027-12-01"));
+    CHECK_EQ(describeMemory(sad, "2027-01-01"), std::string("2026-12-01 over, feelings: Грустит: кот заболел."));
+    CHECK_EQ(describeMemory(sad), std::string("2026-12-01 feelings: Грустит: кот заболел."));
+
+    ChildProfile p;
+    p.memories = {sad, cat};
+    RecallQuery q;
+    q.said = "давай играть";
+    q.today = "2027-01-01";
+    CHECK(relevantMemories(p, q).size() == 1);  // not by itself
+    q.said = "помнишь, как мне было грустно?";
+    CHECK(relevantMemories(p, q).size() == 2);  // when asked
+}
+
+// A toy that is on all the time keeps to the limits of one that is switched off.
+void testLeftOn() {
+    using namespace brain;
+    ChildProfile known;
+    known.lang = Lang::Ru;
+    known.childName = "Маша";
+    known.toyName = "Бобо";
+    known.age = 6;
+    known.ageSet = "2026-12-01";
+    known.colourId = "blue";
+    known.animal = "коты";
+    known.introduced = true;
+    MemoryProfileStore store;
+    store.save(known.serialize());
+    IntroductionScenario toy(store, Lang::Ru);
+    std::string now = "2026-12-16T10:00";
+    toy.setClock([&now] { return now; });
+    toy.start();
+    toy.answer("загадай загадку");
+    CHECK_EQ(toy.context().gameKind, std::string("riddle"));
+    now = "2026-12-16T13:00";
+    CHECK_EQ(toy.context().gameKind, std::string("riddle"));
+    now = "2026-12-16T13:01";
+    CHECK_EQ(toy.context().gameKind, std::string());
+    CHECK(toy.context().recent.size() == 1);
+    toy.answer("привет");
+    CHECK(toy.context().gameKind != "riddle");
+    now = "2026-12-17T08:00";
+    CHECK(toy.context().recent.empty());
+    CHECK_EQ(toy.context().today, std::string("2026-12-17"));
+    CHECK(toy.context().moment.find("2026-12-17") != std::string::npos);  // not the last turn's
+}
+
+// "How did you sleep?" answered with talk starts no game a model still has in
+// mind, but a wish for one does; and a favourite book is known as a book.
+void testMorningTalk() {
+    using namespace brain;
+    ChildProfile known;
+    known.lang = Lang::Ru;
+    known.childName = "Маша";
+    known.toyName = "Бобо";
+    known.age = 6;
+    known.ageSet = "2026-12-01";
+    known.colourId = "blue";
+    known.animal = "коты";
+    known.introduced = true;
+    known.lastTalk = "2026-12-16T20:00";
+    Understanding u;
+    u.activity = Activity::Riddle;
+    u.wish = Wish::Another;
+    u.reaction = "Ой, опять каша!";
+    for (const auto& [said, plays] : {std::pair{"нормально. только мама опять кашу сварила", false}, {"загадай лучше загадку", true}}) {
+        MemoryProfileStore store;
+        store.save(known.serialize());
+        IntroductionScenario toy(store, Lang::Ru);
+        toy.setClock([] { return std::string("2026-12-17T07:40"); });
+        toy.setSeed(7);
+        CHECK(toy.start().say.find("?") != std::string::npos);
+        toy.answer(said, &u);
+        if ((toy.context().gameKind == "riddle") != plays) std::printf("    %s: %s\n", said, toy.context().gameKind.c_str());
+        CHECK((toy.context().gameKind == "riddle") == plays);
+    }
+    // The day of a plan is taken from the child when the model leaves it out,
+    // and a fact sent as a bare sentence is a fact too.
+    {
+        MemoryProfileStore store;
+        store.save(known.serialize());
+        IntroductionScenario toy(store, Lang::Ru);
+        toy.setClock([] { return std::string("2026-12-17T07:40"); });
+        toy.start();
+        Understanding plan;
+        plan.intent = Intent::Chat;
+        plan.reaction = "Здорово!";
+        plan.memories.push_back({"", "plans", "Пойдёт с братом в музей."});
+        toy.answer("а завтра мы с братом пойдём в музей", &plan);
+        const auto& m = toy.profile().memories;
+        CHECK(m.size() == 1 && m[0].text == "18 декабря пойдёт с братом в музей.");
+        const std::string said = "я построил корабль";
+        const auto bare = parseUnderstanding(
+            "{\"intent\":\"chat\",\"lang\":\"ru\",\"reaction\":\"Ого!\",\"remember\":[\"Построил большой корабль.\"]}", toy.context(), said);
+        CHECK(bare && bare->memories.size() == 1);
+    }
+    known.about.push_back({"fav_book", "энциклопедия про космос"});
+    CHECK(!nothingKnownAbout(known, {}, "а какую книжку я читаю?"));
+}
+
+// What a model writes about the child, said to the child.
+void testToldToChild() {
+    const struct { const char *fact, *want; Lang lang; } k[] = {
+        {"У него есть настоящий кот по имени Тири.", "У тебя есть настоящий кот по имени Тири.", Lang::Ru},
+        {"У Андрюши есть старший брат.", "У тебя есть старший брат.", Lang::Ru},
+        {"Любит мороженое и «Ну, погоди!»", "Ты любишь мороженое и «Ну, погоди!»", Lang::Ru},
+        {"Не любит кашу.", "Ты не любишь кашу.", Lang::Ru},
+        {"Летом поедет на море.", "Ты летом поедешь на море.", Lang::Ru},
+        {"Завтра пойдёт с братом в музей.", "Ты завтра пойдёшь с братом в музей.", Lang::Ru},
+        {"Построил из конструктора корабль.", "Ты построил из конструктора корабль.", Lang::Ru},
+        {"Андрюша боится темноты.", "Ты боишься темноты.", Lang::Ru},
+        {"Кот Тири выздоровел.", "Кот Тири выздоровел.", Lang::Ru},
+        {"Любимая игра - футбол.", "Любимая игра - футбол.", Lang::Ru},
+        {"Его брат учится в школе.", "", Lang::Ru},
+        {"На прошлой неделе болел.", "", Lang::Ru},
+        {"Терпеть не может убираться.", "", Lang::Ru},
+        {"Has a cat named Tiri.", "You have a cat named Tiri.", Lang::En},
+        {"Likes pancakes with his brother.", "You like pancakes with your brother.", Lang::En},
+        {"He built a rocket.", "You built a rocket.", Lang::En}};
+    for (const auto& c : k) {
+        const std::string got = brain::toldToChild(c.fact, "Андрюша", c.lang);
+        if (got != c.want) std::printf("    %s -> %s\n", c.fact, got.c_str());
+        CHECK(got == c.want);
+    }
+    // Shyly said, and heard by the rules as well.
+    const auto a = brain::aboutFromWords("я тоже чуть-чуть боюсь темноты. только это стыдно");
+    CHECK(a.size() == 1);
+}
+
+void testClock() {
+    using namespace brain;
+    CHECK_EQ(addMinutes("2026-12-31T23:59", 1), std::string("2027-01-01T00:00"));
+    CHECK_EQ(addMinutes("2028-02-28T10:00", 1440), std::string("2028-02-29T10:00"));
+    CHECK_EQ(addMinutes("2026-12-01T00:00", -1), std::string("2026-11-30T23:59"));
+    CHECK_EQ(addMinutes("2026-12-01T00:00", -1440), std::string("2026-11-30T00:00"));
+    CHECK_EQ(addMinutes("yesterday", 1), std::string());
+    // A title's own "!" ends no sentence.
+    CHECK_EQ(safety::cleanMemory("Любит «Ну, погоди!» и миньонов."), std::string("Любит «Ну, погоди!» и миньонов."));
+    CHECK_EQ(safety::cleanMemory("Любит «Ну, погоди. И миньонов."), std::string("Любит «Ну, погоди."));
+}
+
 int main() {
     const struct { const char* name; void (*run)(); } tests[] = {
         {"old fact found", testOldFactFound}, {"same word", testSameWord}, {"worlds", testWorlds},
@@ -697,7 +855,9 @@ int main() {
         {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"grown-up favourites", testGrownUpFavourites},   {"fact print", testFactPrint},
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
-        {"dates", testDates},                 {"no invented memory", testNoInventedMemory}};
+        {"dates", testDates},                 {"no invented memory", testNoInventedMemory},
+        {"over", testOver},                   {"left on", testLeftOn},    {"clock", testClock},
+        {"told to the child", testToldToChild}, {"morning talk", testMorningTalk}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();
