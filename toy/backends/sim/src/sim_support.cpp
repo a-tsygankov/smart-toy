@@ -57,6 +57,9 @@ void printUsage(const char* prog) {
         "                           order) or script (default: script)\n"
         "  --scenario-repeat N      each one N times; --scenario-file F, --scenario-out DIR\n"
         "  --scenario-every-turn    ask the model even when the rules are sure\n"
+        "  --list-models            print the models every provider offers this computer, one\n"
+        "                           provider/model a line, best first, and exit; asks only for\n"
+        "                           the lists, which costs nothing\n"
         "  --scenario-patient       wait up to a minute for an answer\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
@@ -255,6 +258,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (o.scenarioRepeat < 1 || o.scenarioRepeat > 10) return fail("--scenario-repeat takes 1 to 10");
         } else if (a == "--scenario-every-turn") {
             o.scenarioEveryTurn = true;
+        } else if (a == "--list-models") {
+            o.listModels = true;
         } else if (a == "--scenario-patient") {
             o.scenarioPatient = true;
         } else if (a == "--calm") {

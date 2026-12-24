@@ -43,6 +43,8 @@ Both simulators show the same page ([ADR 0010](../docs/adr/0010-one-interface-fo
 
 ## Build and run locally
 
+`smart-toy web start` does all of this ([commands](../docs/commands.md)); by hand:
+
 ```bash
 source ~/emsdk/emsdk_env.sh          # Emscripten 7.0.5
 web/build-wasm.sh

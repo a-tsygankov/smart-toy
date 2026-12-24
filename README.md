@@ -1,7 +1,20 @@
 # smart-toy
 Smart AI powered toy for kids
 
-## Run the simulator
+## One command for everything
+
+`smart-toy` installs, updates, starts, stops and checks the models, the simulators, the tests and the deployment. It needs Node.js 22.19 or newer.
+
+```powershell
+.\smart-toy install       # once; macOS and Linux: ./smart-toy.sh install
+.\smart-toy start
+.\smart-toy models use    # choose the language model from a list
+.\smart-toy help
+```
+
+**[Guide with all commands and scenarios](docs/commands.md)**
+
+## Run the simulator with the older script
 
 On Windows, from the repository root, after building once (see [Toy core and simulator](toy/README.md)):
 
@@ -43,6 +56,7 @@ Start with the existing Waveshare round display and the Ubuntu home base. The fi
 | [Hosted simulator](web/README.md) | The toy in the browser on Cloudflare for grown-up reviewers: sign in, talk or type, mark lines; each reviewer's toy memory is kept online ([ADR 0004](docs/adr/0004-hosted-simulator.md)) |
 | [Toy core and simulator](toy/README.md) | Build and run `toy-sim` on Windows, Linux or WSL2: configurable round/rectangular display, mechanics, PC mic and speaker, and the RU/EN introduction scenario (name, toy nickname, age, favourite colour, favourite animal) |
 | [Simulators, controls and models](docs/simulators-and-models.md) | Where LLM requests go and where the keys are, which models hear, speak and sing, and what can be swapped, for the local and the online simulator |
+| [The smart-toy command](docs/commands.md) | Install, update, run, stop and check models, simulators, test conversations and the deployment |
 | [Progress journal](docs/journal.md) | Evidence, provisional decisions and outstanding work |
 
 ## Implementation

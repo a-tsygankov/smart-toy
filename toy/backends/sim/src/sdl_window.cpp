@@ -2730,6 +2730,8 @@ void Window::pageCommand(const brain::json::Value& m) {
         sayAsChild(m.getString("text"));
     } else if (t == "restart") {
         runAction(A::StartOver);
+    } else if (t == "quit") {
+        running_ = false;  // smart-toy sim stop: everything is saved on the way out
     } else if (t == "tap") {
         runAction(A::Tap);
         touchEar({at("x"), at("y")});
@@ -2752,6 +2754,7 @@ void Window::pageCommand(const brain::json::Value& m) {
         c.base = m.getString("base");
         c.model = m.getString("model");
         c.first = m.getString("first");
+        c.firstModel = m.getString("firstModel");
         c.key = app_.models->keyFor(c.base, m.getString("key"), m["keepKey"].boolean());
         const int request = static_cast<int>(std::clamp(m["request"].num(), 0.0, 1e9));
         if (t == "llm-test") {

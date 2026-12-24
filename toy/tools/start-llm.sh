@@ -7,7 +7,9 @@ set -euo pipefail
 PORT="${1:-8080}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIR="$ROOT/.toy-sim/llm"
-MODEL="$(ls "$DIR"/models/*.gguf 2>/dev/null | head -1 || true)"
+# The toy's usual model where there are several (smart-toy models use picks another).
+MODEL="$DIR/models/gemma-3-4b-it-Q4_K_M.gguf"
+[ -e "$MODEL" ] || MODEL="$(ls "$DIR"/models/*.gguf 2>/dev/null | head -1 || true)"
 SERVER=""
 if [ -x "$DIR/bin/llama-server" ]; then SERVER="$DIR/bin/llama-server"
 elif command -v llama-server >/dev/null; then SERVER="$(command -v llama-server)"; fi

@@ -1,6 +1,6 @@
 # Toy core and hardware simulator
 
-The portable toy core ([ADR 0001](../docs/adr/0001-hardware-abstraction-layer.md)) and the desktop simulator backend ([ADR 0002](../docs/adr/0002-toy-simulator.md)). Plan and next phases: [P09](../docs/superpowers/plans/packages/09-simulator.md). Models, keys and the way of a request: [simulators and models](../docs/simulators-and-models.md).
+The portable toy core ([ADR 0001](../docs/adr/0001-hardware-abstraction-layer.md)) and the desktop simulator backend ([ADR 0002](../docs/adr/0002-toy-simulator.md)). Plan and next phases: [P09](../docs/superpowers/plans/packages/09-simulator.md). Models, keys and the way of a request: [simulators and models](../docs/simulators-and-models.md). One command builds, starts and tests all this: [`smart-toy`](../docs/commands.md); the steps below are the same by hand.
 
 ```
 toy/
