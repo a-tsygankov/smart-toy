@@ -37,7 +37,7 @@ function geometry(){
  egg(6,5,0,-.05,.062,.085,.035,.033,.012);
  // upper and lower eyelids close by scaling the visible eye and iris.
  // Curved smile, a tubular arc conforming to the face.
- surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.018+.012*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.424-.12*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12);
+ surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.018+.012*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.424-.12*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12,true);
  egg(7,10,0,0,0,0,.14,.063,.034);
  // Smooth tapered curved horns, no fur.
  for(const side of [-1,1])surface(0,2,0,(u,v)=>{
@@ -50,12 +50,12 @@ function geometry(){
 function pose(view,state={}){
  const t=view.reduced?0:view.time||0,p=Number(view.preview)||0,m=Number(view.movement)||0;
  const mode=String(state.mode||"").toLowerCase(),mood=String(state.mood||"").toLowerCase();
- const kind=p?["","listening","thinking","speaking","sleepy","happy","excited","surprised","sad","curious","caring","singing"][p]:state.speaking?"speaking":state.listening?"listening":/listen|capture/.test(mode)?"listening":/think|wait/.test(mode)?"thinking":/speak|talk/.test(mode)?"speaking":/sleep|rest/.test(mode)?"sleepy":mood;
+ const kind=p?["","listening","thinking","speaking","sleepy","happy","excited","surprised","sad","curious","caring","singing"][p]:Number(state.songBeat)>=0?"singing":state.speaking?"speaking":state.listening?"listening":/listen|capture/.test(mode)?"listening":/think|wait/.test(mode)?"thinking":/speak|talk/.test(mode)?"speaking":/sleep|rest/.test(mode)?"sleepy":mood;
  const sin=(f)=>view.reduced?0:Math.sin(t*f), pulse=(f)=>view.reduced?0:(1-Math.cos(t*f))/2;
  let lift=0,stretch=1,tilt=.025*sin(2),lean=0,left=-.18,right=.18,gx=0,gy=0,eye=1,mouth=.045,step=0,armsUp=0;
  if(kind==="listening"){lean=.035;eye=1.06;tilt=.10;}
  if(kind==="thinking"){gx=.045;gy=.035;tilt=-.12;left=-1.9;armsUp=.13;}
- if(kind==="speaking"){mouth=.55+.45*pulse(20);left=-.65-.32*sin(5);right=.6-.28*sin(4);}
+ if(kind==="speaking"){mouth=!p&&Number.isFinite(state.mouthOpen)?Math.max(.045,clamp(state.mouthOpen,0,1)): .55+.45*pulse(20);left=-.65-.32*sin(5);right=.6-.28*sin(4);}
  if(kind==="sleepy"||kind==="sleep"){eye=.18+.12*pulse(1);tilt=.10;stretch=.95;gy=-.025;}
  if(kind==="happy"){left=-.65;right=.65;tilt=.10*sin(4);}
  if(kind==="excited"){lift=.23*pulse(8);left=-2.1;right=2.1;eye=1.07;}
@@ -76,18 +76,18 @@ function pose(view,state={}){
  const bit=String(state.bit||"").toLowerCase(),phase=clamp(Number(state.bitPhase)||0,0,1),e=Math.sin(Math.PI*phase),wave=Math.sin(TAU*phase*3);
  if(bit==="giggle"){mouth=.65*e;tilt+=.10*e*wave;eye*=1-.4*e;}
  if(bit==="yawn"){mouth=1.4*e;eye*=1-.9*e;stretch+=.07*e;}
- if(bit==="look"){gx+=.08*e*wave;tilt+=.15*e*wave;}
+ if(bit==="look_around"){gx+=.08*e*wave;tilt+=.15*e*wave;}
  if(bit==="wiggle"){left-=e;right+=e;tilt+=.16*e*wave;}
  if(bit==="sigh"){stretch-=.09*e;eye*=1-.45*e;mouth=.5*e;}
  if(bit==="startle"){lift+=.12*e;mouth=.9*e;left-=e;right+=e;}
  if(bit==="dizzy"){tilt+=.2*e*wave;gx+=.06*e*wave;gy+=.04*e*Math.cos(TAU*phase*3);}
- if(bit==="blink")eye*=1-.95*Math.abs(Math.sin(TAU*phase));
+ if(bit==="double_blink")eye*=1-.95*Math.abs(Math.sin(TAU*phase));
  }
  if(!view.reduced&&kind!=="sleepy"){const b=Math.abs((t%5.4)-5.15);if(b<.12)eye*=.06+.94*b/.12;}
- return {lift,stretch,tilt,lean,left,right,gx,gy,eye:clamp(eye,.03,1.15),mouth,step,armsUp,kind,breath:1+.012*sin(2.1)};
+ return {lift,stretch,tilt,lean,left,right,gx,gy,eye:clamp(eye,.03,1.15),mouth,step,armsUp,peek:m===8,kind,breath:1+.012*sin(2.1)};
 }
 function matrices(m,v){
- const {lift,stretch,tilt,lean,left,right,gx,gy,eye,mouth,step,armsUp,breath}=v;
+ const {lift,stretch,tilt,lean,left,right,gx,gy,eye,mouth,step,armsUp,breath,peek}=v;
  const c=Math.cos(tilt),s=Math.sin(tilt);
  function mat(b,x,y,z,a=0,sx=1,sy=1,sz=1,parent=true){
   const q=a+(parent?tilt:0),C=Math.cos(q),S=Math.sin(q);
@@ -95,7 +95,7 @@ function matrices(m,v){
   m.set([C*sx,S*sx,0,-S*sy,C*sy,0,0,0,sz,X,Y+lift,z+lean],b*12);
  }
  mat(0,0,0,0,0,breath,stretch,breath);
- mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);
+ if(peek){mat(1,-.36,.15,.46,2.25);mat(2,.36,.15,.46,-2.25);}else{mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);}
  mat(3,-.23,-.72+Math.max(0,step),0,-step,1,1,1,false);
  mat(4,.23,-.72+Math.max(0,-step),0,step,1,1,1,false);
  mat(5,0,.32,.44,0,1,eye,1);
