@@ -36,7 +36,7 @@ function geometry(){
  surface(6,(u,v)=>u>.94?8:u<.72?6:(Math.sin(v*TAU*47+u*9)+.55*Math.sin(v*TAU*83-u*17)>.25?11:6),0,(u,v)=>{
   const q=v*TAU,r=.203*u,z=.041*Math.sqrt(Math.max(0,1-u*u));
   return [[r*Math.cos(q),r*.985*Math.sin(q),z],[.20*u*Math.cos(q),.20*u*Math.sin(q),Math.sqrt(1-.04*u*u)]];
- },22,192,true);
+ },22,192,false);
  // Two deformable eyelid caps share the spherical contour of the fixed eye.
  // Their vertices are updated from the aperture each frame, not scaled with the iris.
  const lidStart=p.length/4;
@@ -44,7 +44,7 @@ function geometry(){
   const a=(v-.5)*Math.PI, x=.286*Math.sin(a), ry=.268*Math.cos(a);
   const y=side*ry*(.98+.02*u),z=.116*Math.sqrt(Math.max(0,1-(x/.286)**2-(y/.268)**2))+.007;
   return [[x,y,z],[x/.286,y/.268,.4]];
- },12,48,side<0);
+ },12,48,side>0);
  const lidCount=p.length/4-lidStart;
  egg(6,7,0,0,0,.029,.139,.140,.018);
  egg(6,5,0,-.05,.062,.043,.026,.026,.007);
@@ -124,8 +124,8 @@ function eyelids(m,eye){
   // Upper lid travels 75% of the aperture; lower lid rises the other 25%.
   const edge=side===1?1-1.5*shut:-1+.5*shut;
   const y=ry*(edge+(side-edge)*i/12);
-  const z=.125*Math.sqrt(Math.max(0,1-(x/.286)**2-(y/.268)**2))+.012;
-  const k=at*4,n=[x/.286,y/.268,(z-.012)/.125],len=Math.hypot(...n)||1;
+  const z=.158*Math.sqrt(Math.max(0,1-(x/.286)**2-(y/.268)**2))+.012;
+  const k=at*4,n=[x/.286,y/.268,(z-.012)/.158],len=Math.hypot(...n)||1;
   m.pos[k]=Math.round(x*16384);m.pos[k+1]=Math.round(y*16384);m.pos[k+2]=Math.round(z*16384);
   for(let q=0;q<3;q++)m.nor[k+q]=Math.round(n[q]/len*127);
  }
