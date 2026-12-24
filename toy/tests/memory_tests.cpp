@@ -716,6 +716,39 @@ void testLeftOn() {
     CHECK(toy.context().moment.find("2026-12-17") != std::string::npos);  // not the last turn's
 }
 
+// "How did you sleep?" answered with talk starts no game a model still has in
+// mind, but a wish for one does; and a favourite book is known as a book.
+void testMorningTalk() {
+    using namespace brain;
+    ChildProfile known;
+    known.lang = Lang::Ru;
+    known.childName = "Маша";
+    known.toyName = "Бобо";
+    known.age = 6;
+    known.ageSet = "2026-12-01";
+    known.colourId = "blue";
+    known.animal = "коты";
+    known.introduced = true;
+    known.lastTalk = "2026-12-16T20:00";
+    Understanding u;
+    u.activity = Activity::Riddle;
+    u.wish = Wish::Another;
+    u.reaction = "Ой, опять каша!";
+    for (const auto& [said, plays] : {std::pair{"нормально. только мама опять кашу сварила", false}, {"загадай лучше загадку", true}}) {
+        MemoryProfileStore store;
+        store.save(known.serialize());
+        IntroductionScenario toy(store, Lang::Ru);
+        toy.setClock([] { return std::string("2026-12-17T07:40"); });
+        toy.setSeed(7);
+        CHECK(toy.start().say.find("?") != std::string::npos);
+        toy.answer(said, &u);
+        if ((toy.context().gameKind == "riddle") != plays) std::printf("    %s: %s\n", said, toy.context().gameKind.c_str());
+        CHECK((toy.context().gameKind == "riddle") == plays);
+    }
+    known.about.push_back({"fav_book", "энциклопедия про космос"});
+    CHECK(!nothingKnownAbout(known, {}, "а какую книжку я читаю?"));
+}
+
 // What a model writes about the child, said to the child.
 void testToldToChild() {
     const struct { const char *fact, *want; Lang lang; } k[] = {
@@ -767,7 +800,7 @@ int main() {
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
         {"dates", testDates},                 {"no invented memory", testNoInventedMemory},
         {"over", testOver},                   {"left on", testLeftOn},    {"clock", testClock},
-        {"told to the child", testToldToChild}};
+        {"told to the child", testToldToChild}, {"morning talk", testMorningTalk}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();

@@ -293,8 +293,8 @@ namespace {
 std::vector<Token> knownWords(const ChildProfile& p, const std::vector<Exchange>& recent) {
     // The fields in Russian too; aboutFields() has the English.
     static const std::map<std::string, const char*> kRu = {
-        {"fav_food", "еда кушать"},     {"fav_toy", "игрушка"},        {"fav_book", "книга сказка"},
-        {"fav_character", "мультик герой"}, {"fav_song", "песня"},     {"fav_game", "игра играть"},
+        {"fav_food", "еда кушать ем"},     {"fav_toy", "игрушка"},        {"fav_book", "книга книжка сказка читать читаю read"},
+        {"fav_character", "мультик герой смотреть смотрю watch"}, {"fav_song", "песня"},     {"fav_game", "игра играть"},
         {"fav_activity", "занятие делать"}, {"fav_place", "место гулять"}, {"dream_job", "стать вырасту работать"},
         {"sleeps_with", "сплю спать"},  {"family", "семья"},           {"friends", "друзья"},
         {"pets", "питомцы"},            {"learning", "учусь учиться"}, {"dislikes", "не нравится"},

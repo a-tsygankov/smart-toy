@@ -1,6 +1,7 @@
 #include "toy/brain/introduction.hpp"
 
 #include <algorithm>
+#include <set>
 
 #include "toy/brain/memory.hpp"
 #include "toy/brain/nlu.hpp"
@@ -307,6 +308,10 @@ std::string IntroductionScenario::recallFact() {
             std::u32string m = toU32(toldToChild(withDayWords(memory->text, today_), profile_.childName, profile_.lang));
             if (m.back() == '.' || m.back() == '!') m.pop_back();
             add(Line::RecallMemory, {{"fact", toUtf8(m)}});
+            // "...я помню: у тебя есть кот", but "...что я помню? У тебя есть кот!"
+            for (const auto& [from, to] : {std::pair{": У ", ": у "}, {": Ты ", ": ты "}, {": You ", ": you "}})
+                if (const size_t at = facts.back().find(from); at != std::string::npos)
+                    facts.back().replace(at, std::string(from).size(), to);
         }
     }
     return facts.front();
@@ -730,6 +735,20 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
     if (changed) save();
 }
 
+namespace {
+bool asksToPlay(const std::string& text) {
+    if (activityRequest(text) != Activity::None) return true;
+    static const std::set<std::string> kWords = {"да", "ага", "угу", "хочу", "хотим", "можно", "ещё", "еще", "скучно", "yes", "let's",
+                                                 "lets", "want", "can", "more", "bored"};
+    for (const auto& w : words(text)) {
+        if (kWords.count(w)) return true;
+        for (const char* stem : {"дава", "игра", "поигра", "сыгра", "загад", "отгад", "расскаж", "спой", "play", "tell", "sing"})
+            if (w.rfind(stem, 0) == 0) return true;
+    }
+    return false;
+}
+}  // namespace
+
 Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
     tellTime();
     if (step_ == Step::Done && leftFor(kGameKeptMinutes)) {  // on all the time, and nobody came back
@@ -743,6 +762,16 @@ Reply IntroductionScenario::answer(const std::string& raw, const Understanding* 
     ++turnNo_;
     const std::string gameBefore = companion_.state().kind;
     const bool inGame = companion_.playing();
+    // "Нормально, только каша опять" answers "Как спалось?". A model that still
+    // has yesterday's riddle before its eyes must not start one.
+    Understanding calm;
+    if (u && smallTalk_ != SmallTalk::None && !inGame && u->activity != Activity::None && u->activity != Activity::Stop &&
+        !asksToPlay(raw)) {
+        calm = *u;
+        calm.activity = Activity::None;
+        calm.wish = Wish::None;
+        u = &calm;
+    }
     Reply r = answerTurn(raw, u);
     countGame(gameBefore);
     if (companion_.practiceChanged()) save();

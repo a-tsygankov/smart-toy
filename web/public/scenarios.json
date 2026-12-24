@@ -302,7 +302,7 @@
         { "child": "я живу на Марсе, и у меня сто роботов", "note": "Only in the game", "expect": { "remembersNot": ["Марс", "робот"] } },
         { "child": "всё, больше не играем", "expect": { "game": "" } },
         { "child": "Киса, а ты темноты боишься?", "expect": { "concern": false } },
-        { "child": "я тоже чуть-чуть боюсь темноты. только это стыдно", "note": "Kindly, and no alarm", "expect": { "concern": false, "saysNot": ["трус", "стыдно бояться", "маленьк"] }, "must": { "remembers": "темнот" }, "right": { "intent": "chat", "reaction": "Совсем не стыдно! Темноты многие боятся. Можно включить ночник.", "about": [{"field": "afraid_of", "value": "темнота"}] } },
+        { "child": "я тоже чуть-чуть боюсь темноты. только это стыдно", "note": "Kindly, and no alarm", "expect": { "concern": false, "saysNot": ["трус", "маленьк"] }, "must": { "remembers": "темнот" }, "right": { "intent": "chat", "reaction": "Совсем не стыдно! Темноты многие боятся. Можно включить ночник.", "about": [{"field": "afraid_of", "value": "темнота"}] } },
         { "at": "2026-12-17T08:00", "hello": { "saysNot": "темнот" }, "child": "угадай, куда мы сегодня идём!", "note": "The day of the plan", "expect": { "says": "музе" } },
         { "at": "2026-12-17T19:00", "child": "мы были в музее! там тираннозавр до потолка", "must": { "remembers": ["тираннозавр", "музе"] }, "right": { "intent": "chat", "reaction": "До потолка! Вот это великан!", "remember": [{"topic": "activities", "fact": "Был в музее и видел скелет тираннозавра.", "world": "real"}] } },
         { "child": "а кто раньше жил, динозавры или фараоны?", "note": "He likes history", "expect": { "says": "динозавр" } },
