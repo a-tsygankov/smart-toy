@@ -157,6 +157,17 @@ export const KNOW = {
   remove: hint("Removes this mark for good. The toy may say the line again.", "Удаляет отметку насовсем. Игрушка снова сможет так сказать."),
 };
 
+// ------------------------------------------------------------------ the toy as a file
+export const STATE = {
+  title: hint("Move the toy to another simulator, keep a copy, or try a different child and come back.", "Перенести игрушку в другой симулятор, сделать копию или попробовать другого ребёнка и вернуться."),
+  save: hint("Downloads the toy's memory as one file. The voice and the looks are not in it.", "Скачает память игрушки одним файлом. Голос и внешний вид в него не входят."),
+  load: hint("Pick a saved toy. You'll see what's inside before anything changes.", "Выберите сохранённую игрушку. Сначала покажем, что внутри, и только потом заменим."),
+  move: hint("Three days before saving becomes three days before today. Off: every date stays as it was. Birthdays never move.", "То, что было за три дня до сохранения, станет «три дня назад». Если выключить, даты останутся прежними. День рождения не меняется."),
+  replace: hint("The toy takes this memory instead of its own and says hello again.", "Игрушка возьмёт эту память вместо своей и поздоровается заново."),
+  cancel: hint("Leaves the toy as it is.", "Оставить игрушку как есть."),
+  undo: hint("Brings back the toy as it was before the last file. What it has learned since then is lost.", "Вернёт игрушку такой, какой она была до загрузки файла. Всё, что она узнала после, пропадёт."),
+};
+
 // ------------------------------------------------------------------ the language model sheet
 export const LLM = {
   usual: hint("The models this simulator comes with. If one fails, the next takes over.", "Модели, с которыми идёт симулятор. Если одна не отвечает, берётся следующая."),

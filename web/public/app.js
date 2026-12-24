@@ -5,13 +5,14 @@
 // is toy-web.wasm.
 import { h, PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
-import { CHOICE, GROUP, KNOW, SET, SHEET } from "./toy-hints.js";
+import { CHOICE, GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
+import { statePanel } from "./toy-state.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.15.0"; // the same as version.json
+const UI_VERSION = "0.16.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -543,13 +544,22 @@ function onSetting(id, value) {
 }
 
 // The sheet with what the toy knows, and every reviewer's marks.
+const toyFile = statePanel({
+  async ask(request) {
+    if (!M) return { ok: false, text: "The toy is still loading." };
+    // The toy here holds an older copy than the server.
+    if (parentChanged) return { ok: false, text: "A grown-up changed the toy's settings. Reload the toy first." };
+    return JSON.parse(withString(JSON.stringify(request), (p) => takeString(M._toy_state(p))));
+  },
+  changed() { hush(); band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || ""; showStatus(); },
+});
 const known = document.createElement("dl"), marks = document.createElement("div"), memory = document.createElement("div");
 known.className = "known";
 marks.className = "marks";
 marks.textContent = "Loading…";
 {
   const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
-  memory.append(title("About the child", KNOW.about), known, title("Marks from all reviewers", KNOW.marks), marks);
+  memory.append(title("About the child", KNOW.about), known, title("The toy as a file", STATE.title), toyFile.node, title("Marks from all reviewers", KNOW.marks), marks);
 }
 function showKnown(s) {
   const rows = [["Child", s.child], ["Toy's name", s.toy], ["Age", s.age], ["Colour", s.colour], ["Animal", s.animal], ["Memories", s.memories], ["Age band", s.band], ["Language", s.lang], ["Your marks", s.marks]];
@@ -787,7 +797,7 @@ const ui = new SimUi(document.body, {
     ["Language model", "Online models by default. Settings can switch the toy to a model server on your own network."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory }, sheet,
+  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory, onOpen: () => toyFile.opened() }, sheet,
     { id: "perf", title: "Performance", hint: SHEET.perf, icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk,
   // iPhones deliver the last words late, and end a recognition on their own.

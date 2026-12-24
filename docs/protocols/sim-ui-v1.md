@@ -17,6 +17,7 @@ Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-f
 | `scenario`, `scenarios` | [Scenario runs](scenario-run-v1.md) | While written conversations play; the answer to `scenarios` |
 | `marked` | `request`, `ok`, `text` | The answer to `mark` |
 | `perf` | `request`, `on`, `rows` ([Performance log](perf-log-v1.md)) | The answer to `perf` |
+| `state` | `request`, `ok`, `text` (the file, or why not), `about` ([what is in it](toy-state-v1.md#about) or null) | The answer to `state` |
 | `llm-tested` | `request`, `status` (0: no answer), `text` (the model list as the server sent it, or the reason) | The answer to `llm-test` |
 | `llm-used` | `request`, `ok`, `text` | The answer to `llm-use` |
 
@@ -42,4 +43,5 @@ A picture: byte 0 is 1, byte 1 is 1 for a round display, bytes 2 to 5 are width 
 | `mark` | `request`, `kind` (`mark`, `comment`, `general`), `category`, `line` (its `n`, 0: none), `lineText`, `lineRole` (used when the line is from an earlier run), `at` (when Mark was pressed), `text`, `better`, `shotThen`, `shotNow`, `shotWindow` (JPEG data URLs up to 300 KB), `userAgent`, `screen`, `ui` |
 | `scenarios` | [Scenario runs](scenario-run-v1.md) |
 | `perf` | `request`, `days`: rows of the performance log |
+| `state` | `request`, `do` (`save`, `look`, `load`, `undo`, `undoable`), `text` (the file), `asIfNow`: [the toy as a file](toy-state-v1.md) |
 | `note` | `do` (`toggle`, `delete`), `index`, `line`: one of the saved marks |

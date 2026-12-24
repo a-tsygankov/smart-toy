@@ -41,6 +41,7 @@
 #include "toy/bridge/local_brain_link.hpp"
 #include "toy/bridge/perf_rows.hpp"
 #include "toy/bridge/scenario_desk.hpp"
+#include "toy/bridge/toy_state.hpp"
 #include "toy/core/toy_core.hpp"
 
 using namespace toy;
@@ -281,8 +282,10 @@ struct Toy {
     bridge::HalProfileStore profileStore;
     bridge::HalProfileStore talkStore;
     bridge::HalProfileStore feedbackStore;
+    bridge::HalProfileStore beforeStore;  // the toy before an import
     brain::FeedbackBook feedback;
     brain::IntroductionScenario scenario;
+    bridge::StateDesk state;
     TypedRecognizer recognizer;
     WebVoice voice;
     WebHttpClient http;
@@ -313,7 +316,9 @@ struct Toy {
           profileStore(storage),
           talkStore(storage, "brain.talk"),
           feedbackStore(storage, "brain.feedback"),
+          beforeStore(storage, "brain.before_import"),
           scenario(profileStore, lang),
+          state({scenario, feedback, profileStore, talkStore, feedbackStore, beforeStore, "web", ""}),
           recognizer(sim),
           link(scenario, recognizer, voice, cfg.sampleRate,
                [](const char* who, const std::string& text) {
@@ -396,6 +401,7 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
     t.scenario.setFeedback(&t.feedback);
     t.scenario.setTalkStore(&t.talkStore);
     t.scenario.setClock(localTime);
+    t.state.tidy(localTime());
     t.scenario.setSeed(seed);
 
     // The keys live in the Worker; the brain only needs to know which
@@ -702,6 +708,17 @@ EMSCRIPTEN_KEEPALIVE void toy_scenario_look() {
 }
 EMSCRIPTEN_KEEPALIVE void toy_scenario_stop() {
     if (gDesk) gDesk->stop();
+}
+
+// Saves the toy's state or takes another (toy_state.hpp, StateDesk::command).
+EMSCRIPTEN_KEEPALIVE char* toy_state(const char* request) {
+    brain::json::Value m;
+    if (!gToy || !request || !brain::json::parse(request, m))
+        return dupString("{\"ok\":false,\"text\":\"The toy is still loading.\",\"about\":null}");
+    bool changed = false;
+    const std::string answer = "{" + gToy->state.command(m, localTime(), changed) + "}";
+    if (changed) gToy->core.beginAgain();
+    return dupString(answer);
 }
 
 EMSCRIPTEN_KEEPALIVE int toy_set_band(const char* band) {

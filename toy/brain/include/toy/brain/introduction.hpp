@@ -76,6 +76,7 @@ public:
     IntroductionScenario& operator=(const IntroductionScenario&) = delete;
 
     // The toy woke up: greet a new child, resume, or greet a friend by name.
+    // Everything is read from the stores again, so it also follows an import.
     Reply start();
     // One transcribed turn (empty if nothing was understood). understood:
     // what an LLM made of it (understanding.hpp), or null to use only the
@@ -150,6 +151,8 @@ public:
     void stopped();
     // Forget the child and start again.
     void reset();
+    // Called when that happens, for whatever else the host keeps about the child.
+    void setOnForget(std::function<void()> f) { onForget_ = std::move(f); }
 
     Step step() const { return step_; }
     Lang lang() const { return profile_.lang; }
@@ -229,6 +232,7 @@ private:
     bool togetherWorks_ = true;
     const FeedbackBook* feedback_ = nullptr;
     ProfileStore* talkStore_ = nullptr;
+    std::function<void()> onForget_;
     // inGame: a game was running when the child spoke.
     void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r, bool inGame);
     void countGame(const std::string& before);

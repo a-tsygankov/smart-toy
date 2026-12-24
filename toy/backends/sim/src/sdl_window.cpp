@@ -2776,6 +2776,11 @@ void Window::pageCommand(const brain::json::Value& m) {
         runAction(A::CloudSync);
     } else if (t == "mark") {
         if (app_.pageLog) server_->send(pageMark(app_, *app_.pageLog, m));
+    } else if (t == "state" && app_.state) {
+        bool changed = false;
+        const std::string answer = app_.state->command(m, app_.opt.now.empty() ? localTimeString() : app_.opt.now, changed);
+        server_->send("{\"t\":\"state\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + "," + answer + "}");
+        if (changed) app_.core.beginAgain();
     } else if (t == "perf") {
         const int days = std::clamp(static_cast<int>(m["days"].num()), 1, 90);
         server_->send("{\"t\":\"perf\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"on\":" +

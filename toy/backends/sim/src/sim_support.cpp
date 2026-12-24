@@ -140,6 +140,12 @@ void printUsage(const char* prog) {
         "  --show-memory            print what the toy remembers about the child and the\n"
         "                           grown-up's marks (from --storage) and exit; F3 and F6\n"
         "                           show them in the window\n"
+        "  --export-state FILE      save everything the toy in --storage knows to one file\n"
+        "                           (facts, games, dates, marks) and exit\n"
+        "  --import-state FILE      replace what the toy in --storage knows with such a file\n"
+        "                           and exit; close the simulator first\n"
+        "  --import-dates keep|now  keep every date (default), or move them all as if the\n"
+        "                           file had been saved just now\n"
         "  --band 2|3-4|5-6|7-8|9-10|auto\n"
         "                           pin the age band the toy talks in, whatever the age\n"
         "                           (saved with the profile); auto follows the age again.\n"
@@ -322,6 +328,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.listVoices = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
+        } else if (a == "--export-state") {
+            o.exportState = v;
+        } else if (a == "--import-state") {
+            o.importState = v;
+        } else if (a == "--import-dates") {
+            if (v != "keep" && v != "now") return fail("--import-dates must be keep or now");
+            o.importAsIfNow = v == "now";
         } else if (a == "--band") {
             brain::AgeBand b;
             if (v != "auto" && !brain::parseAgeBand(v, b)) return fail("unknown band " + v + " (2, 3-4, 5-6, 7-8, 9-10, auto)");

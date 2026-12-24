@@ -282,6 +282,17 @@ bool markLast(App& app, const std::string& spec, std::string& message) {
     return markSaid(app, app.link ? app.link->lastSaidId() : 0, spec, message);
 }
 
+std::string stateLine(const std::string& file, const std::string& now) {
+    bridge::ToyState s;
+    std::string problem;
+    brain::json::Value v;
+    if (!bridge::readState(file, s, problem)) return problem;
+    brain::json::parse(bridge::describeState(s, now), v);
+    const auto n = [&v](const char* k) { return std::to_string(static_cast<long>(v[k].num())); };
+    return v.getString("child", "?") + " and " + v.getString("toy", "?") + ", " + n("facts") + " facts, " + n("about") + " answers about the child, " +
+           n("games") + " games played, " + n("marks") + " marks";
+}
+
 std::string todayString() { return localTimeString().substr(0, 10); }
 
 std::string localTimeString() {

@@ -732,3 +732,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Gemma still does not follow "Rex lives at grandma's now", as on December 23. The rest of the two memory conversations was not played to the end.
 - **Not tried with Gemini:** the changed instructions. That needs Andrey's PC.
 - Checks: all desktop tests pass, `fur` skipped; `perf` failed once while Gemma had the processor and passed alone.
+
+## December 24, 2026 · The toy as a file
+
+- Andrey asked for export and import of the toy's state, with its memories, facts, games and correct dates. Built for both simulators and the command line ([ADR 0019](adr/0019-the-toy-as-a-file.md)). The fast-forward stories asked for at the same time are a separate piece of work; they can start from such a file and leave one.
+- Choices made without asking: an import replaces the toy instead of merging two; dates stay as they were, with an option to move them all; the old toy is kept for seven days; the voice and the looks stay with the simulator.
+- Tried in real pages in the cloud container: a made-up Андрюша with a toy called Киса, from the desktop simulator to the browser one and back. The profile lines were the same apart from the time of the last talk, the marks were the same, the browser toy still knew him after a reload, and "Go back" restored the earlier toy.
+- **Not tried:** Windows, Safari, a real phone, a file near the size limit through the server.
+- Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 81 web tests pass.

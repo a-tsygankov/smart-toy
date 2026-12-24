@@ -3,12 +3,13 @@
 // it sends and sends back what is pressed (docs/protocols/sim-ui-v1.md).
 import { h, PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
-import { GROUP, KNOW, SET, SHEET } from "./toy-hints.js";
+import { GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
+import { statePanel } from "./toy-state.js";
 import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.15.0"; // the same as web/public/version.json
+const UI_VERSION = "0.16.0"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["face", "Drawn face"]];
 let buboSelected=false;try{buboSelected=localStorage.getItem("toy.local.bubo")==="1"}catch{}
 let buboLook={material:1,quality:0,drawing:0,rotation:18,autoRotate:false,movement:0,preview:0},bubo=null,buboFailed=false,buboEpoch=performance.now();
@@ -182,13 +183,17 @@ function onSetting(id, value) {
 }
 
 // The sheet with what the toy knows and the saved marks.
+const toyFile = statePanel({
+  ask: (request) => ask("state", request),
+  changed() {}, // toy-sim sends the new memory by itself
+});
 const memory = document.createElement("div"), known = document.createElement("div"), marks = document.createElement("div"), cloud = document.createElement("p");
 known.className = marks.className = "marks";
 const button = (label, hint, run) => h("button", { type: "button", class: "su-button", hint, onclick: run }, label);
 const sendNow = button("Send now", KNOW.sync, () => send("sync"));
 {
   const title = (text, hint) => h("h3", {}, h("span", { hint }, text));
-  memory.append(title("About the child", KNOW.about), known, title("Marks the toy learns from", KNOW.marks), marks, title("Sent to the reviewers", KNOW.sent), cloud, sendNow);
+  memory.append(title("About the child", KNOW.about), known, title("The toy as a file", STATE.title), toyFile.node, title("Marks the toy learns from", KNOW.marks), marks, title("Sent to the reviewers", KNOW.sent), cloud, sendNow);
 }
 function showMemory() {
   known.textContent = info.memory || "Nothing yet.";
@@ -300,7 +305,7 @@ const ui = new SimUi(document.body, {
     ["Language model", "Press the LLM light, or open Settings, to switch between the default models and your own server."],
     ["The earlier window", "Start toy-sim with --classic-window."],
   ] }]),
-  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory }, sheet,
+  sheets: [{ id: "memory", title: "Memory and marks", hint: SHEET.memory, icon: "memory", content: memory, onOpen: () => toyFile.opened() }, sheet,
     { id: "perf", title: "Performance", hint: SHEET.perf, icon: "gauge", content: perfPanel.node, wide: true, onOpen: () => perfPanel.opened() }],
   talk: { begin() { send("talk", { on: true }); }, end() { send("talk", { on: false }); }, cancel() { send("stop"); } },
   // The microphone is right here: only the last syllable needs a moment. The toy itself ends a turn at 20 s.
@@ -343,6 +348,7 @@ const handlers = {
     const words = m.text.replace(/: ".*$/s, ".").replace(/^./, (c) => c.toUpperCase());
     m.ok ? w?.ok(words) : w?.fail(new Error(words));
   },
+  state(m) { answered(m.request)?.ok(m); },
   "llm-tested"(m) { answered(m.request)?.ok(m); },
   "llm-used"(m) { const w = answered(m.request); m.ok ? w?.ok(m.text) : w?.fail(new Error(m.text)); },
 };

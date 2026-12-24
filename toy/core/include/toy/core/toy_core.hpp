@@ -143,6 +143,9 @@ public:
     explicit ToyCore(hal::Board& board, CoreConfig config = {}, BrainLink* brain = nullptr);
 
     void begin();
+    // The brain was given another memory: whatever is going on ends, and it
+    // opens the conversation anew.
+    void beginAgain();
     // Call often (every few ms). Never blocks.
     void tick();
 
