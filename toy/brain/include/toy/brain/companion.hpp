@@ -30,10 +30,12 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "toy/brain/age.hpp"
 #include "toy/brain/music.hpp"
+#include "toy/brain/practice.hpp"
 #include "toy/brain/songs.hpp"
 #include "toy/brain/text.hpp"
 #include "toy/brain/understanding.hpp"
@@ -242,6 +244,15 @@ public:
     void setTogetherHeard(bool listened) { togetherWorks_ = listened; }
     bool togetherWorks() const { return togetherWorks_; }
 
+    // How the sums went and which come back (ADR 0018), kept by the scenario;
+    // null: sums are made up and forgotten. today: "2026-12-24", or "".
+    void setPractice(Practice* p, std::string today) {
+        practice_ = p;
+        today_ = std::move(today);
+    }
+    // Something was noted since the last call: time to save.
+    bool practiceChanged() { return std::exchange(practiceChanged_, false); }
+
     // A guessing game is running (a riddle, a number or an animal).
     bool playing() const {
         return game_ == Game::Riddle || game_ == Game::Number || game_ == Game::Animal || game_ == Game::Word ||
@@ -320,6 +331,14 @@ private:
                                             const Well& well);
     // Makes up the next sum for the band: question_, caption_ and target_.
     void makeSum(Lang lang);
+    // The question and the caption of sum_.
+    void askSum(Lang lang);
+    std::string sumHint(Lang lang) const;
+    // Sums are noted from seven on, unless a grown-up switched it off.
+    bool practising() const;
+    // A hard sum that may come back now, if any.
+    std::optional<Sum> dueSum() const;
+    void noteSum(SumOutcome o);
     std::string wordQuestion(Lang lang) const;
     // Twenty questions, the secret rule and spelling.
     CompanionReply guesserNext(Lang lang, const std::string& lead);
@@ -420,6 +439,13 @@ private:
     std::set<std::string> said_;         // Chain: words said (match keys); Three: category words named
     std::vector<std::string> list_;      // Picnic: the things packed, in order
     std::string question_, sumCaption_;  // Maths: the question and "3 + 4 = ?"
+    Sum sum_;                            // Maths: the sum asked (op 0: a missing number)
+    bool again_ = false;                 // Maths: sum_ was hard before and has come back
+    bool hinted_ = false;                // Maths: the child got a hint for it
+    std::set<std::string> sumsAsked_;    // Maths: hard sums asked in this go
+    Practice* practice_ = nullptr;
+    std::string today_;
+    bool practiceChanged_ = false;
     std::vector<std::vector<size_t>> usedWords_;  // per word game
     std::vector<Choice> offered_;        // what the last offer named; "да" picks one
     std::vector<size_t> alive_;          // Guesser: animals that still fit the answers

@@ -484,7 +484,8 @@ std::optional<CompanionReply> Companion::followWish(const std::string& utterance
             }
             if (game_ != Game::Word) return std::nullopt;  // riddles and tunes have their own clues
             if (word_->engine == WordEngine::Maths) {
-                r.say = sure + t(lang, "Посчитай на пальчиках! ", "Try counting on your fingers! ") + question_;
+                hinted_ = true;
+                r.say = sure + sumHint(lang) + question_;
                 r.show = CompanionReply::Show::Caption;
                 r.caption = sumCaption_;
                 return r;

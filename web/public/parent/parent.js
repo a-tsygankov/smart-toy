@@ -4,7 +4,7 @@
 // its newest version and nothing the toy learned is lost.
 import {
   ABOUT_FIELDS, addAvoid, bandFor, currentAge, MEMORY_TOPICS, parseFeedback, parseProfile,
-  serializeFeedback, serializeProfile, today, validBirthday, WORLDS,
+  serializeFeedback, serializeProfile, SUM_KINDS, today, validBirthday, WORLDS,
 } from "./model.js";
 import { setHint } from "/sim-ui/hint.js";
 import { Hints } from "/sim-ui/hints.js";
@@ -140,6 +140,26 @@ function renderMemories() {
   if (!groups.length && !concerns.length) $("memoryList").append(el("p", { class: "dim" }, "Nothing yet. The toy remembers short facts the child tells it, like a pet's name."));
 }
 
+function renderPractice() {
+  const { on, hard, months } = view.profile.practice;
+  $("practiceOn").checked = on;
+  $("practiceMonths").replaceChildren(months.length
+    ? el("table", { class: "counts" },
+        el("thead", {}, el("tr", {}, ...["Month", "Sums", "Alone", "With help", "Toy told"].map((h) => el("th", { scope: "col" }, h)))),
+        el("tbody", {}, ...months.slice().sort((a, b) => b.month.localeCompare(a.month)).map((m) =>
+          el("tr", {}, ...[m.month, SUM_KINDS[m.op], m.alone, m.helped, m.told].map((v) => el("td", {}, String(v)))))))
+    : el("p", { class: "dim" }, "Nothing yet. Ask the toy: “let's do some sums”."));
+  $("practiceSums").replaceChildren(...hard.slice().sort((a, b) => a.due.localeCompare(b.due)).map((h) => {
+    const text = h.sum.replace("x", " × ").replace("+", " + ").replace("-", " − ");
+    return el("li", {},
+      el("span", { class: "text" }, text),
+      el("span", { class: "dim" }, h.due <= today() ? "next time they do sums" : `from ${h.due}`),
+      el("button", { "aria-label": `Remove ${text}`, hint: PARENT_ITEM.sumForget, onclick: () => edit({ t: "sumForget", key: h.sum }) }, "Remove"));
+  }));
+  if (!hard.length) $("practiceSums").append(el("li", { class: "dim" }, "No hard sums waiting."));
+  $("practiceClear").disabled = !hard.length && !months.length;
+}
+
 function renderMarks() {
   const notes = view.feedback.notes.slice().reverse();
   $("markList").replaceChildren(...notes.map((n) => {
@@ -184,6 +204,7 @@ function render({ keepForm = false } = {}) {
   renderAbout(keepForm);
   renderTopics();
   renderMemories();
+  renderPractice();
   renderMarks();
   $("savebar").hidden = !dirty();
   $("dirtyText").textContent = `${ops.length} unsaved change${ops.length === 1 ? "" : "s"}`;
@@ -307,6 +328,8 @@ function main() {
     if (addAvoid(view.profile.avoid, v) !== view.profile.avoid) edit({ t: "avoidAdd", v });
     $("avoidInput").value = "";
   });
+  $("practiceOn").addEventListener("change", (e) => edit({ t: "practiceOn", v: e.target.checked }));
+  $("practiceClear").addEventListener("click", () => edit({ t: "practiceClear" }));
   $("save").addEventListener("click", save);
   $("discard").addEventListener("click", () => { ops = []; compute(); render(); status("Changes discarded."); });
   $("updateNow").addEventListener("click", () => {

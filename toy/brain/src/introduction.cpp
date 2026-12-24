@@ -113,6 +113,7 @@ void IntroductionScenario::syncCompanion() {
     companion_.setHandsFree(handsFreeSongs_);
     companion_.setTogetherHeard(togetherWorks_);
     companion_.setBand(band());
+    companion_.setPractice(&profile_.practice, today_);
     companion_.setBlocked(feedback_ ? feedback_->blockedItems(profile_.childName) : std::set<std::string>{});
 }
 
@@ -194,6 +195,7 @@ Reply IntroductionScenario::start() {
             save();
         }
     }
+    if (profile_.practice.expire(today_)) save();
     syncCompanion();
     misses_ = silences_ = 0;
     pending_.clear();
@@ -372,12 +374,15 @@ void IntroductionScenario::stopped() {
 
 void IntroductionScenario::reset() {
     store_.clear();
-    // The grown-up's topics to avoid are family rules: "start over" keeps them.
+    // The grown-up's topics to avoid are family rules: "start over" keeps them,
+    // and their switch for maths practice.
+    const bool practiceOn = profile_.practice.on;
     std::vector<std::string> avoid = std::move(profile_.avoidTopics);
     profile_ = ChildProfile{};
     profile_.lang = defaultLang_;
     profile_.avoidTopics = std::move(avoid);
-    if (!profile_.avoidTopics.empty()) save();
+    profile_.practice.on = practiceOn;
+    if (!profile_.avoidTopics.empty() || !practiceOn) save();
     recent_.clear();
     if (talkStore_) talkStore_->clear();
     step_ = Step::AskName;
@@ -697,6 +702,7 @@ Reply IntroductionScenario::answer(const std::string& raw, const Understanding* 
     const bool inGame = companion_.playing();
     Reply r = answerTurn(raw, u);
     countGame(gameBefore);
+    if (companion_.practiceChanged()) save();
     // A repeated line stays the line to repeat.
     if (!r.say.empty() && !r.concern && talkAct(raw) != TalkAct::Repeat) lastReply_ = r;
     companion_.setHeardSinging(false);

@@ -2,6 +2,8 @@
 
 Date: 2026-12-23. Status: **proposal / implementation handoff**. Owner clarification: an onboard camera is under discussion and may be an optional hardware configuration. **No core feature, acceptance gate or MVP dependency requires a camera.** This document is not approval to purchase or install camera hardware.
 
+**Built so far:** maths practice that remembers, in the toy's own brain and without the house ([ADR 0018](../adr/0018-maths-practice-that-remembers.md), December 24, 2026).
+
 ## 1. Product idea
 
 A familiar talking plush character that helps a child learn, practice, organize homework and remember important events. The toy remembers what was practiced, which hints helped, and what remains unfinished, without pretending to be a teacher, parent or school authority. Its goal is growing independence and enjoyment, not maximizing engagement, grades, time spent or emotional dependency.
