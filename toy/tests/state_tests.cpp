@@ -65,7 +65,8 @@ ChildProfile andryusha() {
                   {"2026-12-20", "concern", "мне страшно в темноте", World::Real}};
     p.about = {{"fav_food", "мороженое", "2026-12-17", false}, {"dislikes", "каша", "2026-12-19", true}};
     p.games = {{"riddle", 4, "2026-12-23"}, {"maths", 9, "2026-12-24"}};
-    p.practice.hard = {{{'x', 7, 8}, 1, "2026-12-26", "2026-12-23"}};
+    p.practice.tellAnswers = false;  // ADR 0021
+    p.practice.hard = {{{'x', 7, 8}, 1, "2026-12-26", "2026-12-23"}, {{':', 28, 4}, 0, "2026-12-25", "2026-12-24"}};
     p.practice.months = {{"2026-11", 'x', 5, 1, 0}, {"2026-12", 'x', 12, 3, 2}};
     p.forgotten = {"12345"};
     p.fresh = {{"hello_morning", Lang::Ru, "2026-12-23", "Доброе утро, капитан!"}};
@@ -117,6 +118,8 @@ void testMovedDates() {
     CHECK_EQ(p.ageSet, "2026-12-27");
     CHECK_EQ(p.games[1].day, "2027-01-03");
     CHECK_EQ(p.practice.hard[0].due, "2027-01-05");
+    CHECK_EQ(p.practice.hard[1].sum.key(), "28:4");
+    CHECK(!p.practice.tellAnswers);
     CHECK_EQ(p.practice.months[1].month, "2026-12");
     CHECK_EQ(p.about[0].day, "2026-12-27");
     CHECK(contains(s.talk, "at=2027-01-03T15:20\n"));

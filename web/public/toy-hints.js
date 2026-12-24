@@ -193,6 +193,7 @@ export const SCENARIO = {
 export const ABOUT_RU = {
   "first-meeting-ru": "Разговорчивая девочка знакомится с игрушкой. Отвечает понятно, но по-своему.",
   "two-year-old-ru": "Лепет двухлетки, как его записал бы распознаватель.",
+  "homework-ru": "Домашние примеры: сначала подсказки, игрушка считает сама, разговор между делом, задача словами и снова игра (ADR 0021).",
   "games-ru": "Просит поиграть детскими словами, ошибается, угадывает, сдаётся, устаёт.",
   "child-leads-ru": "Загадывает загадку игрушке, рассказывает анекдот, просит посложнее и меняет игру на ходу.",
   "remembers-ru": "Слушает ли игрушка? Ребёнок рассказывает про собаку, а потом проверяет.",
@@ -225,6 +226,8 @@ export const PARENT = {
   '[data-tab="memories"]': hint("Small facts from past talks. You can make it forget any of them.", "Мелочи из прошлых разговоров. Любую можно попросить забыть."),
   '[data-tab="practice"]': hint("How the toy's sums went, and which come back.", "Как шли примеры и какие вернутся."),
   "#practiceSwitch": hint("Off: the sums game stays, but nothing is noted and nothing comes back.", "Выключено: игра с примерами останется, но игрушка ничего не запишет и не повторит."),
+  "#tellSwitch": hint("Off: the toy only gives hints, in homework and when the child asks for a sum. It suggests showing the hard one to a grown-up.",
+    "Выключено: игрушка только подсказывает, и в домашке, и когда ребёнок спрашивает пример. Трудный предложит показать взрослым."),
   "#practiceWent": hint("Alone: right at the first try. With help: right after a hint or a second try. Toy told: the toy said the answer.",
     "Alone: верно с первого раза. With help: верно после подсказки или со второй попытки. Toy told: ответ сказала игрушка."),
   "#practiceClear": hint("Removes the counts and the waiting sums for good, once you press Save.", "Удалит подсчёты и ждущие примеры насовсем, когда нажмёте Save."),

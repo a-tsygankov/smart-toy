@@ -10,16 +10,18 @@
 
 namespace toy::brain {
 
-// One sum: 12+9, 12-9, 7x4.
+// One sum: 12+9, 12-9, 7x4, 28:4 (always without a remainder).
 struct Sum {
-    char op = 0;  // '+', '-', 'x'; 0: none
+    char op = 0;  // '+', '-', 'x', ':'; 0: none
     int a = 0, b = 0;
 
-    int answer() const { return op == '-' ? a - b : op == 'x' ? a * b : a + b; }
+    int answer() const { return op == '-' ? a - b : op == 'x' ? a * b : op == ':' ? a / b : a + b; }
     std::string key() const;  // "7x4"
     static std::optional<Sum> parse(const std::string& key);
     // 7x4 and 4x7 are the same thing to learn.
-    bool same(const Sum& o) const { return op == o.op && ((a == o.a && b == o.b) || (op != '-' && a == o.b && b == o.a)); }
+    bool same(const Sum& o) const {
+        return op == o.op && ((a == o.a && b == o.b) || ((op == '+' || op == 'x') && a == o.b && b == o.a));
+    }
 };
 
 // Alone: right at the first try. Helped: right after a hint or a second try.
@@ -45,6 +47,9 @@ std::string addDays(const std::string& day, int days);
 
 struct Practice {
     bool on = true;  // a grown-up can switch it off: nothing is noted or repeated
+    // Homework (ADR 0021): when hints do not help, the toy says the answer. A
+    // grown-up can switch that off.
+    bool tellAnswers = true;
     std::vector<HardSum> hard;
     std::vector<MathsMonth> months;
 
@@ -61,7 +66,7 @@ struct Practice {
     // Adding and taking away go well: at least 20 alone, and four out of five.
     bool readyForMore() const;
 
-    // Lines of the profile (profile.cpp): sum=, maths=, practice=.
+    // Lines of the profile (profile.cpp): sum=, maths=, practice=, homework=.
     std::string serialize() const;
     // False if the key is not one of these. A broken value is dropped.
     bool read(const std::string& key, const std::string& value);

@@ -23,3 +23,4 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0018](0018-maths-practice-that-remembers.md) | Maths practice that remembers | Accepted |
 | [0019](0019-the-toy-as-a-file.md) | The toy as a file: export and import | Accepted (built with defaults) |
 | [0020](0020-stories-that-fast-forward.md) | Stories that fast-forward days and months | Accepted |
+| [0021](0021-maths-homework-help.md) | Maths homework help that gives hints first | Accepted (built with defaults) |
