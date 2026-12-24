@@ -17,3 +17,4 @@ This repository is public, so reports name reviewers as R1, R2… and leave out 
 |---|---|---|
 | [2026-12-21](2026-12-21.md) | 3 (#1–#3) | 3 desktop marks without log: riddle reveal ignores the guess, "I'm listening" fallback ignores free talk (both Medium), note box too small (Low). |
 | [2026-12-23](2026-12-23.md) | 2 (#4–#5) | First comments from the hosted simulator: the child cannot ask the toy a riddle, the rules overrule the model (Medium); the Mark form forgets its text and hides the chat (Low). |
+| [2026-12-24](2026-12-24.md) | 1 (#6) | The toy starts a tale and cannot go on: the model's next sentences are dropped as too long for age 3-4, and the script offers jokes instead (Medium). |
