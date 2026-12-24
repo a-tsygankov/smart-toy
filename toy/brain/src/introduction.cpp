@@ -711,6 +711,19 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
     } else if (u) {
         for (Memory m : u->memories) {
             m.day = today_;
+            // "А завтра мы пойдём в музей", and the model left out when.
+            if (m.world == World::Real && m.topic == "plans" && !today_.empty() && withDates(m.text, today_) == m.text && !hasDate(m.text)) {
+                const auto said = words(raw);
+                const auto has = [&](const char* w) { return std::find(said.begin(), said.end(), w) != said.end(); };
+                std::u32string text = toU32(m.text);
+                if (has("завтра") && text[0] >= U'А' && text[0] <= U'Я') {
+                    text[0] += 32;
+                    m.text = "Завтра " + toUtf8(text);
+                } else if (has("tomorrow")) {
+                    while (!m.text.empty() && m.text.back() == '.') m.text.pop_back();
+                    m.text += " tomorrow.";
+                }
+            }
             if (m.world == World::Real) m.text = withDates(m.text, today_);  // "tomorrow" is only true today
             changed = profile_.remember(m) || changed;
         }

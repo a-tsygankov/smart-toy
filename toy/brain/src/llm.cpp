@@ -616,9 +616,10 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
 
     for (const auto& item : v["remember"].items()) {
         if (u.memories.size() == 3) break;
-        std::string topic = lower(item.getString("topic"));
+        // Now and then Gemini sends the bare sentence instead of an object.
+        std::string topic = item.isString() ? "other" : lower(item.getString("topic"));
         if (!isMemoryTopic(topic)) topic = "other";
-        const std::string fact = safety::cleanMemory(item.getString("fact"));
+        const std::string fact = safety::cleanMemory(item.isString() ? item.str() : item.getString("fact"));
         if (fact.empty()) continue;
         // "Спрашивает, живёт ли он на Марсе": a question is not something about the child.
         // Nor is "Синий – это цвет неба": small models save what they know themselves.
