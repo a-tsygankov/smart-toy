@@ -12,6 +12,6 @@
 .state-found p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .state-found label { display: block; margin: 0 0 8px; }
 .state-who { font-weight: 600; }
-.state-problem:empty { display: none; }
+.state-problem:empty, .state-news:empty { display: none; }
 .marks { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--su-dim); }
 .marks .who { font-weight: 600; color: var(--su-ink); }

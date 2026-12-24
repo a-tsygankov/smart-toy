@@ -63,7 +63,7 @@ export function statePanel(o) {
   const found = h("div", { class: "state-found", role: "group", "aria-label": "The chosen file" }, head, inside,
     h("label", { hint: STATE.move }, move, " Move all dates, as if it was saved just now"), warn, replace, " ", button("Cancel", STATE.cancel, close));
   found.hidden = true;
-  const problem = h("p", { class: "state-problem", role: "alert" }), news = h("p", { class: "state-problem", role: "status" });
+  const problem = h("p", { class: "state-problem", role: "alert" }), news = h("p", { class: "state-news", role: "status" });
   const node = h("div", { class: "state" },
     h("p", {}, "One file with everything the toy knows: facts, games, dates and marks. It also holds the child's worries, so keep it like a diary."),
     button("Save to a file", STATE.save, () => attempt(async () => {
