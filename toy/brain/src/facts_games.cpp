@@ -149,6 +149,8 @@ void addFactGames(std::vector<WordGame>& g) {
                  "«посчитаем»", "maths",
                  "Давай посчитаем! Я спрашиваю, а ты считаешь.", "Let's do some sums! I ask, and you work it out.",
                  "", "", {}, {}, {}, {}});
+    // Homework: the child brings the sums (ADR 0021). No items, so it is never offered.
+    g.push_back({"homework", Activity::Homework, WordEngine::Homework, 7, 99, "«домашка»", "homework", "", "", "", "", {}, {}, {}, {}});
 }
 
 }  // namespace toy::brain

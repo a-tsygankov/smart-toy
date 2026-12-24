@@ -2,7 +2,7 @@
 
 Date: 2026-12-23. Status: **proposal / implementation handoff**. Owner clarification: an onboard camera is under discussion and may be an optional hardware configuration. **No core feature, acceptance gate or MVP dependency requires a camera.** This document is not approval to purchase or install camera hardware.
 
-**Built so far:** maths practice that remembers, in the toy's own brain and without the house ([ADR 0018](../adr/0018-maths-practice-that-remembers.md), December 24, 2026).
+**Built so far:** maths practice that remembers, in the toy's own brain and without the house ([ADR 0018](../adr/0018-maths-practice-that-remembers.md)), and help with maths homework ([ADR 0021](../adr/0021-maths-homework-help.md)), both December 24, 2026.
 
 ## 1. Product idea
 

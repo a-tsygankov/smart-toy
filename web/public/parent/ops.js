@@ -6,7 +6,7 @@ import { ABOUT_FIELDS, addAvoid, clean, factPrint, MAX_ABOUT_LIST, MAX_FORGOTTEN
 export const memoryKey = (m) => `${m.day}|${m.topic}|${m.text}`;
 export const markKey = (n) => `${n.day}|${n.child}|${n.line}`;
 
-const PROFILE_OPS = new Set(["field", "avoidAdd", "avoidRemove", "forget", "about", "keep", "world", "practiceOn", "sumForget", "practiceClear"]);
+const PROFILE_OPS = new Set(["field", "avoidAdd", "avoidRemove", "forget", "about", "keep", "world", "practiceOn", "tellAnswers", "sumForget", "practiceClear"]);
 // What the child's talk does not change once a grown-up set it.
 const LOCKS = new Set(["child_name", "age", "toy_name", "colour", "animal"]);
 const FIELDS = new Set(["child_name", "toy_name", "birthday", "age", "band", "lang", "colour", "animal"]);
@@ -29,7 +29,7 @@ export function setOp(ops, op) {
   }
   if (op.t === "about") return [...ops.filter((o) => !(o.t === "about" && o.k === op.k)), op];
   if (op.t === "keep" || op.t === "world") return [...ops.filter((o) => !(o.t === op.t && o.key === op.key)), op];
-  if (op.t === "practiceOn") return [...ops.filter((o) => o.t !== "practiceOn"), op];
+  if (op.t === "practiceOn" || op.t === "tellAnswers") return [...ops.filter((o) => o.t !== op.t), op];
   if (op.t === "avoidRemove" && ops.some((o) => o.t === "avoidAdd" && o.v === op.v))
     return ops.filter((o) => !(o.t === "avoidAdd" && o.v === op.v));
   if (op.t === "markActive") return [...ops.filter((o) => !(o.t === "markActive" && o.key === op.key)), op];
@@ -83,6 +83,7 @@ export function applyOps(ops, { profile, feedback }) {
         if (WORLDS.includes(op.v)) for (const m of p.memories) if (memoryKey(m) === op.key) Object.assign(m, { world: op.v, kept: true, past: false });
         break;
       case "practiceOn": p.practice.on = op.v; break;
+      case "tellAnswers": p.practice.tellAnswers = op.v; break;
       case "sumForget": p.practice.hard = p.practice.hard.filter((h) => h.sum !== op.key); break;
       case "practiceClear": Object.assign(p.practice, { hard: [], months: [] }); break;
       case "markActive": for (const n of f.notes) if (markKey(n) === op.key) n.active = op.v; break;
