@@ -25,7 +25,7 @@ function geometry(){
   },24,48,true);
  }
  // Local origins for limbs; body, eye and horns are one upper-body assembly.
- egg(0,0,v=>v[2]<.16?1:Math.max(.04,Math.min(1,(Math.hypot(v[0]/.36,(v[1]-.30)/.34)-.78)*2.4)),0,.04,0,.57,.79,.43,.12);
+ egg(0,0,v=>v[2]<.16?1:Math.max(0,Math.min(1,(Math.hypot(v[0]/.36,(v[1]-.30)/.34)-.78)*2.4,(Math.hypot(v[0]/.31,(v[1]+.055)/.13)-.8)*2.5)),0,.04,0,.57,.79,.43,.12);
  egg(1,0,.91,0,-.17,0,.18,.30,.19);
  egg(2,0,.91,0,-.17,0,.18,.30,.19);
  egg(3,9,.55,0,0,.07,.20,.13,.23);
@@ -37,7 +37,7 @@ function geometry(){
  egg(6,5,0,-.05,.062,.085,.035,.033,.012);
  // upper and lower eyelids close by scaling the visible eye and iris.
  // Curved smile, a tubular arc conforming to the face.
- surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.018+.012*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.424-.12*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12,true);
+ surface(0,3,0,(u,v)=>{const x=(u-.5)*.48,y=-.075+.12*(2*u-1)**2,q=v*TAU,r=.018+.012*Math.sin(Math.PI*u);return [[x,y+r*Math.cos(q),.475-.22*x*x+r*Math.sin(q)],[0,Math.cos(q),Math.sin(q)]];},32,12,true);
  egg(7,10,0,0,0,0,.14,.063,.034);
  // Smooth tapered curved horns, no fur.
  for(const side of [-1,1])surface(0,2,0,(u,v)=>{
@@ -95,12 +95,12 @@ function matrices(m,v){
   m.set([C*sx,S*sx,0,-S*sy,C*sy,0,0,0,sz,X,Y+lift,z+lean],b*12);
  }
  mat(0,0,0,0,0,breath,stretch,breath);
- if(peek){mat(1,-.36,.15,.46,2.25);mat(2,.36,.15,.46,-2.25);}else{mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);}
+ if(peek){mat(1,-.36,.15,.60,2.25);mat(2,.36,.15,.60,-2.25);}else{mat(1,-.48,.08+armsUp,.025,left);mat(2,.48,.08+armsUp,.025,right);}
  mat(3,-.23,-.72+Math.max(0,step),0,-step,1,1,1,false);
  mat(4,.23,-.72+Math.max(0,-step),0,step,1,1,1,false);
  mat(5,0,.32,.44,0,1,eye,1);
  mat(6,gx,.32+gy,.565,0,1,eye,1);
- mat(7,0,-.048,.431,0,1,mouth,1);
+ mat(7,0,-.075,.478,0,1,mouth,1);
 }
 class BuboFur{
  constructor(canvas=document.createElement("canvas")){this.canvas=canvas;this.renderer=new root.FurRenderer(canvas);this.renderer.zoom=.39;this.model=this.renderer.load(geometry());this.pace=new root.TrumboFur.Pace();this.state={rotation:0,tilt:.07,time:0,dt:.033,puff:0,droop:0,ripple:0,tremble:0,ground:[.82,.77,.80]};this.last=0;this.petted=-10000;canvas.addEventListener("webglcontextlost",()=>{this.broken=true;});}
@@ -108,8 +108,9 @@ class BuboFur{
   if(this.broken)throw Error("Bubo GPU context lost");
   this.pace.tick(now);const [detail,pixels]=root.TrumboFur.STEPS[this.pace.step],size=Math.round((view.quality?1080:720)*pixels);
   if(this.canvas.width!==size)this.canvas.width=this.canvas.height=size;
-  const s=this.state,v=pose(view,live);matrices(this.model.matrices,v);
-  s.dt=this.last?Math.min(.1,(now-this.last)/1000):.033;this.last=now;s.rotation=view.rotation||0;s.time=view.reduced?0:view.time;s.puff=v.kind==="surprised"?.55:0;s.droop=v.kind==="sad"?.55:0;s.ripple=view.reduced?0:Math.max(0,1-(now-this.petted)/800)*.35;
+  const s=this.state,v=pose(view,live);const dt=this.last?Math.min(.1,(now-this.last)/1000):.033;
+  const target=new Float32Array(this.model.bones*12);matrices(target,v);const blend=!this.last||view.reduced?1:1-Math.exp(-dt*14);for(let i=0;i<target.length;i++)this.model.matrices[i]+=(target[i]-this.model.matrices[i])*blend;
+  s.dt=dt;this.last=now;s.rotation=view.rotation||0;s.time=view.reduced?0:view.time;s.puff=v.kind==="surprised"?.55:0;s.droop=v.kind==="sad"?.55:0;s.ripple=view.reduced?0:Math.max(0,1-(now-this.petted)/800)*.35;
   const base=root.TrumboFur.COATS[view.material]||root.TrumboFur.COATS[1];
   const coat=view.material===1?{...base,length:.215,curl:.58,clump:.72,lean:.9,thickness:.73,density:76,layers:48}:base;
   this.renderer.relax(this.model,s.dt,7);this.renderer.draw(this.model,{...coat,layers:view.material===2?0:Math.max(6,Math.round(coat.layers*detail))},s);return this.canvas;
