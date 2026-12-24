@@ -280,8 +280,8 @@ std::string basePrompt() {
            "name goes in child_name or toy_name.\n"
            "- remember: 0 to 3 NEW things worth remembering that the child told in THIS turn about themselves, "
            "their family, friends, pets, toys, likes, dislikes, activities, plans or feelings, each one short "
-           "third-person sentence in toy_language (\"Есть игрушечный динозавр Рекс, он рычит.\", \"Has a little "
-           "brother called Tom.\"). topic: one of family, friends, pets, likes, dislikes, activities, plans, "
+           "third-person sentence in toy_language (\"Умеет кататься на велосипеде.\", \"Likes jumping "
+           "in puddles.\"), with the names the child said. topic: one of family, friends, pets, likes, dislikes, activities, plans, "
            "feelings, other. Leave out what is already in known (name, age, colour, animal, memories) and anything that "
            "goes in child_name, toy_name, age, colour or animal this turn (no \"Likes cats\" when animal is cats, no "
            "\"Named the toy Bobo\"), small talk, "
@@ -294,15 +294,17 @@ std::string basePrompt() {
            "- about: 0 to 3 facts for the child's profile that the child said about themselves in THIS turn, also during a "
            "game, but never a guess, an answer to a puzzle or make-believe. field: one of [" +
            aboutList() +
-           "]. value: 1 to 6 words in toy_language in the base form (\"пицца\", \"собака Рекс\", \"to swim\"). What fits a "
+           "]. value: 1 to 6 words in toy_language in the base form (\"пицца\", \"to swim\"), for a pet or a person what it is and its name. What fits a "
            "field goes here and not in remember as well. Leave out what known.about already has.\n"
-           "- outdated: the numbers of known.memories that the child's words in THIS turn make untrue (\"Рекс теперь живёт у "
-           "бабушки\" ends \"Рекс живёт у нас\"); put the new fact in remember. Usually empty. Never because of a game or a "
+           "- outdated: the numbers of known.memories that the child's words in THIS turn make untrue (\"мы переехали, теперь у "
+           "нас есть сад\" ends \"Живёт на пятом этаже\"); ALWAYS put what is true now in remember as well. Usually empty. Never because of a game or a "
            "story.\n"
-           "- Use known.memories and known.about to talk like a friend who remembers (\"How is Rex the dinosaur?\") in step done. Each "
+           "- Use known.memories and known.about to talk like a friend who remembers in step done: ask how someone or something in them is. Each "
            "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real or no "
-           "longer true: speak of those as what they are (\"in our game you were the captain\"), never as real life. If asked "
-           "about something that is not there, say you do not remember and ask the child to tell you; never make it up. "
+           "longer true: speak of those as what they are (\"in our game you were the captain\"), never as real life. A "
+           "date in a memory counts from \"now\": a plan for today is today, an earlier one is over. known and recent are ALL you "
+           "remember. If asked about something that is not there, also when the child asks whether you remember it, say you do "
+           "not remember and ask the child to tell you; never make up a name or anything else. "
            "Do not bring up what the child is afraid of.\n"
            "- could_ask: when given, something you do not know about the child yet. If you ask a question back anyway and it "
            "fits the talk, ask about that in your own words; otherwise ignore it.\n"
@@ -502,11 +504,19 @@ std::string userMessage(const DialogueContext& ctx, const std::string& utterance
                (ctx.gameNote.empty() ? "" : ",\"note\":" + json::quote(ctx.gameNote)) +
                (ctx.gameRules.empty() ? "" : ",\"rules\":" + json::quote(ctx.gameRules)) + "}";
 
+    // "Do you remember my dinosaur?" and no memory of one: small models say yes
+    // to it, whatever the instructions tell them. A reminder beside the question
+    // helps some of them; parseUnderstanding() checks the answer.
+    std::string hint;
+    if (nothingKnownAbout(ctx.profile, ctx.recent, utterance))
+        hint = ",\"hint\":\"No memory fits this question. Unless known or recent has the answer, say you do not remember "
+               "and ask the child to tell you.\"";
+
     const std::string now = ctx.moment.empty() ? "" : ",\"now\":" + json::quote(ctx.moment);
     return "{\"toy_language\":" + json::quote(toString(ctx.lang)) + now + ",\"step\":" + json::quote(ctx.step) +
            ",\"toy_asked\":" + json::quote(ctx.question) + ",\"waiting_to_confirm\":" + json::quote(ctx.pending) +
            ",\"known\":" + known + ",\"recent\":" + recent +
-           (ctx.couldAsk.empty() ? "" : ",\"could_ask\":" + json::quote(ctx.couldAsk)) + game + ",\"child_said\":" + json::quote(utterance) + "}";
+           (ctx.couldAsk.empty() ? "" : ",\"could_ask\":" + json::quote(ctx.couldAsk)) + game + hint + ",\"child_said\":" + json::quote(utterance) + "}";
 }
 
 std::string writerPrompt(const DialogueContext& ctx) {
@@ -518,7 +528,7 @@ std::string writerPrompt(const DialogueContext& ctx) {
         "different from the others and from the usual \"Hello!\" or \"Well done!\". Speak of a memory only as what it is: some are "
         "marked as pretend, a story, a dream or no longer true. You may use the child's name in some "
         "of them. Only use facts given in \"known\"; invent nothing about the child. The line may be said days later, so "
-        "do not mention today's date, the weather or what was said just now.\n"
+        "do not mention any date, a plan with a date, the weather or what was said just now.\n"
         "In Russian: no past tense and no gendered words about the toy or the child (no \"рад\", \"рада\", \"соскучился\", "
         "\"ждала\", \"умница\", \"большой\"); say \"ты\". The toy can only talk, listen, sing and play talking games: "
         "promise nothing else.\n"
@@ -668,6 +678,14 @@ std::optional<Understanding> parseUnderstanding(const std::string& modelText, co
             u.reaction.clear();
             u.noReaction = "dropped: close to a line a grown-up marked";
         }
+    // "Yes, I remember Rex!" about something nobody told the toy.
+    const bool playing = !ctx.gameKind.empty() && ctx.gameKind != "choosing" && ctx.gameKind != "more";
+    if (freeTalk && !playing && claimsUnknownMemory(ctx.profile, ctx.recent, utterance, u.reaction)) {
+        u.reaction = say == Lang::Ru ? "Ой, этого я не помню. Расскажешь мне?" : "Oh, I don't remember that. Will you tell me?";
+        u.memories.clear();  // made from the question
+        u.about.clear();
+        u.animal.clear();
+    }
     return u;
 }
 

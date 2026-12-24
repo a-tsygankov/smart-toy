@@ -269,6 +269,76 @@ bool asksMemory(const std::string& utterance) {
                     (has({"кто", "who"}) && has({"меня", "my"})));
 }
 
+namespace {
+// Everything the toy could mean when it says "I remember", as words.
+std::vector<Token> knownWords(const ChildProfile& p, const std::vector<Exchange>& recent) {
+    // The fields in Russian too; aboutFields() has the English.
+    static const std::map<std::string, const char*> kRu = {
+        {"fav_food", "еда кушать"},     {"fav_toy", "игрушка"},        {"fav_book", "книга сказка"},
+        {"fav_character", "мультик герой"}, {"fav_song", "песня"},     {"fav_game", "игра играть"},
+        {"fav_activity", "занятие делать"}, {"fav_place", "место гулять"}, {"dream_job", "стать вырасту работать"},
+        {"sleeps_with", "сплю спать"},  {"family", "семья"},           {"friends", "друзья"},
+        {"pets", "питомцы"},            {"learning", "учусь учиться"}, {"dislikes", "не нравится"},
+        {"afraid_of", "боюсь страшно"}};
+    std::string all = p.childName + " " + p.toyName;
+    if (p.age > 0) all += " лет возраст old age birthday";
+    if (!p.colourId.empty()) {
+        all += " цвет colour color " + p.colourId;
+        if (const Colour* c = findColour(p.colourId)) all += std::string(" ") + c->ru + " " + c->en;
+    }
+    if (!p.animal.empty()) all += " животное зверь animal " + p.animal;
+    for (const auto& a : p.about) {
+        all += " " + a.text;
+        if (const AboutField* f = findAboutField(a.id)) all += std::string(" ") + f->what;
+        if (const auto ru = kRu.find(a.id); ru != kRu.end()) all += std::string(" ") + ru->second;
+    }
+    if (!p.games.empty()) all += " игра играть играли game play played";
+    for (const auto& m : p.memories)
+        if (m.topic != "concern") all += " " + m.text + " " + m.topic;
+    // What was only asked for in this talk is not known by that.
+    for (const auto& e : recent)
+        if (!asksMemory(e.child)) all += " " + e.child + " " + e.toy;
+    return tokens(all);
+}
+
+bool anyMatch(const Token& t, const std::vector<Token>& in) {
+    return std::any_of(in.begin(), in.end(), [&t](const Token& x) { return match(t, x) > 0; });
+}
+}  // namespace
+
+bool nothingKnownAbout(const ChildProfile& p, const std::vector<Exchange>& recent, const std::string& question) {
+    if (!asksMemory(question)) return false;
+    // "Do you remember the tale of the turnip?" is not about the child.
+    static const std::set<std::string> kOwn = {"я", "мой", "моя", "мое", "мои", "моего", "мою", "моей", "моих", "моем", "меня", "мне",
+                                               "мы", "нас", "нам", "наш", "наша", "наше", "наши", "нашу", "нашего", "my", "i", "me",
+                                               "we", "our", "us", "mine"};
+    const auto w = words(question);
+    if (std::none_of(w.begin(), w.end(), [](const std::string& x) { return kOwn.count(x) != 0; })) return false;
+    const std::vector<Token> asked = tokens(question), known = knownWords(p, recent);
+    return !asked.empty() && std::none_of(asked.begin(), asked.end(), [&known](const Token& t) { return anyMatch(t, known); });
+}
+
+bool claimsUnknownMemory(const ChildProfile& p, const std::vector<Exchange>& recent, const std::string& question,
+                         const std::string& reply) {
+    if (!nothingKnownAbout(p, recent, question)) return false;
+    const auto w = words(reply);
+    bool claims = false;
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (w[i] != "помню" && w[i] != "remember") continue;
+        bool denied = false;  // "не помню", "I do not really remember"
+        for (size_t k = i > 3 ? i - 3 : 0; k < i; ++k)
+            denied = denied || w[k] == "не" || w[k] == "not" || w[k] == "don't" || w[k] == "dont" || w[k] == "can't" || w[k] == "cannot";
+        if (denied) return false;
+        claims = true;
+    }
+    if (!claims) return false;
+    // "Of course! You love pancakes": a fact the question did not name.
+    const std::vector<Token> asked = tokens(question + " " + p.childName), known = knownWords(p, recent);
+    for (const Token& t : tokens(reply))
+        if (!anyMatch(t, asked) && anyMatch(t, known)) return false;
+    return true;
+}
+
 std::vector<About> aboutFromWords(const std::string& utterance) {
     struct Say {
         const char* field;

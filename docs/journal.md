@@ -723,3 +723,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Gemma invents a memory.** Asked "do you remember my dinosaur?" with no facts known, it named Rex four times out of four. The name is an example in the toy's instructions. With "a toy dinosaur called Spike" known, it named Spike three times out of three. Gemini was not tried.
 - **Plans go stale.** On the day of the visit the toy can greet with "I also remember this: Going to Granny's tomorrow." Models get the weekday and time, but no date. Adding the date alone changed nothing for Gemma in one try.
 - Nothing was fixed; both are first in the document's next steps.
+
+## December 24, 2026 · No invented memories, and plans with dates
+
+- The two bugs found while writing the walkthrough. The coordinator said to go ahead.
+- **Rex.** Example names of pets and family are out of the instructions. Gemma 3 4B then stopped saying "Rex" but still said "Yes, I remember your dinosaur!" four times out of four, also with a stricter rule. With a reminder beside the question it did so in two of three tries in English and one of three in Russian. So `claimsUnknownMemory` now checks the reply against what is known: after that, three of three honest answers in English. In Russian one of three; the other two didn't claim to remember, but one was nonsense ("I have a very big dinosaur!"). With the dinosaur known, it names him.
+- **Tomorrow.** `withDates` saves a date in place of "tomorrow", "yesterday", "today" and the Russian ones. The request has today's date. The hello says "today" on the day and leaves out plans that are over. Days of the week ("on Saturday") are left as said.
+- Gemma still does not follow "Rex lives at grandma's now", as on December 23. The rest of the two memory conversations was not played to the end.
+- **Not tried with Gemini:** the changed instructions. That needs Andrey's PC.
+- Checks: all desktop tests pass, `fur` skipped; `perf` failed once while Gemma had the processor and passed alone.
