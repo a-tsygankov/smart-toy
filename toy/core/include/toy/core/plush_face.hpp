@@ -59,6 +59,10 @@ private:
     bool smooth_ = true;
     bool started_ = false;
     uint64_t lastMs_ = 0;
+    // Small quick looks to the side, like the goggle eye's.
+    float glanceX_ = 0.0f, glanceY_ = 0.0f;
+    uint64_t nextGlanceMs_ = 0;
+    uint32_t glances_ = 0;
 };
 
 }  // namespace toy::core

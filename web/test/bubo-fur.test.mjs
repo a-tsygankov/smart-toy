@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import '../public/characters.js';
 import '../public/bubo-fur.js';
 const B=globalThis.BuboFur;
 test('Bubo mesh has valid vertices, bone indices, palettes, solid and fur triangles',()=>{
@@ -32,10 +33,29 @@ test('sleep, singing, jumping and peekaboo are distinctive',()=>{
  assert.equal(B.pose({movement:4,reduced:true,time:1}).lift,0);
 });
 
-test('eyelids change aperture without deforming the iris and stay within mesh buffers',()=>{
- const m=B.geometry();B.eyelids(m,1);const before=m.pos.slice();B.eyelids(m,.03);
- const start=m.lidStart*4,end=(m.lidStart+m.lidCount)*4;
- assert.deepEqual(m.pos.slice(0,start),before.slice(0,start));assert.deepEqual(m.pos.slice(end),before.slice(end));
- assert.notDeepEqual(m.pos.slice(start,end),before.slice(start,end));
+test('eyelids close without moving the iris; the mouth follows the mood',()=>{
+ const m=B.geometry(),at=k=>k*4;
+ const shape=v=>{B.features(m,{...B.LOOK,...v});return m.pos.slice();};
+ const open=shape({}),shut=shape({eye:.03});
+ assert.deepEqual(shut.slice(0,at(m.lidStart)),open.slice(0,at(m.lidStart)));
+ assert.deepEqual(shut.slice(at(m.lidStart+m.lidCount)),open.slice(at(m.lidStart+m.lidCount)));
+ assert.notDeepEqual(shut.slice(at(m.lidStart),at(m.browStart)),open.slice(at(m.lidStart),at(m.browStart)));
+ // The first row of the mouth is the upper lip: its corner against its middle.
+ const bow=v=>{const p=shape(v);return p[at(m.mouthStart)+1]-p[at(m.mouthStart+14)+1];};
+ assert.ok(bow({smile:1})>800);assert.ok(bow({smile:-.85})<-800);
+ assert.equal(m.start+m.living,m.mouthStart+m.mouthCount);
  assert.ok(m.nor.every(Number.isFinite));
+});
+test('a mood shows while he speaks',()=>{
+ const say=mood=>B.pose({time:1},{mode:'speaking',mood,moodLevel:1,mouthOpen:.5});
+ assert.ok(say('sad').smile<0&&say('happy').smile>.9);
+ assert.equal(say('sad').open,.5);
+});
+test('no part of the face leaves the vertex range in any pose',()=>{
+ const m=B.geometry();
+ for(let preview=0;preview<12;preview++)for(let movement=0;movement<9;movement++)for(const time of [.3,1.9,5.15]){
+  B.features(m,B.pose({preview,movement,time}));
+  let most=0;for(let i=m.start*4;i<m.pos.length;i++)most=Math.max(most,Math.abs(m.pos[i]));
+  assert.ok(most<1.1*16384);
+ }
 });

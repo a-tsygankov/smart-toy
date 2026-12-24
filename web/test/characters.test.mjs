@@ -11,7 +11,7 @@ test('defaults to Trumbo, remembers valid choices and handles invalid storage',(
  for(const id of ['fox','owl','axolotl','piko','momo']){storage.setItem('toy.character.v1',id);assert.equal(C.load(storage),'trumbo');assert.equal(storage.getItem('toy.character.v1'),'trumbo');assert.equal(C.save(storage,id),'trumbo');}
  assert.equal(C.load({getItem(){throw Error('blocked')}}),'trumbo');
 });
-test('all new characters draw across states and reduced motion',()=>{
+test('the disabled flat characters still draw across states and reduced motion',()=>{
  const ctx=new Proxy({}, {get(target,key){return key==='createRadialGradient'?()=>({addColorStop(){}}):()=>{}},set(){return true}});
- for(const id of ['fox','robot','owl','axolotl'])for(const mode of ['idle','listening','thinking','speaking'])for(const reduced of [false,true])assert.doesNotThrow(()=>C.draw(ctx,240,240,id,5600,{mode},reduced));
+ for(const id of ['fox','owl','axolotl'])for(const mode of ['idle','listening','thinking','speaking'])for(const reduced of [false,true])assert.doesNotThrow(()=>C.draw(ctx,240,240,id,5600,{mode},reduced));
 });

@@ -806,3 +806,16 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Choices made without asking: a pull request is tried on a Mac only when it touches what differs there, everything else on `main`; a deployment that has started is never stopped by a newer one.
 - Windows is now the slowest: 2:28 of its 4:13 is compiling, and Visual Studio's files are not kept between runs.
 - **Not tried yet:** the Mac workflow, which was still waiting for a machine.
+
+## December 24, 2026 · Livelier avatars
+
+- Andrey: "Work on following improvements of all avatars." No list came with it, so every avatar was drawn in every mood and movement, and the weakest things were fixed first. A list from Andrey goes before anything below.
+- **Pip** was a flat head that looked the same in six of the seven moods. He is now a whole robot who shows each mood with his screen, arms and aerial, listens, thinks, sings, dozes and plays peekaboo.
+- **Bubo** had one eye that never changed and a mouth that only opened. His pupil, lids, brow and lips now follow the mood, and his arms end in paws. When he thinks, a paw goes to his chin.
+- **Trumbo**: pupils by mood, and the raised trunk no longer covers a whole eye. The trunk still crosses one when he thinks.
+- **Round plush face**: combed fur, a real blink, sleepy and hot eyes that no longer look cross. **Goggle eye**: light in the iris, a fold in the lid, a tear when sad.
+- **Left alone:** the first flat face, and Foxy, Ollie and Bubbles, which are switched off. Piko and Momo were not worked on.
+- **Desktop simulator:** Pip can be chosen there too, next to Bubo.
+- **Tried** in Chromium with software graphics: Pip, Bubo, Trumbo and the plush face on the hosted page with a stand-in server; Pip, Bubo and Trumbo on the desktop page of a real toy-sim. No page errors.
+- **Not tried:** a real graphics chip, a phone, Safari, and the ESP32 board. The plush face takes about 1.5 times longer to draw than before on a PC.
+- Checks: all 97 web tests pass; all 49 desktop tests of a build without the window pass.

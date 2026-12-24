@@ -71,6 +71,8 @@ It signs in to GitHub (`gh auth login`) and Cloudflare (`wrangler login`, in the
 ## Character picker (UI 0.1.0)
 Original plush remains the default. Choose Foxy, Pip, Ollie or Bubbles below the display; the last selection is saved in this browser, independently of the toy profile and voice. Browser-only Canvas art responds to listening, thinking and speech; mouth motion is approximate, not the native PCM-driven viseme renderer. Reduced motion disables idle bobbing and periodic blink. The selected face is included in existing feedback snapshots. Native simulator, firmware, worker API and D1 schema are unchanged.
 
+**Since UI 0.18.0** Pip is a whole robot (`public/pip.js`) with a face for each mood, movements and a preview, like Bubo (`public/bubo-fur.js`). Both read the toy's state through `ToyCharacters.moment` in `public/characters.js`. Foxy, Ollie and Bubbles are switched off.
+
 ## Shared 3D companions (UI 0.2.0)
 Trumbo, Piko and Momo are procedural meshes rendered by the same C++17 code in SDL2 and WebAssembly. New installations default to Trumbo with plush material; existing character choices remain. Six stylized material approximations, balanced/detailed geometry, manual/auto rotation, live state and preview modes. Browser preferences are local, native preferences are saved to `.toy-sim-companion`. Native keys: F8 character, F9 material, F10 quality, F11 auto rotation, comma/period rotate, F7 mood, G original display. 30 FPS target; depth-sorted flat-shaded triangles, no GLB or realistic fur yet. Browser rendering pauses in hidden tabs. Native screenshots still capture the core display rather than the new companion. No firmware or database changes. Actual laptop performance and visual fidelity must be tested.
 

@@ -11,7 +11,7 @@ Between `toy-sim` and the page it serves ([ADR 0010](../adr/0010-one-interface-f
 |---|---|---|
 | `hello` | | First, then every line so far, `info` and `live` |
 | `line` | `n` (1, 2, …), `who` (`toy`, `child`, `llm`), `text`, `source`, `saidId` | Each line of the conversation |
-| `live` | `mode`, `mood`, `muted`, `micOn`, `level` (0 to 1) | On change, at most every 80 ms |
+| `live` | `mode`, `mood`, `moodLevel` (0 to 1), `muted`, `micOn`, `level` (0 to 1); for a character that the page draws: `bit`, `bitPhase`, `mouthOpen`, `mouthWide` (0 round to 1 wide), `hearLevel`, `songBeat` (-1 without a song), `awaiting` | On change, at most every 80 ms |
 | `info` | Settings, voices, `looks`, `llm` (health), `history` (turns), `memory`, `marks`, `cloud`, battery and the rest | On change, at most every 0.5 s, and right after a request |
 | `notice` | `text` | A short message to show |
 | `scenario`, `scenarios` | [Scenario runs](scenario-run-v1.md) | While written conversations play; the answer to `scenarios` |

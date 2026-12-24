@@ -216,6 +216,7 @@ GoggleEyeShape GoggleEyeRenderer::target(const EyePose& p) {
         case Expression::Thinking:
             // Looks up and to the side, a little squint from below.
             s.lookY = -0.6f;
+            s.lookX = 0.32f;
             s.lidLower = std::max(s.lidLower, 0.26f);
             s.slant = -0.3f;
             s.pupil = 0.9f;
@@ -350,6 +351,15 @@ void GoggleEyeRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo
     const float gauge = shownGauge_;
     const float gaugeAlpha = clamp01((zoom_ - 0.55f) / 0.45f);
 
+    // The tear: every 3.4 s one grows at the lid, lets go and rolls off the eye.
+    const float tearT = std::fmod(t, 3400.0f) / 3400.0f;
+    const float tearFall = clamp01((tearT - 0.4f) / 0.6f);
+    const float tearX = cx + R * 0.2f;
+    const float tearR = R * 0.085f * smooth(tearT / 0.4f);
+    const float tearY = cy + R - 2.0f * R * L + R * 0.05f + tearFall * tearFall * R * 0.75f;
+    const float tearA = f.tear * (1.0f - z);
+    float tearD = 2.0f;
+
     // The lid edges depend on x only: work them out once per column.
     cols_.resize(static_cast<size_t>(w));
     for (int x = 0; x < w; ++x) {
@@ -398,6 +408,9 @@ void GoggleEyeRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo
                 ic = mix(ic, irisBase * 1.35f, 0.5f * std::exp(-((q - qp - 0.07f) * (q - qp - 0.07f)) / 0.004f));
                 ic = mix(ic, irisRim, smooth((q - 0.74f) / 0.24f));
                 ic = ic * (1.0f - 0.15f * clamp01(-iy / ryI));  // a little darker under the lid
+                // Light from the top left crosses the iris and gathers at the far side.
+                const float across = clamp01((ix / rxI + iy / ryI) * 0.7071f);
+                ic = mix(ic, irisBase * 1.9f, 0.55f * across * across * smooth((q - qp) / 0.2f) * smooth((0.96f - q) / 0.2f));
                 if (f.glow > 0.0f) ic = mix(ic, glowCol, 0.6f * f.glow * smooth((q - 0.7f) / 0.28f));
                 if (f.grey > 0.0f) {
                     const float l = 0.3f * ic.r + 0.55f * ic.g + 0.15f * ic.b;
@@ -449,6 +462,15 @@ void GoggleEyeRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo
                 }
             }
 
+            // --- a tear that wells up at the lower lid and rolls down
+            if (tearA > 0.01f && std::fabs(px - tearX) < tearR * 1.6f && py > tearY - tearR * 3.2f && py < tearY + tearR * 1.4f) {
+                const float tx = px - tearX, ty = py - tearY;
+                tearD = ty >= 0.0f ? std::sqrt(tx * tx + ty * ty) - tearR
+                                   : std::fabs(tx) - tearR * clamp01(1.0f + ty / (tearR * 2.6f));
+            } else {
+                tearD = 2.0f;
+            }
+
             // --- lids
             const Column& col = cols_[static_cast<size_t>(x)];
             const float nx = dx * invR;
@@ -461,7 +483,11 @@ void GoggleEyeRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo
                 // Lit from above, with a soft roll near the edge.
                 const float edge = std::min(std::fabs(dU), std::fabs(dL));
                 const float roll = fastExpNeg((edge - rollC) * (edge - rollC) * rollK);
-                Rgb lc2 = lid * (0.84f + 0.1f * roll - 0.08f * (dy / R));
+                // The ball pushes the lids out in the middle; a fold runs above the upper one.
+                const float bulge = 0.10f * (1.0f - std::min(1.0f, rr2 * 1.3f));
+                const float fold = dU < 0.0f ? (-dU - R * 0.30f) : 1e6f;
+                const float crease = std::fabs(fold) < R * 0.12f ? fastExpNeg(fold * fold * rollK * 0.8f) : 0.0f;
+                Rgb lc2 = lid * (0.82f + 0.1f * roll - 0.10f * (dy / R) + bulge - 0.13f * crease);
                 c = mix(lc2, c, open);
             }
             // Lash lines on both lid edges, and the lower lid's second, fainter seam.
@@ -473,6 +499,14 @@ void GoggleEyeRenderer::render(std::vector<uint16_t>& fb, const hal::DisplayInfo
             if (f.tear > 0.0f) {
                 const float wet = clamp01(1.2f - std::fabs(dL - lashW * 1.1f)) * f.tear * (1.0f - z);
                 c = mix(c, Rgb{0.75f, 0.9f, 1.0f}, 0.7f * wet * (std::fabs(nx) < 0.45f ? 1.0f : 0.0f));
+            }
+            if (tearD < 1.0f) {
+                // See-through, darker at its rim, with a light on the side the lamp is.
+                Rgb drop = mix(c, Rgb{0.62f, 0.84f, 1.0f}, 0.62f);
+                drop = drop * (0.78f + 0.3f * clamp01(-tearD / (tearR * 0.6f)));
+                const float lx = px - (tearX - tearR * 0.35f), ly = py - (tearY - tearR * 0.25f);
+                drop = mix(drop, white, cover(std::sqrt(lx * lx + ly * ly) - tearR * 0.26f));
+                c = mix(c, drop, cover(tearD) * tearA);
             }
 
             // --- outside the ball: the goggle ring and the toy's yellow face (rectangular panels)

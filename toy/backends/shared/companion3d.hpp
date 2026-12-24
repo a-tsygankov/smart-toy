@@ -361,6 +361,11 @@ private:
   }
   if(w[mSleep]>.01f){float lid=68-86*sleepyLid(t,still);p[blink_r]+=(lid-p[blink_r])*w[mSleep];p[blink_l]+=(lid-p[blink_l])*w[mSleep];}
   if(!still&&w[mSleep]<.5f){float b=std::fmod(t,state.listening?6.5f:5.3f)-(state.listening?6.26f:5.06f);float shut=b>0?1-std::abs(b-.12f)/.12f:0;shut=ease(shut*1.6f);p[blink_r]+=(66-p[blink_r])*shut;p[blink_l]+=(66-p[blink_l])*shut;}
+  { // A raised trunk leans back over his nose for whoever sees him from the
+   // side; upright it would hide the far eye.
+   const float seen=state.rotation+p[head_turn]*pi/180,raised=ease((-1-p[trunk_lift])/9.f);
+   p[trunk_sway]-=std::clamp(48*std::sin(seen),-16.f,16.f)*std::max(0.f,std::cos(seen))*raised;
+  }
   for(int j=0;j<jointCount;++j)p[j]=std::clamp(p[j],limits[j][0],limits[j][1]);
   p[mouth]*=1.7f; // a drawn jaw may open wider than the built one, to read at 360 px
 
@@ -396,16 +401,20 @@ private:
   auto place=[&](V m){return V{m.x*.01f*wide,(m.z*.01f*tall+rise)-.95f+hop,-m.y*.01f*wide+shift};};
   auto turn=[](V m){return V{m.x,m.z,-m.y};};
   auto& world=posed.world;
+  // His pupils: wide for what he likes and hears, small with a fright.
+  const float fright=bit.kind==Bit::startle?bit.shape():0;
+  const float pupil=std::clamp(1+.24f*w[mDance]+.12f*w[mHappy]+.2f*w[mCaring]+(.12f+.12f*heard)*w[mListen]-.36f*std::max(w[mSurprise],fright),.62f,1.3f);
   for(int i=0;i<boneCount;++i){
    const Bone& b=bones[i];Frame local;
    for(int k=0;k<9;++k)local.r[k]=b.r[k];
    if(b.joint>=0)local=spin({b.axis[0],b.axis[1],b.axis[2]},p[b.joint]*pi/180,local);
    local.at={b.at[0],b.at[1],b.at[2]};
    world[i]=b.parent<0?local:world[b.parent]*local;
+   if(i==b_pupil_r||i==b_pupil_l)for(int row:{0,3,6}){world[i].r[row]*=pupil;world[i].r[row+2]*=pupil;}
    if(b.mesh>=0&&!posing)part(i,world[i],palette[b.colour],cloth[b.colour]&&i!=b_fingers_r&&i!=b_fingers_l,place,turn,[&](V& a,V& n){
     if(i==b_ear_r||i==b_ear_pad_r)bendEar(a,n,ear[0],1);else if(i==b_ear_l||i==b_ear_pad_l)bendEar(a,n,ear[1],-1);});
   }
-  posed.ear={ear[0],ear[1]};posed.wide=wide;posed.tall=tall;posed.rise=rise;posed.shift=shift;posed.hop=hop;posed.stand=stand;posed.smile=smile;
+  posed.pupil=pupil;posed.ear={ear[0],ear[1]};posed.wide=wide;posed.tall=tall;posed.rise=rise;posed.shift=shift;posed.hop=hop;posed.stand=stand;posed.smile=smile;
   std::copy(std::begin(palette),std::end(palette),posed.palette.begin());
   { // The coat shows the mood too (docs/research/fur.md).
    const float joy=std::max(w[mHappy],w[mDance]),e=bit.kind?bit.shape():0,glad=bit.kind==Bit::giggle||bit.kind==Bit::wiggle?e:0,fright=bit.kind==Bit::startle?e:0;
@@ -592,6 +601,7 @@ private:
  struct Posed{
   std::array<Frame,trumbo_rig::boneCount> world;std::array<EarPose,2> ear;std::array<Color,10> palette;
   float wide=1,tall=1,rise=0,shift=0,hop=0,stand=0,smile=0; // body, feet and mouth
+  float pupil=1;                                            // size of his pupils
   float puff=0,droop=0,ripple=0,tremble=0;                  // coat: stands up, hangs, waves, shivers
  } posed;
  bool posing=false;
