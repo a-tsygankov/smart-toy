@@ -23,6 +23,10 @@ export const ABOUT_FIELDS = [
 ].map(([id, label, list = false]) => ({ id, label, list }));
 export const MAX_ABOUT_LIST = 6;
 export const MAX_FORGOTTEN = 200;
+// Maths practice (ADR 0018), as toy/brain/src/practice.cpp writes it.
+export const MAX_HARD_SUMS = 60;
+export const SUM_STAGES = 5;
+export const SUM_KINDS = { "+": "Adding", "-": "Taking away", x: "Times tables" };
 
 // Profile keys in the order the brain writes them.
 const PROFILE_KEYS = ["version", "lang", "child_name", "toy_name", "age", "age_set", "band", "colour", "animal", "introduced", "birthday"];
@@ -43,7 +47,7 @@ function split(v, n) {
 }
 
 export function parseProfile(text) {
-  const p = { fields: {}, memories: [], avoid: [], locked: [], about: [], games: [], forgotten: [], extra: [] };
+  const p = { fields: {}, memories: [], avoid: [], locked: [], about: [], games: [], practice: { on: true, hard: [], months: [] }, forgotten: [], extra: [] };
   for (const raw of String(text ?? "").split("\n")) {
     const line = raw.replace(/\r$/, "");
     const eq = line.indexOf("=");
@@ -64,6 +68,16 @@ export function parseProfile(text) {
     } else if (k === "played") {
       const [id, times, day] = split(v, 3);
       if (day !== undefined) p.games.push({ id, times: parseInt(times, 10) || 0, day });
+    } else if (k === "practice") {
+      p.practice.on = v !== "0";
+    } else if (k === "sum") {
+      const [sum, stage, due, last] = v.split("|");
+      if (/^\d{1,3}[-+x]\d{1,3}$/.test(sum) && +stage >= 0 && +stage < SUM_STAGES && day(due) && day(last) && p.practice.hard.length < MAX_HARD_SUMS)
+        p.practice.hard.push({ sum, stage: +stage, due, last });
+    } else if (k === "maths") {
+      const [month, op, ...n] = v.split("|");
+      if (/^\d{4}-\d{2}$/.test(month) && op in SUM_KINDS && n.length === 3 && n.every((x) => /^\d{1,5}$/.test(x)))
+        p.practice.months.push({ month, op, alone: +n[0], helped: +n[1], told: +n[2] });
     } else if (k === "locked") {
       p.locked.push(v);
     } else if (k === "forgot") {
@@ -87,6 +101,9 @@ export function serializeProfile(p) {
   for (const k of p.locked) out += `locked=${clean(k)}\n`;
   for (const a of p.about) out += `about=${clean(a.id)}|${clean(a.day)}|${a.kept ? 1 : 0}|${clean(a.text)}\n`;
   for (const g of p.games) out += `played=${clean(g.id)}|${g.times}|${clean(g.day)}\n`;
+  if (!p.practice.on) out += "practice=0\n";
+  for (const h of p.practice.hard) out += `sum=${h.sum}|${h.stage}|${h.due}|${h.last}\n`;
+  for (const m of p.practice.months) out += `maths=${m.month}|${m.op}|${m.alone}|${m.helped}|${m.told}\n`;
   for (const m of p.memories) {
     const start = m.world !== "real" ? `imagined=${m.world}${m.kept ? "+" : ""}|` : m.kept ? "kept=" : m.past ? "was=" : "memory=";
     out += `${start}${clean(m.day)}|${clean(m.topic)}|${clean(m.text)}\n`;

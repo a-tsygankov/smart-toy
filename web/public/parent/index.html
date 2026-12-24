@@ -12,7 +12,7 @@
 </head>
 <body class="parent">
 <header>
-  <h1>For grown-ups <small class="dim">Parent app 0.3.0</small></h1>
+  <h1>For grown-ups <small class="dim">Parent app 0.4.0</small></h1>
   <a href="/" class="dim">Open the toy</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
@@ -27,6 +27,7 @@
   <button role="tab" data-tab="child" aria-selected="true">Child</button>
   <button role="tab" data-tab="topics" aria-selected="false">Topics to avoid</button>
   <button role="tab" data-tab="memories" aria-selected="false">What the toy remembers</button>
+  <button role="tab" data-tab="practice" aria-selected="false">Maths practice</button>
   <button role="tab" data-tab="marks" aria-selected="false">Marks</button>
   <button role="tab" data-tab="history" aria-selected="false">History</button>
 </nav>
@@ -81,6 +82,17 @@
     <p class="dim">The newest first. The toy brings up what fits the talk. Change what is only pretend, keep what is right, forget what is not.</p>
     <div id="concerns"></div>
     <div id="memoryList"></div>
+  </section>
+
+  <section data-page="practice" hidden>
+    <h2>Maths practice</h2>
+    <p class="dim">From age 7 the toy notes how its own sums went, and brings the hard ones back after 1, 3, 7, 14 and 30 days. These are counts, not grades: the toy can mishear, and a brother or sister may have answered. Kept for 12 months; the results are not sent to a language model.</p>
+    <label class="switch" id="practiceSwitch"><input type="checkbox" id="practiceOn"> Note sums and bring hard ones back</label>
+    <h3><span id="practiceWent">How it went</span></h3>
+    <div id="practiceMonths"></div>
+    <h3>Coming back</h3>
+    <ul id="practiceSums" class="mems"></ul>
+    <p><button id="practiceClear">Delete all maths results</button></p>
   </section>
 
   <section data-page="marks" hidden>

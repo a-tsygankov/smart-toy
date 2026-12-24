@@ -464,6 +464,111 @@ std::optional<int> parseAge(const std::string& u) {
     return std::nullopt;
 }
 
+namespace {
+// The value of one number word as a piece of a bigger one; rank: 1 units,
+// 2 teens and ten, 3 tens, 4 a hundred or more, 0 written in digits as it is.
+struct Piece {
+    int value;
+    int rank;
+};
+std::optional<Piece> numberPiece(const std::string& w) {
+    static const NumberWord kBig[] = {
+        {"двадцать", 20},   {"тридцать", 30},   {"сорок", 40},      {"пятьдесят", 50},   {"шестьдесят", 60},
+        {"семьдесят", 70},  {"восемьдесят", 80}, {"девяносто", 90}, {"двадцати", 20},    {"тридцати", 30},
+        {"сорока", 40},     {"пятидесяти", 50}, {"шестидесяти", 60}, {"семидесяти", 70}, {"восьмидесяти", 80},
+        {"девяноста", 90},  {"twenty", 20},     {"thirty", 30},     {"forty", 40},       {"fifty", 50},
+        {"sixty", 60},      {"seventy", 70},    {"eighty", 80},     {"ninety", 90},      {"сто", 100},
+        {"ста", 100},       {"двести", 200},    {"триста", 300},    {"четыреста", 400},  {"пятьсот", 500},
+        {"шестьсот", 600},  {"семьсот", 700},   {"восемьсот", 800}, {"девятьсот", 900}};
+    if (!w.empty() && w[0] >= '0' && w[0] <= '9') {
+        size_t k = 0;
+        while (k < w.size() && w[k] >= '0' && w[k] <= '9') ++k;
+        if (k > 6) return std::nullopt;
+        const int v = std::stoi(w.substr(0, k));
+        return Piece{v, v >= 1 && v < 10 ? 1 : v >= 20 && v < 100 && v % 10 == 0 ? 3 : 0};
+    }
+    for (const auto& n : kBig)
+        if (w == n.word) return Piece{n.value, n.value >= 100 ? 4 : 3};
+    if (in(w, {"годик", "полтора"})) return std::nullopt;
+    for (const auto& n : kNumbers)
+        if (w == n.word) return Piece{n.value, n.value == 0 ? 0 : n.value < 10 ? 1 : 2};
+    return std::nullopt;
+}
+}  // namespace
+
+std::optional<int> parseNumberAnswer(const std::string& u) {
+    Words ws;
+    for (const auto& w : words(u)) {  // "twenty-eight" is two words
+        const size_t dash = w.find('-');
+        if (dash != std::string::npos && numberPiece(w.substr(0, dash)) && numberPiece(w.substr(dash + 1))) {
+            ws.push_back(w.substr(0, dash));
+            ws.push_back(w.substr(dash + 1));
+        } else {
+            ws.push_back(w);
+        }
+    }
+    struct Found {
+        int value;
+        size_t from, to;  // words [from, to)
+    };
+    std::vector<Found> found;
+    for (size_t i = 0; i < ws.size();) {
+        auto p = numberPiece(ws[i]);
+        // "This one", "an easy one": no number.
+        if (p && ws[i] == "one" && i > 0 &&
+            in(ws[i - 1], {"this", "that", "the", "hard", "easy", "next", "another", "tricky", "which"}))
+            p.reset();
+        if (!p && !in(ws[i], {"hundred", "тысяча"})) {
+            ++i;
+            continue;
+        }
+        const size_t from = i++;
+        int value = p ? p->value : ws[from] == "hundred" ? 100 : 1000;
+        int rank = p ? p->rank : 4;
+        if (p && rank == 1 && i < ws.size() && ws[i] == "hundred") {
+            value *= 100;
+            rank = 4;
+            ++i;
+        }
+        // Smaller pieces after a bigger one belong to it: "сто" "двадцать" "восемь".
+        while (rank >= 3 && i < ws.size()) {
+            const size_t at = rank == 4 && ws[i] == "and" && i + 1 < ws.size() ? i + 1 : i;
+            const auto q = numberPiece(ws[at]);
+            const bool fits = q && q->rank && q->rank < rank && !(rank == 3 && q->rank == 2) &&
+                              !(at + 1 < ws.size() && ws[at + 1] == "hundred");
+            if (!fits) break;
+            value += q->value;
+            rank = q->rank;
+            i = at + 1;
+        }
+        found.push_back({value, from, i});
+    }
+    if (found.empty()) return std::nullopt;
+
+    std::optional<int> last;
+    for (size_t k = 0; k < found.size(); ++k) {
+        const Found& f = found[k];
+        const std::string before = f.from ? ws[f.from - 1] : "", after = f.to < ws.size() ? ws[f.to] : "";
+        const bool numberBefore = k > 0 && found[k - 1].to + 1 == f.from;
+        if (before == "или" || before == "or") return std::nullopt;
+        for (const char* part : {"четверт", "трет", "втор", "пяты", "половин", "half", "quarter", "third"})
+            if (after.rfind(part, 0) == 0) return std::nullopt;
+        if (in(before, {"не", "not"})) continue;
+        // The sum said again: "семь умножить на четыре", "3 plus 4".
+        if (in(after, {"плюс", "умножить", "умножь", "разделить", "прибавить", "отнять", "plus", "times", "multiplied",
+                       "divided"}) ||
+            (in(after, {"минус", "minus", "на"}) && k + 1 < found.size() && found[k + 1].from == f.to + 1))
+            continue;
+        if (in(before, {"плюс", "умножить", "прибавить", "отнять", "plus", "times"}) ||
+            (in(before, {"минус", "minus"}) && numberBefore) ||
+            (before == "на" && f.from >= 2 && (numberBefore || in(ws[f.from - 2], {"умножить", "умножь", "разделить"}))) ||
+            (before == "by" && f.from >= 2 && in(ws[f.from - 2], {"multiplied", "divided"})))
+            continue;
+        last = in(before, {"минус", "minus"}) ? -f.value : f.value;
+    }
+    return last;
+}
+
 std::string parseFreeAnswer(const std::string& u) {
     Words w = dropFillers(words(u));
     Words rest;
