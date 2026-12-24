@@ -9,6 +9,8 @@ import {
 import { setHint } from "/sim-ui/hint.js";
 import { Hints } from "/sim-ui/hints.js";
 import { PARENT, PARENT_ITEM } from "/toy-hints.js";
+import { statePanel } from "/toy-state.js";
+import { fileDesk, TALK } from "./toy-file.js";
 import { applyOps, forgottenTexts, markKey, memoryKey, opsTouch, setOp } from "./ops.js";
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +33,7 @@ let server = { [PROFILE]: { text: "", updated: "" }, [FEEDBACK]: { text: "", upd
 let ops = [];
 let view = null;
 let saving = false;
+let build = "";
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -214,6 +217,7 @@ function render({ keepForm = false } = {}) {
 async function load() {
   const state = await (await api("/api/parent/state")).json();
   $("who").textContent = state.user;
+  build = state.build;
   for (const key of [PROFILE, FEEDBACK]) server[key] = state.blobs[key] ?? { text: "", updated: "" };
   compute();
   render();
@@ -288,9 +292,40 @@ async function save() {
     saving = false;
     $("save").disabled = false;
     // Tell an open toy page in this browser to pick up the change.
-    if (saved.length) try { new BroadcastChannel("smart-toy").postMessage({ type: "settings-changed", keys: saved }); } catch {}
+    if (saved.length) tellToy(saved);
   }
 }
+
+// ------------------------------------------------------------------ the toy as a file
+
+const tellToy = (keys) => { try { new BroadcastChannel("smart-toy").postMessage({ type: "settings-changed", keys }); } catch {} };
+const toyFile = statePanel({
+  fixedDates: true,
+  ask: fileDesk({
+    build: () => build,
+    dirty,
+    async read() {
+      const r = await api("/api/parent/state");
+      if (!r.ok) throw new Error(`The server said ${r.status}.`);
+      const all = Object.entries((await r.json()).blobs);
+      return { texts: Object.fromEntries(all.map(([k, b]) => [k, b.text])), versions: Object.fromEntries(all.map(([k, b]) => [k, b.updated])) };
+    },
+    async put(key, text, version) {
+      const r = await api("/api/storage/" + encodeURIComponent(key), {
+        method: "PUT", body: new TextEncoder().encode(text),
+        headers: { "content-type": "application/octet-stream", ...(version === undefined ? {} : { "x-base-updated": version }) },
+      });
+      if (r.status === 409) throw new Error("The toy has just saved something. Close it, then try again.");
+      if (!r.ok) throw new Error(`The server said ${r.status}. Try again.`);
+    },
+    async remove(key) {
+      const r = await api("/api/storage/" + encodeURIComponent(key), { method: "DELETE" });
+      if (!r.ok) throw new Error(`The server said ${r.status}. Try again.`);
+    },
+  }),
+  // An open toy page in this browser must not write its old memory over it.
+  changed() { tellToy([PROFILE, FEEDBACK, TALK]); load().catch((e) => status("Could not load the toy: " + e.message)); },
+});
 
 // ------------------------------------------------------------------ tabs, updates
 
@@ -298,6 +333,7 @@ function selectTab(name) {
   for (const b of document.querySelectorAll("[role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const s of document.querySelectorAll("[data-page]")) s.hidden = s.dataset.page !== name;
   if (name === "history") renderHistory();
+  if (name === "memories") toyFile.opened();
 }
 
 let waiting = null;
@@ -323,6 +359,7 @@ async function registerWorker() {
 }
 
 function main() {
+  $("toyFile").append(toyFile.node);
   // On or off and the language: as chosen in the simulator's settings.
   for (const [where, hint] of Object.entries(PARENT)) setHint(document.querySelector(where), hint);
   new Hints(document.body, "toy.ui");

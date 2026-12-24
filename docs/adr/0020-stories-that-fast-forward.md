@@ -32,4 +32,5 @@ Option A.
 - One child talks in every story. Another person at the toy is a story to write.
 - A story's record is long. Requests of lines that went well are dropped, oldest first, when it would pass the server's limit; the head says how many (`thinned`).
 - What the child says is fixed. A toy that takes the talk elsewhere gets an answer that does not fit; the marks show where.
+- Anyone can write a story: the format is described in [story-v1](../protocols/story-v1.md), and the page opens and saves such files.
 - Judging the tone still takes a reader. Checks see facts, games and words.

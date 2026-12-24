@@ -23,3 +23,7 @@ What a toy knows lived in one place: a folder on the PC, or the server under a r
 - Marks loaded in the hosted simulator appear in its list of marks like any others, and all reviewers see that list.
 - Files saved earlier are not reached by Forget.
 - The desktop simulator must be closed before `--import-state`, or it writes its own memory over the new one. The page has no such limit.
+
+## Added later
+
+- **The parent app** saves and loads the file too (Andrey: "Maybe I will need this option in parents app"). It works on the texts on the server, with the checks repeated in JavaScript (`web/public/parent/toy-file.js`), and does not move dates.

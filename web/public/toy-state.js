@@ -42,7 +42,8 @@ function download(name, text) {
 
 /**
  * o: { ask({ do, text, asIfNow }) -> { ok, text, about }: the toy's answer,
- *      changed(): the toy is another one now }
+ *      changed(): the toy is another one now,
+ *      fixedDates: this page cannot move dates }
  * Returns { node, opened(): look whether there is a toy to go back to }.
  */
 export function statePanel(o) {
@@ -61,7 +62,7 @@ export function statePanel(o) {
     await done("Loaded. The toy starts talking with this memory.");
   }));
   const found = h("div", { class: "state-found", role: "group", "aria-label": "The chosen file" }, head, inside,
-    h("label", { hint: STATE.move }, move, " Move all dates, as if it was saved just now"), warn, replace, " ", button("Cancel", STATE.cancel, close));
+    o.fixedDates ? "" : h("label", { hint: STATE.move }, move, " Move all dates, as if it was saved just now"), warn, replace, " ", button("Cancel", STATE.cancel, close));
   found.hidden = true;
   const problem = h("p", { class: "state-problem", role: "alert" }), news = h("p", { class: "state-news", role: "status" });
   const node = h("div", { class: "state" },
@@ -89,16 +90,20 @@ export function statePanel(o) {
     close();
     if (f) void attempt(async () => {
       if (f.size > MAX_BYTES) throw new Error("The file is too big to be a saved toy.");
-      const text = await f.text(), { about } = await ask({ do: "look", text });
-      file = text;
-      head.textContent = who(about);
-      inside.textContent = `${contents(about)}. Saved ${when(about)}.`;
-      // Dates still to come would confuse the toy.
-      move.checked = about.minutesAgo < 0;
-      warn.textContent = "The toy will forget what it knows now. You can go back for seven days.";
-      found.hidden = false;
-      replace.focus();
+      await show(await f.text());
     });
+  }
+  async function show(text) {
+    const { about } = await ask({ do: "look", text });
+    file = text;
+    head.textContent = who(about);
+    inside.textContent = `${contents(about)}. Saved ${when(about)}.`;
+    // Dates still to come would confuse the toy.
+    move.checked = about.minutesAgo < 0;
+    warn.textContent = "The toy will forget what it knows now. You can go back for seven days.";
+    found.hidden = false;
+    replace.focus();
+    found.scrollIntoView?.({ block: "nearest" });
   }
   async function done(message) {
     close();
