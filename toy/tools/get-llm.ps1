@@ -81,6 +81,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Dir "bin"), (Join-Path $Di
 
 if (-not (Test-Path $server)) {
     $hdr = @{ "User-Agent" = "smart-toy-get-llm" }
+    # GitHub answers 403 after 60 anonymous questions an hour from one address,
+    # which shared machines (CI) reach; a token, if there is one, lifts that.
+    $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
+    if ($token) { $hdr["Authorization"] = "Bearer $token" }
     # Asset names look like llama-b7000-bin-win-cpu-x64.zip, -vulkan-x64, -cuda-12.4-x64.
     $pattern = "^llama-.*-bin-win-$Gpu(-[0-9.]+)?-x64\.zip$"
     if ($Tag) {

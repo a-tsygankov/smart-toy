@@ -2,13 +2,19 @@ name: cli
 
 # smart-toy, the one command (docs/commands.md), on the three systems it is for:
 # its own tests, then the real programs: builds the simulator, installs
-# llama.cpp with a tiny model, starts and stops everything.
+# llama.cpp with a tiny model, starts and stops everything. The Mac is tried on
+# main only (or by hand, "Run workflow"): a pull request would wait long for one.
 on:
   push:
     branches: [main]
     paths: &paths ["cli/**", "smart-toy.*", "toy/tools/get-llm.*", "toy/tools/start-llm.*", "web/public/scenarios.json", ".github/workflows/cli.yml"]
   pull_request:
     paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: cli-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -20,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2022"]' || '["ubuntu-24.04", "windows-2022", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -40,11 +46,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, toy: ./smart-toy.sh }
-          - { os: windows-2022, toy: .\smart-toy }
-          - { os: macos-latest, toy: ./smart-toy.sh }
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+            && '[{"os": "ubuntu-24.04", "toy": "./smart-toy.sh"}, {"os": "windows-2022", "toy": "./smart-toy"}]'
+            || '[{"os": "ubuntu-24.04", "toy": "./smart-toy.sh"}, {"os": "windows-2022", "toy": "./smart-toy"}, {"os": "macos-latest", "toy": "./smart-toy.sh"}]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
       SDL_VIDEODRIVER: dummy

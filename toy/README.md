@@ -24,7 +24,7 @@ Needs Visual Studio 2022 with the "Desktop development with C++" workload (it in
 cd C:\Workspaces\smart-toy
 cmake -S toy -B build\toy
 cmake --build build\toy --config Release
-ctest --test-dir build\toy -C Release --output-on-failure
+ctest --test-dir build\toy -C Release --output-on-failure --parallel 4
 powershell -ExecutionPolicy Bypass -File toy\tools\get-models.ps1   # once: recognition, neural voices, local LLM, singing voice, about 4 GB
 build\toy\Release\toy-sim.exe
 ```
@@ -52,7 +52,7 @@ It runs the newest built `toy-sim.exe` from the repository root (the console log
 sudo apt install build-essential cmake libsdl2-dev   # or let CMake download SDL2
 cmake -S toy -B build/toy -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
-ctest --test-dir build/toy --output-on-failure
+ctest --test-dir build/toy --output-on-failure --parallel 4
 sudo apt install libespeak-ng1 espeak-ng             # Piper's phonemes and the fallback voice
 sudo apt install git-lfs && git lfs install && git lfs pull   # the tiny-voca-ru Supertonic voices (Git LFS)
 toy/tools/get-models.sh                               # once: recognition, neural voices, local LLM, singing voice, about 4 GB
@@ -68,7 +68,7 @@ Apple silicon or Intel, with the Xcode command line tools (`xcode-select --insta
 ```bash
 cmake -S toy -B build/toy -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/toy
-ctest --test-dir build/toy --output-on-failure
+ctest --test-dir build/toy --output-on-failure --parallel 4
 toy/tools/get-stt.sh                                  # once: speech recognition, ~520 MB (universal sherpa-onnx)
 toy/tools/get-tts.sh                                  # once: neural voices (optional; Piper needs brew install espeak-ng)
 toy/tools/run-sim.sh                                  # or ./build/toy/toy-sim

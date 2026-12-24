@@ -39,6 +39,7 @@ struct CoreConfig {
     uint8_t volumePercent = 70;
     uint32_t frameIntervalMs = 33;  // ~30 fps eye animation
     uint32_t calmFrameIntervalMs = 0;  // while nothing but a slow glance moves (0: frameIntervalMs)
+    uint32_t pictureEvery = 1;  // draw one frame in this many; the others move the toy but nobody sees them (headless runs)
     uint32_t answerTimeoutMs = 9000;   // after a question, tell the brain nobody answered
     uint32_t thinkingTimeoutMs = 20000;  // give up waiting for a reply
     FaceStyle face = FaceStyle::Plush;   // which face art to draw
@@ -251,6 +252,7 @@ private:
     uint32_t sampleRate_ = 16000;
     uint64_t lastActivityMs_ = 0;
     uint64_t lastFrameMs_ = 0;
+    uint32_t frames_ = 0;  // drawn or not (CoreConfig::pictureEvery)
     bool calm_ = false;  // the last frame showed nothing that moves fast
     uint64_t nextBlinkMs_ = 0;
     uint64_t mutedFlashUntilMs_ = 0;

@@ -1,79 +1,81 @@
 name: toy
 
+# The toy on Linux and Windows. Its Mac tests are in mac.yml, the board's
+# firmware in esp32.yml: a pull request runs only what its files can break.
 # A branch is tested through its pull request; a push only on main, or every
 # commit of a pull request would be tested twice.
 on:
   push:
     branches: [main]
-    paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]
+    # web/public: the simulator has its interface built in.
+    paths: &paths
+      - "toy/**"
+      - "web/public/**"
+      - ".github/workflows/toy.yml"
+      - "!**/*.md"
+      - "!toy/backends/esp32/**"
+      - "!web/public/parent/**"
+      - "!web/public/report/**"
   pull_request:
-    paths: ["toy/**", "web/public/**", ".github/workflows/toy.yml"]
+    paths: *paths
+  workflow_dispatch:
+
+# A newer push to a pull request stops the tests of the older one. On main the
+# running tests finish, and of those that wait only the newest stay.
+concurrency:
+  group: toy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CCACHE_DIR: /home/runner/.cache/ccache
+  CCACHE_MAXSIZE: 300M
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ninja-build
-      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ninja-build ccache
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ github.run_id }}
+          restore-keys: ccache-linux-
+      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build build && ccache --show-stats
+      - run: ctest --test-dir build --output-on-failure --parallel 4 --timeout 300
       - uses: actions/upload-artifact@v4
         with:
           name: sim-screenshots-linux
           path: build/*.png
 
   headless-only:
-    # Proves the core and simulator logic build with no SDL at all.
+    # Proves the core and simulator logic build with no SDL at all, and runs
+    # the tests with assert() on (no Release build here).
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S toy -B build -DTOY_SIM_WINDOW=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-headless-${{ github.run_id }}
+          restore-keys: ccache-headless-
+      - run: cmake -S toy -B build -G Ninja -DTOY_SIM_WINDOW=OFF -DCMAKE_CXX_FLAGS=-O1 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build build && ccache --show-stats
+      - run: ctest --test-dir build --output-on-failure --parallel 4 --timeout 300
 
   windows:
     runs-on: windows-2022
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S toy -B build
-      - run: cmake --build build --config Release
-      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure --parallel 4 --timeout 300
       - uses: actions/upload-artifact@v4
         with:
           name: toy-sim-windows
           path: build/Release/toy-sim.exe
-
-  # The simulator on a Mac (Apple silicon): SDL2 from Homebrew, same tests.
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install sdl2 ninja
-      - run: cmake -S toy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
-      - uses: actions/upload-artifact@v4
-        with:
-          name: toy-sim-macos
-          path: build/toy-sim
-
-  # The ESP32 front-end firmware (toy/backends/esp32). Its drivers come from
-  # the ESP Component Registry, which the GitHub runner can reach.
-  esp32-front:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: espressif/esp-idf-ci-action@v1
-        with:
-          esp_idf_version: v5.5
-          target: esp32s3
-          path: toy/backends/esp32
-      - uses: actions/upload-artifact@v4
-        with:
-          name: toy-front-esp32s3
-          path: |
-            toy/backends/esp32/build/toy_front.bin
-            toy/backends/esp32/build/bootloader/bootloader.bin
-            toy/backends/esp32/build/partition_table/partition-table.bin
-            toy/backends/esp32/build/flasher_args.json

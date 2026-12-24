@@ -20,6 +20,7 @@ option(TOY_BUILD_TESTS "Build tests" ON)
 
 if(MSVC)
   set(TOY_WARNINGS /W4 /permissive- /utf-8)
+  add_compile_options(/MP)  # Visual Studio compiles a target's files at once
 else()
   set(TOY_WARNINGS -Wall -Wextra -Wpedantic)
 endif()
@@ -331,7 +332,7 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     target_link_libraries(toy_fur_tests PRIVATE toy_sim_fur)
     target_compile_options(toy_fur_tests PRIVATE ${TOY_WARNINGS})
     add_test(NAME fur COMMAND toy_fur_tests)
-    set_tests_properties(fur PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(fur PROPERTIES SKIP_RETURN_CODE 77 PROCESSORS 2)  # software OpenGL draws on several cores
   endif()
   add_executable(toy_core_tests tests/core_tests.cpp)
   target_link_libraries(toy_core_tests PRIVATE toy_sim_backend)
@@ -586,4 +587,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_intro_en PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=en child=\"Sam\" toy=\"Mister Fluffy\" age=6 colour=green animal=\"dogs\""
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # The longest first, so that a parallel run does not end waiting for one of them.
+  foreach(t fur core device_link sim_device_front sim_device_fake sim_device_laptop_speaker sim_intro_ru sim_intro_en sim_songs_ru)
+    if(TEST ${t})
+      set_tests_properties(${t} PROPERTIES COST 100)
+    endif()
+  endforeach()
 endif()

@@ -1080,6 +1080,7 @@ void ToyCore::drawEyes(uint64_t now) {
         else pose.panelLines = {panelText_.empty() ? status_.caption : panelText_};
     }
     status_.expression = pose.expression;
+    if (cfg_.pictureEvery > 1 && frames_++ % cfg_.pictureEvery != 0) return;
     face().draw(frame_, info, pose);
     if (!resting && !(cfg_.face == FaceStyle::Eye && eye_.panelAmount() > 0.0f))
         sceneRenderer_.draw(frame_, info, scene, status_.awaitingAnswer && status_.mode == Mode::Idle,
