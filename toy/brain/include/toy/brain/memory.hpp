@@ -6,6 +6,7 @@
 // "пёс" and "dog" meet), and fills the rest with the newest ones.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,18 @@ std::string toldToChild(const std::string& fact, const std::string& childName, L
 std::string upperFirst(const std::string& s);
 
 std::vector<About> aboutFromWords(const std::string& utterance);
+
+// "Тири заболел", "my dog is sick", "Тири выздоровел": a pet of the child's
+// (one the toy knows, or "мой кот") that is ill or well again. Never a person:
+// their health is not written down.
+struct PetHealth {
+    bool ill = false;
+    std::string text;               // "Кот Тири заболел." ("" when well again)
+    std::vector<std::string> pet;   // the words it goes by, as match keys
+};
+std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utterance);
+// Whether a memory says that this pet is ill (any pet when the list is empty).
+bool saysIll(const Memory& m, const std::vector<std::string>& pet = {});
 
 // Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою
 // собаку?", "do you remember my dog?").

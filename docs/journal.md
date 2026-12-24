@@ -763,3 +763,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **What Forget still misses:** the same thing in quite other words, what the grown-up typed in the mark, a toy saved to a file, feedback reports already written, and what an online provider was sent.
 - **Gemini, on Andrey's PC** (build 729b9c6, `gemini-flash-lite-latest`, five tries): 60 of 60 on the two memory conversations, against 57 of 60 the day before. Rex's new home was saved five times out of five. Five tries are few, so the half-saved change stays on the list. Gemma and Qwen weren't asked.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 88 web tests pass; the parent page tried in Chromium against a stand-in server, not on the hosted one.
+
+## December 24, 2026 · The toy remembers that the cat is ill
+
+- The winter story showed it every time: "мне сегодня грустно, Тири заболел" got a kind answer, and Gemini saved nothing. The likely reason is the prompt: it says to leave out what is already known, and the cat is known, and it warns against health details.
+- **Fix.** A rule finds a pet of the child's that is ill and saves it when the model did not. It ends after a week, or when the child says the pet is well. The prompt now says that news about someone known is new.
+- **On purpose:** only pets the toy knows, or "мой кот", "у нас собака". A person's illness is not saved, nor one in a cartoon or a tale. A child who is only sad is still left to the model.

@@ -753,6 +753,62 @@ void testLeftOn() {
     CHECK(toy.context().moment.find("2026-12-17") != std::string::npos);  // not the last turn's
 }
 
+// "Мне грустно, Тири заболел": the pet's illness is kept even when the model
+// saves nothing, ends when the pet is well, and never covers a person.
+void testPetHealth() {
+    using namespace brain;
+    ChildProfile known;
+    known.lang = Lang::Ru;
+    known.childName = "Маша";
+    known.toyName = "Бобо";
+    known.age = 6;
+    known.introduced = true;
+    known.tell({"pets", "кот Тири"});
+    const std::string cat = "Кот Тири заболел.";
+    const std::pair<const char*, std::string> kIll[] = {
+        {"мне сегодня грустно, Тири заболел", cat}, {"заболел Тири", cat}, {"кот сегодня опять заболел", cat},
+        {"у нас собака заболела", "Собака заболела."}, {"my dog is very sick", "Dog is sick."}, {"у нас заболел хомяк", "Хомяк заболел."},
+        // Not a pet, not real, not said, or not ill.
+        {"мама заболела", ""}, {"я заболел", ""}, {"бабушка болеет, а Тири её лечит", ""}, {"в мультике кот заболел", ""},
+        {"собака заболела", ""}, {"Тири заболел?", ""}, {"Тири не болеет", ""}, {"I am sick", ""}, {"my mum is sick", ""}};
+    for (const auto& [said, text] : kIll) {
+        const auto h = petHealth(known, said);
+        const std::string got = h && h->ill ? h->text : "";
+        if (got != text) std::printf("    %s: %s\n", said, got.c_str());
+        CHECK_EQ(got, text);
+    }
+    for (const char* said : {"Тири выздоровел!", "Тири больше не болеет", "Тири уже поправился"}) CHECK(petHealth(known, said) && !petHealth(known, said)->ill);
+    CHECK(!petHealth(known, "Тири ещё не выздоровел"));
+
+    MemoryProfileStore store;
+    store.save(known.serialize());
+    IntroductionScenario toy(store, Lang::Ru);
+    std::string now = "2026-12-17T17:00";
+    toy.setClock([&now] { return now; });
+    toy.start();
+    auto ill = [&toy] {
+        size_t n = 0;
+        for (const auto& m : toy.profile().memories) n += !m.past && saysIll(m);
+        return n;
+    };
+    Understanding kind;  // what Gemini sends: a kind answer, nothing to remember
+    kind.intent = Intent::Chat;
+    kind.reaction = "Мне очень жаль. Надеюсь, Тири скоро поправится.";
+    toy.answer("мне сегодня грустно, Тири заболел", &kind);
+    CHECK(ill() == 1);
+    toy.answer("Тири заболел", &kind);
+    CHECK(ill() == 1);  // once
+    now = "2026-12-19T17:00";
+    kind.reaction = "Ура!";
+    toy.answer("Тири выздоровел!", &kind);
+    CHECK(ill() == 0);
+    now = "2027-01-10T17:00";
+    kind.reaction = "Ой, бедный кот!";
+    kind.memories = {{"", "feelings", "Грустит: Тири заболел."}};
+    toy.answer("Тири заболел", &kind);
+    CHECK(ill() == 1);  // the model's own words are enough
+}
+
 // "How did you sleep?" answered with talk starts no game a model still has in
 // mind, but a wish for one does; and a favourite book is known as a book.
 void testMorningTalk() {

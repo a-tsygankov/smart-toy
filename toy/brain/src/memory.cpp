@@ -358,6 +358,91 @@ bool claimsUnknownMemory(const ChildProfile& p, const std::vector<Exchange>& rec
     return true;
 }
 
+namespace {
+bool oneOfWords(const std::string& w, const std::set<std::string>& k) { return k.count(w) != 0; }
+const std::set<std::string>& illWords() {
+    static const std::set<std::string> k = {"заболел", "заболела", "заболели", "приболел", "приболела", "болеет", "болеют",
+                                            "sick",    "ill",      "unwell",   "poorly"};
+    return k;
+}
+}  // namespace
+
+bool saysIll(const Memory& m, const std::vector<std::string>& pet) {
+    const auto w = words(m.text);
+    if (std::none_of(w.begin(), w.end(), [](const std::string& x) { return oneOfWords(x, illWords()); })) return false;
+    return pet.empty() || std::any_of(w.begin(), w.end(), [&](const std::string& x) { return std::find(pet.begin(), pet.end(), x) != pet.end(); });
+}
+
+std::optional<PetHealth> petHealth(const ChildProfile& p, const std::string& utterance) {
+    static const std::set<std::string> kWell = {"выздоровел", "выздоровела", "поправился", "поправилась", "better", "recovered"};
+    static const std::set<std::string> kKinds = {
+        "кот", "кошка", "котик", "кошечка", "котенок", "собака", "собачка", "пес", "щенок", "хомяк", "хомячок", "попугай", "попугайчик",
+        "рыбка", "кролик", "черепаха", "cat", "kitten", "dog", "puppy", "hamster", "parrot", "budgie", "fish", "rabbit", "bunny", "turtle"};
+    static const std::set<std::string> kOwn = {"мой", "моя", "наш", "наша", "меня", "нас", "my", "our"};
+    // Between the pet and the verb.
+    static const std::set<std::string> kBetween = {"сегодня", "вчера", "опять", "снова", "сильно", "очень", "немного", "немножко", "тоже", "уже",
+                                                   "совсем", "больше", "is", "got", "gets", "feels", "feeling", "very", "really", "so", "has",
+                                                   "all", "now", "a", "bit", "no", "longer"};
+    // Not the child's own life.
+    static const std::set<std::string> kMadeUp = {"мультике", "мультик", "сказке", "книжке", "книге", "кино", "понарошку", "приснилось", "cartoon",
+                                                  "story", "book", "movie", "pretend", "dreamt", "dreamed"};
+    if (utterance.find('?') != std::string::npos) return std::nullopt;
+    const auto all = words(utterance);
+    if (std::any_of(all.begin(), all.end(), [](const std::string& x) { return oneOfWords(x, kMadeUp); })) return std::nullopt;
+
+    std::string piece;
+    std::vector<std::string> pieces;
+    for (const char c : utterance + ".") {
+        if (c == '.' || c == ',' || c == '!' || c == ';' || c == '\n') {
+            pieces.push_back(piece);
+            piece.clear();
+        } else {
+            piece += c;
+        }
+    }
+    for (const std::string& s : pieces) {
+        auto w = words(s);
+        for (auto& x : w)  // "Rex's sick"
+            if (x.size() > 2 && x.compare(x.size() - 2, 2, "'s") == 0) x.resize(x.size() - 2);
+        for (size_t v = 0; v < w.size(); ++v) {
+            const bool ill = oneOfWords(w[v], illWords());
+            if (!ill && !oneOfWords(w[v], kWell)) continue;
+            bool no = false;
+            size_t at = v;
+            while (at > 0 && (oneOfWords(w[at - 1], kBetween) || w[at - 1] == "не" || w[at - 1] == "not" || w[at - 1] == "isn't")) {
+                --at;
+                no = no || w[at] == "не" || w[at] == "not" || w[at] == "isn't" || w[at] == "no";
+            }
+            // Who: the word before, or the one after when nobody is named before.
+            const bool before = at > 0 && !oneOfWords(w[at - 1], {"нас", "меня", "а", "и", "что", "потому"});
+            if (!before && v + 1 >= w.size()) continue;
+            const std::string who = before ? w[at - 1] : w[v + 1];
+            if (no && !ill) continue;  // "ещё не выздоровел"
+
+            PetHealth out;
+            out.ill = ill && !no;
+            std::string name;
+            for (const std::string& known : p.aboutOf("pets")) {
+                const auto k = words(known);
+                if (std::find(k.begin(), k.end(), who) == k.end()) continue;
+                name = known;
+                out.pet = k;
+                break;
+            }
+            if (name.empty()) {
+                const bool own = std::any_of(w.begin(), w.end(), [](const std::string& x) { return oneOfWords(x, kOwn); });
+                if (!own || !oneOfWords(who, kKinds)) continue;
+                name = who;
+                out.pet = {who};
+            }
+            const bool latin = w[v][0] > 0 && w[v][0] < 0x7f;
+            if (out.ill) out.text = upperFirst(name) + (latin ? " is " : " ") + w[v] + ".";
+            return out;
+        }
+    }
+    return std::nullopt;
+}
+
 std::vector<About> aboutFromWords(const std::string& utterance) {
     struct Say {
         const char* field;
