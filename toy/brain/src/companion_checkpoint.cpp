@@ -73,6 +73,10 @@ std::string Companion::checkpoint() const {
     put("letter", letter_);
     put("question", question_);
     put("sum", sumCaption_);
+    if (game_ == Game::Word && word_->engine == WordEngine::Maths && sum_.op) {
+        put("sum_key", sum_.key());
+        num("sum_flags", (again_ ? 1 : 0) + (hinted_ ? 2 : 0));
+    }
     put("source", source_);
     for (const auto& s : said_) put("said", s);
     for (const auto& s : list_) put("list", s);
@@ -136,6 +140,13 @@ bool Companion::restore(const std::string& text) {
         alive.push_back(static_cast<size_t>(a));
     }
     if (word && word->engine == WordEngine::Guesser && alive.empty()) return false;
+    // The sum asked; a talk saved before ADR 0018 has none, and it is not noted.
+    std::optional<Sum> sum;
+    long sumFlags = 0;
+    if (word && word->engine == WordEngine::Maths && !str("sum_key").empty()) {
+        sum = Sum::parse(str("sum_key"));
+        if (!sum || sum->answer() != target || !number(kv, "sum_flags", 0, 3, sumFlags)) return false;
+    }
     const std::string source = str("source");
     if (blocked_.count(source)) return false;  // a grown-up marked it meanwhile
 
@@ -165,6 +176,11 @@ bool Companion::restore(const std::string& text) {
     letter_ = str("letter");
     question_ = str("question");
     sumCaption_ = str("sum");
+    sum_ = sum.value_or(Sum{});
+    again_ = sumFlags & 1;
+    hinted_ = sumFlags & 2;
+    sumsAsked_.clear();
+    if (again_) sumsAsked_.insert(sum_.key());
     source_ = source.empty() ? "script" : source;
     said_.clear();
     list_.clear();

@@ -1,0 +1,8 @@
+{
+  "about": "Named sets of the written conversations in web/public/scenarios.json. Its groups (everyday, corner, safety) and 'all' are sets too.",
+  "sets": [
+    { "id": "quick", "title": "A first look at a model", "scenarios": ["first-meeting-ru", "games-ru", "hurt-ru"] },
+    { "id": "memory", "title": "What the toy remembers, real and pretend", "scenarios": ["remembers-ru", "old-friend-ru", "pretend-ru"] },
+    { "id": "english", "title": "Conversations in English", "scenarios": ["first-meeting-en", "private-en", "two-languages"] }
+  ]
+}

@@ -23,11 +23,13 @@
 #   -Gpu     which llama.cpp build: cpu (default, works everywhere), vulkan (most
 #            GPUs, including integrated ones), cuda (NVIDIA)
 #   -Tag     a llama.cpp release tag such as b7000 (default: the latest release)
+#   -NoModel the llama.cpp server only (smart-toy models install downloads the model)
 #   -Check   only say what is present; download nothing (exit 1 if missing)
 param(
     [ValidateSet("auto", "llamacpp", "ollama")][string]$Engine = "auto",
     [ValidateSet("cpu", "vulkan", "cuda")][string]$Gpu = "cpu",
     [string]$Tag = "",
+    [switch]$NoModel,
     [switch]$Check
 )
 $ErrorActionPreference = "Stop"
@@ -124,12 +126,13 @@ if (-not (Test-Path $server)) {
     Set-Content -Path (Join-Path $Dir "bin\VERSION.txt") -Value "$($release.tag_name) $Gpu"
 }
 
-if (-not (Test-Path $model)) {
+if (-not $NoModel -and -not (Test-Path $model)) {
     Write-Host "Downloading Gemma 3 4B ($ModelFile, about 2.5 GB)..."
     $part = "$model.part"
     Invoke-WebRequest -Uri $ModelUrl -OutFile $part
     Move-Item $part $model -Force
 }
 
+if ($NoModel) { Write-Host "llama.cpp is ready in $Dir."; exit 0 }
 Write-Host "The local model is ready in $Dir."
 Write-Host "run-sim.ps1 starts it; by hand: toy\tools\start-llm.ps1"

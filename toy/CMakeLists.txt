@@ -76,6 +76,7 @@ add_library(toy_brain STATIC
   brain/src/age.cpp
   brain/src/feedback.cpp
   brain/src/memory.cpp
+  brain/src/practice.cpp
   brain/src/companion_checkpoint.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
@@ -363,6 +364,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_memory_tests PRIVATE toy_brain)
   target_compile_options(toy_memory_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME memory COMMAND toy_memory_tests)
+  add_executable(toy_practice_tests tests/practice_tests.cpp)
+  target_link_libraries(toy_practice_tests PRIVATE toy_brain)
+  target_compile_options(toy_practice_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME practice COMMAND toy_practice_tests)
+
   # How well old facts are found, against the memory before ADR 0017. --check
   # fails when it finds fewer than it did when it was built; times are printed only.
   add_executable(toy_memory_bench tests/memory_bench.cpp)

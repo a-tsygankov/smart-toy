@@ -218,6 +218,7 @@ std::string ChildProfile::serialize() const {
     for (const auto& a : about)
         o << "about=" << clean(a.id) << "|" << clean(a.day) << "|" << (a.kept ? 1 : 0) << "|" << clean(a.text) << "\n";
     for (const auto& g : games) o << "played=" << clean(g.id) << "|" << g.times << "|" << clean(g.day) << "\n";
+    o << practice.serialize();
     // One per line, oldest first. "memory" is what it always was, a real fact
     // the child told: an older reader takes nothing imaginary or outdated for one.
     //   memory=<day>|<topic>|<text>, kept= (a grown-up confirmed it) and was=
@@ -306,6 +307,7 @@ ChildProfile ChildProfile::parse(const std::string& text) {
             const auto b = a == std::string::npos ? a : v.find('|', a + 1);
             if (b != std::string::npos) p.games.push_back({v.substr(0, a), std::atoi(v.substr(a + 1, b - a - 1).c_str()), v.substr(b + 1)});
         }
+        else if (p.practice.read(k, v)) continue;
         else if (k == "locked") p.locked.push_back(v);
         else if (k == "forgot") {
             if (p.forgotten.size() >= kMaxForgotten) p.forgotten.erase(p.forgotten.begin());

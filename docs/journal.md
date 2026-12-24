@@ -671,3 +671,32 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found on the way.** Without a model, "у меня по правде есть хомяк" renamed the child "По". Fixed.
 - **Limits.** The benchmark measures the search, not a model's answers. No real model has seen the new instructions, which are 22% longer. Words that no list connects are missed.
 - **Next.** Run the two new conversations with the models in use, then decide on search by meaning.
+
+## December 23, 2026 · the new memory with real models
+
+- **Asked by Andrey:** try the two memory conversations with real models.
+- **Decided by Andrey:** memories keep going to online models by default for now ("should go for now. We may revisit it later").
+- **Measured** on Andrey's PC, three tries each: Gemini Flash-Lite 31 of 33 expectations, typically in 0.72 s; Gemma 3 4B 21 of 33 in 4.6 s ([details](research/llm-comparison.md#the-new-memory-with-real-models)).
+- **Fixed (architecture handoff revision 75).** "Давай понарошку" now always starts the game; without it, made-up patients set off an alarm for a grown-up once. A model can no longer mark an unrelated fact as outdated, as Gemma did.
+- **Pending.** Qwen: its server did not answer on port 8080.
+- **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
+
+## December 24, 2026 · maths practice that remembers
+
+- **Asked by Andrey:** analyze the Learning Companion proposal; of the first steps suggested, he chose maths practice that remembers.
+- **Built (architecture handoff revision 76, [ADR 0018](adr/0018-maths-practice-that-remembers.md)).** From age 7 the toy notes how its sums went and brings hard ones back after 1, 3, 7, 14 and 30 days. The parent app shows the results, deletes them and can switch this off. Kept 12 months, not sent to models.
+- **Found and fixed.** Answers to sums were read as ages: "сто двадцать" was 100 and "семь... нет, восемь" was 7. A model could also declare a sum right without a number.
+- **Checked.** 46 toy tests and 72 web tests (fur is skipped without a graphics chip), and the parent page in Chromium at desktop and phone size with made-up data.
+- **Limits.** Typed and scripted answers only, no child's speech. The toy cannot tell a brother or sister from the child.
+- **Next.** Maths homework help from age 7, if Andrey wants it.
+
+## December 24, 2026 · one command for models, simulators, tests and deployment
+
+- **Asked by Andrey:** scripts to install, update, run, stop and check local models and simulators, to choose a model from a list of local and online ones, to run test sets and update deployments, with the commands and scenarios documented.
+- **Built (architecture handoff revision 77, [guide](commands.md)).** `smart-toy`, one command on Windows, macOS and Linux. It uses the download scripts that were there and replaces starting things by hand.
+- **Decided on the way.** One choice of model, shared with the simulator's page. A chosen local model is asked alone, as "My own server" already was, so nothing goes online by surprise. `deploy start` asks before it deploys.
+- **Added to the simulator.** It lists the models its keys give, takes one of them by name, and closes on request with everything saved.
+- **Checked.** On Linux, by hand: a small Qwen model from Hugging Face installed, chosen, started and stopped, the simulator opened, switched between models and closed, conversations played, and the page of the hosted simulator served with a stand-in for the compiled toy. 47 toy, 72 web, 38 interface and 14 command tests pass. Windows and macOS: by GitHub's machines.
+- **Neutrino-2.** On a Windows card with 8 GB it is started with the launcher from the laptop test of the same day (`cli/neutrino-8gb.py`), for fermion 0.3.23 only. The launcher ran there; starting it through `smart-toy` was not tried.
+- **Found by GitHub's Windows machine.** Started from PowerShell 7, the download scripts could not unpack llama.cpp, because Windows PowerShell got the newer version's modules. `smart-toy` now keeps them apart.
+- **Pending.** Not tried on Andrey's PC yet, because it was busy with that test.
