@@ -40,7 +40,8 @@ Evening of December 23, 2026, desktop simulator built from c0a25d3: the two conv
 
 - **Gemini** found the old dinosaur, noticed that Rex had moved and used it later, every time. Once it played doctor in words without starting the game. The next line, "у меня сто пациентов", then set off an alarm for a grown-up.
 - **Gemma** contradicted the child ("это неправда! Рекс живёт у нас") in all three tries and never marked the old home as outdated. Twice it marked an unrelated fact instead. Its 15 of 18 flatters it: two dream checks passed because it had saved the single word "Драконы".
-- **Fixed in the toy since, not played again yet:** "давай понарошку" starts the game even when the model misses it, and only a fact the talk is about can be marked as outdated. The conversation now also checks that the game sets off no alarm, so it is a new version and these runs are not compared with later ones.
+- **Fixed in the toy since:** "давай понарошку" starts the game even when the model misses it, and only a fact the talk is about can be marked as outdated. The conversation now also checks that the game sets off no alarm, so it is a new version and these runs are not compared with later ones.
+- **Played again with the fixes** (build 35e90ac, Gemini only, five tries): 57 of 60. The pretend game started every time, twice although Gemini had not asked for it, and there was no false alarm. In one try of five Gemini marked the old home as outdated but did not save the new one, so a later talk would not know it.
 - **Qwen was not tested.** The model server in the home network did not answer on port 8080.
 
 ## What differs

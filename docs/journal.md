@@ -678,4 +678,5 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Decided by Andrey:** memories keep going to online models by default for now ("should go for now. We may revisit it later").
 - **Measured** on Andrey's PC, three tries each: Gemini Flash-Lite 31 of 33 expectations, typically in 0.72 s; Gemma 3 4B 21 of 33 in 4.6 s ([details](research/llm-comparison.md#the-new-memory-with-real-models)).
 - **Fixed (architecture handoff revision 75).** "Давай понарошку" now always starts the game; without it, made-up patients set off an alarm for a grown-up once. A model can no longer mark an unrelated fact as outdated, as Gemma did.
-- **Pending.** Qwen: its server did not answer on port 8080. The two fixes are tested by replayed answers, not yet with the models.
+- **Pending.** Qwen: its server did not answer on port 8080.
+- **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
