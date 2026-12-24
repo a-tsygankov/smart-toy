@@ -10,13 +10,15 @@
 #             release build into .toy-sim/llm/bin, and the model file into
 #             .toy-sim/llm/models.
 # Model: Google Gemma 3 4B instruct, 4-bit (~2.5 GB). Terms: https://ai.google.dev/gemma/terms
-# Usage: toy/tools/get-llm.sh [--engine auto|llamacpp|ollama] [--tag b7000] [--check]
+# Usage: toy/tools/get-llm.sh [--engine auto|llamacpp|ollama] [--tag b7000] [--no-model] [--check]
+#   --no-model  the llama.cpp server only (smart-toy models install downloads the model)
 set -euo pipefail
-ENGINE=auto; TAG=""; CHECK=0
+ENGINE=auto; TAG=""; CHECK=0; MODEL=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --engine) ENGINE="$2"; shift ;;
     --tag) TAG="$2"; shift ;;
+    --no-model) MODEL=0 ;;
     --check) CHECK=1 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -88,6 +90,7 @@ if [ -z "$SERVER" ]; then
   rm -rf "$TMP"
 fi
 
+[ "$MODEL" = 1 ] || { echo "llama.cpp is ready in $DIR."; exit 0; }
 if [ ! -e "$DIR/models/$MODEL_FILE" ]; then
   echo "Downloading Gemma 3 4B ($MODEL_FILE, about 2.5 GB)..."
   curl -fL --retry 3 -C - -o "$DIR/models/$MODEL_FILE.part" "$MODEL_URL"

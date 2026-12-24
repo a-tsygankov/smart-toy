@@ -79,6 +79,7 @@ struct Options {
     // --scenarios: plays written conversations against chosen models and exits (sim_scenarios.hpp).
     std::string scenarios;       // all | list | ids separated by commas
     std::string scenarioFile;    // another scenarios.json; "": the built-in ones
+    bool listModels = false;            // --list-models
     std::string scenarioLlm = "script";  // "gemini,groq/openai/gpt-oss-20b,toy,script"
     std::string scenarioOut;     // folder for the records; "": <storage>/runs
     int scenarioRepeat = 1;

@@ -192,6 +192,20 @@ std::string ScenarioPage::command(const Value& m) {
     return answer(error, data);
 }
 
+int listModelsCommand(brain::HttpClient* http, const std::vector<brain::ProviderConfig>& providers) {
+    bool any = false;
+    for (const auto& p : providers) {
+        std::string error = http ? "" : "no HTTPS in this build";
+        const auto ids = http ? brain::suitableModels(*http, p, error) : std::vector<std::string>{};
+        for (const auto& id : ids) std::printf("%s/%s\n", p.name.c_str(), id.c_str());
+        if (ids.empty()) std::printf("! %s: %s\n", p.name.c_str(), error.empty() ? "no model" : error.c_str());
+        std::fflush(stdout);
+        any = any || !ids.empty();
+    }
+    if (providers.empty()) std::printf("! no keys and no local server\n");
+    return any ? 0 : 1;
+}
+
 int runScenarioCommand(const Options& opt, brain::HttpClient* http, std::vector<brain::ProviderConfig> providers, const std::string& build) {
     RunStore store(opt.scenarioOut.empty() ? opt.storageDir.empty() ? "" : opt.storageDir + "/runs" : opt.scenarioOut);
     // Records in a folder of one's own are nobody else's.

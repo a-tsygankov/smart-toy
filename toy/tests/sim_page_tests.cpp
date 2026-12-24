@@ -53,20 +53,20 @@ std::string request(uint16_t port, const std::string& text) {
     return answer;
 }
 
-std::string upgrade(const std::string& host, const std::string& origin) {
-    return "GET /ws HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+std::string upgrade(const std::string& host, const std::string& origin, const std::string& path = "/ws") {
+    return "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
            "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: " + origin + "\r\n\r\n";
 }
 
 struct Page {
     link::SocketHandle s = link::kNoSocket;
     ws::Reader in{1 << 24};
-    explicit Page(uint16_t port) {
+    explicit Page(uint16_t port, const std::string& path = "/ws") {
         std::string err;
         std::vector<uint8_t> rest;
         s = link::tcpConnect("127.0.0.1", port, 2000, err);
         // By hand: clientHandshake sends no Origin, as a browser would, and is refused.
-        const std::string host = "127.0.0.1:" + std::to_string(port), ask = upgrade(host, "http://" + host);
+        const std::string host = "127.0.0.1:" + std::to_string(port), ask = upgrade(host, "http://" + host, path);
         link::sendAll(s, reinterpret_cast<const uint8_t*>(ask.data()), ask.size());
         std::string head;
         CHECK(ws::readHead(s, 2000, head, rest, err) && contains(head, "101"));
@@ -157,6 +157,23 @@ void testServer() {
         CHECK(server.take().empty());  // "ok" is not a message for the toy
     }
     CHECK(soon([&] { return server.clients() == 0; }));
+
+    // A program (smart-toy) may talk to the simulator without passing for its
+    // page: no pictures for it, and when it leaves no window was closed.
+    server.take();
+    {
+        Page tool(server.port(), "/ws?tool");
+        tool.send("{\"t\":\"quit\"}");
+        std::string got;
+        CHECK(soon([&] {
+            for (const auto& msg : server.take()) got += msg.text;
+            return contains(got, "quit");
+        }));
+        CHECK(server.clients() == 0 && !server.pictureWanted());
+        server.send("{\"t\":\"llm-used\"}");
+        ws::Message m;
+        CHECK(tool.next(m) && contains(m.text(), "llm-used"));
+    }
     server.stop();
 }
 

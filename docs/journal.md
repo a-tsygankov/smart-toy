@@ -689,3 +689,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Checked.** 46 toy tests and 72 web tests (fur is skipped without a graphics chip), and the parent page in Chromium at desktop and phone size with made-up data.
 - **Limits.** Typed and scripted answers only, no child's speech. The toy cannot tell a brother or sister from the child.
 - **Next.** Maths homework help from age 7, if Andrey wants it.
+
+## December 24, 2026 · one command for models, simulators, tests and deployment
+
+- **Asked by Andrey:** scripts to install, update, run, stop and check local models and simulators, to choose a model from a list of local and online ones, to run test sets and update deployments, with the commands and scenarios documented.
+- **Built (architecture handoff revision 77, [guide](commands.md)).** `smart-toy`, one command on Windows, macOS and Linux. It uses the download scripts that were there and replaces starting things by hand.
+- **Decided on the way.** One choice of model, shared with the simulator's page. A chosen local model is asked alone, as "My own server" already was, so nothing goes online by surprise. `deploy start` asks before it deploys.
+- **Added to the simulator.** It lists the models its keys give, takes one of them by name, and closes on request with everything saved.
+- **Checked.** On Linux, by hand: a small Qwen model from Hugging Face installed, chosen, started and stopped, the simulator opened, switched between models and closed, conversations played, and the page of the hosted simulator served with a stand-in for the compiled toy. 47 toy, 72 web, 38 interface and 13 command tests pass. Windows and macOS: by GitHub's machines.
+- **Pending.** Neutrino-2 on the laptop needs a launcher of its own to fit in 8 GB; the command starts it the plain way so far. Not tried on Andrey's PC yet, because it was busy with that test.

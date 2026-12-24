@@ -68,7 +68,7 @@ bool ready(const std::future<T>& f) {
 }  // namespace
 
 bool cleanChoice(ModelChoice& c) {
-    if (!printable(c.base) || !printable(c.model) || !printable(c.key)) return false;
+    if (!printable(c.base) || !printable(c.model) || !printable(c.key) || !printable(c.firstModel)) return false;
     while (dropEnd(c.base, "/")) {}
     dropEnd(c.base, "/v1");
     while (dropEnd(c.base, "/")) {}
@@ -89,6 +89,7 @@ ModelChoice loadChoice(const std::string& path) {
     c.model = v.getString("model");
     c.key = v.getString("key");
     c.first = v.getString("first");
+    c.firstModel = v.getString("firstModel");
     // An address is needed only for an own server.
     if (!cleanChoice(c) && (c.own || !c.base.empty())) return {};
     return c;
@@ -106,7 +107,8 @@ bool saveChoice(const std::string& path, const ModelChoice& c) {
         fs::permissions(part, fs::perms::owner_read | fs::perms::owner_write, ec);
         if (ec) return false;
         out << "{\"use\":" << json::quote(c.own ? "own" : "online") << ",\"base\":" << json::quote(c.base)
-            << ",\"model\":" << json::quote(c.model) << ",\"key\":" << json::quote(c.key) << ",\"first\":" << json::quote(c.first) << "}\n";
+            << ",\"model\":" << json::quote(c.model) << ",\"key\":" << json::quote(c.key) << ",\"first\":" << json::quote(c.first)
+            << ",\"firstModel\":" << json::quote(c.firstModel) << "}\n";
         out.flush();
         if (!out) return false;
     }
@@ -122,7 +124,8 @@ ModelSwitch::ModelSwitch(brain::HttpClient& http, std::vector<brain::ProviderCon
 
 std::string ModelSwitch::choiceJson() const {
     return "{\"use\":" + json::quote(choice_.own ? "own" : "online") + ",\"base\":" + json::quote(choice_.base) +
-           ",\"model\":" + json::quote(choice_.model) + ",\"first\":" + json::quote(choice_.first) + ",\"hasKey\":" + (choice_.key.empty() ? "false" : "true") + "}";
+           ",\"model\":" + json::quote(choice_.model) + ",\"first\":" + json::quote(choice_.first) +
+           ",\"firstModel\":" + json::quote(choice_.firstModel) + ",\"hasKey\":" + (choice_.key.empty() ? "false" : "true") + "}";
 }
 
 std::string ModelSwitch::defaultsJson() const {
@@ -135,12 +138,13 @@ brain::LlmChain* ModelSwitch::add(brain::HttpClient& http, std::vector<brain::Pr
     return chains_.back().get();
 }
 
-brain::LlmChain* ModelSwitch::defaultsWith(const std::string& first) {
+brain::LlmChain* ModelSwitch::defaultsWith(const std::string& first, const std::string& model) {
     if (defaults_.empty()) return nullptr;
-    brain::LlmChain*& chain = byFirst_[first];
+    brain::LlmChain*& chain = byFirst_[first + "/" + model];
     if (!chain) {
         auto list = defaults_;
         std::stable_partition(list.begin(), list.end(), [&first](const auto& p) { return p.name == first; });
+        if (!model.empty() && list.front().name == first) list.front().model = model;
         chain = add(http_, std::move(list));
     }
     return chain;
@@ -150,7 +154,8 @@ void ModelSwitch::take(const ModelChoice& c) {
     choice_ = c;
     // One that is no longer set up means the usual order.
     if (std::none_of(defaults_.begin(), defaults_.end(), [&c](const auto& p) { return p.name == c.first; })) choice_.first.clear();
-    default_ = defaultsWith(choice_.first);
+    if (choice_.first.empty()) choice_.firstModel.clear();
+    default_ = defaultsWith(choice_.first, choice_.firstModel);
     if (!c.own) {
         now_ = default_;
         return;
@@ -173,6 +178,7 @@ void ModelSwitch::restore(bool keepDefaults) {
     if (keepDefaults) {
         c.own = false;
         c.first.clear();
+        c.firstModel.clear();
     }
     take(c);
 }
@@ -184,7 +190,7 @@ bool ModelSwitch::use(ModelChoice c, std::string& message) {
         return false;
     }
     take(c);
-    message = c.own ? "The toy now asks your own server." : "The toy now asks the default models" + (choice_.first.empty() ? "." : ", " + choice_.first + " first.");
+    message = c.own ? "The toy now asks your own server." : "The toy now asks the default models" + (choice_.first.empty() ? "." : ", " + choice_.first + (choice_.firstModel.empty() ? "" : "/" + choice_.firstModel) + " first.");
     if (!path_.empty() && !saveChoice(path_, choice_)) message += " It could not be saved for next time.";
     prepare();
     return true;
