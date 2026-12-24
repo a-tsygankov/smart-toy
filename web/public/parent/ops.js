@@ -8,8 +8,12 @@ export const markKey = (n) => `${n.day}|${n.child}|${n.line}`;
 
 const PROFILE_OPS = new Set(["field", "avoidAdd", "avoidRemove", "forget", "about", "keep", "world", "practiceOn", "sumForget", "practiceClear"]);
 // What the child's talk does not change once a grown-up set it.
-const LOCKS = new Set(["child_name", "age"]);
-const FIELDS = new Set(["child_name", "toy_name", "birthday", "age", "band", "lang"]);
+const LOCKS = new Set(["child_name", "age", "toy_name", "colour", "animal"]);
+const FIELDS = new Set(["child_name", "toy_name", "birthday", "age", "band", "lang", "colour", "animal"]);
+
+// The facts these edits forget, in their own words: the server clears them from
+// marks and comments too. A key holds the text, so a second try still knows it.
+export const forgottenTexts = (ops) => ops.filter((op) => op.t === "forget").map((op) => op.key.split("|").slice(2).join("|"));
 
 // Which blob an operation changes.
 export function opsTouch(ops, key) {

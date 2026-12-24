@@ -919,7 +919,9 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
     // Андрюша, а тебя зовут Киса"): the LLM's, else the rules'.
     const NameClaims claims = offTopic || llmGaveFacts ? NameClaims{} : parseNameClaims(text);
     const std::string childClaim = u && !u->childName.empty() ? u->childName : claims.child;
-    const std::string toyClaim = u && !u->toyName.empty() ? u->toyName : claims.toy;
+    // A nickname a grown-up typed is the toy's name already: not asked, not changed.
+    const bool toyNamed = profile_.isLocked("toy_name") && !profile_.toyName.empty();
+    const std::string toyClaim = toyNamed ? "" : u && !u->toyName.empty() ? u->toyName : claims.toy;
     // After the child's name is settled, "меня зовут ..." with another name
     // corrects it: the toy says so and carries on.
     auto correctChildName = [&]() -> std::string {
@@ -992,6 +994,10 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                                     t("А", "And"), {SceneKind::Celebrate, profile_.toyName, 0, 0});
                 }
                 save();
+                if (toyNamed)
+                    return goToFact(Step::ConfirmToyName,
+                                    line(Line::NiceToMeet) + " " + t("Меня зовут ", "My name is ") + profile_.toyName + ".",
+                                    t("А", "And"), scene);
                 return goTo(Step::AskToyName, line(Line::NiceToMeet) + " " + line(Line::GiveMeName), scene);
             }
             if (newChildName || newToyName) {  // "нет, Даша", "нет, ты Пушок"
@@ -1091,7 +1097,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
             // (Not during a game: "лиса" is a guess, not a new favourite.)
             if (u && u->intent != Intent::Chat && !companion_.playing()) {
                 bool changed = false;
-                if (const Colour* c = findColour(u->colourId); c && profile_.colourId != c->id) {
+                if (const Colour* c = findColour(u->colourId); c && profile_.colourId != c->id && !profile_.isLocked("colour")) {
                     profile_.colourId = c->id;
                     changed = true;
                 }
@@ -1099,7 +1105,7 @@ Reply IntroductionScenario::answerTurn(const std::string& raw, const Understandi
                     setAge(*u->age);
                     changed = true;
                 }
-                if (!u->animal.empty() && u->animal != profile_.animal) {
+                if (!u->animal.empty() && u->animal != profile_.animal && !profile_.isLocked("animal")) {
                     profile_.animal = u->animal;
                     changed = true;
                 }

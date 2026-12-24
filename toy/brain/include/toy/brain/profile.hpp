@@ -92,7 +92,8 @@ struct ChildProfile {
     std::vector<About> about;      // oldest first; aboutFields()
     std::vector<GamePlayed> games;
     Practice practice;             // how the sums went (ADR 0018)
-    // Set by a grown-up and not to be changed by talk: "child_name", "age".
+    // Set by a grown-up and not to be changed by talk: "child_name", "age",
+    // "toy_name", "colour", "animal".
     std::vector<std::string> locked;
     // factPrint() of facts a grown-up deleted: not learned again.
     std::vector<std::string> forgotten;

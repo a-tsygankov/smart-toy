@@ -681,6 +681,10 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Pending.** Qwen: its server did not answer on port 8080.
 - **Played again with the fixes**, the same night, Gemini only, five tries each: 57 of 60 expectations. The pretend game started every time, without a false alarm. Left open: in one of five tries Gemini marked "Рекс живёт дома" as outdated without saving where Rex lives now. Qwen waits until Andrey asks for it.
 
+## December 24, 2026 · feedback report
+
+- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-24](feedback-reports/2026-12-24.md).
+
 ## December 24, 2026 · maths practice that remembers
 
 - **Asked by Andrey:** analyze the Learning Companion proposal; of the first steps suggested, he chose maths practice that remembers.
@@ -750,3 +754,12 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Open: a model still loses a fact now and then, and the toy does not notice. "Боюсь темноты" is kept as "темноты", not "темнота". A saved illness of a person is unwanted on purpose, so the story does not ask for it.
 - **Not tried:** the stories with Llama on the hosted page, and Safari.
 - Checks: all desktop tests pass, `fur` skipped (no graphics in the container); web, sim-ui and command tests pass.
+
+## December 24, 2026 · Forget reaches marks and comments, and locks for the rest
+
+- Andrey: "Continue working without supervision." The coordinator read that as a yes to the two open gaps and to another round with Gemini.
+- **Locks.** The toy's nickname and the favourite colour and animal stay as a grown-up typed them. The colour and the animal could only be read in the parent app before; now they can be set. A nickname set before the first talk isn't asked for: the toy says "My name is ...".
+- **Forget.** A mark or comment takes the toy's memory, the talk around it and the last model requests along. Forget now clears the fact there as well. Marks and comments stored before this change stay as they are, because clearing can't be undone.
+- **What Forget still misses:** the same thing in quite other words, what the grown-up typed in the mark, a toy saved to a file, feedback reports already written, and what an online provider was sent.
+- **Gemini, on Andrey's PC** (build 729b9c6, `gemini-flash-lite-latest`, five tries): 60 of 60 on the two memory conversations, against 57 of 60 the day before. Rex's new home was saved five times out of five. Five tries are few, so the half-saved change stays on the list. Gemma and Qwen weren't asked.
+- Checks: all desktop tests pass, `fur` skipped (no graphics in the container); all 88 web tests pass; the parent page tried in Chromium against a stand-in server, not on the hosted one.

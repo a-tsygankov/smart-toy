@@ -257,7 +257,7 @@ sequenceDiagram
   M-->>T: Rex lives at your grandma's now!
 ```
 
-The last answer is right, yet the memory has a hole. Gemini crossed out the old home and never saved the new one, so the answer came from `recent`. Ask again tomorrow, when those four exchanges are gone, and the toy knows only where Rex *doesn't* live. That happened in one of five tries.
+The last answer is right, yet the memory has a hole. Gemini crossed out the old home and never saved the new one, so the answer came from `recent`. Ask again tomorrow, when those four exchanges are gone, and the toy knows only where Rex *doesn't* live. That happened in one of five tries on December 23. Played again on December 24 with today's instructions, Gemini saved the new home five times out of five.
 
 ### In a game
 
@@ -325,7 +325,7 @@ Would sending less make it cheaper? Hardly. Masha's message with 20 facts came t
 | How it talks | age or birthday chooses the age band | ✅ | ✅ |
 | Parent app | shows and edits facts, fields and sums | – | – |
 | Simulators | Memory view, F3, `--show-memory` | – | – |
-| Comments and marks | a copy of the profile without worries goes along, for the reviewer | – | – |
+| Comments and marks | a copy of the profile without worries goes along, for the reviewer; Forget clears it there too, in those made since December 24, 2026 | – | – |
 | [Conversations for comparing models](../protocols/scenario-run-v1.md) | start with a given memory and check what was learnt | ✅ | ✅ |
 
 **Similar systems elsewhere.** [Mem0](https://github.com/mem0ai/mem0), [Graphiti](https://github.com/getzep/graphiti), [LangMem](https://github.com/langchain-ai/langmem) and [Letta](https://github.com/letta-ai/letta) give assistants a long-term memory. They are Python or TypeScript services, so none of them runs inside the toy. The closest toy project, [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server), keeps memory on a server and lets you choose between a local summary and Mem0. That is close to section 8.
@@ -361,7 +361,7 @@ flowchart TD
 |---|---|---|
 | MEM-01 Contracts | 💡 | the storage lines are a stable format, but there is no service to talk to |
 | MEM-02 Store in the house | 💡 | nothing |
-| MEM-03 Safety | 🟡 | locks, worlds, Forget, no worries to models. Missing: several children, guests, backups |
+| MEM-03 Safety | 🟡 | locks, worlds, Forget (marks and comments too), no worries to models. Missing: several children, guests, backups |
 | MEM-04 Benchmark | ✅ | `toy_memory_bench` with 60 to 600 facts, in every CI run; two conversations for models |
 | MEM-05 Search | ✅ by words | in the toy instead of SQLite's FTS5, which misses Russian word forms ("собака", "собаку") |
 | MEM-06 Library trials | ⛔ | nothing for a library to do until there is a house |
@@ -377,7 +377,7 @@ flowchart TD
 |---|---|
 | Dinosaur Bob, a hundred facts later | ✅ in six wordings, Russian and English |
 | Favourite blue, then purple | 🟡 purple is used; that it was blue is not remembered |
-| A parent's correction survives the model | 🟡 name, age, fields and kept facts do; **the toy's nickname and the favourite colour and animal are not locked** |
+| A parent's correction survives the model | ✅ names, age, favourite colour and animal, fields and kept facts; tested |
 | A story about the moon is never real | ✅ |
 | A brother or guest gives other facts | 💡 the toy cannot tell who is speaking |
 | A deleted memory does not return | 🟡 not from the same words. There are no backups or index it could return from |
@@ -405,7 +405,8 @@ The last row looks bad for a simple reason: the toy keeps 300 facts, so half of 
 
 | Model | Checks met | Typical answer |
 |---|---:|---:|
-| Gemini Flash-Lite, after two fixes in the toy | 57 of 60 | not noted |
+| Gemini Flash-Lite, December 24, with dates and the "I remember" check | 60 of 60 | 0.70 s |
+| Gemini Flash-Lite, December 23, after two fixes in the toy | 57 of 60 | not noted |
 | Gemini Flash-Lite, before them | 31 of 33 | 0.72 s |
 | Gemma 3 4B, before them | 21 of 33 | 4.6 s |
 
@@ -433,9 +434,9 @@ It did find "пломбир" (ice cream), which words miss. Then it lost a diffe
 
 **What doesn't, yet**
 
-1. **Forget doesn't forget everywhere.** It clears the profile. Copies stay in earlier marks and comments, and with an online provider that was asked before. `brain.talk` can hold the sentence for a while too.
+1. **Forget still has edges.** It clears the profile, and the marks and comments made since December 24, 2026. Older ones stay as they were. So does the same thing said in quite other words, anything the grown-up typed, a toy saved to a file, and whatever an online provider was sent. `brain.talk` can hold the sentence for up to 12 hours.
 2. **A small model can still dodge.** It no longer gets away with an invented "I remember", but Gemma may answer beside the question.
-3. **A change can be half saved.** Once in five tries, Gemini crossed out where Rex lived and didn't save where he lives now.
+3. **A change can be half saved.** Once in five tries on December 23, Gemini crossed out where Rex lived and didn't save where he lives now. In five more on December 24 it didn't happen. Five is too few to call it gone, and nothing in the toy catches it.
 4. One toy, one child. If a brother talks, his words count as the child's.
 5. A fact has a day, but not who said it or what it replaced.
 6. The instructions are long, and a small local model pays for that in seconds.
@@ -445,18 +446,16 @@ It did find "пломбир" (ice cream), which words miss. Then it lost a diffe
 
 ## 7. Next steps
 
-Two steps are done since the first version: no invented memories, and real dates for plans. The rest is not started. This is the order I'd take them in; only the last needs a server.
+Four steps are done since the first version: no invented memories, real dates for plans, locks for everything a grown-up types, and a Forget that reaches marks and comments. The rest is not started. This is the order I'd take them in; only the last needs a server.
 
 | | Step | Why | Size |
 |---|---|---|---|
 | 1 | If a fact is crossed out and nothing replaces it, ask the child once | closes the half-saved change | small |
-| 2 | Lock the toy's nickname, and the favourite colour and animal, once a grown-up sets them | a gap in the proposal's own test list | small |
-| 3 | Keep the memory out of marks and comments, or clear it from them on Forget | makes Forget mean it | small to medium |
-| 4 | Shorten the instructions, by activity | faster local models, cheaper online ones | medium |
-| 5 | Collect real questions the search missed, from reviewers | the only fair test of the search | small, needs people |
-| 6 | A small calendar in the parent app, and a line about the last talk | a hello that fits the day | medium |
-| 7 | The house: one store for several toys | needed for a second toy, a second child or backups | large |
-| ⛔ | Search by meaning | no gain measured, 118 to 470 MB more. Look again after step 5 | – |
+| 2 | Shorten the instructions, by activity | faster local models, cheaper online ones | medium |
+| 3 | Collect real questions the search missed, from reviewers | the only fair test of the search | small, needs people |
+| 4 | A small calendar in the parent app, and a line about the last talk | a hello that fits the day | medium |
+| 5 | The house: one store for several toys | needed for a second toy, a second child or backups | large |
+| ⛔ | Search by meaning | no gain measured, 118 to 470 MB more. Look again after step 3 | – |
 | ⛔ | Mem0, Graphiti, LangMem, Letta | they need a server, so they wait for the house | – |
 
 ## 8. The house (suggested)
