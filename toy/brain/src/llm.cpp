@@ -300,8 +300,8 @@ std::string basePrompt() {
            "нас есть сад\" ends \"Живёт на пятом этаже\"); ALWAYS put what is true now in remember as well. Usually empty. Never because of a game or a "
            "story.\n"
            "- Use known.memories and known.about to talk like a friend who remembers in step done: ask how someone or something in them is. Each "
-           "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real or no "
-           "longer true: speak of those as what they are (\"in our game you were the captain\"), never as real life. A "
+           "memory has a number, the day it was said, and a note when it is pretend, a story, a dream, maybe not real, no "
+           "longer true or over (it was so then: ask how it went, if at all): speak of those as what they are (\"in our game you were the captain\"), never as real life. A "
            "date in a memory counts from \"now\": a plan for today is today, an earlier one is over. known and recent are ALL you "
            "remember. If asked about something that is not there, also when the child asks whether you remember it, say you do "
            "not remember and ask the child to tell you; never make up a name or anything else. "
@@ -446,6 +446,7 @@ RecallQuery recallQuery(const DialogueContext& ctx, const std::string& utterance
     q.around = ctx.question + " " + ctx.gameQuestion + " " + ctx.gameNote;
     for (const auto& e : ctx.recent) q.around += " " + e.child + " " + e.toy;
     q.imagining = isImagining(ctx.gameKind);
+    q.today = ctx.today;
     return q;
 }
 
@@ -481,7 +482,7 @@ std::string knownJson(const ChildProfile& profile, const RecallQuery& query) {
     std::sort(shown.rbegin(), shown.rend());
     std::string mem;
     for (const size_t i : shown)
-        mem += (mem.empty() ? "" : ",") + json::quote(std::to_string(i + 1) + ") " + describeMemory(profile.memories[i]));
+        mem += (mem.empty() ? "" : ",") + json::quote(std::to_string(i + 1) + ") " + describeMemory(profile.memories[i], query.today));
     if (!mem.empty()) put("memories", "[" + mem + "]");
     return known + "}";
 }

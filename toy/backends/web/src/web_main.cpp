@@ -691,6 +691,15 @@ EMSCRIPTEN_KEEPALIVE char* toy_scenario_start(const char* plan) {
     if (!gDesk || !plan || !brain::json::parse(plan, v)) return dupString("The toy is still loading.");
     return dupString(gDesk->start(v));
 }
+// What to do about the line a run is held at: "" or why not.
+EMSCRIPTEN_KEEPALIVE char* toy_scenario_decide(const char* choice) {
+    brain::json::Value v;
+    if (!gDesk || !choice || !brain::json::parse(choice, v)) return dupString("The toy is still loading.");
+    return dupString(gDesk->decide(v));
+}
+EMSCRIPTEN_KEEPALIVE void toy_scenario_look() {
+    if (gDesk) gDesk->look();
+}
 EMSCRIPTEN_KEEPALIVE void toy_scenario_stop() {
     if (gDesk) gDesk->stop();
 }

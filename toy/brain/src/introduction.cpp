@@ -87,6 +87,10 @@ void IntroductionScenario::tellTime() {
     if (now_.size() >= 10) today_ = now_.substr(0, 10);
 }
 
+bool IntroductionScenario::leftFor(int minutes) const {
+    return minutesBetween(activeAt_, clock_ ? clock_() : now_) > minutes;
+}
+
 std::string IntroductionScenario::t(const std::string& ru, const std::string& en) const {
     return profile_.lang == Lang::Ru ? ru : en;
 }
@@ -223,6 +227,7 @@ Reply IntroductionScenario::start() {
                 f.end());
     }
 
+    activeAt_ = now_;
     loadTalk();
     Reply hello = greet();
     if (wording_.freshChanged()) save();
@@ -267,9 +272,9 @@ namespace {
 bool isKnown(const Memory& m) {
     return m.topic != "concern" && !m.text.empty() && m.world == World::Real && !m.past;
 }
-// ...and not a plan whose day has gone by.
+// ...and its time has not passed (a plan, a feeling).
 bool isCurrent(const Memory& m, const std::string& today) {
-    return isKnown(m) && !(m.topic == "plans" && daysSince(m.text, m.day, today) > 0);
+    return isKnown(m) && !isOver(m, today);
 }
 }  // namespace
 
@@ -410,6 +415,7 @@ void IntroductionScenario::reset() {
 
 Reply IntroductionScenario::noAnswer() {
     tellTime();
+    activeAt_ = now_;
     syncCompanion();
     if (step_ == Step::Done) {
         if (smallTalk_ != SmallTalk::None) {  // a shy child: something easier
@@ -522,17 +528,21 @@ Reply IntroductionScenario::finish(const std::string& lead) {
 DialogueContext IntroductionScenario::context() const {
     DialogueContext c;
     c.step = toString(step_);
-    c.question = question(step_);
+    // Hours later in free talk, the question and the game are no longer in the air.
+    const bool gone = step_ == Step::Done && leftFor(kGameKeptMinutes);
+    c.question = gone ? "" : question(step_);
     c.pending = step_ == Step::ConfirmName && askBoth_ ? pending_ + " (child), " + offeredToyName_ + " (toy)" : pending_;
-    c.moment = describeMoment(now_);
+    const std::string now = clock_ ? clock_() : now_;  // it may be long after the last turn
+    c.moment = describeMoment(now);
+    c.today = now.size() >= 10 ? now.substr(0, 10) : today_;
     c.lang = profile_.lang;
     c.profile = profile_;
-    c.recent.assign(recent_.begin(), recent_.end());
+    if (!leftFor(kTalkKeptMinutes)) c.recent.assign(recent_.begin(), recent_.end());
     c.band = band();
-    c.age = currentAge(profile_, today_);
+    c.age = currentAge(profile_, c.today);
     if (feedback_) c.notes = feedback_->forChild(profile_.childName);
     c.couldAsk = couldAsk();
-    if (step_ == Step::Done) {
+    if (step_ == Step::Done && !gone) {
         const GameState g = companion_.state();
         c.gameKind = g.kind;
         c.gameQuestion = g.question;
@@ -709,6 +719,12 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
 
 Reply IntroductionScenario::answer(const std::string& raw, const Understanding* u) {
     tellTime();
+    if (step_ == Step::Done && leftFor(kGameKeptMinutes)) {  // on all the time, and nobody came back
+        companion_.stop();
+        smallTalk_ = SmallTalk::None;
+    }
+    if (leftFor(kTalkKeptMinutes)) recent_.clear();
+    activeAt_ = now_;
     syncCompanion();
     companion_.setHeardSinging(heardSinging_);
     ++turnNo_;

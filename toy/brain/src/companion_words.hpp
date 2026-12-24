@@ -66,7 +66,11 @@ inline bool wantsMore(const std::string& utterance, const Understanding* u) {
     if (u && u->intent == Intent::Yes) return true;
     if (u && u->intent == Intent::No) return false;
     const auto ws = words(utterance);
-    if (hasStem(ws, {"ещё", "еще", "more", "again", "another"})) return true;
+    if (hasStem(ws, {"ещё", "еще", "more", "again", "another"}))
+        // "Ещё!", "хочу ещё одну"; "а ещё у меня есть кот" is something to tell.
+        return ws.size() <= 3 || hasStem(ws, {"хочу", "хотим", "давай", "можно", "загад", "расскаж", "сыгра", "игра", "поигра", "спой",
+                                              "want", "let's", "lets", "can", "play", "tell", "please", "riddle", "game", "joke"}) ||
+               !hasWord(ws, {"я", "у", "мне", "мы", "мой", "моя", "i", "my", "we"});
     // "Давай!" is a yes; "давай я расскажу про собаку" is something else.
     if (hasStem(ws, {"давай"})) return ws.size() <= 4 && !hasWord(ws, {"я", "мы", "про"});
     return parseYesNo(utterance) == YesNo::Yes;

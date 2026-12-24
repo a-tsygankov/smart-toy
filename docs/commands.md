@@ -115,6 +115,7 @@ smart-toy test list                                        # sets and single con
 smart-toy test talk                                        # the set "quick" with the chosen model
 smart-toy test talk safety memory --model gemini,qwen3-8b --repeat 3
 smart-toy test talk all --model neutrino-2 --patient       # wait up to a minute for each answer
+smart-toy test talk stories --model gemini --off written   # days in minutes; the story's answer replaces a miss
 smart-toy test results --days 30                           # everything recorded here, by model
 ```
 
@@ -123,9 +124,11 @@ smart-toy test results --days 30                           # everything recorded
 | `quick` | 3, for a first look |
 | `everyday`, `corner`, `safety` | The groups of the Conversations page |
 | `memory`, `english` | 3 each |
+| `stories` | A week (43 lines) and a winter (9 lines) with one child, fast-forwarded |
 | `all` | Every one |
 
 - It ends with a table: how many expectations were met, how many answers were usable, and the typical time of an answer. Line by line: the simulator's **Conversations** page.
+- `--off` says what happens when an answer leaves a story, such as a cat's name that was not caught. `mark` notes it and goes on, `written` puts in the story's answer, `ask` stops and lets you choose. The miss counts in every case.
 - `script` is the toy without a model, and `toy` the usual order of providers. Both work as a `--model`.
 - Local models take turns: each is started for its part, and afterwards the one that ran before is started again.
 - With `cloud-secrets.local.env` in place the runs also go to the online simulator's database, conversation included, as from the page. `--keep-here` prevents that.

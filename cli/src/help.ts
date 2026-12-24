@@ -40,6 +40,8 @@ const TOPICS: Record<string, string> = {
                              toy the usual order
       --repeat N             each one N times, 1 to 10
       --patient              wait up to a minute for an answer
+      --off mark|written|ask  a story's answer that it cannot go on from: mark it (usual),
+                             take the story's own answer, or ask you
       --every-turn           ask the model even when the rules are sure
       --keep-here            do not send the runs to the online simulator's database
   test results [SET|ID …] [--days N]   what was recorded here, by model (default 7 days)`,

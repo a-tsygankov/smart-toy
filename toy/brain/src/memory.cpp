@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 
+#include "toy/brain/moment.hpp"
 #include "toy/brain/nlu.hpp"
 #include "toy/brain/safety.hpp"
 
@@ -177,9 +178,27 @@ bool sameWord(const std::u32string& a, const std::u32string& b) {
     return n >= 4 ? rest <= 3 : n == 3 && rest <= (cyrillic(a) ? 2u : 1u);
 }
 
-std::string describeMemory(const Memory& m) {
+bool isOver(const Memory& m, const std::string& today) {
+    if (m.kept || m.past || m.world != World::Real) return false;
+    const int64_t minutes = minutesBetween(m.day + "T00:00", today + "T00:00");
+    if (minutes < 0) return false;
+    const int64_t days = minutes / 1440;
+    if (m.topic == "feelings") return days > kFeelingDays;
+    if (m.topic != "plans") return false;
+    if (hasDate(m.text)) return daysSince(m.text, m.day, today) > 0;
+    // "Летом поедет на море": as far ahead as a year. "Скоро в цирк" is not.
+    static const char* const kFar[] = {"летом", "лето", "осень", "зимой", "зима", "весн", "каникул", "год", "рожден", "вырас",
+                                       "summer", "autumn", "winter", "spring", "holiday", "vacation", "year", "birthday", "grow"};
+    for (const auto& w : words(m.text))
+        for (const char* far : kFar)
+            if (w.rfind(far, 0) == 0) return days > kFarPlanDays;
+    return days > kPlanDays;
+}
+
+std::string describeMemory(const Memory& m, const std::string& today) {
     std::string s = m.day.empty() ? "" : m.day + " ";
     if (m.past) s += "no longer true, ";
+    else if (isOver(m, today)) s += "over, ";
     else if (m.world == World::Unsure) s += "maybe not real, ";
     else if (m.world != World::Real) s += std::string(toString(m.world)) + ", ";
     return s + m.topic + ": " + m.text;
@@ -242,7 +261,7 @@ std::vector<size_t> relevantMemories(const ChildProfile& p, const RecallQuery& q
     size_t imaginary = 0;
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         const Memory& m = p.memories[it->i];
-        if (m.past) continue;
+        if (m.past || isOver(m, q.today)) continue;
         if (m.world != World::Real && ++imaginary > (q.imagining ? 6u : 2u)) continue;
         take(it->i);
     }

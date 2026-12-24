@@ -11,7 +11,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.14.1"; // the same as version.json
+const UI_VERSION = "0.15.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -751,6 +751,8 @@ const { panel, sheet } = await scenarioLab({
     models: () => new Promise((ok) => { deskReady(); modelsAsked = ok; deskSays(takeString(M._toy_scenario_models())); }),
     async start(plan) { deskReady(); deskSays(withString(JSON.stringify(plan), (p) => takeString(M._toy_scenario_start(p)))); },
     stop() { M?._toy_scenario_stop(); },
+    async decide(choice) { deskReady(); deskSays(withString(JSON.stringify(choice), (p) => takeString(M._toy_scenario_decide(p)))); },
+    look() { M?._toy_scenario_look(); },
     runs: () => runsApi(),
     run: (id) => runsApi("/" + encodeURIComponent(id)),
     async keep(record) { await runsApi("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(record) }); },

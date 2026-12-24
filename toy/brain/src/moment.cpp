@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "toy/brain/practice.hpp"  // addDays
 #include "toy/brain/text.hpp"
 
 namespace toy::brain {
@@ -56,6 +57,18 @@ int64_t minutesBetween(const std::string& from, const std::string& to) {
     if (!parse(from, a) || !parse(to, b)) return -1;
     const int64_t m = (b.day - a.day) * 1440 + (b.hour - a.hour) * 60 + (b.minute - a.minute);
     return m < 0 ? -1 : m;
+}
+
+std::string addMinutes(const std::string& localTime, int64_t minutes) {
+    Stamp s;
+    if (!parse(localTime, s)) return "";
+    const int64_t all = s.hour * 60 + s.minute + minutes;
+    const int64_t days = all >= 0 ? all / 1440 : -((1439 - all) / 1440), rest = all - days * 1440;
+    const std::string day = addDays(localTime.substr(0, 10), static_cast<int>(days));
+    if (day.empty()) return "";
+    char clock[32];
+    std::snprintf(clock, sizeof clock, "T%02d:%02d", static_cast<int>(rest / 60) % 24, static_cast<int>(rest % 60));
+    return day + clock;
 }
 
 std::string describeMoment(const std::string& localTime) {
@@ -276,6 +289,15 @@ std::string withDayWords(const std::string& text, const std::string& today) {
         changed = true;
     }
     return changed ? joined(v) : text;
+}
+
+bool hasDate(const std::string& text) {
+    const std::vector<Piece> v = pieces(text);
+    Date d;
+    Lang lang = Lang::En;
+    for (size_t i = 0; i < v.size(); ++i)
+        if (dateAt(v, i, d, lang)) return true;
+    return false;
 }
 
 int daysSince(const std::string& text, const std::string& day, const std::string& today) {

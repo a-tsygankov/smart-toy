@@ -84,6 +84,7 @@ struct Options {
     std::string scenarioOut;     // folder for the records; "": <storage>/runs
     int scenarioRepeat = 1;
     bool scenarioEveryTurn = false, scenarioPatient = false;
+    std::string scenarioOff = "mark";  // mark | written | ask: a reply that leaves the story
     uint32_t seed = 0;           // --seed: varied jokes and wordings in a headless run
     std::string now;             // --now: pretend it is this local time ("2026-12-23T08:10")
     bool calm = false;           // --calm: the character has no idle life (character.hpp)

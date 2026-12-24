@@ -90,6 +90,7 @@ struct DialogueContext {
     // not to say again (feedback.hpp: active notes for this child, newest first).
     AgeBand band = AgeBand::ThreeFour;
     int age = 0;               // today's age, 0 if unknown
+    std::string today;         // "2026-12-24", or "" if the host has no clock
     std::vector<FeedbackNote> notes;
     // "Wednesday morning, 08:10" (moment.hpp), or "" if the host has no clock.
     std::string moment;

@@ -11,6 +11,8 @@
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/memory.hpp"
+#include "toy/brain/moment.hpp"
+#include "toy/brain/safety.hpp"
 
 using namespace toy;
 using brain::About;
@@ -652,6 +654,80 @@ void testNoInventedMemory() {
 
 }  // namespace
 
+// Time does the tidying: nothing is written, and nothing is lost.
+void testOver() {
+    using namespace brain;
+    const Memory sad{"2026-12-01", "feelings", "Грустит: кот заболел."}, visit{"2026-12-01", "plans", "2 декабря пойдёт в музей."},
+        circus{"2026-12-01", "plans", "Скоро пойдёт в цирк."}, sea{"2026-12-01", "plans", "Летом поедет на море."},
+        cat{"2026-12-01", "pets", "Есть кот Тири."};
+    CHECK(!isOver(sad, "2026-12-08") && isOver(sad, "2026-12-09"));
+    CHECK(!isOver(visit, "2026-12-02") && isOver(visit, "2026-12-03"));
+    CHECK(!isOver(circus, "2026-12-31") && isOver(circus, "2027-01-01"));
+    CHECK(!isOver(sea, "2027-07-01") && isOver(sea, "2027-12-02"));
+    CHECK(!isOver(cat, "2036-12-01"));
+    CHECK(!isOver(sad, "") && !isOver(sad, "2026-11-01"));  // no clock, or one that went back
+    Memory kept = sad, dream = sad;
+    kept.kept = true;
+    dream.world = World::Dream;
+    CHECK(!isOver(kept, "2027-12-01") && !isOver(dream, "2027-12-01"));
+    CHECK_EQ(describeMemory(sad, "2027-01-01"), std::string("2026-12-01 over, feelings: Грустит: кот заболел."));
+    CHECK_EQ(describeMemory(sad), std::string("2026-12-01 feelings: Грустит: кот заболел."));
+
+    ChildProfile p;
+    p.memories = {sad, cat};
+    RecallQuery q;
+    q.said = "давай играть";
+    q.today = "2027-01-01";
+    CHECK(relevantMemories(p, q).size() == 1);  // not by itself
+    q.said = "помнишь, как мне было грустно?";
+    CHECK(relevantMemories(p, q).size() == 2);  // when asked
+}
+
+// A toy that is on all the time keeps to the limits of one that is switched off.
+void testLeftOn() {
+    using namespace brain;
+    ChildProfile known;
+    known.lang = Lang::Ru;
+    known.childName = "Маша";
+    known.toyName = "Бобо";
+    known.age = 6;
+    known.ageSet = "2026-12-01";
+    known.colourId = "blue";
+    known.animal = "коты";
+    known.introduced = true;
+    MemoryProfileStore store;
+    store.save(known.serialize());
+    IntroductionScenario toy(store, Lang::Ru);
+    std::string now = "2026-12-16T10:00";
+    toy.setClock([&now] { return now; });
+    toy.start();
+    toy.answer("загадай загадку");
+    CHECK_EQ(toy.context().gameKind, std::string("riddle"));
+    now = "2026-12-16T13:00";
+    CHECK_EQ(toy.context().gameKind, std::string("riddle"));
+    now = "2026-12-16T13:01";
+    CHECK_EQ(toy.context().gameKind, std::string());
+    CHECK(toy.context().recent.size() == 1);
+    toy.answer("привет");
+    CHECK(toy.context().gameKind != "riddle");
+    now = "2026-12-17T08:00";
+    CHECK(toy.context().recent.empty());
+    CHECK_EQ(toy.context().today, std::string("2026-12-17"));
+    CHECK(toy.context().moment.find("2026-12-17") != std::string::npos);  // not the last turn's
+}
+
+void testClock() {
+    using namespace brain;
+    CHECK_EQ(addMinutes("2026-12-31T23:59", 1), std::string("2027-01-01T00:00"));
+    CHECK_EQ(addMinutes("2028-02-28T10:00", 1440), std::string("2028-02-29T10:00"));
+    CHECK_EQ(addMinutes("2026-12-01T00:00", -1), std::string("2026-11-30T23:59"));
+    CHECK_EQ(addMinutes("2026-12-01T00:00", -1440), std::string("2026-11-30T00:00"));
+    CHECK_EQ(addMinutes("yesterday", 1), std::string());
+    // A title's own "!" ends no sentence.
+    CHECK_EQ(safety::cleanMemory("Любит «Ну, погоди!» и миньонов."), std::string("Любит «Ну, погоди!» и миньонов."));
+    CHECK_EQ(safety::cleanMemory("Любит «Ну, погоди. И миньонов."), std::string("Любит «Ну, погоди."));
+}
+
 int main() {
     const struct { const char* name; void (*run)(); } tests[] = {
         {"old fact found", testOldFactFound}, {"same word", testSameWord}, {"worlds", testWorlds},
@@ -660,7 +736,8 @@ int main() {
         {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"fact print", testFactPrint},
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
-        {"dates", testDates},                 {"no invented memory", testNoInventedMemory}};
+        {"dates", testDates},                 {"no invented memory", testNoInventedMemory},
+        {"over", testOver},                   {"left on", testLeftOn},    {"clock", testClock}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();
