@@ -745,6 +745,26 @@ void testMorningTalk() {
         if ((toy.context().gameKind == "riddle") != plays) std::printf("    %s: %s\n", said, toy.context().gameKind.c_str());
         CHECK((toy.context().gameKind == "riddle") == plays);
     }
+    // The day of a plan is taken from the child when the model leaves it out,
+    // and a fact sent as a bare sentence is a fact too.
+    {
+        MemoryProfileStore store;
+        store.save(known.serialize());
+        IntroductionScenario toy(store, Lang::Ru);
+        toy.setClock([] { return std::string("2026-12-17T07:40"); });
+        toy.start();
+        Understanding plan;
+        plan.intent = Intent::Chat;
+        plan.reaction = "Здорово!";
+        plan.memories.push_back({"", "plans", "Пойдёт с братом в музей."});
+        toy.answer("а завтра мы с братом пойдём в музей", &plan);
+        const auto& m = toy.profile().memories;
+        CHECK(m.size() == 1 && m[0].text == "18 декабря пойдёт с братом в музей.");
+        const std::string said = "я построил корабль";
+        const auto bare = parseUnderstanding(
+            "{\"intent\":\"chat\",\"lang\":\"ru\",\"reaction\":\"Ого!\",\"remember\":[\"Построил большой корабль.\"]}", toy.context(), said);
+        CHECK(bare && bare->memories.size() == 1);
+    }
     known.about.push_back({"fav_book", "энциклопедия про космос"});
     CHECK(!nothingKnownAbout(known, {}, "а какую книжку я читаю?"));
 }

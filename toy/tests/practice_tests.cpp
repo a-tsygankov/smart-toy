@@ -322,6 +322,14 @@ void testAsAsked() {
     const auto r = c.turn("мне задали таблицу умножения, давай посчитаем", nullptr, Lang::Ru, "");
     CHECK(r && contains(r->say, "умножить"));
 
+    // "Enough lessons" stops, though the model already offers a riddle.
+    Understanding eager;
+    eager.activity = brain::Activity::Riddle;
+    eager.wish = brain::Wish::Other;
+    eager.reaction = "Хочешь загадку?";
+    c.turn("всё, хватит уроков", &eager, Lang::Ru, "");
+    CHECK(!c.playing());
+
     Understanding u;
     u.activity = brain::Activity::Pretend;
     u.reaction = "Есть, капитан! Куда летим?";

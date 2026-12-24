@@ -1875,7 +1875,9 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
     // "Сколько будет семь умножить на восемь?" wants the answer, not the sums game.
     if (u && a == Activity::Maths && !u->reaction.empty() && asksSum(utterance)) a = Activity::None;
     // "Надоело", "хватит" as well: a model may only say something kind about it.
-    if (u && a == Activity::None && playing() && activityRequest(utterance) == Activity::Stop &&
+    // ("всё, хватит уроков"), or offer the next game before being asked.
+    const bool names = hasStem(words(utterance), {"дава", "игра", "поигра", "загад", "сказк", "спой", "шутк", "let", "play", "riddle", "story", "sing", "joke"});
+    if (u && (a == Activity::None || !names) && playing() && activityRequest(utterance) == Activity::Stop &&
         (words(utterance).size() <= 3 || (words(utterance).size() <= 6 && endsPlaying(joined(words(utterance))))))
         a = Activity::Stop;
     // Asking for a song is plain enough for the rules even when a model missed it.
