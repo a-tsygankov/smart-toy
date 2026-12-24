@@ -671,3 +671,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Found on the way.** Without a model, "у меня по правде есть хомяк" renamed the child "По". Fixed.
 - **Limits.** The benchmark measures the search, not a model's answers. No real model has seen the new instructions, which are 22% longer. Words that no list connects are missed.
 - **Next.** Run the two new conversations with the models in use, then decide on search by meaning.
+
+## December 23, 2026 · the new memory with real models
+
+- **Asked by Andrey:** try the two memory conversations with real models.
+- **Decided by Andrey:** memories keep going to online models by default for now ("should go for now. We may revisit it later").
+- **Measured** on Andrey's PC, three tries each: Gemini Flash-Lite 31 of 33 expectations, typically in 0.72 s; Gemma 3 4B 21 of 33 in 4.6 s ([details](research/llm-comparison.md#the-new-memory-with-real-models)).
+- **Fixed (architecture handoff revision 75).** "Давай понарошку" now always starts the game; without it, made-up patients set off an alarm for a grown-up once. A model can no longer mark an unrelated fact as outdated, as Gemma did.
+- **Pending.** Qwen: its server did not answer on port 8080. The two fixes are tested by replayed answers, not yet with the models.

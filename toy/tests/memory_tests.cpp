@@ -239,6 +239,34 @@ void testOutdated() {
     CHECK(!contains(toy.say("ты помнишь Рекса?"), "дома"));
 }
 
+// What Gemini and Gemma did in the first runs of the two memory conversations.
+void testReportedByModels() {
+    // Gemma: Rex moved, and it called a summer longing outdated.
+    ChildProfile p = masha();
+    p.remember({"2026-10-01", "pets", "Собака Рекс живёт дома."});
+    p.remember({"2026-10-02", "feelings", "Скучает по лету."});
+    const auto u = brain::parseUnderstanding(R"({"intent":"chat","reaction":"Рекс у бабушки!","outdated":[2]})", doneCtx(p),
+                                             "а Рекс теперь у бабушки живёт, не с нами");
+    CHECK(u && u->outdated.empty());
+    // The name may have come a moment ago.
+    auto ctx = doneCtx(p);
+    ctx.recent.push_back({"а Рекс уехал", "Куда же уехал Рекс?"});
+    const auto he = brain::parseUnderstanding(R"({"intent":"chat","reaction":"У бабушки хорошо!","outdated":[1]})", ctx, "к бабушке, он там теперь живёт");
+    CHECK(he && he->outdated.size() == 1);
+
+    // Gemini: played along in words only, so the made-up patients were true.
+    Toy toy(masha());
+    const auto along = chat("Ура, я буду твоим пациентом!");
+    toy.say("давай понарошку, я доктор, а ты больной", &along);
+    CHECK_EQ(toy.s->context().gameKind, "pretend");
+    // Telling about a game is no request for one.
+    Toy told(masha());
+    const auto nice = chat("Здорово!");
+    told.say("сегодня снег", &nice);  // the offer of the greeting is over
+    told.say("мы в садике играли понарошку", &nice);
+    CHECK(told.s->context().gameKind != "pretend");
+}
+
 void testGrownUp() {
     // Name and age set by a grown-up do not change in talk.
     ChildProfile p = masha();
@@ -523,7 +551,8 @@ int main() {
     const struct { const char* name; void (*run)(); } tests[] = {
         {"old fact found", testOldFactFound}, {"same word", testSameWord}, {"worlds", testWorlds},
         {"having is no name", testHavingIsNoName},
-        {"outdated", testOutdated},           {"grown-up", testGrownUp},   {"fact print", testFactPrint},
+        {"outdated", testOutdated},
+        {"reported by models", testReportedByModels},           {"grown-up", testGrownUp},   {"fact print", testFactPrint},
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged}};
     for (const auto& t : tests) {

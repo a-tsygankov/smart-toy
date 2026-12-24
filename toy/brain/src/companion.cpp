@@ -1730,6 +1730,11 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
         const Activity r = activityRequest(utterance, choosing);
         if (r == Activity::Sing || r == Activity::GuessTune) a = r;
     }
+    // "Давай понарошку, я доктор": a model may only play along in words. Without
+    // the game, what the child then makes up is taken for true.
+    if (u && (a == Activity::None || a == Activity::Play) && !playing() && activityRequest(utterance) == Activity::Pretend &&
+        hasWord(words(utterance), {"давай", "давайте", "поиграем", "хочу", "let's", "lets", "want"}))
+        a = Activity::Pretend;
     // Words sung in a song are not a request for another song, unless the
     // child names one or asks for a different kind.
     if (a == Activity::Sing && game_ == Game::Song) {
