@@ -69,14 +69,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libcurl4-openssl-dev ninja-build
       - run: ${{ matrix.toy }} doctor
       - run: ${{ matrix.toy }} sim build
-      # Hugging Face sometimes refuses GitHub's machines: one good download is kept.
-      # (The steps below delete it, so it is saved right after the download.)
-      - uses: actions/cache/restore@v4
-        id: tiny
-        with: &tiny
-          path: .toy-sim/llm/models/stories260K.gguf
-          key: tiny-model-stories260K
-          enableCrossOsArchive: true
       - name: A local model - install, choose, start
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -84,9 +76,6 @@ jobs:
           ${{ matrix.toy }} models use stories260K
           ${{ matrix.toy }} models start
           ${{ matrix.toy }} models list
-      - if: steps.tiny.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: *tiny
       - name: The simulator - start, change its model, stop
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

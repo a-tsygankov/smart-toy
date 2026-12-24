@@ -74,7 +74,10 @@ if [ -z "$SERVER" ]; then
   # newest first, so the first matching download is the newest build.
   API="https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20"
   [ -n "$TAG" ] && API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"
-  URL="$(curl -fsSL "$API" | grep -o '"browser_download_url": *"[^"]*'"$PAT"'\.\(zip\|tar\.gz\)"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+  # GitHub answers 403 after 60 anonymous questions an hour from one address,
+  # which shared machines (CI) reach; a token, if there is one, lifts that.
+  TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  URL="$({ [ -z "$TOKEN" ] || printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"; } | curl -fsSL -K - "$API" | grep -o '"browser_download_url": *"[^"]*'"$PAT"'\.\(zip\|tar\.gz\)"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
   [ -n "$URL" ] || { echo "No $PAT build in that llama.cpp release; install llama.cpp yourself (brew install llama.cpp)." >&2; exit 1; }
   echo "Downloading $(basename "$URL")..."
   TMP="$(mktemp -d)"

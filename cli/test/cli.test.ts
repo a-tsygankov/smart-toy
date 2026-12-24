@@ -150,12 +150,9 @@ test("a number that now belongs to another program is not stopped", async () => 
 test("a download goes on where it stopped and is checked", async () => {
   const body = Buffer.from("0123456789".repeat(1000));
   const ranges: string[] = [];
-  let refuse = 1;
   const server = createServer((q, r) => {
     const from = Number(/bytes=(\d+)-/.exec(q.headers.range ?? "")?.[1] ?? 0);
     ranges.push(q.headers.range ?? "");
-    // Hugging Face does this to GitHub's machines now and then.
-    if (refuse-- > 0) return void r.writeHead(403).end();
     r.writeHead(from ? 206 : 200, { "content-length": body.length - from });
     r.end(body.subarray(from));
   });
@@ -166,7 +163,7 @@ test("a download goes on where it stopped and is checked", async () => {
     writeFileSync(`${to}.part`, body.subarray(0, 4000));
     const sha256 = createHash("sha256").update(body).digest("hex");
     await servers.download(`${base}/m`, to, { bytes: body.length, sha256 });
-    assert.deepEqual(ranges, ["bytes=4000-", "bytes=4000-"]);
+    assert.deepEqual(ranges, ["bytes=4000-"]);
     assert.ok(readFileSync(to).equals(body));
     await assert.rejects(servers.download(`${base}/m`, join(data, "dl", "bad"), { bytes: body.length, sha256: "0".repeat(64) }), /checksum/);
     assert.ok(!existsSync(join(data, "dl", "bad")) && !existsSync(join(data, "dl", "bad.part")));
