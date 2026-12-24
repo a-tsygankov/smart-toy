@@ -8,7 +8,7 @@ import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.14.0"; // the same as web/public/version.json
+const UI_VERSION = "0.14.1"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["face", "Drawn face"]];
 let buboSelected=false;try{buboSelected=localStorage.getItem("toy.local.bubo")==="1"}catch{}
 let buboLook={material:1,quality:0,drawing:0,rotation:18,autoRotate:false,movement:0,preview:0},bubo=null,buboFailed=false,buboEpoch=performance.now();
@@ -129,7 +129,7 @@ const signed = (n) => (n > 0 ? "+" : "") + n;
 // ------------------------------------------------------------------ settings
 function showSettings() {
   const k = info.looks, three = buboSelected||k.character !== "face", item = (id, label, kind, value, hint, more) => ({ id, label, kind, value, hint, ...more });
-  const character = buboSelected?"bubo":three ? T.LOOKS.character[Number(k.character)][0] : "face";
+  const character = buboSelected?"bubo":three ? "trumbo" : "face";
   const looks = buboSelected?{character,...buboLook,material:String(buboLook.material),quality:String(buboLook.quality),drawing:String(buboLook.drawing),movement:String(buboLook.movement),preview:String(buboLook.preview)}:{ character, ...(three ? { material: k.material, quality: k.quality, ...(character === "trumbo" ? { drawing: k.drawing } : {}),
     rotation: k.rotation, autoRotate: k.autoRotate, movement: k.movement, preview: k.preview } : {}) };
   ui.setSettings([

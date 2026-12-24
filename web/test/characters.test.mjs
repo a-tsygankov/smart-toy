@@ -6,7 +6,9 @@ test('defaults to Trumbo, remembers valid choices and handles invalid storage',(
  const data=new Map(); const storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
  assert.equal(C.load(storage),'trumbo');
  for(const id of C.ids){assert.equal(C.save(storage,id),id);assert.equal(C.load(storage),id)}
- assert.equal(C.save(storage,'unknown'),'plush');
+ assert.equal(C.save(storage,'unknown'),'trumbo');
+ assert.deepEqual(C.ids,['plush','robot','trumbo','bubo']);
+ for(const id of ['fox','owl','axolotl','piko','momo']){storage.setItem('toy.character.v1',id);assert.equal(C.load(storage),'trumbo');assert.equal(storage.getItem('toy.character.v1'),'trumbo');assert.equal(C.save(storage,id),'trumbo');}
  assert.equal(C.load({getItem(){throw Error('blocked')}}),'trumbo');
 });
 test('all new characters draw across states and reduced motion',()=>{

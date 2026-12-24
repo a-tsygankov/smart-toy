@@ -88,3 +88,11 @@ test("a default model can be picked when there is more than one", () => {
   assert.deepEqual(T.modelPicks({ providers: [a] }), []);
   assert.deepEqual(T.modelPicks({ state: "none" }), []);
 });
+
+test("disabled avatars are absent from both character selectors",()=>{
+ assert.deepEqual(T.LOOKS.character.map(([id])=>id),["trumbo"]);
+ const app=file("../public/app.js"),flat=app.match(/const FLAT = (.*);/)[1];
+ const choices=JSON.parse(flat);
+ assert.deepEqual(choices.map(([id])=>id),["bubo","plush","robot"]);
+ assert.deepEqual(T.looksItems({character:"trumbo"},choices)[0].options.map(o=>o.value),["trumbo","bubo","plush","robot"]);
+});
