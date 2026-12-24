@@ -17,6 +17,8 @@ export interface ScenarioHost {
   run(id: string): Promise<RunRecord>;
   keep(record: RunRecord): Promise<void>;
   forget(id: string): Promise<void>;
+  /** Offers the memory a story left (record.state) to the device itself. Absent: no such button. */
+  adopt?(record: RunRecord): void;
 }
 
 export interface ScenarioPanelOptions {
@@ -448,10 +450,11 @@ export class ScenarioPanel {
     const lines = sideBySide(records), seen = lines.filter((l) => !this.onlyDifferent || l.differs);
     this.detail.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table su-lab-talk" },
       h("caption", {}, this.name(row)),
-      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s) => {
-        const th = this.head(s.col, cols);
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s, i) => {
+        const th = this.head(s.col, cols), r = records[i];
         if (s.many) th.append(h("small", {}, `try ${s.run.attempt}`));
         if (s.run.stopped) th.append(h("small", {}, s.run.stopped));
+        if (r?.state?.profile && this.o.host.adopt) th.append(h("button", { type: "button", class: "su-button su-lab-adopt", hint: LAB.adopt, onclick: () => this.o.host.adopt!(r) }, "Keep this memory"));
         return th;
       }))),
       h("tbody", {},

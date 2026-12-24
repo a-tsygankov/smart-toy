@@ -3,8 +3,8 @@
 // memories, marks, history) never are. The network always comes first, so a
 // new version is picked up at once; the page offers the reload itself so
 // unsaved edits are not lost.
-const VERSION = "parent-0.6.0";
-const SHELL = ["/parent/", "/parent/parent.js", "/parent/model.js", "/parent/ops.js", "/parent/parent.css", "/toy-hints.js", "/sim-ui/hint.js", "/sim-ui/hints.js", "/sim-ui/dom.js", "/style.css", "/favicon.svg"];
+const VERSION = "parent-0.7.0";
+const SHELL = ["/parent/", "/parent/parent.js", "/parent/model.js", "/parent/ops.js", "/parent/toy-file.js", "/toy-state.js", "/parent/parent.css", "/toy-hints.js", "/sim-ui/hint.js", "/sim-ui/hints.js", "/sim-ui/dom.js", "/style.css", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).catch(() => {}));

@@ -6,13 +6,13 @@
 import { h, PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { CHOICE, GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
-import { statePanel } from "./toy-state.js";
+import { statePanel, storyFile } from "./toy-state.js";
 import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.18.0"; // the same as version.json
+const UI_VERSION = "0.19.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -559,6 +559,12 @@ const toyFile = statePanel({
   },
   changed() { hush(); band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || ""; showStatus(); },
 });
+// The memory a story left, for the toy itself: the same questions as for a file.
+function keepStory(record) {
+  document.querySelector('dialog[data-sheet="scenarios"]')?.close();
+  ui.openSheet("memory");
+  toyFile.offer((mine) => storyFile(record, mine));
+}
 const known = document.createElement("dl"), marks = document.createElement("div"), memory = document.createElement("div");
 known.className = "known";
 marks.className = "marks";
@@ -773,6 +779,7 @@ const { panel, sheet } = await scenarioLab({
     run: (id) => runsApi("/" + encodeURIComponent(id)),
     async keep(record) { await runsApi("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(record) }); },
     async forget(id) { await runsApi("/" + encodeURIComponent(id), { method: "DELETE" }); },
+    adopt: keepStory,
   },
   conversation: () => ({ lang, lines: [...lines.values()].filter((l) => l.role === "person" && !l.text.startsWith("(")).map((l) => l.text.replace(/ \(sang\)$/, "")).slice(-60) }),
   ownHint: "Kept in this browser. The runs are saved on the server and every reviewer can read them: use no real child's name or details.",

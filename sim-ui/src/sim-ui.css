@@ -270,6 +270,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-lab-table td[data-best] { font-weight: 700; } .su-lab-table td[data-best] small { display: inline; margin-left: 8px; color: var(--su-ok); font-weight: 700; }
 .su-lab-table tr[data-open] th { box-shadow: inset 4px 0 var(--su-accent); }
 .su-lab-talk td { min-width: 220px; }
+.su-lab-adopt { display: block; margin-top: 6px; }
 .su-link { min-height: 32px; padding: 0; border: 0; background: none; color: var(--su-accent) !important; text-align: left; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 .su-lab-check[data-ok="true"] { color: var(--su-ok); } .su-lab-check[data-ok="false"] { color: var(--su-bad); font-weight: 600; }
 .su-lab pre { max-width: 60vw; max-height: 320px; overflow: auto; padding: 8px; border-radius: 8px; background: var(--su-sunk); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

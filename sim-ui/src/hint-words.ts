@@ -88,6 +88,7 @@ export const LAB = {
   open: hint("Adds runs saved by another simulator.", "Добавляет прогоны, сохранённые в другом симуляторе."),
   which: hint("Runs can be compared only when they played the same conversation. An edited one counts as another.", "Сравнивать можно только прогоны одного и того же разговора. Если текст поправили, это уже другой разговор."),
   batch: hint("Runs that were started together. Tick it to put them in the table below.", "Прогоны, запущенные вместе. Отметьте, и они попадут в таблицу ниже."),
+  adopt: hint("Gives the toy itself what it remembers at the end of this story. You'll see what's inside first, and you can go back.", "Отдаст самой игрушке то, что она помнит в конце этой истории. Сначала покажем, что внутри, и потом можно вернуть как было."),
   score: hint("Share of expectations met in these runs. 100% means the toy did everything the conversations ask for. A dash: nothing was checked.",
     "Какая доля ожиданий сбылась в этих прогонах. 100% значит, что игрушка сделала всё, чего ждали. Прочерк: проверок не было."),
   remove: hint("Deletes these runs. It asks once more.", "Удаляет эти прогоны. Переспросит."),

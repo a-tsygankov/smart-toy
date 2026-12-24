@@ -224,6 +224,7 @@ export const PARENT = {
   '[data-tab="child"]': hint("Name, birthday, language: what the toy knows for sure.", "Имя, день рождения, язык: то, что игрушка знает точно."),
   '[data-tab="topics"]': hint("Subjects the toy shouldn't touch.", "О чём игрушке говорить не стоит."),
   '[data-tab="memories"]': hint("Small facts from past talks. You can make it forget any of them.", "Мелочи из прошлых разговоров. Любую можно попросить забыть."),
+  "#toyFileTitle": hint("Keep a copy of the toy's memory, or bring one in from a simulator.", "Сохранить копию памяти игрушки или загрузить её из симулятора."),
   '[data-tab="practice"]': hint("How the toy's sums went, and which come back.", "Как шли примеры и какие вернутся."),
   "#practiceSwitch": hint("Off: the sums game stays, but nothing is noted and nothing comes back.", "Выключено: игра с примерами останется, но игрушка ничего не запишет и не повторит."),
   "#tellSwitch": hint("Off: the toy only gives hints, in homework and when the child asks for a sum. It suggests showing the hard one to a grown-up.",

@@ -4,12 +4,12 @@
 import { h, PerfPanel, SimUi } from "./sim-ui/index.js";
 import * as T from "./toy-ui.js";
 import { GROUP, KNOW, SET, SHEET, STATE } from "./toy-hints.js";
-import { statePanel } from "./toy-state.js";
+import { statePanel, storyFile } from "./toy-state.js";
 import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.18.0"; // the same as web/public/version.json
+const UI_VERSION = "0.19.0"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["robot","Pip · robot"],["face", "Drawn face"]];
 // Bubo and Pip are drawn by this page, from the toy's live state; toy-sim draws the others.
 const OWN = ["bubo", "robot"];
@@ -193,6 +193,12 @@ const toyFile = statePanel({
   ask: (request) => ask("state", request),
   changed() {}, // toy-sim sends the new memory by itself
 });
+// The memory a story left, for the toy itself: the same questions as for a file.
+function keepStory(record) {
+  document.querySelector('dialog[data-sheet="scenarios"]')?.close();
+  ui.openSheet("memory");
+  toyFile.offer((mine) => storyFile(record, mine));
+}
 const memory = document.createElement("div"), known = document.createElement("div"), marks = document.createElement("div"), cloud = document.createElement("p");
 known.className = marks.className = "marks";
 const button = (label, hint, run) => h("button", { type: "button", class: "su-button", hint, onclick: run }, label);
@@ -280,6 +286,7 @@ const { panel, sheet } = await scenarioLab({
     run: (id) => lab("run", { id }),
     keep: (record) => lab("keep", { record }),
     forget: (id) => lab("forget", { id }),
+    adopt: keepStory,
   },
   conversation: () => ({ lang: info?.lang ?? "ru", lines: said.slice(-60) }),
   ownHint: "Kept in this window's browser storage. Its runs also go to the server when that is set up, where every reviewer can read them: leave out what a real child said.",

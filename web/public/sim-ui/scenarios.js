@@ -400,12 +400,14 @@ export class ScenarioPanel {
         if (mine !== this.drawn)
             return;
         const lines = sideBySide(records), seen = lines.filter((l) => !this.onlyDifferent || l.differs);
-        this.detail.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table su-lab-talk" }, h("caption", {}, this.name(row)), h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s) => {
-            const th = this.head(s.col, cols);
+        this.detail.replaceChildren(h("div", { class: "su-lab-scroll" }, h("table", { class: "su-lab-table su-lab-talk" }, h("caption", {}, this.name(row)), h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { hint: LAB.said }, this.o.person)), ...sides.map((s, i) => {
+            const th = this.head(s.col, cols), r = records[i];
             if (s.many)
                 th.append(h("small", {}, `try ${s.run.attempt}`));
             if (s.run.stopped)
                 th.append(h("small", {}, s.run.stopped));
+            if (r?.state?.profile && this.o.host.adopt)
+                th.append(h("button", { type: "button", class: "su-button su-lab-adopt", hint: LAB.adopt, onclick: () => this.o.host.adopt(r) }, "Keep this memory"));
             return th;
         }))), h("tbody", {}, h("tr", {}, h("th", { scope: "row" }, h("i", {}, "(starts)")), ...records.map((r) => h("td", {}, h("p", {}, r?.opening ?? "")))), ...seen.map((l) => h("tr", {}, h("th", { scope: "row" }, l.at ? h("small", {}, clock(l.at)) : "", l.silence ? h("i", {}, "(silence)") : l.child || h("i", {}, "(a sound)"), l.note ? h("small", {}, l.note) : ""), ...l.turns.map((t, i) => h("td", {}, t ? h("div", {}, this.wake(t, false), this.answer(t, records[i])) : h("i", {}, "not played")))))))), seen.length ? "" : h("p", {}, "They answered alike on every line."));
     }

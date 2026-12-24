@@ -819,3 +819,11 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Tried** in Chromium with software graphics: Pip, Bubo, Trumbo and the plush face on the hosted page with a stand-in server; Pip, Bubo and Trumbo on the desktop page of a real toy-sim. No page errors.
 - **Not tried:** a real graphics chip, a phone, Safari, and the ESP32 board. The plush face takes about 1.5 times longer to draw than before on a PC.
 - Checks: all 97 web tests pass; all 49 desktop tests of a build without the window pass.
+
+## December 24, 2026 · A story's memory stays in the toy
+
+- Andrey: run the one-week story for one account and keep its memory; fast-forward stories and memory import and export from the simulators' pages, maybe from the parent app.
+- Playing stories and the toy's file were in both simulators already. Missing was the way from one to the other: **Keep this memory** beside a played story.
+- **The run:** week-kisa-ru with Gemini Flash-Lite on build 2c278f7, 58 of 58 checks, 7 days in 37 seconds. Its memory was put into the account in the database, as the button would do it, with a copy of the earlier toy for Go back. One wrong fact is in it: dinosaurs count as a pet. No check catches that yet.
+- **The parent app** saves and loads the toy's file.
+- Checks: web 103, sim-ui 40 tests. The button tried in Chromium on the desktop simulator's page, the parent app against a local server. **Not tried:** Safari, a real phone, the button on the hosted page.

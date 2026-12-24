@@ -80,7 +80,9 @@ export interface RunTurn {
   checks: RunCheck[];
   calls: Record<string, unknown>[];
 }
-export interface RunRecord { format: number; head: RunHead; scenario: Scenario; opening: string; turns: RunTurn[]; prompts: Record<string, string>; profile: Record<string, unknown> }
+export interface RunRecord { format: number; head: RunHead; scenario: Scenario; opening: string; turns: RunTurn[]; prompts: Record<string, string>; profile: Record<string, unknown>;
+  /** A story's: what the device remembers at its end. */
+  state?: { at: string; profile: string; talk: string } }
 
 /** Runs that were started together. */
 export interface Batch { id: string; at: string; origin: string; runs: RunHead[]; scenarios: number; models: string[]; passed: number; checks: number }
