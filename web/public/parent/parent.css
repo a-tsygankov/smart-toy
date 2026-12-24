@@ -50,6 +50,7 @@ button.primary { background: var(--accent); color: #fff; border: none; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .state > .su-button, .state-found button { min-height: 44px; margin-bottom: 6px; }
 .state-found { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.state-found [hidden] { display: none; }
 .state-found p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .state-who { font-weight: 600; }
 .state-problem { color: #b3261e; }

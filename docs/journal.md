@@ -828,3 +828,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **A week for one account:** week-kisa-ru with Gemini Flash-Lite on build 2c278f7, 58 of 58 checks, 7 days in 37 seconds. Andrey asked to keep this one memory, so it was put into the account by hand, with a copy of the earlier toy for Go back. One wrong fact is in it: dinosaurs count as a pet. No check catches that yet.
 - A button that gives any story's memory to the toy was built the same day and taken out before the merge: keeping it was meant for that one run.
 - Checks: web 105, sim-ui 42 tests. Stories tried in Chromium on the desktop simulator's page without a model, the parent app against a local server. **Not tried:** Safari, a real phone, the hosted page.
+
+## December 24, 2026 · A loaded memory was gone again
+
+- Andrey: the loaded one-week story disappeared after the update.
+- **Found:** at 21:15 UTC the account's memory became the toy from before the story, and the kept copy was gone. Nothing in the deployment writes there; going back does exactly these two things. Presses are not logged, so this is the likely cause, not a proven one. The button read "Go back to Андрюша and Киса", the names of both toys.
+- **Done:** the memory was put back from the recorded run. The button is now "Undo the last load…", shows what the earlier toy knows and asks first (UI 0.19.1, parent app 0.7.1).

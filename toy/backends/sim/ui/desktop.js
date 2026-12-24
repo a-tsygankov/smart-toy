@@ -9,7 +9,7 @@ import { readModels } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { scenarioLab } from "./scenario-lab.js";
 
-const UI_VERSION = "0.19.0"; // the same as web/public/version.json
+const UI_VERSION = "0.19.1"; // the same as web/public/version.json
 const FACE = [["bubo","Bubo · 3D"],["robot","Pip · robot"],["face", "Drawn face"]];
 // Bubo and Pip are drawn by this page, from the toy's live state; toy-sim draws the others.
 const OWN = ["bubo", "robot"];
