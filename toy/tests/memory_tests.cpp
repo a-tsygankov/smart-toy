@@ -716,6 +716,35 @@ void testLeftOn() {
     CHECK(toy.context().moment.find("2026-12-17") != std::string::npos);  // not the last turn's
 }
 
+// What a model writes about the child, said to the child.
+void testToldToChild() {
+    const struct { const char *fact, *want; Lang lang; } k[] = {
+        {"У него есть настоящий кот по имени Тири.", "У тебя есть настоящий кот по имени Тири.", Lang::Ru},
+        {"У Андрюши есть старший брат.", "У тебя есть старший брат.", Lang::Ru},
+        {"Любит мороженое и «Ну, погоди!»", "Ты любишь мороженое и «Ну, погоди!»", Lang::Ru},
+        {"Не любит кашу.", "Ты не любишь кашу.", Lang::Ru},
+        {"Летом поедет на море.", "Ты летом поедешь на море.", Lang::Ru},
+        {"Завтра пойдёт с братом в музей.", "Ты завтра пойдёшь с братом в музей.", Lang::Ru},
+        {"Построил из конструктора корабль.", "Ты построил из конструктора корабль.", Lang::Ru},
+        {"Андрюша боится темноты.", "Ты боишься темноты.", Lang::Ru},
+        {"Кот Тири выздоровел.", "Кот Тири выздоровел.", Lang::Ru},
+        {"Любимая игра - футбол.", "Любимая игра - футбол.", Lang::Ru},
+        {"Его брат учится в школе.", "", Lang::Ru},
+        {"На прошлой неделе болел.", "", Lang::Ru},
+        {"Терпеть не может убираться.", "", Lang::Ru},
+        {"Has a cat named Tiri.", "You have a cat named Tiri.", Lang::En},
+        {"Likes pancakes with his brother.", "You like pancakes with your brother.", Lang::En},
+        {"He built a rocket.", "You built a rocket.", Lang::En}};
+    for (const auto& c : k) {
+        const std::string got = brain::toldToChild(c.fact, "Андрюша", c.lang);
+        if (got != c.want) std::printf("    %s -> %s\n", c.fact, got.c_str());
+        CHECK(got == c.want);
+    }
+    // Shyly said, and heard by the rules as well.
+    const auto a = brain::aboutFromWords("я тоже чуть-чуть боюсь темноты. только это стыдно");
+    CHECK(a.size() == 1);
+}
+
 void testClock() {
     using namespace brain;
     CHECK_EQ(addMinutes("2026-12-31T23:59", 1), std::string("2027-01-01T00:00"));
@@ -737,7 +766,8 @@ int main() {
         {"eviction", testEviction},           {"storage", testStorage},    {"about", testAbout},
         {"prompt", testPrompt},               {"restart", testRestart},    {"favourite changed", testFavouriteChanged},
         {"dates", testDates},                 {"no invented memory", testNoInventedMemory},
-        {"over", testOver},                   {"left on", testLeftOn},    {"clock", testClock}};
+        {"over", testOver},                   {"left on", testLeftOn},    {"clock", testClock},
+        {"told to the child", testToldToChild}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();

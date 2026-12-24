@@ -433,6 +433,7 @@ private:
     const WordGame* word_ = nullptr;     // the word game running or last played
     const WordGame* lastWord_ = nullptr;
     int round_ = 0;                      // items played in this go of the word game
+    static constexpr int kOwnRoles = 100;  // step_ from here on: pretend play as the child set it up
     int step_ = 0;                       // Story and Builder: the step reached; Open: asked "why"
     size_t ack_ = 0;                     // rotates the fixed "Интересно!" lines
     std::string letter_;                 // Chain: the letter the next word starts with
@@ -440,6 +441,7 @@ private:
     std::vector<std::string> list_;      // Picnic: the things packed, in order
     std::string question_, sumCaption_;  // Maths: the question and "3 + 4 = ?"
     Sum sum_;                            // Maths: the sum asked (op 0: a missing number)
+    bool tables_ = false;                // Maths: the child asked for the times tables
     bool again_ = false;                 // Maths: sum_ was hard before and has come back
     bool hinted_ = false;                // Maths: the child got a hint for it
     std::set<std::string> sumsAsked_;    // Maths: hard sums asked in this go

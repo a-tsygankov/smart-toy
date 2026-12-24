@@ -287,13 +287,65 @@ void testHints() {
         }
 }
 
+// The child's own sum in the middle of the game is answered, not judged; and
+// "больше не играем" ends a game, also when a model only chats about it.
+void testAskedInBetween() {
+    Understanding talk;
+    talk.intent = brain::Intent::Chat;
+    talk.reaction = "Хорошо!";
+    for (const Understanding* u : {static_cast<const Understanding*>(nullptr), static_cast<const Understanding*>(&talk)}) {
+        for (const auto& [said, want] : {std::pair{"а сколько будет семь на восемь?", "56!"}, {"сколько будет семь умножить на восемь", "56!"},
+                                         {"сколько будет сто плюс двадцать?", "120!"}}) {
+            Companion c(5);
+            c.setBand(AgeBand::SevenEight);
+            c.turn("давай посчитаем", nullptr, Lang::Ru, "");
+            const std::string question = c.state().question;
+            const auto r = c.turn(said, u, Lang::Ru, "");
+            CHECK(r && contains(r->say, want) && contains(r->say, question) && c.playing());
+        }
+        for (const char* said : {"всё, больше не играем", "хватит играть", "не хочу больше играть"}) {
+            Companion c(5);
+            c.setBand(AgeBand::SevenEight);
+            c.turn("давай понарошку", nullptr, Lang::Ru, "");
+            CHECK(c.playing());
+            c.turn(said, u, Lang::Ru, "");
+            CHECK(!c.playing());
+        }
+    }
+}
+
+// Asked for by name, the times tables come at once; and pretend play keeps the
+// parts the child gave out.
+void testAsAsked() {
+    Companion c(5);
+    c.setBand(AgeBand::SevenEight);
+    const auto r = c.turn("мне задали таблицу умножения, давай посчитаем", nullptr, Lang::Ru, "");
+    CHECK(r && contains(r->say, "умножить"));
+
+    Understanding u;
+    u.activity = brain::Activity::Pretend;
+    u.reaction = "Есть, капитан! Куда летим?";
+    Companion p(5);
+    p.setBand(AgeBand::SevenEight);
+    auto s = p.turn("давай понарошку: я капитан корабля, а ты мой помощник", &u, Lang::Ru, "");
+    CHECK(s && s->say == u.reaction && p.state().kind == "pretend");
+    u.activity = brain::Activity::None;
+    u.reaction = "Вижу красную планету!";
+    s = p.turn("полетели на Марс", &u, Lang::Ru, "");
+    CHECK(s && s->say == u.reaction && p.state().kind == "pretend");
+    for (int i = 0; i < 12; ++i) p.turn("летим дальше", &u, Lang::Ru, "");
+    CHECK(!p.playing());
+}
+
 }  // namespace
 
 int main() {
     const struct { const char* name; void (*run)(); } tests[] = {
         {"numbers", testNumbers},      {"days", testDays},           {"schedule", testSchedule},
         {"expiry", testExpiry},        {"storage", testStorage},     {"in the game", testInTheGame},
-        {"who is noted", testWhoIsNoted}, {"every age", testEveryAge}, {"hints", testHints}};
+        {"who is noted", testWhoIsNoted}, {"every age", testEveryAge}, {"hints", testHints},
+        {"asked in between", testAskedInBetween},
+        {"as asked", testAsAsked}};
     for (const auto& t : tests) {
         const int before = failures;
         t.run();

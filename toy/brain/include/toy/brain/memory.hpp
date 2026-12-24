@@ -60,6 +60,13 @@ World worldOf(const std::string& gameKind);
 
 // Offline: "моя любимая еда — пицца", "I want to be a doctor when I grow up",
 // "я боюсь темноты". Only plain statements about the child.
+// A saved fact said to the child it is about: "У него есть кот" -> "У тебя есть
+// кот", "Любит кашу" -> "Ты любишь кашу", "Has a cat" -> "You have a cat".
+// "" when that cannot be told by its words, such as "Его брат в школе".
+std::string toldToChild(const std::string& fact, const std::string& childName, Lang lang);
+// A first letter in capitals, the rest as it is.
+std::string upperFirst(const std::string& s);
+
 std::vector<About> aboutFromWords(const std::string& utterance);
 
 // Offline: the child asks what the toy remembers ("ты помнишь, как зовут мою

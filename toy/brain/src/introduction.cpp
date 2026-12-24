@@ -288,7 +288,7 @@ std::string IntroductionScenario::recallFact() {
     if (!profile_.animal.empty()) kinds.push_back(2);
     const Memory* memory = nullptr;  // the newest (never a concern)
     for (auto it = profile_.memories.rbegin(); it != profile_.memories.rend() && !memory; ++it)
-        if (isCurrent(*it, today_)) memory = &*it;
+        if (isCurrent(*it, today_) && !toldToChild(it->text, profile_.childName, profile_.lang).empty()) memory = &*it;
     if (memory) kinds.push_back(3);
     if (kinds.empty()) return "";
     const int kind = kinds[wording_.choose(kinds.size())];
@@ -300,7 +300,7 @@ std::string IntroductionScenario::recallFact() {
         case 1: add(Line::RecallColour, {{"fact", t(c->ru, c->en)}}); break;
         case 2: add(Line::RecallAnimal, {{"fact", profile_.animal}}); break;
         default: {
-            std::u32string m = toU32(withDayWords(memory->text, today_));
+            std::u32string m = toU32(toldToChild(withDayWords(memory->text, today_), profile_.childName, profile_.lang));
             if (m.back() == '.' || m.back() == '!') m.pop_back();
             add(Line::RecallMemory, {{"fact", toUtf8(m)}});
         }
@@ -358,7 +358,8 @@ Reply IntroductionScenario::recall() {
     // A recent memory shows the toy really remembers (never a concern).
     for (auto it = profile_.memories.rbegin(); it != profile_.memories.rend(); ++it) {
         if (!isCurrent(*it, today_)) continue;
-        std::u32string m = toU32(withDayWords(it->text, today_));
+        std::u32string m = toU32(toldToChild(withDayWords(it->text, today_), profile_.childName, profile_.lang));
+        if (m.empty()) continue;  // about "him": not a thing to say to the child
         if (m.back() == '.' || m.back() == '!') m.pop_back();
         say += t(" А ещё я помню: ", " I also remember this: ") + toUtf8(m) + ".";
         break;
@@ -707,6 +708,13 @@ void IntroductionScenario::rememberTurn(const std::string& raw, const Understand
             a.day = today_;
             changed = profile_.tell(a) || changed;
         }
+        // "Я боюсь темноты", "моя любимая еда..." said plainly, and the model missed it.
+        if (step_ == Step::Done && !inGame)
+            for (About a : aboutFromWords(raw)) {
+                if (std::any_of(u->about.begin(), u->about.end(), [&](const About& b) { return b.id == a.id; })) continue;
+                a.day = today_;
+                changed = profile_.tell(a) || changed;
+            }
     } else if (step_ == Step::Done && !inGame) {
         // No model read this turn: what is said plainly is still kept.
         for (About a : aboutFromWords(raw)) {
@@ -1202,8 +1210,8 @@ std::vector<LineOrder> IntroductionScenario::wantedLines() {
     want(Line::HelloEvening, 1, "a greeting when the child comes back in the evening, no question");
     if (std::any_of(profile_.memories.begin(), profile_.memories.end(),
                     isKnown))
-        want(Line::AskAbout, 2, "one short friendly question about something in known.memories, said right after a greeting "
-                                "on another day");
+        want(Line::AskAbout, 2, "one short friendly question about something in known.memories as it is now, said right after a "
+                                "greeting on another day: no greeting, no name, and never ask whether the child remembers something");
     want(Line::WellDoneName, 2, "praise for a right answer in a game, no question");
     want(Line::NotUnderstood, 1, "the toy did not understand and asks kindly to hear it again");
     want(Line::Listening, 1, "the toy is ready to listen to the child, no question");
@@ -1222,12 +1230,20 @@ int IntroductionScenario::addLines(const std::vector<WrittenLine>& lines) {
         if (!parseFreshName(w.id, l) || profile_.fresh.size() >= ChildProfile::kMaxFresh) continue;
         const bool question = l == Line::AskAbout;
         std::string s = safety::cleanReaction(w.text, profile_.lang, true, 2);
+        if (question) {  // it follows a greeting by name
+            const std::string name = profile_.childName + ", ";
+            if (!profile_.childName.empty() && s.rfind(name, 0) == 0) s = upperFirst(s.substr(name.size()));
+        }
         s = safety::fitToBand(s, profile_.lang, rules(band()), 2);
         if (s.empty() || toU32(s).size() > 120) continue;
         const bool asks = s.find('?') != std::string::npos;
         if (question ? s.back() != '?' : asks && l != Line::NotUnderstood) continue;
         const auto ws = words(s);
         bool bad = feedback_ && feedback_->repeatsMarked(s, profile_.childName);
+        // "Помнишь сказку, где Тири ел рыбку?": there was no such tale.
+        static const char* const kNotAsked[] = {"помнишь", "помните", "remember", "привет", "здравствуй", "hello", "hi"};
+        if (question)
+            for (const char* g : kNotAsked) bad = bad || std::find(ws.begin(), ws.end(), g) != ws.end();
         for (const char* g : kGendered) bad = bad || std::find(ws.begin(), ws.end(), g) != ws.end();
         // A topic a grown-up asked to avoid, in any form of its first word.
         for (const auto& topic : profile_.avoidTopics)
