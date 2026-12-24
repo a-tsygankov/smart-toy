@@ -89,6 +89,7 @@ window.FurRenderer = class {
       };
       const pos = attribute(0, m.pos, gl.SHORT, false, gl.STATIC_DRAW), nor = attribute(1, m.nor, gl.BYTE, true, gl.STATIC_DRAW);
       if (index === m.solid) m.skinBuffers = [pos, nor];
+      else m.coatSkinBuffers = [pos, nor];
       attribute(2, m.tag, gl.UNSIGNED_BYTE, false, gl.STATIC_DRAW);
       if (index === m.coat) m.combBuffer = attribute(3, m.comb, gl.FLOAT, false, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -110,6 +111,7 @@ window.FurRenderer = class {
     [m.pos, m.nor].forEach((data, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.skinBuffers[i]);
       gl.bufferSubData(gl.ARRAY_BUFFER, from * 4 * data.BYTES_PER_ELEMENT, data, from * 4, count * 4);
+      if (m.lidCount) { gl.bindBuffer(gl.ARRAY_BUFFER, m.coatSkinBuffers[i]); gl.bufferSubData(gl.ARRAY_BUFFER, from * 4 * data.BYTES_PER_ELEMENT, data, from * 4, count * 4); }
     });
   }
 
