@@ -139,14 +139,20 @@ impl App {
         look::dress(&cc.egui_ctx);
         let settings = remote.settings.clone();
         dye(&cc.egui_ctx, &settings.theme);
-        if cc.wgpu_render_state.is_some() {
+        // Without a graphics chip Windows and Linux imitate one on the
+        // processor. The toy's own picture costs much less than fur there.
+        let graphics = cc
+            .wgpu_render_state
+            .clone()
+            .filter(|s| s.adapter.get_info().device_type != eframe::wgpu::DeviceType::Cpu);
+        if graphics.is_some() {
             remote.send(Command::Graphics);
         }
         Self {
             settings,
             remote,
             toy,
-            graphics: cc.wgpu_render_state.clone(),
+            graphics,
             fur: None,
             picture: None,
             texture: None,
@@ -1113,11 +1119,15 @@ mod tests {
         let (session, remote) =
             Session::start(options, Net::new(Secrets::default(), None)).unwrap();
         let toy = std::thread::spawn(move || session.run(|| ()));
-        Harness::builder()
+        let h = Harness::builder()
             .with_size(size)
             .with_max_steps(8)
             .wgpu()
-            .build_eframe(|cc| App::new(cc, remote, Some(toy)))
+            .build_eframe(|cc| App::new(cc, remote, Some(toy)));
+        if cfg!(target_os = "macos") {
+            assert!(h.state().graphics.is_some(), "every Mac has a chip");
+        }
+        h
     }
 
     /// Draws until `ready`, for a minute at most.
@@ -1170,7 +1180,11 @@ mod tests {
             child.is_some_and(|i| v.lines[i..].iter().any(|l| l.who == Who::Toy))
         });
         wait(&mut h, "the picture", |h| h.state().texture.is_some());
-        assert!(view(&h).fur.is_some(), "the graphics chip draws Trumbo");
+        assert_eq!(
+            view(&h).fur.is_some(),
+            h.state().graphics.is_some(),
+            "the graphics chip draws Trumbo, if there is one"
+        );
         h.run_steps(3);
         picture(&mut h, "talk");
 
@@ -1234,7 +1248,10 @@ mod tests {
     fn the_picture_changes_with_the_character_and_the_coat() {
         let dir = tempfile::tempdir().unwrap();
         let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
-        wait(&mut h, "the coat", |h| view(h).fur.is_some());
+        let chip = h.state().graphics.is_some();
+        wait(&mut h, "the coat", |h| {
+            view(h).pictures > 3 && view(h).fur.is_some() == chip
+        });
         for (character, material, name) in [
             ("trumbo", 2, "skin"),
             ("plush", 0, "face"),
@@ -1256,8 +1273,10 @@ mod tests {
             app.settings.character = "trumbo".into();
             app.settings.material = material;
             app.send_settings();
-            wait(&mut h, name, |h| {
-                view(h).fur.as_ref().is_some_and(|f| f.material == material)
+            let before = view(&h).pictures;
+            wait(&mut h, name, |h| match &view(h).fur {
+                Some(fur) => fur.material == material,
+                None => !chip && view(h).pictures > before + 3,
             });
             h.run_steps(2);
             picture(&mut h, name);

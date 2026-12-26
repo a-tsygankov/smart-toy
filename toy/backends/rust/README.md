@@ -66,4 +66,4 @@ echo '{"t":"say","text":"Привет"}' | nc -U -w 10 PATH
 cd toy/backends/rust && cargo test -- --include-ignored
 ```
 
-`--include-ignored` adds the test that needs the downloaded models. The window's tests press its real buttons without a screen; set `TOY_PICTURES=DIR` to keep pictures of it. They draw with the graphics chip, so they need one.
+`--include-ignored` adds the test that needs the downloaded models. The window's tests press its real buttons without a screen; set `TOY_PICTURES=DIR` to keep pictures of it. They draw with the graphics chip if there is one. On Windows without a chip add `-- --test-threads=1` when you keep pictures: its imitation (`d3d10warp.dll`) can crash when several windows are read at once.

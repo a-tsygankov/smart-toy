@@ -13,6 +13,8 @@ use eframe::egui::{
 
 /// The font of macOS; elsewhere egui's own is used.
 const FONT: &str = "/System/Library/Fonts/SFNS.ttf";
+/// Has the symbols egui's own font lacks, such as "▶". Only on Windows.
+const SYMBOLS: &str = r"C:\Windows\Fonts\seguisym.ttf";
 
 pub struct Look {
     pub bg: Color32,
@@ -99,18 +101,19 @@ impl Level {
 
 /// Sets the font, sizes and colours of everything egui draws itself.
 pub fn dress(ctx: &egui::Context) {
-    if let Ok(font) = std::fs::read(FONT) {
-        let mut fonts = FontDefinitions::default();
+    let mut fonts = FontDefinitions::default();
+    for (name, file, first) in [("system", FONT, true), ("symbols", SYMBOLS, false)] {
+        let Ok(font) = std::fs::read(file) else {
+            continue;
+        };
         fonts
             .font_data
-            .insert("system".into(), Arc::new(FontData::from_owned(font)));
-        fonts
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .insert(0, "system".into());
-        ctx.set_fonts(fonts);
+            .insert(name.into(), Arc::new(FontData::from_owned(font)));
+        let family = fonts.families.entry(FontFamily::Proportional).or_default();
+        let place = if first { 0 } else { family.len() };
+        family.insert(place, name.into());
     }
+    ctx.set_fonts(fonts);
     for (theme, look) in [(Theme::Light, &LIGHT), (Theme::Dark, &DARK)] {
         ctx.style_mut_of(theme, |s| {
             for (style, size) in [
