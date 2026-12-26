@@ -14,9 +14,17 @@
 //
 // The page polls events (what was said, storage writes, lines to speak) with
 // toy_take_events() as one JSON array.
+//
+// The same file also builds without a browser, for the Rust simulator
+// (backends/rust, ADR 0016): there the program around the WebAssembly supplies
+// HTTP, the microphone, speech recognition and the voice (wasi_host.hpp).
+#ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
+#else
+#include "wasi_host.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -46,6 +54,7 @@
 
 using namespace toy;
 
+#ifdef __EMSCRIPTEN__
 // ------------------------------------------------------------------ JS side
 // Synchronous HTTP from a pthread (a Web Worker, where sync XHR is allowed).
 // Every provider URL goes to the Worker's proxy; the Worker checks the host
@@ -79,11 +88,13 @@ EM_JS(void, web_own_fetch, (void* call, const char* method, const char* path, co
     Module["ownLlm"]({ method: UTF8ToString(method), path: UTF8ToString(path), body: body ? UTF8ToString(body) : "", timeoutMs })
         .then(done, (e) => done({ status: 0, text: "the page could not ask" }));
 });
+#endif  // __EMSCRIPTEN__
 
 namespace {
 
 constexpr const char* kOwnServer = "http://my-server";
 
+#ifdef __EMSCRIPTEN__
 struct OwnCall {
     const char* method;
     const char* path;
@@ -104,6 +115,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void toy_own_done(void* call, int status, char* 
 }
 
 namespace {
+#else
+}  // namespace
+
+namespace {
+#endif  // __EMSCRIPTEN__
 
 std::mutex gEventsMutex;
 std::string gEvents;  // JSON objects separated by commas
@@ -202,6 +218,9 @@ public:
         char* out = nullptr;
         brain::HttpResponse r;
         const char* sent = body.empty() ? nullptr : body.c_str();
+#ifndef __EMSCRIPTEN__
+        r.status = host_http(method.c_str(), url.c_str(), sent, timeoutMs, &out, &r.retryAfterSec);
+#else
         if (url.rfind(kOwnServer, 0) == 0) {
             OwnCall call{method.c_str(), url.c_str() + std::strlen(kOwnServer), sent, timeoutMs};
             const int ok = emscripten_proxy_sync_with_ctx(
@@ -219,6 +238,7 @@ public:
         } else {
             r.status = web_http_sync(method.c_str(), url.c_str(), sent, timeoutMs, &out);
         }
+#endif
         if (out) {
             if (r.status == 0) r.error = out;
             else r.body = out;
@@ -228,6 +248,7 @@ public:
     }
 };
 
+#ifdef __EMSCRIPTEN__
 // The voice: the browser speaks the line (speechSynthesis) and the toy gets a
 // babble track of about the same length, so the mouth moves while it talks.
 // The page mutes the babble unless the reviewer picks it as the voice.
@@ -247,12 +268,54 @@ public:
 private:
     brain::BabbleVoice babble_;
 };
+#else
+// The voice: the program makes the speech on a thread of its own and hands the
+// samples over, so the mouth moves with the real sound. Without a voice there
+// the toy babbles.
+class WebVoice : public brain::Voice {
+public:
+    const char* name() const override { return "host"; }
+    void start(const std::string& text, brain::Lang lang, uint32_t sampleRate) override {
+        rate_ = sampleRate;
+        babble_.start(text, lang, sampleRate);
+        host_voice_start(text.c_str(), brain::toString(lang), sampleRate);
+        event("say", text, brain::toString(lang));
+    }
+    bool poll(std::vector<int16_t>& pcm) override {
+        const int n = host_voice_poll();
+        if (n == kHostVoiceBusy) return false;
+        if (n == kHostVoiceNone) return babble_.poll(pcm);
+        pcm.resize(static_cast<size_t>(n));
+        if (n) host_voice_read(pcm.data(), n);
+        if (pitch_) pcm = brain::shiftPitch(pcm, rate_, pitch_);
+        return true;
+    }
+    void cancel() override {
+        babble_.cancel();
+        host_voice_cancel();
+        event("hush", "");
+    }
+    void setPitch(int semitones) {
+        pitch_ = std::clamp(semitones, brain::VoiceSettings::kMinPitch, brain::VoiceSettings::kMaxPitch);
+    }
+
+private:
+    brain::BabbleVoice babble_;
+    uint32_t rate_ = 16000;
+    int pitch_ = brain::VoiceSettings::kDefaultPitch;
+};
+#endif
 
 // Local time as "2026-12-23T08:10".
 std::string localTime() {
-    const std::time_t t = std::time(nullptr);
+    std::time_t t = std::time(nullptr);
     std::tm tm{};
+#ifdef __EMSCRIPTEN__
     localtime_r(&t, &tm);
+#else
+    t += host_utc_offset();  // WASI has no time zones
+    gmtime_r(&t, &tm);
+#endif
     char buf[24];
     std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M", &tm);
     return buf;
@@ -263,9 +326,23 @@ std::string today() { return localTime().substr(0, 10); }
 class TypedRecognizer : public brain::Recognizer {
 public:
     explicit TypedRecognizer(sim::SimBoard& b) : b_(b) {}
+#ifdef __EMSCRIPTEN__
     const char* name() const override { return "browser"; }
     std::string transcribe(const std::vector<int16_t>&, uint32_t, brain::Lang) override {
         if (b_.childSays.empty()) return "";
+#else
+    const char* name() const override { return "host"; }
+    // Typed words are ready: the main thread takes them. Sound goes to a thread
+    // of its own, which must not look at childSays.
+    bool slow() const override { return b_.childSays.empty(); }
+    std::string transcribe(const std::vector<int16_t>& pcm, uint32_t rate, brain::Lang lang) override {
+        if (!pcm.empty() && b_.childSays.empty()) {
+            char* out = host_transcribe(pcm.data(), static_cast<int>(pcm.size()), rate, brain::toString(lang));
+            std::string words = out ? out : "";
+            std::free(out);
+            return words;
+        }
+#endif
         std::string s = b_.childSays.front();
         b_.childSays.pop_front();
         return s;
@@ -344,6 +421,9 @@ WebHttpClient gDeskHttp;
 std::unique_ptr<bridge::ScenarioDesk> gDesk;  // written conversations against chosen models
 WebStorage* gPreload = nullptr;  // blobs handed over before start
 std::vector<std::pair<std::string, std::vector<uint8_t>>> gPending;
+#ifndef __EMSCRIPTEN__
+bool gHostMic = false;  // the program feeds real sound while the toy listens
+#endif
 
 // A grown-up's mark on one of the toy's recent lines (id from the "log"
 // event; 0 = the last line). Reason id as in feedback.hpp. The scope follows
@@ -417,6 +497,10 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
             if (k == "TOY_LOCAL_LLM_TIMEOUT_MS") return "15000";
             return "";
         }
+#ifndef __EMSCRIPTEN__
+        // A model server on this computer, after the online ones.
+        if (k == "TOY_LLAMACPP_URL") return has("local") ? kOwnServer : "";
+#endif
         if (k == "GROQ_API_KEY") return has("groq") ? "proxy" : "";
         if (k == "OPENROUTER_API_KEY") return has("openrouter") ? "proxy" : "";
         if (k == "GEMINI_API_KEY") return has("gemini") ? "proxy" : "";
@@ -459,6 +543,15 @@ EMSCRIPTEN_KEEPALIVE void toy_tick() {
     }
     // The browser recogniser gives words, not audio: the core still wants a
     // capture of at least minCaptureMs, so feed as much silence as time passed.
+#ifndef __EMSCRIPTEN__
+    // With a real microphone the program feeds it (toy_feed_mic); typed words
+    // still need the silence.
+    if (t.sim.mic.started() && gHostMic && !t.releaseAt) {
+        t.fedAt = t.fedMs = 0;
+        t.core.tick();
+        return;
+    }
+#endif
     if (t.sim.mic.started()) {
         static int16_t silence[1600] = {};
         const uint64_t ms = t.fedAt ? std::clamp<uint64_t>(now - t.fedAt, 1, 100) : 10;
@@ -727,6 +820,21 @@ EMSCRIPTEN_KEEPALIVE int toy_set_band(const char* band) {
     return gToy && gToy->scenario.setBandOverride(band ? band : "") ? 1 : 0;
 }
 
+#ifndef __EMSCRIPTEN__
+// ------------------------------------------------- only for the Rust program
+EMSCRIPTEN_KEEPALIVE void toy_use_mic(int on) { gHostMic = on != 0; }
+EMSCRIPTEN_KEEPALIVE int toy_mic_started() { return gToy && gToy->sim.mic.started() ? 1 : 0; }
+// Samples from the microphone (16 kHz PCM16); dropped while the toy does not listen.
+EMSCRIPTEN_KEEPALIVE void toy_feed_mic(const int16_t* pcm, int count) {
+    if (gToy && gHostMic && !gToy->releaseAt) gToy->sim.mic.feed(pcm, static_cast<size_t>(std::max(0, count)));
+}
+EMSCRIPTEN_KEEPALIVE void toy_set_pitch(int semitones) {
+    if (gToy) gToy->voice.setPitch(semitones);
+}
+#endif
+
 }  // extern "C"
 
+#ifdef __EMSCRIPTEN__
 int main() { return 0; }
+#endif

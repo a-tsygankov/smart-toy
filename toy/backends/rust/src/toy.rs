@@ -1,0 +1,338 @@
+//! The toy's functions with Rust types (`toy/backends/web/src/web_main.cpp`).
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::host::{Host, Services};
+
+/// Samples a second, both ways.
+pub const RATE: u32 = 16_000;
+const DRAIN_MAX: u32 = 4096;
+
+/// The buttons and sensors, numbered as in `hal.hpp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Input {
+    SqueezeDown = 0,
+    SqueezeUp = 1,
+    Stop = 2,
+    MuteOn = 3,
+    MuteOff = 4,
+    Tap = 7,
+}
+
+/// How the toy starts.
+pub struct Start<'a> {
+    pub lang: &'a str,
+    pub size: i32,
+    pub round: bool,
+    /// Names of the models' providers, for example `gemini,local`.
+    pub providers: &'a str,
+    pub local_model: &'a str,
+    pub seed: u32,
+}
+
+/// One picture, RGBA.
+#[derive(Debug, Clone, Default)]
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// How a 3D character is drawn now.
+#[derive(Debug, Clone, Copy)]
+pub struct Pose {
+    pub character: i32,
+    pub material: i32,
+    pub detailed: bool,
+    pub time: f32,
+    pub rotation: f32,
+    pub preview: i32,
+    pub movement: i32,
+}
+
+/// Something that happened in the toy.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Event {
+    Log {
+        a: String,
+        b: String,
+        #[serde(default)]
+        id: u32,
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        band: String,
+    },
+    Say {
+        a: String,
+        b: String,
+    },
+    Hush {},
+    Store {
+        a: String,
+        b: String,
+    },
+    Remove {
+        a: String,
+    },
+    Perf {
+        row: Value,
+    },
+    Scenario {
+        event: Value,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+/// The toy's state for the window.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Status {
+    pub mode: String,
+    pub caption: String,
+    pub step: String,
+    pub lang: String,
+    pub child: String,
+    pub toy: String,
+    pub age: i32,
+    pub colour: String,
+    pub animal: String,
+    pub memories: u32,
+    pub band: String,
+    pub marks: u32,
+    pub mood: String,
+    pub muted: bool,
+    pub turns: u32,
+}
+
+/// The running toy.
+pub struct Toy {
+    host: Host,
+    audio: u32,
+}
+
+impl Toy {
+    /// Loads the toy; hand over its memories with [`Toy::preload`], then [`Toy::start`] it.
+    ///
+    /// # Errors
+    ///
+    /// When the WebAssembly cannot run here.
+    pub fn new(services: Arc<dyn Services>) -> Result<Self> {
+        let mut host = Host::new(services)?;
+        let audio = host.alloc(&vec![0; DRAIN_MAX as usize * 2])?;
+        Ok(Self { host, audio })
+    }
+
+    fn with_texts<R>(
+        &mut self,
+        texts: &[&str],
+        f: impl FnOnce(&mut Host, &[u32]) -> Result<R>,
+    ) -> Result<R> {
+        let mut at = Vec::with_capacity(texts.len());
+        for t in texts {
+            let mut bytes = t.as_bytes().to_vec();
+            bytes.retain(|b| *b != 0);
+            bytes.push(0);
+            at.push(self.host.alloc(&bytes)?);
+        }
+        let result = f(&mut self.host, &at);
+        for a in at {
+            self.host.free(a)?;
+        }
+        result
+    }
+
+    fn text(&mut self, name: &str) -> Result<String> {
+        let at = self.host.call::<(), u32>(name, ())?;
+        self.host.take_text(at)
+    }
+
+    fn json(&mut self, name: &str) -> Result<Value> {
+        Ok(serde_json::from_str(&self.text(name)?)?)
+    }
+
+    pub fn preload(&mut self, key: &str, value: &[u8]) -> Result<()> {
+        let data = self.host.alloc(value)?;
+        let len = i32::try_from(value.len())?;
+        self.with_texts(&[key], |h, t| {
+            h.call::<_, ()>("toy_preload", (t[0], data, len))
+        })?;
+        self.host.free(data)
+    }
+
+    /// Returns whether a language model is set up.
+    pub fn start(&mut self, s: &Start<'_>) -> Result<bool> {
+        let round = i32::from(s.round);
+        let on: i32 = self.with_texts(&[s.lang, s.providers, s.local_model], |h, t| {
+            h.call(
+                "toy_start",
+                (t[0], s.size, s.size, round, t[1], t[2], s.seed),
+            )
+        })?;
+        Ok(on != 0)
+    }
+
+    pub fn tick(&mut self) -> Result<()> {
+        self.host.call("toy_tick", ())
+    }
+
+    pub fn press(&mut self, input: Input) -> Result<()> {
+        self.host.call("toy_press", input as i32)
+    }
+
+    /// Typed words: the toy hears them as a whole turn.
+    pub fn child_says(&mut self, text: &str) -> Result<()> {
+        self.with_texts(&[text], |h, t| h.call("toy_child_says", (t[0], 1i32)))
+    }
+
+    pub fn use_mic(&mut self, on: bool) -> Result<()> {
+        self.host.call("toy_use_mic", i32::from(on))
+    }
+
+    pub fn mic_started(&mut self) -> Result<bool> {
+        Ok(self.host.call::<(), i32>("toy_mic_started", ())? != 0)
+    }
+
+    pub fn feed_mic(&mut self, pcm: &[i16]) -> Result<()> {
+        if pcm.is_empty() {
+            return Ok(());
+        }
+        let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let at = self.host.alloc(&bytes)?;
+        self.host
+            .call::<_, ()>("toy_feed_mic", (at, i32::try_from(pcm.len())?))?;
+        self.host.free(at)
+    }
+
+    /// Up to `max` samples the toy wants to play now.
+    pub fn drain_audio(&mut self, max: usize) -> Result<Vec<i16>> {
+        let max = i32::try_from(max.min(DRAIN_MAX as usize))?;
+        let n: i32 = self.host.call("toy_drain_audio", (self.audio, max))?;
+        self.host.read_pcm(self.audio, usize::try_from(n)?)
+    }
+
+    /// Tells the toy how much is still to be heard, so its mouth keeps time.
+    pub fn audio_pending(&mut self, samples: usize) -> Result<()> {
+        self.host.call(
+            "toy_audio_pending",
+            i32::try_from(samples).unwrap_or(i32::MAX),
+        )
+    }
+
+    /// Grows each time the toy falls silent at once.
+    pub fn speaker_stops(&mut self) -> Result<u32> {
+        self.host.call("toy_speaker_stops", ())
+    }
+
+    pub fn take_events(&mut self) -> Result<Vec<Event>> {
+        Ok(serde_json::from_str(&self.text("toy_take_events")?)?)
+    }
+
+    pub fn status(&mut self) -> Result<Status> {
+        Ok(serde_json::from_str(&self.text("toy_status")?)?)
+    }
+
+    pub fn details(&mut self) -> Result<Value> {
+        self.json("toy_details")
+    }
+
+    pub fn llm_health(&mut self) -> Result<Value> {
+        self.json("toy_llm_health")
+    }
+
+    pub fn llm_trace(&mut self) -> Result<Value> {
+        self.json("toy_llm_trace")
+    }
+
+    pub fn llm_check(&mut self) -> Result<()> {
+        self.host.call::<(), i32>("toy_llm_check", ()).map(|_| ())
+    }
+
+    pub fn set_band(&mut self, band: &str) -> Result<()> {
+        self.with_texts(&[band], |h, t| h.call::<_, i32>("toy_set_band", t[0]))
+            .map(|_| ())
+    }
+
+    pub fn set_pitch(&mut self, semitones: i32) -> Result<()> {
+        self.host.call("toy_set_pitch", semitones)
+    }
+
+    /// A grown-up's mark on one of the toy's lines; answers with what was done.
+    pub fn mark(&mut self, line: u32, reason: &str, note: &str, better: &str) -> Result<String> {
+        let at = self.with_texts(&[reason, note, better], |h, t| {
+            h.call::<_, u32>("toy_mark_line", (line, t[0], t[1], t[2]))
+        })?;
+        self.host.take_text(at)
+    }
+
+    /// The flat plush face, if it changed.
+    pub fn face(&mut self) -> Result<Option<Picture>> {
+        let at: u32 = self.host.call("toy_frame", ())?;
+        if at == 0 {
+            return Ok(None);
+        }
+        let width = usize::try_from(self.host.call::<(), i32>("toy_frame_width", ())?)?;
+        let height = usize::try_from(self.host.call::<(), i32>("toy_frame_height", ())?)?;
+        let rgba = self.host.read(at, width * height * 4)?;
+        Ok(Some(Picture {
+            width,
+            height,
+            rgba,
+        }))
+    }
+
+    /// A 3D character.
+    pub fn companion(&mut self, p: Pose) -> Result<Picture> {
+        let quality = i32::from(p.detailed);
+        let at: u32 = self.host.call(
+            "toy_companion_mesh",
+            (
+                p.character,
+                p.material,
+                quality,
+                p.time,
+                p.rotation,
+                0i32,
+                p.preview,
+                p.movement,
+            ),
+        )?;
+        let side = if p.detailed { 480 } else { 360 };
+        Ok(Picture {
+            width: side,
+            height: side,
+            rgba: self.host.read(at, side * side * 4)?,
+        })
+    }
+
+    pub fn touch_ear(&mut self, side: i32, time: f32) -> Result<()> {
+        self.host.call("toy_companion_touch", (side, time))
+    }
+
+    /// Asks which models there are; the answer is a `scenario` event. The text says why not.
+    pub fn scenario_models(&mut self) -> Result<String> {
+        self.text("toy_scenario_models")
+    }
+
+    pub fn scenario_start(&mut self, plan: &Value) -> Result<String> {
+        let at = self.with_texts(&[&plan.to_string()], |h, t| {
+            h.call::<_, u32>("toy_scenario_start", t[0])
+        })?;
+        self.host.take_text(at)
+    }
+
+    pub fn scenario_stop(&mut self) -> Result<()> {
+        self.host.call("toy_scenario_stop", ())
+    }
+
+    pub fn take_failure(&self) -> Option<String> {
+        self.host.take_failure()
+    }
+}
