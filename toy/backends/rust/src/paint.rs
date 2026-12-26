@@ -86,7 +86,7 @@ impl Canvas {
     /// Brings the picture up to date; returns the parts that changed.
     pub fn paint(&mut self, ctx: &Context, output: FullOutput, size: [usize; 2]) -> Vec<Area> {
         let FullOutput {
-            textures_delta,
+            mut textures_delta,
             shapes,
             pixels_per_point: scale,
             ..
@@ -141,6 +141,8 @@ impl Canvas {
         for id in &textures_delta.free {
             self.textures.remove(id);
         }
+        // egui checks that nothing was forgotten.
+        textures_delta.clear();
         areas
     }
 
