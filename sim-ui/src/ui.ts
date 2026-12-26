@@ -42,6 +42,9 @@ export class SimUi {
   private readonly talkMore = h("small", {});
   private readonly muteButton: HTMLButtonElement;
   private muted = false;
+  private readonly growButton: HTMLButtonElement;
+  private folded = false;
+  private logAt = -1; // where the conversation was before the picture grew; -1 is its end
   private readonly toasts = h("div", { class: "su-toasts", role: "status" });
   private readonly banner = h("div", { class: "su-banner", role: "status", hidden: true });
   private readonly settings: SettingsView;
@@ -86,7 +89,8 @@ export class SimUi {
     this.latest = h("button", { type: "button", class: "su-latest", hidden: true, hint: UI.latest, onclick: () => this.toEnd() }, "Newest ", icon("down"));
     this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
 
-    const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", hint: UI.fold, onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
+    const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", hint: UI.fold, onclick: () => this.fold(!this.folded) }, icon("up"));
+    this.growButton = h("button", { type: "button", class: "su-tool su-grow", onclick: () => this.grow(!this.large) });
 
     const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content, s.wide));
     this.root = h("div", { class: "su" },
@@ -96,7 +100,7 @@ export class SimUi {
           this.sheetButton("help", "Help", UI.help, "help", this.helpView()))),
       this.banner,
       h("main", { class: "su-main" },
-        h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption),
+        h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, this.growButton, fold), this.caption),
         h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
         h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, mark))),
       this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
@@ -105,6 +109,10 @@ export class SimUi {
     this.hints = new Hints(document.body, o.storageKey);
     this.healthBox.addEventListener("toggle", (e) => { if ((e as ToggleEvent).newState === "closed") this.healthOpen = ""; });
     this.fold(keep.get(o.storageKey + ".folded") === "1");
+    this.grow(false);
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.large && !document.querySelector("dialog[open]")) this.grow(false);
+    });
     this.theme(keep.get(o.storageKey + ".theme") ?? "auto");
     this.setSettings([]);
     this.showDraft(this.mark.pending);
@@ -236,7 +244,25 @@ export class SimUi {
     if (draft) this.draftText.textContent = "Mark not sent yet" + (draft.note || draft.better ? ": " + (draft.note || draft.better) : "");
   }
 
+  private get large(): boolean { return this.root.hasAttribute("data-large"); }
+
+  // The character as large as the screen allows: the indicators and the
+  // conversation step aside, the caption and the buttons stay. Not remembered,
+  // so that every visit starts with the conversation in view.
+  private grow(on: boolean): void {
+    const was = this.large;
+    if (on && !was) this.logAt = this.atEnd() ? -1 : this.log.scrollTop;
+    this.root.toggleAttribute("data-large", on);
+    this.root.toggleAttribute("data-folded", this.folded && !on);
+    this.growButton.replaceChildren(icon(on ? "shrink" : "grow"));
+    this.growButton.setAttribute("aria-label", on ? "Show the conversation" : "Enlarge the picture");
+    setHint(this.growButton, on ? UI.shrink : UI.grow);
+    // A hidden list forgets where it was.
+    if (was && !on) { if (this.logAt < 0) this.toEnd(); else this.log.scrollTop = this.logAt; }
+  }
+
   private fold(on: boolean): void {
+    this.folded = on;
     this.root.toggleAttribute("data-folded", on);
     keep.set(this.o.storageKey + ".folded", on ? "1" : "0");
     const b = this.root.querySelector(".su-fold")!;

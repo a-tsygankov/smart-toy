@@ -845,3 +845,9 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 ## December 26, 2026 · feedback report
 
 - **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-26](feedback-reports/2026-12-26.md).
+
+## December 26, 2026 · The character in full size
+
+- Andrey, after the day's feedback report: yes, build the enlarge button.
+- **Done:** a button on the picture shows the character at the full width of the phone, with the caption and the talk button still there. Same button or Escape goes back. In both simulators, UI 0.21.0.
+- **Tested:** in Chromium at ten sizes from 320×568 to 1440×900, and the hosted page with the real toy at 402×714: 164 px before, 378 px after. Not tried on a real iPhone or in the desktop simulator's own window.

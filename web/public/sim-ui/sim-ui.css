@@ -73,6 +73,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su[data-mode="speaking"] .su-stage { outline-color: var(--su-accent); }
 .su-caption { width: 100%; max-width: 640px; min-height: 2.8em; max-height: 4.2em; overflow: auto; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.4; text-wrap: balance; }
 .su-fold { position: absolute; top: 6px; right: 6px; background: color-mix(in srgb, var(--su-surface) 80%, transparent); }
+.su-grow { position: absolute; top: 6px; left: 6px; background: color-mix(in srgb, var(--su-surface) 80%, transparent); }
 .su-fold .su-icon { transition: transform 160ms; }
 .su[data-folded] .su-fold .su-icon { transform: rotate(180deg); }
 
@@ -145,7 +146,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
   .su[data-folded] { --su-stage: 72px; }
   .su[data-folded] .su-toy { flex-direction: row; }
   .su[data-folded] .su-stage { border-radius: 14px; }
-  .su[data-folded] .su-fold { position: static; }
+  .su[data-folded] .su-fold, .su[data-folded] .su-grow { position: static; }
   .su[data-folded] .su-frame { display: flex; align-items: center; }
   .su[data-folded] .su-caption { flex: 1; min-width: 0; text-align: left; order: 2; }
   /* The keyboard is up: what is typed and the answers matter now. */
@@ -162,6 +163,25 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
   .su-main { grid-template: "toy chat" minmax(0, 1fr) "dock chat" auto / minmax(0, 1fr) minmax(0, 1fr); }
   .su-toy { grid-area: toy; } .su-chat { grid-area: chat; } .su-dock { grid-area: dock; }
   .su-talk { height: 52px; } .su-control { height: 44px; } .su-caption { max-height: 1.4em; }
+}
+
+/* Large: the character gets the screen, with the caption and the buttons under
+   it. The caption fills what is left, so the picture stays put as it changes. */
+.su[data-large] .su-top, .su[data-large] .su-chat, .su[data-large] .su-fold { display: none; }
+.su[data-large] {
+  --su-edges: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + var(--su-banner));
+  --su-stage: max(120px, min(calc(var(--su-height) - 200px - var(--su-edges)), calc(100vw - 24px)));
+}
+.su[data-large] .su-main { grid-template: "toy" minmax(0, 1fr) "dock" auto / minmax(0, 1fr); }
+.su[data-large] .su-toy { grid-area: toy; justify-content: flex-start; overflow: visible; }
+.su[data-large] .su-dock { grid-area: dock; justify-self: center; width: 100%; max-width: 760px; }
+.su[data-large] .su-caption { flex: 1 1 2.8em; min-height: 2.8em; max-height: none; }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
+  .su[data-large] { --su-stage: max(120px, min(calc(var(--su-height) - 28px - var(--su-edges)), calc(100vw - 300px))); }
+  .su[data-large] .su-main { grid-template: "frame caption" minmax(0, 1fr) "frame dock" auto / auto minmax(0, 1fr); align-items: center; }
+  .su[data-large] .su-toy { display: contents; }
+  .su[data-large] .su-frame { grid-area: frame; margin: 0 6px; }
+  .su[data-large] .su-caption { grid-area: caption; max-height: 100%; }
 }
 
 /* Sheets: settings, help, marks */
