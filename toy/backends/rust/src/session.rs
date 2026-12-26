@@ -476,10 +476,11 @@ impl Session {
         if self.pictured.elapsed() >= PICTURE_EVERY {
             self.pictured = Instant::now();
             changed |= self.draw()?;
-        }
-        if self.stated.elapsed() >= STATUS_EVERY {
-            self.show_state()?;
-            changed = true;
+            // With a picture: the window is drawn once for both.
+            if self.stated.elapsed() >= STATUS_EVERY {
+                self.show_state()?;
+                changed = true;
+            }
         }
         Ok(changed)
     }

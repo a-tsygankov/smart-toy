@@ -56,6 +56,7 @@ echo '{"t":"say","text":"Привет"}' | nc -U -w 10 PATH
 | `app.rs`, `runs.rs` | the window, and its panel for written conversations |
 | `look.rs` | colours, icons and controls, like those of `sim-ui` |
 | `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal, Vulkan or DirectX (from `web/public/fur.js`) |
+| `plain.rs`, `paint.rs` | the window on Windows without a graphics chip: painted on the processor, only the parts that changed |
 | `audio.rs`, `voice.rs`, `sherpa.rs` | speaker and microphone, voices, recognition |
 | `control.rs` | the socket for other programs |
 | `net.rs`, `secrets.rs`, `store.rs`, `settings.rs` | requests, keys, files, choices |

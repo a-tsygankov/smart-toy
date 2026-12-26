@@ -4333,15 +4333,19 @@ dependencies = [
  "clap",
  "cpal",
  "eframe",
+ "egui-winit",
  "egui_kittest",
+ "egui_system_font_provider",
  "kurbo",
  "libloading 0.9.1",
+ "pollster",
  "serde",
  "serde_json",
  "tempfile",
  "time",
  "ureq",
  "wasmtime",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

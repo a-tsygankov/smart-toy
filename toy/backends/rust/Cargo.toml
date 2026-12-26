@@ -22,6 +22,14 @@ tempfile = "3"
 ureq = "3"
 wasmtime = { version = "52", default-features = false, features = ["cranelift", "runtime", "std", "threads", "cache", "parallel-compilation", "anyhow"] }
 
+# The window where there is no graphics chip (src/plain.rs). eframe brings the
+# same versions.
+[target.'cfg(windows)'.dependencies]
+egui_system_font_provider = "0.38"
+egui-winit = { version = "0.38", features = ["accesskit"] }
+pollster = "1"
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
+
 [build-dependencies]
 bindgen = "0.73"
 

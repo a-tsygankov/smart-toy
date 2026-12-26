@@ -10,6 +10,7 @@ use eframe::egui::{
     Modal, Popup, Rect, RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit,
     TextureHandle, TextureId, TextureOptions, ThemePreference, Ui, UiBuilder, Vec2, pos2, vec2,
 };
+use eframe::egui_wgpu::RenderState;
 
 use crate::fur::Fur;
 use crate::host::lock;
@@ -31,21 +32,29 @@ const PAD: f32 = 16.0;
 ///
 /// When the system gives no window.
 pub fn run(session: Session, remote: Remote) -> Result<()> {
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(TITLE)
+        .with_inner_size([1200.0, 800.0])
+        .with_min_inner_size([760.0, 560.0]);
+    #[cfg(windows)]
+    if !crate::plain::has_chip() {
+        return crate::plain::run(viewport, move |ctx| App::start(ctx, None, session, remote));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
-            .with_min_inner_size([760.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
         TITLE,
         options,
         Box::new(move |cc| {
-            let ctx = cc.egui_ctx.clone();
-            let toy = std::thread::Builder::new()
-                .name("toy".into())
-                .spawn(move || session.run(move || ctx.request_repaint()))?;
-            Ok(Box::new(App::new(cc, remote, Some(toy))))
+            let graphics = cc.wgpu_render_state.clone();
+            Ok(Box::new(App::start(
+                &cc.egui_ctx,
+                graphics,
+                session,
+                remote,
+            )?))
         }),
     )
     .map_err(|e| anyhow!("the window: {e}"))
@@ -110,11 +119,11 @@ struct Light {
     meter: Option<f32>,
 }
 
-struct App {
+pub(crate) struct App {
     remote: Remote,
     toy: Option<std::thread::JoinHandle<()>>,
     settings: Settings,
-    graphics: Option<eframe::egui_wgpu::RenderState>,
+    graphics: Option<RenderState>,
     fur: Option<Fur>,
     /// A picture the processor drew.
     picture: Option<TextureHandle>,
@@ -131,20 +140,35 @@ struct App {
 }
 
 impl App {
+    /// The window's contents, with the toy running behind them.
+    pub(crate) fn start(
+        ctx: &egui::Context,
+        graphics: Option<RenderState>,
+        session: Session,
+        remote: Remote,
+    ) -> Result<Self> {
+        let window = ctx.clone();
+        // Asked for "now", egui draws twice. The toy has a new picture soon anyway.
+        let changed = move || window.request_repaint_after(Duration::from_millis(1));
+        let toy = std::thread::Builder::new()
+            .name("toy".into())
+            .spawn(move || session.run(changed))?;
+        Ok(Self::new(ctx, graphics, remote, Some(toy)))
+    }
+
     fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: &egui::Context,
+        graphics: Option<RenderState>,
         remote: Remote,
         toy: Option<std::thread::JoinHandle<()>>,
     ) -> Self {
-        look::dress(&cc.egui_ctx);
+        look::dress(ctx);
         let settings = remote.settings.clone();
-        dye(&cc.egui_ctx, &settings.theme);
-        // Without a graphics chip Windows and Linux imitate one on the
-        // processor. The toy's own picture costs much less than fur there.
-        let graphics = cc
-            .wgpu_render_state
-            .clone()
-            .filter(|s| s.adapter.get_info().device_type != eframe::wgpu::DeviceType::Cpu);
+        dye(ctx, &settings.theme);
+        // Without a graphics chip Linux imitates one on the processor. The
+        // toy's own picture costs much less than fur there.
+        let graphics =
+            graphics.filter(|s| s.adapter.get_info().device_type != eframe::wgpu::DeviceType::Cpu);
         if graphics.is_some() {
             remote.send(Command::Graphics);
         }
@@ -831,8 +855,9 @@ fn slider(ui: &mut Ui, label: &str, slider: Slider<'_>) {
     });
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+impl App {
+    /// Draws the window's contents.
+    pub(crate) fn show(&mut self, ui: &mut Ui) {
         let view = lock(&self.remote.view).clone();
         let ctx = ui.ctx().clone();
         let look = Look::of(ui);
@@ -892,12 +917,23 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 
-    fn on_exit(&mut self) {
+    /// The window is closing: the toy saves what it knows.
+    pub(crate) fn end(&mut self) {
         self.remote.send(Command::Quit);
         if let Some(toy) = self.toy.take() {
             // It ends within a tick; it already told the window if it broke.
             let _ = toy.join();
         }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+
+    fn on_exit(&mut self) {
+        self.end();
     }
 }
 
@@ -1123,7 +1159,14 @@ mod tests {
             .with_size(size)
             .with_max_steps(8)
             .wgpu()
-            .build_eframe(|cc| App::new(cc, remote, Some(toy)));
+            .build_eframe(|cc| {
+                App::new(
+                    &cc.egui_ctx,
+                    cc.wgpu_render_state.clone(),
+                    remote,
+                    Some(toy),
+                )
+            });
         if cfg!(target_os = "macos") {
             assert!(h.state().graphics.is_some(), "every Mac has a chip");
         }

@@ -23,7 +23,7 @@ Option D: [`toy/backends/rust`](../../toy/backends/rust/README.md).
 - **Threads.** Each thread of the toy is a thread of the program with its own instance over one shared memory (`wasi-threads`).
 - **The toy is boxed in.** It gets a clock, random numbers and a place to print. It has no files and no network; Rust does those and checks each request against the same list of providers as the other simulators.
 - **Trumbo's fur** is drawn by the graphics chip through wgpu (Metal on a Mac, Vulkan or DirectX elsewhere), a port of the hosted page's `fur.js`. The toy gives the pose. Smooth skin, the other characters and a computer with no graphics chip, or one that only imitates it on the processor (Windows in a virtual machine), get the picture the toy draws on the processor.
-- **The window** is egui, laid out like the other simulators. Sound is cpal. Recognition and the neural voice are the sherpa-onnx files `toy-sim` downloads, with macOS voices as the other choice.
+- **The window** is egui, laid out like the other simulators. On Windows without a graphics chip the program paints it itself, and only what changed: the chip Windows imitates draws every point of the window again for each picture, which took 1.8 cores instead of 0.4. Sound is cpal. Recognition and the neural voice are the sherpa-onnx files `toy-sim` downloads, with macOS voices as the other choice.
 - **Open to tests on request.** `--control PATH` lets another program of the same user type, talk and read the conversation through a Unix socket. It is off by default, and never a network port: any web page can send to one.
 - **Its own memories**, in `.toy-sim-rs`. It never touches those of `toy-sim`.
 
@@ -34,4 +34,4 @@ Option D: [`toy/backends/rust`](../../toy/backends/rust/README.md).
 - A change in the toy's C++ reaches all three simulators. A change in the page (`sim-ui`) does not reach this window: the layout (`look.rs`, `app.rs`) and the fur (`fur.wgsl`) are second copies to keep alike.
 - Not here yet: stroking the fur with the pointer, the flat characters (JavaScript), Piper, tiny-voca and singing voices, talking without a squeeze, the ESP32 front end and the performance page.
 - The WASI build has no C++ exceptions, so the brain's code must not depend on them.
-- Built and tried on macOS only. The parts exist for Linux and Windows but nobody has run them.
+- Built and tried on macOS, and on Windows 11 for ARM in a virtual machine without a graphics chip or the speech models. Nobody has run it on Linux or on Windows with a graphics chip.

@@ -13,6 +13,10 @@ pub mod fur;
 pub mod host;
 pub mod look;
 pub mod net;
+#[cfg(any(windows, test))]
+mod paint;
+#[cfg(windows)]
+mod plain;
 pub mod runs;
 pub mod secrets;
 pub mod session;
