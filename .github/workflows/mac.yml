@@ -19,6 +19,8 @@ on:
     paths:
       - "toy/CMakeLists.txt"
       - "toy/backends/sim/**"
+      - "toy/backends/rust/**"
+      - "toy/backends/web/**"
       - "toy/link/**"
       - "toy/tests/fur_tests.cpp"
       - ".github/workflows/mac.yml"
@@ -52,3 +54,19 @@ jobs:
         with:
           name: toy-sim-macos
           path: build/toy-sim
+
+  # The simulator in Rust (ADR 0016): the toy as WebAssembly, no browser. The
+  # test that needs the downloaded speech models is left out.
+  rust-simulator:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: toy/backends/rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja llvm lld wasi-libc wasi-runtimes
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

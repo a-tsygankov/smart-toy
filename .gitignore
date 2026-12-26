@@ -1,5 +1,7 @@
 build/
 .toy-sim/
+.toy-sim-rs/
+toy/backends/rust/target/
 toy-sim-*.png
 *.local.*
 *.local

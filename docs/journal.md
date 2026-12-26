@@ -851,3 +851,14 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - Andrey, after the day's feedback report: yes, build the enlarge button.
 - **Done:** a button on the picture shows the character at the full width of the phone, with the caption and the talk button still there. Same button or Escape goes back. In both simulators, UI 0.21.0.
 - **Tested:** in Chromium at ten sizes from 320×568 to 1440×900, and the hosted page with the real toy at 402×714: 164 px before, 378 px after. Not tried on a real iPhone or in the desktop simulator's own window.
+
+## December 23, 2026 · a simulator in Rust with no browser
+
+- **Asked:** a local simulator in Rust that reuses the WebAssembly code, with no browser involved at all.
+- **Built (architecture handoff revision 92, [ADR 0016](adr/0016-a-desktop-simulator-in-rust.md)).** `toy-sim-rs`: the same C++ toy compiled for WASI, run by wasmtime with real threads, in an egui window. Speaker and microphone, Parakeet, Supertonic and macOS voices, model keys and memories are handled in Rust.
+- **Checked on a Mac.** Typed talks, a recorded sentence through Parakeet, answers from the local Gemma, a written conversation, memories after a restart, and the window's buttons in tests. The release build used about 55% of one core and 1.9 GB with recognition and the neural voice loaded.
+- **Then asked:** make it faster, perhaps with Metal or Vulkan, and make it look like the previous simulator.
+- **Built.** Trumbo's fur moved to the graphics chip (the hosted page's shaders, ported to wgpu), the core no longer draws a face nobody sees, and the window got the layout, colours and icons of the other simulators, light and dark.
+- **Measured (M4 Max, release, idle, ten seconds each).** Long fur 58% of one core before, 19–22% after. The Plush face 34% and 31%: still drawn by the processor. Memory unchanged.
+- **Tried and dropped.** WebAssembly SIMD changed nothing. Core ML made recognition slower (69 ms against 34 ms) and the voice too (1.09 s against 0.86 s), so speech stays on the processor.
+- **Pending.** A person talking into the microphone, an online provider with a real key, Linux and Windows.

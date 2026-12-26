@@ -1057,6 +1057,21 @@ void testFewerPicturesSameToy() {
     CHECK(b >= a / 6 && b <= a / 6 + 1);
 }
 
+// Someone else draws the toy: no pictures, but its state goes on.
+void testHiddenFaceIsNotDrawn() {
+    Rig r({240, 240, hal::DisplayShape::Round}, core::CoreConfig{});
+    r.run(500);
+    r.core.setFaceShown(false);
+    const uint64_t before = r.core.status().framesDrawn;
+    r.press(hal::InputKind::SqueezeDown);
+    r.run(500);
+    CHECK(r.core.status().framesDrawn == before);
+    CHECK(r.core.status().expression == core::Expression::Listening);
+    r.core.setFaceShown(true);
+    r.run(500);
+    CHECK(r.core.status().framesDrawn - before >= 13);
+}
+
 // The blink starts on time and is drawn at the full rate.
 void testCalmFaceStillBlinks() {
     core::CoreConfig cfg;
@@ -1104,6 +1119,7 @@ int main() {
     } tests[] = {
         {"turn is captured and played back", testTurnIsCapturedAndPlayedBack},
         {"a calm face is drawn less", testCalmFaceIsDrawnLess},
+        {"a hidden face is not drawn", testHiddenFaceIsNotDrawn},
         {"a calm face still blinks", testCalmFaceStillBlinks},
         {"fewer pictures, the same toy", testFewerPicturesSameToy},
         {"a calm face under a scene", testCalmFaceUnderAScene},
