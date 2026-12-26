@@ -21,6 +21,7 @@ struct Options {
     hal::DisplayInfo display{240, 240, hal::DisplayShape::Round};
     int scale = 2;
     uint32_t sampleRate = 16000;
+    uint8_t volumePercent = 70;  // --volume; sent to a linked board too
     bool headless = false;
     // The window: the page shared with the browser simulator (sim_ui_server.hpp), or the SDL one.
     bool classicWindow = false;

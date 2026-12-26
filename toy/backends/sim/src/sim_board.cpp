@@ -107,9 +107,10 @@ size_t SimSpeaker::write(const int16_t* samples, size_t count) {
     return n;
 }
 
-size_t SimSpeaker::drain(int16_t* out, size_t n) {
+size_t SimSpeaker::drain(int16_t* out, size_t n, bool applyVolume) {
     n = std::min(n, buf_.size());
-    for (size_t i = 0; i < n; ++i) out[i] = static_cast<int16_t>(static_cast<int32_t>(buf_[i]) * volume_ / 100);
+    const int32_t vol = applyVolume ? volume_ : 100;
+    for (size_t i = 0; i < n; ++i) out[i] = static_cast<int16_t>(static_cast<int32_t>(buf_[i]) * vol / 100);
     buf_.erase(buf_.begin(), buf_.begin() + static_cast<std::ptrdiff_t>(n));
     played_ += n;
     return n;

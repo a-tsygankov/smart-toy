@@ -208,7 +208,7 @@ Privacy: with the local model nothing leaves the computer. With an online provid
 --size 480x480  --shape round|rect
 --classic-window  --scale 2   --ui-port 8770   --no-open
 --mic device|tone|silence   --mic-wav input.wav   --speaker-wav out.wav
---script events.txt   --status   --storage DIR   --no-sound
+--script events.txt   --status   --storage DIR   --no-sound   --volume 70
 --headless   --duration MS   --screenshot frame.png
 --brain intro|parrot   --lang ru|en   --voice auto|system|babble|none|<id>   --pitch N   --forget
 --list-voices   --tts-dir DIR   --say TEXT   --sing N|list   --singer auto|voice   --sing-dir DIR   --sing-gender G
@@ -233,7 +233,7 @@ In scripts, with `--duplex on --mic silence`: `speaking+1200 over 900 подож
 
 ### Device mode: the ESP32 round display as the toy's face, ears and voice
 
-`--device` makes `toy-sim` wait for a front device (the ESP32 round-screen board, maybe inside the minion toy) on the home Wi-Fi. While one is attached, the device's microphone feeds the turn and speech recognition, the toy's voice plays on the device's speaker, and the device draws the face from `eye`, `scene` and `caption` messages; the core, the brain, STT, TTS and the LLM stay on the laptop. The window keeps showing the face as a preview at the device's panel size, and the PC microphone and speaker stand aside until the device leaves. Protocol: [front link v1](../docs/protocols/front-link-v1.md) ([ADR 0005](../docs/adr/0005-device-front-end.md)).
+`--device` makes `toy-sim` wait for a front device (the ESP32 round-screen board, maybe inside the minion toy) on the home Wi-Fi. While one is attached, the device's microphone feeds the turn and speech recognition, the toy's voice plays on the device's speaker, and the device draws the face from `eye`, `scene` and `caption` messages; the core, the brain, STT, TTS and the LLM stay on the laptop. The window keeps showing the face as a preview at the device's panel size, and the PC microphone and speaker stand aside until the device leaves. Protocol: [front link v1](../docs/protocols/front-link-v1.md) ([ADR 0005](../docs/adr/0005-device-front-end.md)). The board sets its own speaker to the toy's volume (`--volume`, default 70) up to its own cap (90 unless changed over USB with `front volmax`); the voice is sent to it unscaled, so the volume is applied once.
 
 ```
 toy-sim --device                         # window; or add --headless --brain parrot to test the audio path
