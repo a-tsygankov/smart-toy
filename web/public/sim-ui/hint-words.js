@@ -12,6 +12,8 @@ export const UI = {
     send: hint("Says the typed words as if a child had spoken them. Keyboard: Enter.", "Передаёт напечатанное так, будто это сказал ребёнок. На клавиатуре: Enter."),
     latest: hint("Jumps to the newest line.", "К последней реплике."),
     fold: hint("Makes the picture small to give the conversation more room. Press again to bring it back.", "Уменьшает картинку, чтобы разговору досталось больше места. Ещё одно нажатие вернёт её."),
+    grow: hint("Shows the character as large as this screen allows. The conversation steps aside, the talk button stays.", "Показывает персонажа во весь экран. Разговор на это время спрячется, а кнопка микрофона останется."),
+    shrink: hint("Brings the conversation back. Keyboard: Escape.", "Возвращает разговор. На клавиатуре: Escape."),
     settings: hint("Settings: voice, looks and everything else you can change.", "Настройки: голос, внешность и всё остальное, что можно поменять."),
     help: hint("Help: what each control does, and the keys.", "Справка: что делает каждая кнопка и какие есть клавиши."),
     close: hint("Closes this sheet. Settings apply at once, so there's nothing to save. Keyboard: Escape.", "Закрывает окно. Настройки действуют сразу, сохранять их не надо. На клавиатуре: Escape."),

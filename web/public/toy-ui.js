@@ -165,6 +165,7 @@ export const help = (more = []) => [
     ["Tap the toy", "It giggles. Trumbo's ears answer too."],
     ["Drag over the fur", "Strokes it."],
     ["Drag beside him", "Turns him."],
+    ["Arrows apart on the picture", "Shows the toy as large as the screen allows. You can still talk to it. Press again, or Escape, to bring the conversation back."],
     ["Arrow on the picture", "Folds the picture away to make room for the conversation."],
   ] },
   { title: "Conversations", items: [

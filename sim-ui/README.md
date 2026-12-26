@@ -40,6 +40,7 @@ ui.addLine({ id: "1", role: "device", who: "Robot", text: "Hello!" });
 
 - The page itself never scrolls, only the conversation and the sheets do. Checked at 1200×880, 1024×700, 390×844, 375×667 and 844×390.
 - The picture is at least 480 px wide on a desktop.
+- The enlarge button gives the picture the width of a phone's screen (or its height, when that is less). The caption, the talk button, Stop, Mute and Mark stay; Escape or the same button goes back to the conversation where it was. It is not remembered between visits.
 - A mark that is being written is only lost by sending or discarding it.
 - Everything that can be pressed, and every table header, has a hint in both languages: `hint: { en, ru }` in `h()`, or `setHint`. Repeated ones inside a list or table get `tabindex: -1`, so Tab does not stop at each.
 - Colour is never the only sign: indicators differ in shape too.

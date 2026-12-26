@@ -45,6 +45,8 @@ const PATHS = {
     send: "M5 12h13M12.5 6l6 6-6 6",
     up: "M6 15l6-6 6 6",
     down: "M6 9l6 6 6-6",
+    grow: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
+    shrink: "M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7",
     plus: "M12 5v14M5 12h14",
     compare: "M4 5h7v14H4ZM13 5h7v14h-7M6.5 9h2M6.5 12h2M15.5 9h2M15.5 15h2",
     gauge: "M4.5 18a9 9 0 1 1 15 0M12 13l4-5M12 14.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
