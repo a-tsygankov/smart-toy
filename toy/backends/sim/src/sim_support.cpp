@@ -81,6 +81,8 @@ void printUsage(const char* prog) {
         "  --speaker-wav FILE       also record the speaker to a WAV file\n"
         "  --no-sound               do not open the PC speaker\n"
         "  --rate HZ                sample rate (default 16000)\n"
+        "  --volume PERCENT         speaker volume 0..100 (default 70); with --device it is\n"
+        "                           sent to the board, which caps it at its own maximum\n"
         "Other\n"
         "  --script FILE            timed events (see toy/README.md)\n"
         "  --headless               no window or sound card; virtual clock\n"
@@ -379,6 +381,10 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.toneHz = static_cast<float>(std::atof(v.c_str()));
         } else if (a == "--speaker-wav") {
             o.speakerWav = v;
+        } else if (a == "--volume") {
+            const long n = std::atol(v.c_str());
+            if (n < 0 || n > 100) return fail("--volume must be 0..100");
+            o.volumePercent = static_cast<uint8_t>(n);
         } else if (a == "--rate") {
             int r = std::atoi(v.c_str());
             if (r < 8000 || r > 48000) return fail("bad rate");

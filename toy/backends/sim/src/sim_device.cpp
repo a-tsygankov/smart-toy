@@ -363,14 +363,19 @@ void DevicePump::pumpSpeaker(uint64_t now) {
                 if (now - partialSinceMs_ < 60) break;
             }
             partialSinceMs_ = 0;
-            const size_t n = sim_.speaker.drain(buf, std::min<size_t>(kFrameSamples, avail));
+            // A real board applies the volume itself (the "volume" message);
+            // through the simulated link the SimSpeaker applies it here.
+            const size_t n = sim_.speaker.drain(buf, std::min<size_t>(kFrameSamples, avail), simulatedLink());
             if (n == 0) break;
             link::AudioFrame f;
             f.flags = streamSent_ == 0 ? link::kFlagFirst : 0;
             f.seq = seqOut_++;
             f.pcm.assign(buf, buf + n);
             sinkFrame(now, f);
-            if (cfg_.laptopSpeaker && pcPlayer_ && !simulatedLink()) echo_.insert(echo_.end(), buf, buf + n);
+            if (cfg_.laptopSpeaker && pcPlayer_ && !simulatedLink()) {
+                const int32_t vol = sim_.speaker.volume();  // the PC plays it at the toy's volume
+                for (size_t i = 0; i < n; ++i) echo_.push_back(static_cast<int16_t>(static_cast<int32_t>(buf[i]) * vol / 100));
+            }
             streamSent_ += n;
             if (!simulatedLink()) speakerSent_ += n;  // samples that went to the device
         }

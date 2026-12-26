@@ -90,8 +90,10 @@ public:
     uint8_t volume() const { return volume_; }
     // Bumped by every stop(); the front end flushes its device when it changes.
     uint64_t stopCount() const { return stopCount_; }
-    // Removes up to n samples, volume applied.
-    size_t drain(int16_t* out, size_t n);
+    // Removes up to n samples, volume applied. applyVolume false gives the
+    // samples as written, for a linked board, which sets its own codec to
+    // volume() (scaling here too would apply it twice).
+    size_t drain(int16_t* out, size_t n, bool applyVolume = true);
     // Samples written by the core and not drained yet.
     size_t queued() const { return buf_.size(); }
     void setDevicePending(size_t samples) { devicePending_ = samples; }
