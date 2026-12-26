@@ -841,3 +841,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Done:** Restart moved into Memory and marks as Start over…, with a confirmation; a spoken "давай заново" is asked back; every replaced toy is kept for seven days, also after starting over and after going back; deletes ask; the parent app names what a save removes; the memory window has "In numbers".
 - **Found on the way:** the hosted page saved without looking at the version, so a page left open on another phone could write its old toy over a newer one, or over a grown-up's edits. It now stops and asks for a reload.
 - **Changed on purpose:** starting over used to delete the kept copy, so that nothing forgotten returned. Now it makes one. Forget in the parent app still deletes it.
+
+## December 26, 2026 · feedback report
+
+- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2026-12-26](feedback-reports/2026-12-26.md).
