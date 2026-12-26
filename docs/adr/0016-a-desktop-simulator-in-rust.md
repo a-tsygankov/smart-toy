@@ -24,6 +24,7 @@ Option D: [`toy/backends/rust`](../../toy/backends/rust/README.md).
 - **The toy is boxed in.** It gets a clock, random numbers and a place to print. It has no files and no network; Rust does those and checks each request against the same list of providers as the other simulators.
 - **Trumbo's fur** is drawn by the graphics chip through wgpu (Metal on a Mac, Vulkan or DirectX elsewhere), a port of the hosted page's `fur.js`. The toy gives the pose. Smooth skin, the other characters and a computer with no graphics chip get the picture the toy draws on the processor.
 - **The window** is egui, laid out like the other simulators. Sound is cpal. Recognition and the neural voice are the sherpa-onnx files `toy-sim` downloads, with macOS voices as the other choice.
+- **Open to tests on request.** `--control PATH` lets another program of the same user type, talk and read the conversation through a Unix socket. It is off by default, and never a network port: any web page can send to one.
 - **Its own memories**, in `.toy-sim-rs`. It never touches those of `toy-sim`.
 
 `toy-sim` stays the full simulator, and the hosted one is unchanged.

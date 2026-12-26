@@ -7,6 +7,8 @@
 
 pub mod app;
 pub mod audio;
+#[cfg(unix)]
+pub mod control;
 pub mod fur;
 pub mod host;
 pub mod look;

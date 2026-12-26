@@ -26,8 +26,25 @@ The first time you hold the talk button, macOS asks whether the terminal app may
 | `--offline` | no model at all, only the toy's own rules |
 | `--say WORDS` | no window: says it to the toy and prints the talk; repeat for more turns |
 | `--hear FILE` | no window: the toy hears a WAV file (16 kHz, mono, 16-bit) |
+| `--control PATH` | other programs of the same user can talk to the toy through a socket at `PATH`; off by default (macOS and Linux) |
 
 Model keys come from the environment, then `cloud-secrets.local.env`, then `setup-secrets.local.ps1`, as in `toy-sim`. A `op://` reference is not a key: start the program through `op run`.
+
+## Talking to it from another program
+
+`--control PATH` is for tests and measurements: it works while the window is open, and needs no mouse. One JSON object a line, named as in [sim-ui-v1](../../../docs/protocols/sim-ui-v1.md):
+
+| Message | What |
+|---|---|
+| `{"t":"say","text":"Привет"}` | as if the child said it |
+| `{"t":"talk","on":true}` | squeezes the paw and listens; `false` lets go, and so does leaving |
+| `{"t":"stop"}` | stops the toy |
+
+Back come `{"t":"line","n":1,"who":"toy","text":"…"}` for the conversation so far and each new line (`who`: `toy`, `child`, `llm`), and `{"t":"error","text":"…"}` for a message that makes no sense. Whoever connects can read the conversation and turn the microphone on, so only the user who started the simulator may (file mode 0600). It is a file and not a port because any web page can send to a port of this computer.
+
+```bash
+echo '{"t":"say","text":"Привет"}' | nc -U -w 10 PATH
+```
 
 ## Parts
 
@@ -40,6 +57,7 @@ Model keys come from the environment, then `cloud-secrets.local.env`, then `setu
 | `look.rs` | colours, icons and controls, like those of `sim-ui` |
 | `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal, Vulkan or DirectX (from `web/public/fur.js`) |
 | `audio.rs`, `voice.rs`, `sherpa.rs` | speaker and microphone, voices, recognition |
+| `control.rs` | the socket for other programs |
 | `net.rs`, `secrets.rs`, `store.rs`, `settings.rs` | requests, keys, files, choices |
 
 ## Tests

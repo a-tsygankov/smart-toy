@@ -1,9 +1,13 @@
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use toy_sim_rs::app;
+#[cfg(unix)]
+use toy_sim_rs::control::Control;
 use toy_sim_rs::net::Net;
 use toy_sim_rs::secrets::Secrets;
 use toy_sim_rs::session::{Command, Options, Remote, Session, Who};
@@ -35,6 +39,10 @@ struct Args {
     /// No window: let the toy hear this WAV file (16 kHz, mono, 16-bit)
     #[arg(long, value_name = "FILE")]
     hear: Vec<PathBuf>,
+    /// Let other programs of this user talk to the toy through a socket at this path
+    #[cfg(unix)]
+    #[arg(long, value_name = "PATH")]
+    control: Option<PathBuf>,
 }
 
 fn main() -> Result<()> {
@@ -64,6 +72,11 @@ fn main() -> Result<()> {
         seed: None,
     };
     let (session, remote) = Session::start(options, Net::new(secrets, local_llm))?;
+    #[cfg(unix)]
+    let _control = args
+        .control
+        .map(|path| Control::open(&path, remote.commands.clone(), Arc::clone(&remote.view)))
+        .transpose()?;
     if scripted {
         talk(session, &remote, &args.say, &args.hear)
     } else {

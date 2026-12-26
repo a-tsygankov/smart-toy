@@ -208,3 +208,42 @@ fn recorded_speech_is_understood_and_answered_aloud() {
     assert!(heard.split_whitespace().count() > 3, "{heard}");
     assert_eq!(v.voice_problem, "");
 }
+
+#[cfg(unix)]
+#[test]
+fn another_program_talks_to_the_toy_through_the_socket() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s");
+    let (mut s, r) = start(&dir.path().join("data"), None, None);
+    let _control = toy_sim_rs::control::Control::open(
+        &path,
+        r.commands.clone(),
+        std::sync::Arc::clone(&r.view),
+    )
+    .unwrap();
+    until(&mut s, &r, "a quiet toy", |v| v.status.mode == "idle");
+    let mut stream = UnixStream::connect(&path).unwrap();
+    writeln!(stream, "{}", json!({"t": "say", "text": "Маша"})).unwrap();
+    until(&mut s, &r, "the answer", |v| {
+        v.lines
+            .iter()
+            .any(|l| l.who == Who::Toy && l.text.contains("Маша"))
+    });
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let heard: Vec<serde_json::Value> = BufReader::new(stream)
+        .lines()
+        .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
+        .take(view(&r).lines.len())
+        .collect();
+    let has = |who: &str| {
+        heard
+            .iter()
+            .any(|l| l["who"] == who && l["text"].as_str().unwrap().contains("Маша"))
+    };
+    assert!(has("child") && has("toy"), "{heard:?}");
+}
