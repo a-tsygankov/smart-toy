@@ -10,6 +10,8 @@ toy/
                                 LLM understanding with provider fallback, child-safety checks
   bridge/                       the local brain behind the core's BrainLink
   backends/sim/                 simulator backend + toy-sim executable (SDL2)
+  backends/web/                 the toy as WebAssembly: for the hosted page and for backends/rust
+  backends/rust/                toy-sim-rs, a simulator in Rust with no browser (its own README)
   backends/esp32/               ESP32 front-end firmware (ESP-IDF) for the round AMOLED board
   front/                        the front end's portable logic (front link v1, device side)
   tests/                        core and brain tests, headless scripts

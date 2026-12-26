@@ -1,0 +1,249 @@
+//! Talks with the real toy: its WebAssembly, its threads and its memories.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use toy_sim_rs::net::Net;
+use toy_sim_rs::secrets::Secrets;
+use toy_sim_rs::session::{Command, Options, Remote, Session, View, Who};
+use toy_sim_rs::sherpa::find_models;
+use toy_sim_rs::voice::read_wav;
+
+fn start(data: &Path, server: Option<String>, models: Option<PathBuf>) -> (Session, Remote) {
+    let options = Options {
+        data: data.to_owned(),
+        models,
+        local_llm: server.clone(),
+        local_model: "test".into(),
+        silent: true,
+        seed: Some(7),
+    };
+    Session::start(options, Net::new(Secrets::default(), server)).unwrap()
+}
+
+fn view(remote: &Remote) -> View {
+    remote.view.lock().unwrap().clone()
+}
+
+fn until(
+    session: &mut Session,
+    remote: &Remote,
+    what: &str,
+    ready: impl Fn(&View) -> bool,
+) -> View {
+    let began = Instant::now();
+    loop {
+        session.step().unwrap();
+        let v = view(remote);
+        if ready(&v) {
+            return v;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "waited too long for {what}: {:?}",
+            v.lines
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Says it and waits for the whole answer.
+fn say(session: &mut Session, remote: &Remote, words: &str) -> String {
+    until(session, remote, "a quiet toy", |v| v.status.mode == "idle");
+    let before = view(remote).lines.last().map_or(0, |l| l.n);
+    remote.send(Command::Say(words.into()));
+    let answered = |v: &View| v.lines.iter().any(|l| l.n > before && l.who == Who::Toy);
+    let v = until(session, remote, "the answer", |v| {
+        answered(v) && v.status.mode == "idle"
+    });
+    v.lines
+        .iter()
+        .rfind(|l| l.who == Who::Toy)
+        .unwrap()
+        .text
+        .clone()
+}
+
+#[test]
+fn the_toy_remembers_a_child_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut s, r) = start(dir.path(), None, None);
+        assert!(say(&mut s, &r, "Маша").contains("Маша"));
+        say(&mut s, &r, "да");
+    }
+    let (mut s, r) = start(dir.path(), None, None);
+    let v = until(&mut s, &r, "the profile", |v| {
+        v.details["profile"]["child"].is_string()
+    });
+    assert_eq!(v.details["profile"]["child"], "Маша");
+}
+
+/// A model server on this computer that gives every request the same answer.
+fn server(answer: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (mut got, mut buffer) = (Vec::new(), [0; 4096]);
+            loop {
+                let n = stream.read(&mut buffer).unwrap_or(0);
+                got.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&got).to_lowercase();
+                let length = text
+                    .split("content-length: ")
+                    .nth(1)
+                    .and_then(|t| t.lines().next()?.trim().parse().ok());
+                let body = got
+                    .windows(4)
+                    .position(|w| w == b"\r\n\r\n")
+                    .map(|i| got.len() - i - 4);
+                if n == 0 || body.is_some_and(|b| b >= length.unwrap_or(0)) {
+                    break;
+                }
+            }
+            let models = got.starts_with(b"GET");
+            let body = if models {
+                json!({ "data": [{ "id": "test" }] })
+            } else {
+                json!({ "choices": [{ "message": { "content": answer }, "finish_reason": "stop" }] })
+            }
+            .to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    address
+}
+
+#[test]
+fn a_model_on_this_computer_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = server(
+        r#"{"intent":"answer","child_name":"Маша","lang":"ru","reaction":"Какое чудесное имя!","mood":"happy"}"#,
+    );
+    let (mut s, r) = start(dir.path(), Some(url), None);
+    say(&mut s, &r, "ну вообще-то меня все зовут Маша");
+    let v = view(&r);
+    let understood = v
+        .lines
+        .iter()
+        .find(|l| l.who == Who::Brain && l.text.starts_with("intent="))
+        .unwrap();
+    assert!(
+        understood.text.contains("name=Маша") && understood.text.contains("llamacpp/test"),
+        "{}",
+        understood.text
+    );
+}
+
+#[test]
+fn a_dead_model_server_leaves_the_script() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (mut s, r) = start(dir.path(), Some(format!("http://127.0.0.1:{port}")), None);
+    assert!(say(&mut s, &r, "Маша").contains("Маша"));
+}
+
+#[test]
+fn a_written_conversation_is_played_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../web/public/scenarios.json")).unwrap();
+    let scenario = file["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "first-meeting-ru")
+        .unwrap();
+    let (mut s, r) = start(dir.path(), None, None);
+    r.send(Command::RunStart(json!({
+        "scenarios": [scenario], "models": [{ "provider": "script", "model": "" }],
+        "repeat": 1, "everyTurn": false, "patient": true,
+    })));
+    let v = until(&mut s, &r, "the result", |v| {
+        !v.runs.records.is_empty() && !v.runs.running
+    });
+    let head = &v.runs.records[0]["head"];
+    assert!(head["checks"].as_i64().unwrap() > 0, "{head}");
+    assert_eq!(
+        v.details["profile"]["child"], "",
+        "the toy itself learns nothing from it"
+    );
+    r.send(Command::RunForget(head["id"].as_str().unwrap().into()));
+    until(&mut s, &r, "an empty list", |v| v.runs.records.is_empty());
+}
+
+#[test]
+#[ignore = "needs the downloaded speech models"]
+fn recorded_speech_is_understood_and_answered_aloud() {
+    let models = find_models(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("a .toy-sim folder");
+    let (pcm, rate) =
+        read_wav(&std::fs::read(models.join("stt/model/test_wavs/en.wav")).unwrap()).unwrap();
+    // The recognizer takes 16 kHz; the sample comes at 24 or 16.
+    let pcm: Vec<i16> = (0..pcm.len() * 16_000 / rate as usize)
+        .map(|i| pcm[i * rate as usize / 16_000])
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, r) = start(dir.path(), None, Some(models));
+    until(&mut s, &r, "a quiet toy", |v| {
+        v.status.mode == "idle" && v.lines.len() > 1
+    });
+    s.hear(&pcm).unwrap();
+    let v = until(&mut s, &r, "the child's words", |v| {
+        v.lines.iter().any(|l| l.who == Who::Child)
+    });
+    let heard = &v.lines.iter().find(|l| l.who == Who::Child).unwrap().text;
+    assert!(heard.split_whitespace().count() > 3, "{heard}");
+    assert_eq!(v.voice_problem, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn another_program_talks_to_the_toy_through_the_socket() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s");
+    let (mut s, r) = start(&dir.path().join("data"), None, None);
+    let _control = toy_sim_rs::control::Control::open(
+        &path,
+        r.commands.clone(),
+        std::sync::Arc::clone(&r.view),
+    )
+    .unwrap();
+    until(&mut s, &r, "a quiet toy", |v| v.status.mode == "idle");
+    let mut stream = UnixStream::connect(&path).unwrap();
+    writeln!(stream, "{}", json!({"t": "say", "text": "Маша"})).unwrap();
+    until(&mut s, &r, "the answer", |v| {
+        v.lines
+            .iter()
+            .any(|l| l.who == Who::Toy && l.text.contains("Маша"))
+    });
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let heard: Vec<serde_json::Value> = BufReader::new(stream)
+        .lines()
+        .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
+        .take(view(&r).lines.len())
+        .collect();
+    let has = |who: &str| {
+        heard
+            .iter()
+            .any(|l| l["who"] == who && l["text"].as_str().unwrap().contains("Маша"))
+    };
+    assert!(has("child") && has("toy"), "{heard:?}");
+}

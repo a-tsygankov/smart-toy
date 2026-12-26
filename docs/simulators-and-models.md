@@ -16,6 +16,8 @@ As of December 23, 2026 (`main` at `fe7f375`, UI 0.7.0). It describes what is bu
 
 **The online simulator on a phone and on a desktop is the same thing**: same page, Worker, keys and models. [Case 3](#case-3-the-online-simulator-on-a-desktop) lists the few differences.
 
+**There is a third simulator, `toy-sim-rs`**: the same toy as WebAssembly in a native window, with no browser. Keys, models and recognition are as in the local simulator; the window and what it leaves out are [its own](../toy/backends/rust/README.md). The rest of this page is about the other two.
+
 **The language model only helps the toy understand.** Rules in the brain keep the conversation, the games and the safety checks. With no model at all, the toy still talks, and it warns about sockets, fire, pills and windows by itself.
 
 ## What is shared

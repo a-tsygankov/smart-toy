@@ -25,6 +25,11 @@ else()
   set(TOY_WARNINGS -Wall -Wextra -Wpedantic)
 endif()
 
+# The toy as WebAssembly for the Rust simulator (backends/rust, ADR 0016): no
+# browser and no Emscripten, only clang and the WASI libraries. Its build script
+# turns this on together with cmake/wasi-threads.cmake.
+option(TOY_BUILD_WASI "Build toy-host.wasm for the Rust simulator" OFF)
+
 # --- HAL: interfaces only, no platform headers (ADR 0001) -------------------
 add_library(toy_hal INTERFACE)
 target_include_directories(toy_hal INTERFACE hal/include)
@@ -95,7 +100,7 @@ target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
 # --- Front link (docs/protocols/front-link-v1.md) ---------------------------
 # The wire codec, WebSocket and sockets for the laptop <-> ESP32 front device
 # link: toy-sim's device mode and the fake device use it. Not for the web build.
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT TOY_BUILD_WASI)
   find_package(Threads REQUIRED)
   add_library(toy_link STATIC
     link/src/net.cpp
@@ -138,6 +143,30 @@ if(EMSCRIPTEN)
     -sENVIRONMENT=web,worker
     -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_state,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_own_done,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_scenario_decide,_toy_scenario_look,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
+  return()
+endif()
+
+# --- The same toy without a browser (ADR 0016) --------------------------------
+if(TOY_BUILD_WASI)
+  add_executable(toy-host backends/web/src/web_main.cpp backends/web/src/wasi_support.cpp backends/sim/src/sim_board.cpp)
+  set_target_properties(toy-host PROPERTIES SUFFIX .wasm)
+  target_include_directories(toy-host PRIVATE backends/sim/src)
+  target_link_libraries(toy-host PRIVATE toy_core toy_bridge toy_brain)
+  target_compile_options(toy-host PRIVATE ${TOY_WARNINGS})
+  # The program owns the memory, so that every thread can share it; it starts a
+  # thread by calling wasi_thread_start in a second instance of the module.
+  target_link_options(toy-host PRIVATE
+    -mexec-model=reactor
+    LINKER:--import-memory,--export-memory,--shared-memory,--max-memory=1073741824
+    LINKER:-z,stack-size=2097152
+    LINKER:--export=malloc,--export=free,--export=wasi_thread_start)
+  # What backends/rust/src/toy.rs calls.
+  foreach(f preload start tick press child_says frame frame_width frame_height drain_audio audio_pending
+            speaker_stops take_events status mark_line set_band llm_trace llm_health llm_check details
+            scenario_models scenario_start scenario_stop companion_touch companion_mesh use_mic mic_started
+            feed_mic set_pitch show_face trumbo_rig trumbo_pose)
+    target_link_options(toy-host PRIVATE LINKER:--export=toy_${f})
+  endforeach()
   return()
 endif()
 

@@ -154,6 +154,9 @@ public:
     const CoreStatus& status() const { return status_; }
     // Switch the face art (the simulator's G key, --face).
     void setFaceStyle(FaceStyle s) { cfg_.face = s; status_.face = s; }
+    // False: someone else draws the toy (a 3D character on a PC), so the face is
+    // not drawn or presented. Moods, mouth and bits in status() go on.
+    void setFaceShown(bool shown) { faceShown_ = shown; }
     // Show a mood for a while without a reply (the simulator's F7 preview).
     void showMood(Mood m, uint32_t forMs);
     // Play one of the character's bits now (the simulator's preview key).
@@ -224,6 +227,7 @@ private:
     EyesRenderer classic_;
     PlushFaceRenderer plush_;
     GoggleEyeRenderer eye_;
+    bool faceShown_ = true;
     FacePanel panel_ = FacePanel::Face;
     uint64_t panelUntilMs_ = 0;  // 0: no end
     std::string panelText_;
