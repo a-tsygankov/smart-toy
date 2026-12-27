@@ -12,6 +12,52 @@ std::string VoiceInfo::label() const {
     return name + " (" + engine + ")";
 }
 
+namespace {
+struct Respelling {
+    const char32_t* word;  // lower case
+    const char32_t* say;
+};
+// Found by measuring Supertonic 3 and macOS Milena
+// (docs/research/russian-stress.md, which also says how to test a new word). A
+// stress mark alone is not enough: Milena ignores it, Supertonic often does.
+constexpr Respelling kRespellings[] = {
+    {U"сожми", U"со жми"},
+    {U"сочиним", U"со чиним"},
+    {U"спроси", U"спроси\u0301"},
+    {U"сложи", U"слажи\u0301"},
+    {U"слоны", U"слоны\u0301"},
+};
+// A combining stress mark belongs to the word it is in.
+bool inWord(char32_t c) { return (c >= 0x400 && c <= 0x4FF) || c == 0x301; }
+}  // namespace
+
+std::string spokenText(const std::string& text, Lang lang) {
+    if (lang != Lang::Ru) return text;
+    const std::u32string u = toU32(text), low = toU32(lower(text));
+    std::u32string out;
+    bool changed = false;
+    for (size_t i = 0; i < u.size();) {
+        size_t end = i;
+        while (end < u.size() && inWord(u[end])) ++end;
+        if (end == i) {
+            out += u[i++];
+            continue;
+        }
+        const Respelling* found = nullptr;
+        for (const Respelling& r : kRespellings)
+            if (low.compare(i, end - i, r.word) == 0) found = &r;
+        if (found) {
+            out += u[i];  // keeps a capital; every respelling starts with the same letter
+            out += found->say + 1;
+            changed = true;
+        } else {
+            out.append(u, i, end - i);
+        }
+        i = end;
+    }
+    return changed ? toUtf8(out) : text;
+}
+
 std::string VoiceSettings::serialize() const {
     std::string s;
     if (!ru.empty()) s += "voice.ru=" + ru + "\n";
@@ -197,7 +243,7 @@ void VoiceBox::start(const std::string& text, Lang lang, uint32_t sampleRate) {
     name_ = info && v != &babble_ ? info->label() : "babble";
     active_ = v;
     activeRate_ = sampleRate;
-    v->start(text, lang, sampleRate);
+    v->start(info && info->guessesStress ? spokenText(text, lang) : text, lang, sampleRate);
 }
 
 bool VoiceBox::poll(std::vector<int16_t>& pcm) {

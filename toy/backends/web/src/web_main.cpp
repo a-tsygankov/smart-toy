@@ -45,6 +45,7 @@
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/speech.hpp"
+#include "toy/brain/voices.hpp"
 #include "toy/bridge/diagnostics.hpp"
 #include "toy/bridge/local_brain_link.hpp"
 #include "toy/bridge/perf_rows.hpp"
@@ -153,8 +154,9 @@ void pushEvent(const std::string& json) {
     gEvents += json;
 }
 
-void event(const char* type, const std::string& a, const std::string& b = "") {
-    pushEvent(std::string("{\"type\":\"") + type + "\",\"a\":\"" + jsonEscape(a) + "\",\"b\":\"" + jsonEscape(b) + "\"}");
+void event(const char* type, const std::string& a, const std::string& b = "", const std::string& c = "") {
+    pushEvent(std::string("{\"type\":\"") + type + "\",\"a\":\"" + jsonEscape(a) + "\",\"b\":\"" + jsonEscape(b) +
+              (c.empty() ? "" : "\",\"c\":\"" + jsonEscape(c)) + "\"}");
 }
 
 std::string base64(const std::vector<uint8_t>& v) {
@@ -257,7 +259,7 @@ public:
     const char* name() const override { return "browser"; }
     void start(const std::string& text, brain::Lang lang, uint32_t sampleRate) override {
         babble_.start(text, lang, sampleRate);
-        event("say", text, brain::toString(lang));
+        event("say", text, brain::toString(lang), brain::spokenText(text, lang));  // caption, language, for the voice
     }
     bool poll(std::vector<int16_t>& pcm) override { return babble_.poll(pcm); }
     void cancel() override {
@@ -278,7 +280,7 @@ public:
     void start(const std::string& text, brain::Lang lang, uint32_t sampleRate) override {
         rate_ = sampleRate;
         babble_.start(text, lang, sampleRate);
-        host_voice_start(text.c_str(), brain::toString(lang), sampleRate);
+        host_voice_start(brain::spokenText(text, lang).c_str(), brain::toString(lang), sampleRate);
         event("say", text, brain::toString(lang));
     }
     bool poll(std::vector<int16_t>& pcm) override {

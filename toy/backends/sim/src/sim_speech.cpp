@@ -262,6 +262,7 @@ void registerMacVoices(brain::VoiceBox& box, std::vector<std::string>& lines) {
         if (std::find(seen.begin(), seen.end(), v.id) != seen.end()) continue;
         seen.push_back(v.id);
         v.engine = "macOS";
+        v.guessesStress = true;
         v.licence = "Apple voice licensed with macOS: for this Mac only, not redistributable";
         v.model = "macOS speech (say) voice \"" + full + "\" " + locale;
         const std::string label = v.label();
@@ -435,6 +436,7 @@ void registerSupertonic(brain::VoiceBox& box, const VoiceSources& src, std::vect
         v.id = "supertonic-" + style;
         v.name = "Supertonic " + style;
         v.engine = "Supertonic 3";
+        v.guessesStress = true;
         v.gender = female ? "female" : "male";
         v.ru = v.en = true;
         v.licence = "Supertonic 3: weights OpenRAIL-M (use restrictions, commercial use allowed), code MIT";

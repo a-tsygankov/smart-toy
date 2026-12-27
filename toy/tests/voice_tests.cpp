@@ -307,6 +307,49 @@ void testFavourites() {
     CHECK_EQ(box.pitch(), 2);
 }
 
+// A voice that keeps the text it was given.
+class TextVoice : public brain::Voice {
+public:
+    explicit TextVoice(std::string* got) : got_(got) {}
+    const char* name() const override { return "text"; }
+    void start(const std::string& text, Lang, uint32_t) override { *got_ = text; }
+    bool poll(std::vector<int16_t>&) override { return true; }
+    void cancel() override {}
+
+private:
+    std::string* got_;
+};
+
+void testSpokenText() {
+    std::printf("stress: words a voice gets wrong are respelled for it\n");
+    const auto ru = [](const char* s) { return brain::spokenText(s, Lang::Ru); };
+    CHECK_EQ(ru("Сожми мне лапку, и начнём!"), std::string("Со жми мне лапку, и начнём!"));
+    CHECK_EQ(ru("Чтобы ответить, сожми мне лапку и говори."), std::string("Чтобы ответить, со жми мне лапку и говори."));
+    CHECK_EQ(ru("Спроси у взрослых. Лучше спроси"), std::string("Спроси\u0301 у взрослых. Лучше спроси\u0301"));
+    CHECK_EQ(ru("Сложи, слоны! Сочиним?"), std::string("Слажи\u0301, слоны\u0301! Со чиним?"));
+    // Whole words only.
+    for (const char* same : {"Сожмите лапку", "спросил", "переспроси", "слоны́", "сожми́", "сложим", "Привет! Hello, 5+3 — да?", ""})
+        CHECK_EQ(ru(same), std::string(same));
+    // Broken UTF-8 goes through untouched, as does English.
+    CHECK_EQ(ru("ok \xD0"), std::string("ok \xD0"));
+    CHECK_EQ(brain::spokenText("сожми", Lang::En), std::string("сожми"));
+}
+
+void testOnlyGuessingVoicesAreRespelled() {
+    std::printf("stress: a voice with a stress dictionary gets the text as it is\n");
+    std::string guesses, knows;
+    brain::VoiceBox box;
+    auto a = info("guesses", true, true);
+    a.guessesStress = true;
+    box.add(a, [&] { return std::make_unique<TextVoice>(&guesses); });
+    box.add(info("knows", true, false), [&] { return std::make_unique<TextVoice>(&knows); });
+    box.start("Сожми лапку", Lang::Ru, 16000);
+    CHECK_EQ(guesses, std::string("Со жми лапку"));
+    box.select(Lang::Ru, "knows");
+    box.start("Сожми лапку", Lang::Ru, 16000);
+    CHECK_EQ(knows, std::string("Сожми лапку"));
+}
+
 int main() {
     testSettingsText();
     testDefaultsAndSelection();
@@ -317,6 +360,8 @@ int main() {
     testPitchShift();
     testPitchSetting();
     testFavourites();
+    testSpokenText();
+    testOnlyGuessingVoicesAreRespelled();
     if (failures) {
         std::fprintf(stderr, "voice tests: %d failure(s)\n", failures);
         return 1;
