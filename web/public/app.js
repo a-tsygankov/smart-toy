@@ -1,6 +1,6 @@
 // The hosted simulator's side of the shared interface (sim-ui/, ADR 0010):
 // draws the toy's screen, plays its sound, speaks its lines with the browser's
-// voice, turns the reviewer's speech or typing into the child's words, and
+// voice or the toy's own Russian one, turns the reviewer's speech or typing into the child's words, and
 // keeps the reviewer's toy memory on the server. The toy itself (core + brain)
 // is toy-web.wasm.
 import { h, PerfPanel, SimUi, SpeechTurn } from "./sim-ui/index.js";
@@ -13,8 +13,9 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { pickVoice as pickFrom, savedVoice, saveVoice, voiceChoices } from "./browser-voices.js";
+import { TINY_VOICES, TinyVoice } from "./tiny-voice.js";
 
-const UI_VERSION = "0.22.0"; // the same as version.json
+const UI_VERSION = "0.23.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -112,6 +113,11 @@ try {
 } catch {}
 
 // ------------------------------------------------------------------ sound
+// The browser speaks: always, or where the toy's own voice does not. Then the
+// toy's sound is only a babble for the mouth, and stays silent.
+let ownLine = false; // the line now is in the toy's own voice
+const browserSpeaks = () => voiceMode === "browser" || voiceMode === "toy";
+const playsToy = () => voiceMode === "babble" || (voiceMode === "toy" && ownLine);
 let audio = null, gain = null, playEnd = 0, sources = [], speakerStops = 0;
 function ensureAudio() {
   if (audio) return;
@@ -121,7 +127,7 @@ function ensureAudio() {
   applyVoiceMode();
 }
 function applyVoiceMode() {
-  if (gain) gain.gain.value = voiceMode === "babble" ? 1 : 0;
+  if (gain) gain.gain.value = playsToy() ? 1 : 0;
 }
 const audioBuf = { ptr: 0, max: 4096 };
 function pumpAudio() {
@@ -215,7 +221,8 @@ function perfRow(row) {
     delete row.hear;
     if (heard?.input === "speech" && heard.recogniseMs >= 0) { row.hear = heard.recogniseMs; row.total += heard.recogniseMs; }
     row.hearing = heard?.input === "typed" ? "typed" : row.hearing;
-    if (voiceMode === "browser" && use) {
+    if (voiceMode === "toy" && use?.own) row.voice = use.voice; // the toy waited for it: make is right
+    else if (browserSpeaks() && use) {
       row.voice = use.voice || "browser";
       delete row.make;
       perfAdd(row);
@@ -223,7 +230,7 @@ function perfRow(row) {
       if (use.startMs >= 0) voiceStarted(use);
       return;
     }
-    row.voice = voiceMode === "babble" ? "babble" : "captions";
+    else row.voice = voiceMode === "babble" ? "babble" : "captions";
   }
   perfAdd(row);
 }
@@ -241,7 +248,9 @@ function loadVoices() { voices = speechSynthesis.getVoices(); }
 if ("speechSynthesis" in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 const pickVoice = (l) => pickFrom(voices, l, chosenVoice[l]);
 function sayLine(text, l) {
-  if (voiceMode !== "browser" || !("speechSynthesis" in window) || !text) return;
+  ownLine = false;
+  applyVoiceMode();
+  if (!browserSpeaks() || !("speechSynthesis" in window) || !text) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = l === "en" ? "en-US" : "ru-RU";
   const v = pickVoice(l);
@@ -255,7 +264,36 @@ function sayLine(text, l) {
   u.onerror = (e) => { use.error = e.error || "error"; if (e.error !== "canceled" && e.error !== "interrupted") parts.voice.lastError = e.error; };
   speechSynthesis.speak(u);
 }
-function hush() { if ("speechSynthesis" in window) speechSynthesis.cancel(); }
+function hush() { saying++; if ("speechSynthesis" in window) speechSynthesis.cancel(); }
+
+// The toy's own Russian voice, made in this page (tts-ru/). The toy waits for
+// its samples and moves the mouth with them. While it loads, when it fails and
+// for English the browser's voice speaks.
+let tinyName = localStorage.getItem("toy.voice.tiny") || TINY_VOICES[0], saying = 0;
+const tiny = new TinyVoice(() => new Worker("/tts-ru/worker.js", { type: "module" }), () => {
+  handVoice();
+  if (tiny.state === "failed") console.warn("the toy's own voice:", tiny.error);
+  showStatus();
+});
+function handVoice() { M?._toy_hand_voice?.(voiceMode === "toy" && tiny.state === "ready" ? 1 : 0); }
+async function sayOwn(e) {
+  const mine = ++saying;
+  const use = used(parts.voice, { at: new Date().toISOString(), voice: "Toy voice " + tinyName, own: true, chars: e.a.length, startMs: -1, ms: -1, error: "" });
+  const said = await tiny.say(e.a, tinyName);
+  if (!said) {
+    use.error = tiny.error || "no answer";
+    M._toy_voice_ready(e.line, 0, -1);
+    if (mine === saying) sayLine(e.c || e.a, e.b);
+    return;
+  }
+  use.startMs = said.ms;
+  use.ms = Math.round((said.pcm.length / RATE) * 1000);
+  if (mine === saying) { ownLine = true; applyVoiceMode(); }
+  const p = M._malloc(said.pcm.length * 2);
+  M.HEAP16.set(said.pcm, p >> 1);
+  M._toy_voice_ready(e.line, p, said.pcm.length);
+  M._free(p);
+}
 
 // ------------------------------------------------------------------ screen
 const canvas = document.createElement("canvas");
@@ -405,8 +443,8 @@ function drawFrame(now=performance.now()) {
 }
 
 // ------------------------------------------------------------------ conversation
-// How the toy is with speech now: the browser's voice or its own babble.
-const speaking = () => voiceMode === "browser" ? !!window.speechSynthesis?.speaking : voiceMode === "babble" && !!audio && playEnd > audio.currentTime;
+// Is it speaking now: with the browser's voice, its own or its babble.
+const speaking = () => (browserSpeaks() && !!window.speechSynthesis?.speaking) || (playsToy() && !!audio && playEnd > audio.currentTime);
 
 function addLine(who, text, ev = {}) {
   if (who === "llm" && !/^intent=|^\(offline|^\(concern|^\(LLM/.test(text)) return; // keep the provider chatter out
@@ -434,7 +472,7 @@ function handleEvents() {
       remember(e.a, e.b, line && { id: line.id, source: line.source });
     }
     else if (e.type === "scenario") { if (e.event.ev === "models") modelsAsked?.(e.event); else panel.event(e.event); }
-    else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.c || e.a, e.b); }
+    else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; if (e.line) sayOwn(e); else { saying++; sayLine(e.c || e.a, e.b); } }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") saver.queue(e.a, b64ToBytes(e.b));
     else if (e.type === "remove") saver.queue(e.a, null);
@@ -464,21 +502,23 @@ function showStatus() {
   // The browser's voice outlives the core's own sound.
   const mode = ui.talk.listening ? "listening" : speaking() ? "speaking" : String(s.mode).toLowerCase();
   ui.setMode(mode);
-  const voice = pickVoice(lang), heard = parts.hearing.uses.at(-1), denied = micPermission === "denied";
+  const own = ownVoiceNow(), voice = own ? null : pickVoice(lang), heard = parts.hearing.uses.at(-1), denied = micPermission === "denied";
   ui.setHealth(T.healthItems({
     mode, mood: s.mood, muted, llm: llmHealth, llmChange: true, llmTurn: T.turnText(lastTurn),
     stateDetails: ["Step: " + s.step, "Turns: " + s.turns, "Age band: " + s.band],
     mic: { listening: ui.talk.listening, available: Boolean(Recognition),
       problem: denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
       details: Recognition ? ["Your browser's speech recognition does the listening.", heard ? `Last turn: ${heard.input}, ${heard.chars} letters` : "Not used yet"] : ["This browser has no speech recognition: type instead."] },
-    voice: { off: voiceMode === "none", speaking: speaking(), name: voiceMode === "babble" ? "Toy babble" : voice?.name.replace(/^(Microsoft|Google) /, "").replace(/ Online.*| - .*/, ""),
-      problem: voiceMode === "browser" ? (voice ? parts.voice.lastError && "Last error: " + parts.voice.lastError : "This browser has no voice for this language.") : "",
-      details: voiceMode === "browser" && voice ? [voice.name + " (" + voice.lang + ")"] : [] },
+    voice: { off: voiceMode === "none", speaking: speaking(), name: own ? "Toy voice " + tinyName : voiceMode === "babble" ? "Toy babble" : voice?.name.replace(/^(Microsoft|Google) /, "").replace(/ Online.*| - .*/, ""),
+      problem: voiceMode === "toy" && tiny.state === "failed" ? "The toy's own voice did not start, so the browser's voice speaks. " + tiny.error
+        : browserSpeaks() && !own ? (voice ? parts.voice.lastError && "Last error: " + parts.voice.lastError : "This browser has no voice for this language.") : "",
+      details: own ? ["Made in this page (tiny-voca-ru)"] : browserSpeaks() && voice ? [voice.name + " (" + voice.lang + ")"] : [] },
     saving: { waiting: saver.waiting.size > 0, failed: saveFailing(), details: [parts.storage.lastSavedAt ? "Last saved at " + clock(parts.storage.lastSavedAt) : "Nothing new to save yet", ...(saveFailing() ? [parts.storage.lastError] : [])] },
   }));
   showSettings(s);
   showKnown(s);
 }
+const ownVoiceNow = () => voiceMode === "toy" && lang === "ru" && tiny.state === "ready";
 const saveFailing = () => parts.storage.failedAt > parts.storage.lastSavedAt;
 
 // ------------------------------------------------------------------ settings
@@ -488,10 +528,13 @@ function showSettings(s) {
     { id: "talk", title: "Voice and language", hint: GROUP.talk, open: true, items: [
       { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: SET.lang },
       { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: SET.webVoice,
-        options: T.choices([["browser", "Browser voice"], ["babble", "Toy babble"], ["none", "Captions only"]], CHOICE.webVoice) },
-      ...(voiceMode === "browser" && "speechSynthesis" in window ? [{ id: "browserVoice", label: "Browser voice", kind: "select", value: chosenVoice[lang],
+        options: T.choices([["browser", "Browser voice"], ["toy", "Toy voice (Russian)"], ["babble", "Toy babble"], ["none", "Captions only"]], CHOICE.webVoice) },
+      ...(voiceMode === "toy" && lang === "ru" ? [{ id: "toyVoice", label: "Toy voice", kind: "select", value: tinyName, hint: SET.toyVoice, options: T.choices(TINY_VOICES.map((v) => [v, v])) }] : []),
+      ...(voiceMode === "toy" && tiny.state !== "ready" ? [{ id: "toyVoiceState", label: "Toy voice is", kind: "info", hint: SET.toyVoiceState,
+        value: tiny.state === "failed" ? "not working" : `loading, ${tiny.percent}%` }] : []),
+      ...((voiceMode === "browser" || (voiceMode === "toy" && lang === "en")) && "speechSynthesis" in window ? [{ id: "browserVoice", label: "Browser voice", kind: "select", value: chosenVoice[lang],
         hint: SET.browserVoice, options: T.choices(voiceChoices(voices, lang, chosenVoice[lang])) }] : []),
-      { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: voiceMode !== "browser" },
+      { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: !browserSpeaks() },
     ] },
     { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
       ...T.looksItems({ character, ...(three ? { material: String(look.material), ...(["trumbo","bubo"].includes(character) ? { drawing: String(look.drawing) } : {}), rotation: look.rotation, autoRotate: look.autoRotate } : {}), ...(three || character === "robot" ? { quality: String(look.quality), movement: String(look.movement), preview: String(look.preview) } : {}) }, FLAT),
@@ -515,12 +558,22 @@ function onSetting(id, value) {
   else if (id === "voice") {
     voiceMode = value;
     localStorage.setItem("toy.voice", voiceMode);
+    hush();
+    if (voiceMode === "toy") tiny.load(); else tiny.stop();
+    handVoice();
     applyVoiceMode();
-    if (voiceMode !== "browser") hush();
   }
+  else if (id === "toyVoice") { tinyName = value; localStorage.setItem("toy.voice.tiny", value); }
   else if (id === "browserVoice") { chosenVoice[lang] = value; saveVoice(localStorage, lang, value); hush(); }
   else if (id === "llmChange") llmPanel.open();
-  else if (id === "tryVoice") { hush(); sayLine(lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.", lang); }
+  else if (id === "tryVoice") {
+    const line = lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.";
+    hush();
+    if (voiceMode === "toy" && tiny.state === "failed") tiny.load();
+    // Through the toy, so that the mouth moves with it.
+    if (!ownVoiceNow()) sayLine(line, lang);
+    else if (!withString(line, (p) => M._toy_preview_voice(p))) ui.toast("The toy is busy: try again in a moment.");
+  }
   else if (id === "band") { band = value; withString(band, (b) => M._toy_set_band(b)); }
   // The toy is asked the way a child would ask; the brain saves it in the profile.
   else if (id === "lang" && value !== lang) sayTyped(value === "en" ? "speak English" : "говори по-русски");
@@ -643,7 +696,7 @@ function toyContext() {
         llm: read("_toy_llm_health"),
         hearing: { supported: Boolean(Recognition), microphone: micPermission, ...parts.hearing },
         voice: {
-          mode: voiceMode, supported: "speechSynthesis" in window, chosen: voice ? voice.name + " (" + voice.lang + ")" : "",
+          mode: voiceMode, own: { state: tiny.state, voice: tinyName, error: tiny.error }, supported: "speechSynthesis" in window, chosen: voice ? voice.name + " (" + voice.lang + ")" : "",
           voices: voices.length, audio: audio ? audio.state : "not started", ...parts.voice,
         },
         storage: { ...parts.storage, waiting: saver.waiting.size, parentChanged: saver.stale.size > 0 },
@@ -843,6 +896,7 @@ async function main() {
   const llmOn = withString(startLang, (l) => withString(own ? "own" : me.providers.join(","), (p) => withString(llmChoice.model, (m) =>
     M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, m, seed))));
   band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || "";
+  if (voiceMode === "toy") tiny.load();
   if (muted) M._toy_press(3); // pressed while the toy was loading
   // The browser may first ask about the local network, and the brain would not
   // wait that long: the page makes the first call to the reviewer's own server.

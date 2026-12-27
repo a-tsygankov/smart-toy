@@ -42,6 +42,7 @@
 #include "sim_board.hpp"
 #include "../../shared/trumbo_rig.hpp"
 #include "toy/brain/feedback.hpp"
+#include "toy/brain/handed_voice.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/llm.hpp"
 #include "toy/brain/speech.hpp"
@@ -253,22 +254,19 @@ public:
 #ifdef __EMSCRIPTEN__
 // The voice: the browser speaks the line (speechSynthesis) and the toy gets a
 // babble track of about the same length, so the mouth moves while it talks.
-// The page mutes the babble unless the reviewer picks it as the voice.
-class WebVoice : public brain::Voice {
+// The page mutes the babble unless the reviewer picks it as the voice. With
+// toy_hand_voice(1) the page makes the Russian lines itself and hands the
+// samples over (toy_voice_ready), so the mouth moves with the real sound.
+class WebVoice : public brain::HandedVoice {
 public:
-    const char* name() const override { return "browser"; }
-    void start(const std::string& text, brain::Lang lang, uint32_t sampleRate) override {
-        babble_.start(text, lang, sampleRate);
-        event("say", text, brain::toString(lang), brain::spokenText(text, lang));  // caption, language, for the voice
-    }
-    bool poll(std::vector<int16_t>& pcm) override { return babble_.poll(pcm); }
-    void cancel() override {
-        babble_.cancel();
-        event("hush", "");
-    }
-
-private:
-    brain::BabbleVoice babble_;
+    WebVoice()
+        : HandedVoice(
+              [](const std::string& text, brain::Lang lang, uint32_t line) {
+                  // caption, language, for a voice that guesses stress
+                  pushEvent("{\"type\":\"say\",\"a\":\"" + jsonEscape(text) + "\",\"b\":\"" + brain::toString(lang) + "\",\"c\":\"" +
+                            jsonEscape(brain::spokenText(text, lang)) + "\",\"line\":" + std::to_string(line) + "}");
+              },
+              [] { event("hush", ""); }) {}
 };
 #else
 // The voice: the program makes the speech on a thread of its own and hands the
@@ -827,7 +825,22 @@ EMSCRIPTEN_KEEPALIVE int toy_set_band(const char* band) {
     return gToy && gToy->scenario.setBandOverride(band ? band : "") ? 1 : 0;
 }
 
-#ifndef __EMSCRIPTEN__
+// Says it now, to hear a voice. 0: the toy is busy.
+EMSCRIPTEN_KEEPALIVE int toy_preview_voice(const char* text) {
+    return gToy && text && gToy->link.preview(text, gToy->scenario.lang()) ? 1 : 0;
+}
+
+#ifdef __EMSCRIPTEN__
+// ------------------------------------------------- only for the page
+// 1: the page makes the Russian lines and answers each "say" event that has a
+// line number with toy_voice_ready. count -1: it could not, so babble.
+EMSCRIPTEN_KEEPALIVE void toy_hand_voice(int on) {
+    if (gToy) gToy->voice.setHanded(on != 0);
+}
+EMSCRIPTEN_KEEPALIVE void toy_voice_ready(int line, const int16_t* pcm, int count) {
+    if (gToy) gToy->voice.give(static_cast<uint32_t>(line), pcm, count);
+}
+#else
 // ------------------------------------------------- only for the Rust program
 EMSCRIPTEN_KEEPALIVE void toy_use_mic(int on) { gHostMic = on != 0; }
 EMSCRIPTEN_KEEPALIVE int toy_mic_started() { return gToy && gToy->sim.mic.started() ? 1 : 0; }
@@ -848,10 +861,6 @@ EMSCRIPTEN_KEEPALIVE void toy_set_lively(int on) {
 // 0: the toy follows its own script only.
 EMSCRIPTEN_KEEPALIVE void toy_use_llm(int on) {
     if (gToy) gToy->link.setUnderstander(on ? gToy->llm.get() : nullptr);
-}
-// Says it now, to hear a voice. 0: the toy is busy.
-EMSCRIPTEN_KEEPALIVE int toy_preview_voice(const char* text) {
-    return gToy && text && gToy->link.preview(text, gToy->scenario.lang()) ? 1 : 0;
 }
 // The marks the toy learns from, as a JSON array.
 EMSCRIPTEN_KEEPALIVE char* toy_notes() {

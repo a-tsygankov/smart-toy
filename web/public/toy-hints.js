@@ -86,6 +86,9 @@ export const SET = {
   webVoice: hint("Who says the toy's lines.", "Кто произносит слова игрушки."),
   browserVoice: hint("One of this device's voices, for the language above. Better ones may be offered in the system's speech settings; reload the page after adding one. Some browsers don't show added voices.",
     "Один из голосов этого устройства для выбранного языка. Голоса получше бывают в настройках речи системы: добавьте голос и перезагрузите страницу. Не все браузеры показывают добавленные голоса."),
+  toyVoice: hint("Five voices of the same model. The next line has the new one.", "Пять голосов одной модели. Со следующей фразы заговорит новый."),
+  toyVoiceState: hint("Until it's ready the browser's voice speaks. If it isn't working, Hear the voice tries again.",
+    "Пока он не готов, говорит голос браузера. Если не работает, кнопка Hear the voice попробует ещё раз."),
   tryVoice: hint("Says one line with the chosen voice.", "Скажет одну фразу выбранным голосом."),
   pitch: hint("Higher or lower, in semitones: 12 is an octave. Applies to every voice.", "Выше или ниже, в полутонах: 12 — это октава. Действует на все голоса."),
   favourite: hint("Voices you've kept, each with its pitch.", "Голоса, которые вы сохранили, вместе с высотой."),
@@ -123,6 +126,7 @@ export const SET = {
 export const CHOICE = {
   webVoice: {
     browser: hint("the voice your browser has for this language.", "голос, который есть в браузере для этого языка."),
+    toy: hint("made in this page, with right stress. Loads about 14 MB once; English stays with the browser's voice.", "делается прямо на странице, с верными ударениями. Один раз загрузит около 14 МБ; по-английски говорит браузер."),
     babble: hint("the toy's own sounds without words.", "звуки игрушки без слов."),
     none: hint("silent, the words are under the picture.", "тихо, слова под картинкой."),
   },

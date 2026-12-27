@@ -1,0 +1,14 @@
+The Russian text front end in this folder (regex.js, numbers.js, normalize.js,
+stress.js, g2p.js, phonemes.js, tables.js, speaker.js) is a JavaScript port of
+tiny-voca-ru 0.2.3, https://github.com/yilbegan/tiny-voca-ru, Apache License 2.0.
+Changed: rewritten in JavaScript; the "full" stress provider is left out.
+tiny-voca-ru is based on tiny-voca, Copyright 2026 Muhammed Nazeem,
+https://github.com/n4ze3m/tiny-voca, Apache License 2.0.
+The licence and their notices: model/LICENSE-tiny-voca-ru, model/NOTICE-tiny-voca-ru.
+
+model/ (copied there by web/voice-files.mjs):
+- model.onnx: the voice, BigScience Open RAIL-M with use restrictions, see
+  model/LICENSE and model/NOTICE.
+- stress.txt.gz, accent.onnx: from ruaccent, MIT, see model/LICENSE-ruaccent.
+- ort.mjs, ort.wasm: ONNX Runtime Web, Copyright Microsoft Corporation, MIT,
+  https://github.com/microsoft/onnxruntime.

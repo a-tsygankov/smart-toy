@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sim_tts.hpp"
+#include "toy/brain/handed_voice.hpp"
 #include "toy/brain/voice_effects.hpp"
 #include "toy/brain/voices.hpp"
 
@@ -350,6 +351,56 @@ void testOnlyGuessingVoicesAreRespelled() {
     CHECK_EQ(knows, std::string("Сожми лапку"));
 }
 
+// The hosted page makes the Russian lines: the toy waits for them, takes only
+// the answer to the line it is saying, and babbles without one.
+void testHandedVoice() {
+    uint32_t line = 99;
+    int hushed = 0;
+    std::vector<int16_t> pcm;
+    const std::vector<int16_t> made = {1, 2, 3};
+    brain::HandedVoice v([&](const std::string&, Lang, uint32_t n) { line = n; }, [&] { ++hushed; });
+    v.setPitch(0);
+
+    v.start("Привет", Lang::Ru, 16000);
+    CHECK_EQ(line, 0u);  // nobody makes it yet
+    CHECK(v.poll(pcm) && !pcm.empty());
+
+    v.setHanded(true);
+    v.start("Hello", Lang::En, 16000);
+    CHECK_EQ(line, 0u);
+    CHECK(v.poll(pcm));
+
+    v.start("Привет", Lang::Ru, 16000);
+    CHECK(line != 0 && !v.poll(pcm));
+    v.give(line, made.data(), 3);
+    CHECK(v.poll(pcm) && pcm == made);
+    CHECK(!v.poll(pcm));
+
+    const uint32_t old = line;
+    v.start("Пока", Lang::Ru, 16000);
+    v.give(old, made.data(), 3);
+    CHECK(!v.poll(pcm));  // the answer to the line before
+    v.give(line, nullptr, -1);
+    CHECK(v.poll(pcm) && pcm.size() > 3);  // babble
+
+    v.start("Пока", Lang::Ru, 16000);
+    v.cancel();
+    v.give(line, made.data(), 3);
+    CHECK_EQ(hushed, 1);
+    CHECK(!v.poll(pcm));
+
+    v.start("Пока", Lang::Ru, 16000);
+    v.setHanded(false);  // the choice changed while it waited
+    CHECK(v.poll(pcm) && !pcm.empty());
+
+    const std::vector<int16_t> second(16000, 1000);
+    v.setHanded(true);
+    v.setPitch(3);
+    v.start("Да", Lang::Ru, 16000);
+    v.give(line, second.data(), 16000);
+    CHECK(v.poll(pcm) && pcm == brain::shiftPitch(second, 16000, 3));
+}
+
 int main() {
     testSettingsText();
     testDefaultsAndSelection();
@@ -362,6 +413,7 @@ int main() {
     testFavourites();
     testSpokenText();
     testOnlyGuessingVoicesAreRespelled();
+    testHandedVoice();
     if (failures) {
         std::fprintf(stderr, "voice tests: %d failure(s)\n", failures);
         return 1;

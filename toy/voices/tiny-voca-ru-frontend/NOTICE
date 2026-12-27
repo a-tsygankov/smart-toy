@@ -1,0 +1,6 @@
+What tiny-voca-ru 0.2.3 (https://github.com/yilbegan/tiny-voca-ru) uses to put
+the stress in Russian words, unchanged from its package:
+stress.txt.gz  the stress dictionary, a subset of ruaccent's
+accent.onnx    ruaccent's small model for words the dictionary does not have
+Both are from ruaccent (https://github.com/Den4ikAI/ruaccent), MIT License:
+LICENSE-ruaccent. The hosted simulator uses them (web/voice-files.mjs).
