@@ -1,6 +1,6 @@
 [package]
 name = "toy-sim-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 description = "The smart toy's simulator in Rust: a native window around the toy's WebAssembly, with no browser"

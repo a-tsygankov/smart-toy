@@ -11,6 +11,8 @@ use eframe::egui::{
     TextureHandle, TextureId, TextureOptions, ThemePreference, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use eframe::egui_wgpu::RenderState;
+#[cfg(windows)]
+use eframe::egui_wgpu::WgpuSetup;
 
 use crate::fur::Fur;
 use crate::host::lock;
@@ -43,6 +45,14 @@ pub fn run(session: Session, remote: Remote) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()
+    };
+    #[cfg(windows)]
+    let options = {
+        let mut options = options;
+        if let WgpuSetup::CreateNew(new) = &mut options.wgpu_options.wgpu_setup {
+            new.instance_descriptor.backends = crate::plain::interfaces();
+        }
+        options
     };
     eframe::run_native(
         TITLE,

@@ -17,10 +17,19 @@ use windows_sys::Win32::Graphics::Gdi;
 use crate::app::App;
 use crate::paint::{Area, Canvas};
 
+/// How the program talks to the graphics chip: DirectX 12, unless `WGPU_BACKEND`
+/// says otherwise. Every Windows 11 driver has it, and Vulkan is one more driver
+/// to trust: that of UTM's virtual machines ends the program when it closes.
+pub fn interfaces() -> wgpu::Backends {
+    wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12)
+}
+
 /// Whether this computer has a graphics chip, not one Windows imitates.
 pub fn has_chip() -> bool {
-    let instance = wgpu::Instance::default();
-    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+    let mut wanted = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    wanted.backends = interfaces();
+    let instance = wgpu::Instance::new(wanted);
+    pollster::block_on(instance.enumerate_adapters(interfaces()))
         .iter()
         .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
 }
