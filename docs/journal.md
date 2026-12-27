@@ -872,4 +872,5 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Asked.** The toy says «со́жми мне лапку»; find out why and fix it.
 - **Found.** Supertonic (all ten styles) and macOS Milena guess stress from plain text. Stress marks help only sometimes, and spoil Piper, which was right.
 - **Built.** Five words are respelled for the voices that guess, and only there ([measurements](research/russian-stress.md)).
-- **Pending.** Judging by ear; «слоны» is still wrong in some takes.
+- **Confirmed by ear.** The new «сожми» sounds right.
+- **Pending.** «слоны» is still wrong in some takes.

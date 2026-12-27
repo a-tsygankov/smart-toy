@@ -8,7 +8,7 @@ December 27, 2026. The toy said «со́жми мне лапку» instead of «
 
 ## What was measured
 
-Each line was made 5 to 12 times (Supertonic's sound is different every time) and aligned with a phoneme recognizer (wav2vec2 espeak). Three signs per word: is the first vowel a full [о] (an unstressed «о» is said as a short «а»), how long the last vowel is against the first, and how much higher. «нажми», «возьми», «скажи» (stress last) and «кожи», «лужи» (stress first) were the yardstick. Nobody has judged the sound by ear yet.
+Each line was made 5 to 12 times (Supertonic's sound is different every time) and aligned with a phoneme recognizer (wav2vec2 espeak). Three signs per word: is the first vowel a full [о] (an unstressed «о» is said as a short «а»), how long the last vowel is against the first, and how much higher. «нажми», «возьми», «скажи» (stress last) and «кожи», «лужи» (stress first) were the yardstick. The owner listened to «сожми» before and after and confirmed that it now sounds right; the other words were only measured.
 
 | «… мне лапку, и начнём!», Supertonic F1 | full [о] | length, last/first | pitch, last − first |
 |---|---|---|---|
