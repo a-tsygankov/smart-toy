@@ -18,6 +18,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::audio::{Mic, Speaker};
 use crate::fur;
 use crate::host::{HttpReply, HttpRequest, Services, VoicePoll, lock};
+use crate::models::{Choice, Source, Tested};
 use crate::net::Net;
 use crate::settings::{SCREENS, Settings};
 use crate::sherpa::{Library, Recognizer};
@@ -107,6 +108,20 @@ pub enum Command {
     Lang(String),
     Settings(Settings),
     CheckModels,
+    /// The panel with the models opened: ask how the usual ones are.
+    CheckUsual,
+    /// Asks a server for its models, without using it.
+    TestModel {
+        number: u32,
+        choice: Choice,
+        /// Use the saved key, if this is the server it was saved for.
+        keep_key: bool,
+    },
+    /// From the next turn on.
+    UseModel {
+        choice: Choice,
+        keep_key: bool,
+    },
     Mark(Mark),
     RunModels,
     RunStart(Value),
@@ -147,6 +162,19 @@ pub struct Knowledge {
     pub earlier: Value,
     pub notes: Vec<Note>,
     pub offered: Option<Offered>,
+}
+
+/// Which language models the toy asks, for their panel.
+#[derive(Debug, Clone, Default)]
+pub struct Models {
+    /// Without the key.
+    pub choice: Choice,
+    pub has_key: bool,
+    /// `toy_usual_health`.
+    pub usual: Value,
+    /// The number of the test that still runs; 0: none.
+    pub testing: u32,
+    pub tested: Option<(u32, Tested)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -220,8 +248,21 @@ pub struct View {
     pub knowledge: Arc<Knowledge>,
     /// The person switched the language model off.
     pub llm_off: bool,
+    /// None: the models cannot be changed in the window.
+    pub models: Option<Arc<Models>>,
     /// Why the toy cannot go on.
     pub fatal: Option<String>,
+}
+
+/// Whether the window may change the language models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    Off,
+    /// The command line named the models for this run; the saved server only
+    /// fills in the boxes.
+    ThisRun,
+    /// Starts with the saved choice.
+    Saved,
 }
 
 /// How a session starts.
@@ -230,8 +271,8 @@ pub struct Options {
     pub data: PathBuf,
     /// The `.toy-sim` folder with recognition and voices.
     pub models: Option<PathBuf>,
-    /// Address of a model server on this computer.
-    pub local_llm: Option<String>,
+    pub switch: Switch,
+    /// A fixed model for the servers on this computer; empty: the toy picks.
     pub local_model: String,
     /// Neither speaker nor microphone.
     pub silent: bool,
@@ -314,6 +355,8 @@ pub struct Session {
     parts: Arc<Parts>,
     store: Store,
     settings: Settings,
+    switch: Switch,
+    choice: Choice,
     commands: Receiver<Command>,
     view: Arc<Mutex<View>>,
     speaker: Speaker,
@@ -344,6 +387,20 @@ fn now() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_default()
+}
+
+/// Tells the toy which models to ask. Returns whether there is one.
+fn take_model(toy: &mut Toy, net: &Net, choice: &mut Choice) -> Result<bool> {
+    // One that is no longer set up means the usual order.
+    if !net.providers().split(',').any(|p| p == choice.first) {
+        choice.first.clear();
+    }
+    let own = if choice.is_own() {
+        net.add_own(choice.clone())
+    } else {
+        String::new()
+    };
+    toy.choose_model(&choice.first, &own, &choice.model)
 }
 
 impl Session {
@@ -408,7 +465,18 @@ impl Session {
             local_model: &options.local_model,
             seed,
         };
-        let llm = toy.start(&start)?;
+        let mut llm = toy.start(&start)?;
+        let mut choice = match options.switch {
+            Switch::Off => Choice::default(),
+            _ => Choice::parse(store.models().as_deref()),
+        };
+        if options.switch == Switch::ThisRun {
+            choice.source = Source::Online;
+            choice.first.clear();
+        }
+        if choice.is_own() || !choice.first.is_empty() {
+            llm = take_model(&mut toy, &parts.net, &mut choice)?;
+        }
         toy.use_mic(has_stt && has_mic)?;
         toy.set_pitch(settings.pitch)?;
         if settings.muted {
@@ -443,6 +511,8 @@ impl Session {
             parts,
             store,
             settings,
+            switch: options.switch,
+            choice,
             commands,
             view: Arc::clone(&view),
             speaker,
@@ -465,7 +535,9 @@ impl Session {
             fur_bones: None,
             face_shown: true,
         };
-        session.note(&if llm {
+        session.note(&if session.choice.is_own() {
+            "(LLM on: your own server)".into()
+        } else if llm {
             format!("(LLM on: {})", providers.replace(',', ", "))
         } else {
             "(offline: the script's own rules)".into()
@@ -659,6 +731,33 @@ impl Session {
                 self.checked = Instant::now();
                 self.toy.llm_check()?;
             }
+            Command::CheckUsual => self.toy.usual_check()?,
+            Command::TestModel {
+                number,
+                choice,
+                keep_key,
+            } => {
+                let choice = choice.with_saved_key(keep_key, &self.choice);
+                self.change_models(|m| m.testing = number);
+                let (parts, view) = (Arc::clone(&self.parts), Arc::clone(&self.view));
+                std::thread::spawn(move || {
+                    let tested = parts.net.test(&choice);
+                    if let Some(m) = &mut lock(&view).models {
+                        let m = Arc::make_mut(m);
+                        // Another test may have begun meanwhile.
+                        if m.testing == number {
+                            m.testing = 0;
+                            m.tested = Some((number, tested));
+                        }
+                    }
+                });
+            }
+            Command::UseModel { choice, keep_key } => {
+                if self.switch != Switch::Off {
+                    let answer = self.use_model(choice.with_saved_key(keep_key, &self.choice))?;
+                    self.toast(answer);
+                }
+            }
             Command::Mark(mark) => {
                 let answer = self.mark(&mark)?;
                 self.toast(answer);
@@ -682,6 +781,55 @@ impl Session {
                 self.read_runs();
             }
         }
+        Ok(())
+    }
+
+    fn change_models(&self, change: impl FnOnce(&mut Models)) {
+        if let Some(m) = &mut lock(&self.view).models {
+            change(Arc::make_mut(m));
+        }
+    }
+
+    /// Asks these models from the next turn on and keeps the choice. Returns
+    /// what to tell the person.
+    fn use_model(&mut self, mut choice: Choice) -> Result<String> {
+        take_model(&mut self.toy, &self.parts.net, &mut choice)?;
+        self.toy.use_llm(self.settings.llm)?;
+        self.checked = Instant::now();
+        let mut answer = if choice.is_own() {
+            "The toy now asks your own server.".to_owned()
+        } else if choice.first.is_empty() {
+            "The toy now asks the default models.".to_owned()
+        } else {
+            format!(
+                "The toy now asks the default models, {} first.",
+                choice.first
+            )
+        };
+        if let Err(e) = self.store.save_models(&serde_json::to_string(&choice)?) {
+            answer = format!("{answer} It could not be saved for next time: {e:#}");
+        }
+        self.choice = choice;
+        self.show_models()?;
+        // The light must not show the old ones for another second.
+        let health = self.parts.net.readable(self.toy.llm_health()?);
+        lock(&self.view).health = Arc::new(health);
+        Ok(answer)
+    }
+
+    fn show_models(&mut self) -> Result<()> {
+        if self.switch == Switch::Off {
+            return Ok(());
+        }
+        let usual = self.parts.net.readable(self.toy.usual_health()?);
+        let mut v = lock(&self.view);
+        let m = Arc::make_mut(v.models.get_or_insert_default());
+        m.usual = usual;
+        m.has_key = !self.choice.key.is_empty();
+        m.choice = Choice {
+            key: String::new(),
+            ..self.choice.clone()
+        };
         Ok(())
     }
 
@@ -1047,7 +1195,9 @@ impl Session {
         let details =
             if lock(&self.view).details.is_null() || self.detailed.elapsed() >= DETAILS_EVERY {
                 self.detailed = Instant::now();
-                Some((self.toy.details()?, self.toy.llm_health()?))
+                self.show_models()?;
+                let health = self.parts.net.readable(self.toy.llm_health()?);
+                Some((self.toy.details()?, health))
             } else {
                 None
             };

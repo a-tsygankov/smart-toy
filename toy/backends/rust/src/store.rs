@@ -149,6 +149,20 @@ impl Store {
         replace(&self.dir.join("settings.json"), json.as_bytes())
     }
 
+    /// Keeps which models to ask, readable by this user only: it may hold a key.
+    ///
+    /// # Errors
+    ///
+    /// When the disk refuses.
+    pub fn save_models(&self, json: &str) -> Result<()> {
+        replace(&self.dir.join("llm.json"), json.as_bytes())
+    }
+
+    #[must_use]
+    pub fn models(&self) -> Option<String> {
+        fs::read_to_string(self.dir.join("llm.json")).ok()
+    }
+
     #[must_use]
     pub fn settings(&self) -> Option<String> {
         fs::read_to_string(self.dir.join("settings.json")).ok()
@@ -159,8 +173,15 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut new = path.as_os_str().to_owned();
     new.push(".tmp");
     let new = PathBuf::from(new);
-    let mut f =
-        fs::File::create(&new).with_context(|| format!("cannot write {}", new.display()))?;
+    // One left by a crash would keep its own permissions.
+    let _ = fs::remove_file(&new);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut f = options
+        .open(&new)
+        .with_context(|| format!("cannot write {}", new.display()))?;
     f.write_all(bytes)?;
     f.sync_all()?;
     fs::rename(&new, path).with_context(|| format!("cannot replace {}", path.display()))

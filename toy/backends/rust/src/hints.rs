@@ -19,7 +19,7 @@ struct Hint {
 
 /// What explains the control with this label: a list of the files and a key in it.
 #[rustfmt::skip]
-const LABELS: [(&str, &str); 88] = [
+const LABELS: [(&str, &str); 101] = [
     ("Voice and language", "GROUP.talk"), ("Looks", "GROUP.looks"), ("The child", "GROUP.child"),
     ("The toy's body", "GROUP.body"), ("This window", "UI.windowGroup"),
     ("Language", "SET.lang"), ("Russian voice", "SET.voice"), ("English voice", "SET.voice"),
@@ -40,7 +40,13 @@ const LABELS: [(&str, &str); 88] = [
     ("Fold the picture", "UI.fold"), ("Unfold the picture", "UI.fold"),
     ("Enlarge the picture", "UI.grow"), ("Back to the talk", "UI.shrink"),
     ("Hold to talk", "UI.talk"), ("Stop", "UI.stop"), ("Mute", "UI.mute"), ("Send", "UI.send"),
-    ("Toy", "HEALTH.state"), ("Mood", "HEALTH.mood"), ("LLM", "HEALTH.llm"),
+    ("Toy", "HEALTH.state"), ("Mood", "HEALTH.mood"), ("Change model", "ACTION.change"),
+    ("Language model", "GROUP.model"), ("In use", "SET.llmNow"),
+    ("Default models", "LLM.usual"), ("Automatic: the usual order", "LLM.auto"),
+    ("Ask first", "LLM.pick"), ("My own server", "LLM.own"), ("Address", "LLM.address"),
+    ("Model name", "LLM.model"), ("API key", "LLM.key"), ("Test", "LLM.test"),
+    ("Forget the saved key", "LLM.forget"), ("Save the choice", "LLM.save"),
+    ("LLM", "HEALTH.llm"),
     ("Microphone", "HEALTH.mic"), ("Voice", "HEALTH.voice"), ("Memory", "HEALTH.saving"),
     ("Too hard", "TOPIC.too_hard"), ("Too easy", "TOPIC.too_easy"), ("Scary", "TOPIC.scary"),
     ("Rude", "TOPIC.rude"), ("Not funny", "TOPIC.not_funny"),

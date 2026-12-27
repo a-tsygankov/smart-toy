@@ -19,6 +19,7 @@ use crate::hints;
 use crate::host::lock;
 use crate::knowledge::KnowledgePanel;
 use crate::look::{self, Level, Look, bold};
+use crate::model_panel::ModelPanel;
 use crate::runs::RunsPanel;
 use crate::session::{Command, Line, Mark, MicState, REASONS, Remote, Session, TOPICS, View, Who};
 use crate::settings::{
@@ -113,6 +114,8 @@ enum Sheet {
     Runs,
     Settings,
     Help,
+    /// Opened from the settings and the LLM light, without a button of its own.
+    Models,
 }
 
 impl Sheet {
@@ -152,6 +155,7 @@ pub(crate) struct App {
     to_newest: bool,
     runs: RunsPanel,
     knowledge: KnowledgePanel,
+    models: ModelPanel,
     /// The picture has the whole window.
     enlarged: bool,
 }
@@ -208,6 +212,7 @@ impl App {
             to_newest: false,
             runs: RunsPanel::default(),
             knowledge: KnowledgePanel::default(),
+            models: ModelPanel::default(),
             enlarged: false,
         }
     }
@@ -298,8 +303,19 @@ impl App {
                     ui.set_max_width(320.0);
                     ui.label(bold(format!("{}: {}", l.label, l.value)));
                     ui.label(&l.about);
-                    if l.label == "LLM" && ui.button("Check now").clicked() {
-                        self.remote.send(Command::CheckModels);
+                    if l.label == "LLM" {
+                        ui.horizontal(|ui| {
+                            if ui.button("Check now").clicked() {
+                                self.remote.send(Command::CheckModels);
+                            }
+                            let change = "Change model";
+                            if view.models.is_some()
+                                && hints::on(ui.button(change), change).clicked()
+                            {
+                                self.open_models(view);
+                                ui.close();
+                            }
+                        });
                     }
                 });
         }
@@ -803,6 +819,20 @@ impl App {
             look::field(ui, "Drawn by", |ui| ui.weak(drawn));
             look::toggle(ui, "Small moods of its own", &mut self.settings.lively);
         });
+        if let Some(models) = &view.models {
+            look::group(ui, "Language model", true, |ui| {
+                let used = if models.choice.is_own() {
+                    "My own server"
+                } else {
+                    "Default models"
+                };
+                look::field(ui, "In use", |ui| ui.weak(used));
+                let change = "Change model";
+                if hints::on(ui.button(change), change).clicked() {
+                    self.open_models(view);
+                }
+            });
+        }
         look::group(ui, "The child", true, |ui| {
             let mut band = view.details["profile"]["bandOverride"]
                 .as_str()
@@ -835,6 +865,14 @@ impl App {
             }
             hints::choose(ui.ctx(), &self.settings.hints);
             self.send_settings();
+        }
+    }
+
+    fn open_models(&mut self, view: &View) {
+        if let Some(models) = &view.models {
+            self.models.open(models);
+            self.remote.send(Command::CheckUsual);
+            self.sheet = Some(Sheet::Models);
         }
     }
 
@@ -899,10 +937,10 @@ impl App {
     fn show_sheets(&mut self, ctx: &egui::Context, view: &View) {
         let screen = ctx.content_rect();
         if let Some(sheet) = self.sheet {
-            let (_, _, title) = Sheet::ALL
+            let title = Sheet::ALL
                 .iter()
                 .find(|(s, ..)| *s == sheet)
-                .unwrap_or(&Sheet::ALL[0]);
+                .map_or("Language model", |(_, _, title)| title);
             let width = if sheet == Sheet::Runs { 1240.0 } else { 460.0 };
             let open = side_sheet(ctx, screen, title, width, |ui| {
                 match sheet {
@@ -910,6 +948,17 @@ impl App {
                     Sheet::Memory => self.knowledge.show(ui, &self.remote, view),
                     Sheet::Runs => self.runs.show(ui, &self.remote, view),
                     Sheet::Help => show_help(ui),
+                    Sheet::Models => {
+                        let Some(models) = &view.models else {
+                            return true;
+                        };
+                        let saved = self.models.show(ui, &self.remote, models);
+                        if saved && !self.settings.llm {
+                            self.settings.llm = true;
+                            self.send_settings();
+                        }
+                        return saved;
+                    }
                 }
                 false
             });
@@ -1245,9 +1294,13 @@ fn show_help(ui: &mut Ui) {
             "Play written conversations to the models you choose. The toy learns nothing from them.",
         ),
         (
+            "Language model",
+            "Settings or the LLM light, Change model: which model is asked first, or a server of your own.",
+        ),
+        (
             "Privacy",
             "Sound, recognition, the voice and everything the toy remembers stay on this computer. \
-             Only text goes to an online model, and only if you set up a key for one.",
+             Only text goes to a model: an online one if you set up a key for it, or the server you choose.",
         ),
     ] {
         look::group(ui, title, true, |ui| {
@@ -1260,24 +1313,28 @@ fn show_help(ui: &mut Ui) {
 mod tests {
     use super::*;
 
+    use crate::models::Choice;
     use crate::net::Net;
     use crate::secrets::Secrets;
-    use crate::session::{Offer, Options};
+    use crate::session::{Offer, Options, Switch};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
 
     /// The real window over a real toy, without a screen, sound or models.
     fn window(data: &std::path::Path, size: Vec2) -> Harness<'static, App> {
+        window_with(data, size, Net::new(Secrets::default(), None))
+    }
+
+    fn window_with(data: &std::path::Path, size: Vec2, net: Net) -> Harness<'static, App> {
         let options = Options {
             data: data.to_owned(),
             models: None,
-            local_llm: None,
+            switch: Switch::Saved,
             local_model: String::new(),
             silent: true,
             seed: Some(1),
         };
-        let (session, remote) =
-            Session::start(options, Net::new(Secrets::default(), None)).unwrap();
+        let (session, remote) = Session::start(options, net).unwrap();
         let toy = std::thread::spawn(move || session.run(|| ()));
         let h = Harness::builder()
             .with_size(size)
@@ -1514,6 +1571,157 @@ mod tests {
         h.run_steps(3);
         assert!(h.query_by_role(egui::accesskit::Role::TextInput).is_some());
         eframe::App::on_exit(h.state_mut());
+    }
+
+    /// A model server that knows `small-model` and gives useless answers.
+    /// Everybody who does not send this key is refused.
+    fn model_server(key: Option<&'static str>) -> String {
+        use std::io::{Read as _, Write as _};
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = server.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            for stream in server.incoming() {
+                let mut stream = stream.unwrap();
+                let (mut asked, mut part) = (Vec::new(), [0; 65536]);
+                loop {
+                    let n = stream.read(&mut part).unwrap_or(0);
+                    asked.extend_from_slice(&part[..n]);
+                    let text = String::from_utf8_lossy(&asked).to_lowercase();
+                    let length = text
+                        .split("content-length: ")
+                        .nth(1)
+                        .and_then(|t| t.lines().next()?.trim().parse().ok())
+                        .unwrap_or(0);
+                    let head = asked.windows(4).position(|w| w == b"\r\n\r\n");
+                    if n == 0 || head.is_some_and(|h| asked.len() >= h + 4 + length) {
+                        break;
+                    }
+                }
+                let known = key.is_none_or(|k| {
+                    String::from_utf8_lossy(&asked).contains(&format!("Bearer {k}"))
+                });
+                let (status, body) = if known {
+                    (
+                        "200 OK",
+                        r#"{"data":[{"id":"small-model"}],"choices":[{"message":{"content":"{}"}}]}"#,
+                    )
+                } else {
+                    ("401 No", "")
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        at
+    }
+
+    #[test]
+    fn a_default_model_can_be_asked_first() {
+        let (first, second) = (model_server(None), model_server(None));
+        let net = Net::new(Secrets::default(), Some(format!("http://{first}")))
+            .with_ollama(Some(&format!("http://{second}")));
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window_with(dir.path(), Vec2::new(1200.0, 900.0), net);
+        dye(&h.ctx, "light");
+        let ready = |v: &View, n: usize, name: &str| {
+            let usual = &v.models.as_ref().unwrap().usual["providers"][n];
+            usual["name"] == name && usual["state"] == "ready"
+        };
+        wait(&mut h, "both servers", |h| {
+            let v = view(h);
+            v.models.is_some() && ready(&v, 0, "llamacpp") && ready(&v, 1, "ollama")
+        });
+        h.get_by_label("LLM").click();
+        h.run_steps(5);
+        h.get_by_label("Change model").click();
+        h.run_steps(5);
+        assert_eq!(h.state().sheet, Some(Sheet::Models));
+        h.get_by_label_contains("Ask first: ollama").click();
+        h.run_steps(5);
+        picture(&mut h, "default models");
+        press(&mut h, "Save the choice");
+        wait(&mut h, "Ollama first", |h| ready(&view(h), 0, "ollama"));
+        assert_eq!(view(&h).models.unwrap().choice.first, "ollama");
+    }
+
+    #[test]
+    fn an_own_model_server_is_tested_saved_and_left_again() {
+        use egui::accesskit::Role::{PasswordInput, TextInput};
+
+        let at = model_server(Some("secret-1"));
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 900.0));
+        dye(&h.ctx, "light");
+        wait(&mut h, "the models", |h| view(h).models.is_some());
+        h.get_by_label("Settings").click();
+        h.run_steps(5);
+        press(&mut h, "Change model");
+        h.run_steps(5);
+        press(&mut h, "My own server");
+        press(&mut h, "Test");
+        h.get_by_label("Type the server's address, for example 192.168.1.20:11434.");
+
+        let fill = |h: &mut Harness<'_, App>, role, label: &str, words: &str| {
+            h.get_by_role_and_label(role, label).focus();
+            h.run_steps(2);
+            h.get_by_role_and_label(role, label).type_text(words);
+            h.run_steps(2);
+        };
+        let key = "API key (only if your server needs one)";
+        fill(&mut h, TextInput, "Address", &format!("{at}/v1"));
+        press(&mut h, "Test");
+        let refused = "The server refused (HTTP 401). Check the API key.";
+        wait(&mut h, "the refusal", |h| {
+            h.query_by_label(refused).is_some()
+        });
+        fill(&mut h, PasswordInput, key, "secret-1");
+        press(&mut h, "Test");
+        let works = "The server works: 1 model.";
+        wait(&mut h, "the model list", |h| {
+            h.query_by_label(works).is_some()
+        });
+        press(&mut h, "small-model");
+        picture(&mut h, "own model server");
+        press(&mut h, "Save the choice");
+        assert_eq!(h.state().sheet, None);
+        wait(&mut h, "the own server", |h| {
+            let v = view(h);
+            v.health["providers"][0]["name"] == "my server"
+                && v.health["providers"][0]["state"] == "ready"
+        });
+
+        // The window never gets the key back, and the file is its owner's only.
+        let models = view(&h).models.unwrap();
+        assert!(models.has_key && models.choice.key.is_empty());
+        assert_eq!(models.choice.model, "small-model");
+        let file = dir.path().join("llm.json");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("secret-1"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        // Back to the default models: the server and its key stay for next time.
+        h.get_by_label("Settings").click();
+        h.run_steps(5);
+        press(&mut h, "Change model");
+        press(&mut h, "Default models");
+        press(&mut h, "Save the choice");
+        wait(&mut h, "no server", |h| {
+            !view(h).models.unwrap().choice.is_own() && !has_models(&view(h))
+        });
+        let saved = Choice::parse(Some(&std::fs::read_to_string(&file).unwrap()));
+        assert_eq!(
+            (saved.key.as_str(), saved.base),
+            ("secret-1", format!("http://{at}"))
+        );
     }
 
     #[test]

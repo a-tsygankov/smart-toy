@@ -21,7 +21,7 @@ The first time you hold the talk button, macOS asks whether the terminal app may
 |---|---|
 | `--data DIR` | where the memories are, `.toy-sim-rs` by default |
 | `--models DIR` | the folder with recognition and voices |
-| `--local-llm auto\|off\|URL` | a model server on this computer; `auto` tries `TOY_LLAMACPP_URL`, then `http://127.0.0.1:8080` |
+| `--local-llm auto\|off\|URL` | model servers on this computer; `auto` tries llama.cpp (`TOY_LLAMACPP_URL` or `http://127.0.0.1:8080`) and Ollama (`TOY_OLLAMA_URL` or `http://127.0.0.1:11434`); anything else wins over the choice saved in the window for this run |
 | `--local-model NAME` | the model to ask that server for |
 | `--offline` | no model at all, only the toy's own rules |
 | `--say WORDS` | no window: says it to the toy and prints the talk; repeat for more turns |
@@ -36,7 +36,9 @@ As in `toy-sim`: voices with favourites, Trumbo and Piko, the drawn faces on six
 
 A toy saved here opens in the other simulators, and theirs open here.
 
-Still only in `toy-sim` or the hosted simulator: choosing or adding a model server in the window, talking without a squeeze, stroking the fur, Bubo and Pip, singing, Piper and tiny-voca voices, the performance page, a real board, sending marks to reviewers, and own or saved conversations.
+**Change model**, in the settings and under the LLM light, says which default model to ask first, or connects a server of your own with the OpenAI-style API (llama.cpp, Ollama, LM Studio, vLLM). It works from the next turn on and is kept in `llm.json` in the data folder, the same file as in `toy-sim`. The file may hold the server's key, so only you can read it; the window and the toy never see the key. With your own server chosen nobody else is asked.
+
+Still only in `toy-sim` or the hosted simulator: talking without a squeeze, stroking the fur, Bubo and Pip, singing, Piper and tiny-voca voices, the performance page, a real board, sending marks to reviewers, and own or saved conversations.
 
 ## Talking to it from another program
 

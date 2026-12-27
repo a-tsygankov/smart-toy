@@ -14,6 +14,8 @@ mod hints;
 pub mod host;
 mod knowledge;
 pub mod look;
+mod model_panel;
+pub mod models;
 pub mod net;
 #[cfg(any(windows, test))]
 mod paint;

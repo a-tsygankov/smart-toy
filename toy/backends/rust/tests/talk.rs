@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use toy_sim_rs::models::{Choice, Source};
 use toy_sim_rs::net::Net;
 use toy_sim_rs::secrets::Secrets;
-use toy_sim_rs::session::{Command, Offer, Options, Remote, Session, View, Who};
+use toy_sim_rs::session::{Command, Offer, Options, Remote, Session, Switch, View, Who};
 use toy_sim_rs::settings::Settings;
 use toy_sim_rs::sherpa::find_models;
 use toy_sim_rs::voice::read_wav;
@@ -17,7 +18,7 @@ fn start(data: &Path, server: Option<String>, models: Option<PathBuf>) -> (Sessi
     let options = Options {
         data: data.to_owned(),
         models,
-        local_llm: server.clone(),
+        switch: Switch::Saved,
         local_model: "test".into(),
         silent: true,
         seed: Some(7),
@@ -171,6 +172,100 @@ fn the_model_can_be_switched_off_and_on() {
     say(&mut s, &r, "ну вообще-то меня все зовут Маша");
     assert_eq!(asked(&view(&r)), 1);
     assert!(!view(&r).llm_off);
+}
+
+/// An answer that takes this name for the child's.
+fn named(name: &str) -> &'static str {
+    json!({ "intent": "answer", "child_name": name, "lang": "ru", "reaction": "Ого!", "mood": "happy" })
+        .to_string()
+        .leak()
+}
+
+#[test]
+fn a_model_server_chosen_while_the_toy_runs_answers_and_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (usual, other) = (server(named("Маша")), server(named("Петя")));
+    let understood = |v: &View| {
+        v.lines
+            .iter()
+            .rfind(|l| l.text.starts_with("intent="))
+            .map(|l| l.text.clone())
+            .unwrap_or_default()
+    };
+    {
+        let (mut s, r) = start(dir.path(), Some(usual.clone()), None);
+        say(&mut s, &r, "ну вообще-то меня все зовут как-то так");
+        let first = understood(&view(&r));
+        assert!(
+            first.contains("name=Маша") && first.contains("llamacpp"),
+            "{first}"
+        );
+        r.send(Command::UseModel {
+            choice: Choice {
+                source: Source::Own,
+                base: other,
+                ..Choice::default()
+            },
+            keep_key: false,
+        });
+        until(&mut s, &r, "the other server", |v| {
+            v.health["providers"][0]["state"] == "ready"
+                && v.health["providers"][0]["name"] == "my server"
+        });
+        say(&mut s, &r, "нет, вообще-то меня все зовут иначе");
+        let second = understood(&view(&r));
+        assert!(second.contains("my server"), "{second}");
+    }
+    // Chosen the next time, too, although the usual one is there.
+    let (mut s, r) = start(dir.path(), Some(usual), None);
+    let v = until(&mut s, &r, "the saved server", |v| {
+        v.health["providers"][0]["state"] == "ready"
+    });
+    assert_eq!(v.health["providers"][0]["name"], "my server");
+    let models = v.models.unwrap();
+    assert_eq!(models.usual["providers"][0]["name"], "llamacpp");
+}
+
+#[test]
+fn ollama_can_be_asked_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let options = Options {
+        data: dir.path().to_owned(),
+        models: None,
+        switch: Switch::Saved,
+        local_model: String::new(),
+        silent: true,
+        seed: Some(7),
+    };
+    let ollama = server(named("Петя"));
+    let net = Net::new(Secrets::default(), Some(server(named("Маша")))).with_ollama(Some(&ollama));
+    let (mut s, r) = Session::start(options, net).unwrap();
+    let names = |v: &View| {
+        let list = v.health["providers"].as_array().unwrap();
+        list.iter()
+            .map(|p| p["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    until(&mut s, &r, "the usual order", |v| {
+        names(v) == ["llamacpp", "ollama"]
+    });
+    r.send(Command::UseModel {
+        choice: Choice {
+            first: "ollama".into(),
+            ..Choice::default()
+        },
+        keep_key: false,
+    });
+    until(&mut s, &r, "Ollama first", |v| {
+        names(v) == ["ollama", "llamacpp"] && v.health["providers"][0]["state"] == "ready"
+    });
+    say(&mut s, &r, "ну вообще-то меня все зовут как-то так");
+    assert!(
+        view(&r)
+            .lines
+            .iter()
+            .any(|l| l.text.starts_with("intent=") && l.text.contains("ollama"))
+    );
 }
 
 #[test]

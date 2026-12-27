@@ -10,7 +10,7 @@ use toy_sim_rs::app;
 use toy_sim_rs::control::Control;
 use toy_sim_rs::net::Net;
 use toy_sim_rs::secrets::Secrets;
-use toy_sim_rs::session::{Command, Options, Remote, Session, Who};
+use toy_sim_rs::session::{Command, Options, Remote, Session, Switch, Who};
 use toy_sim_rs::sherpa::find_models;
 use toy_sim_rs::voice::read_wav;
 
@@ -24,10 +24,10 @@ struct Args {
     /// Folder with recognition and voices (default: .toy-sim here or above)
     #[arg(long)]
     models: Option<PathBuf>,
-    /// Model server on this computer: auto, off, or its address
+    /// Model servers on this computer: auto (llama.cpp and Ollama), off, or an address
     #[arg(long, default_value = "auto")]
     local_llm: String,
-    /// Model name for that server (default: the best it has)
+    /// Model name for them (default: the best they have)
     #[arg(long, default_value = "")]
     local_model: String,
     /// Follow the script only: no language model at all
@@ -48,13 +48,19 @@ struct Args {
 fn main() -> Result<()> {
     let args = Args::parse();
     let here = std::env::current_dir()?;
-    let local_llm = match args.local_llm.as_str() {
-        _ if args.offline => None,
-        "off" => None,
-        "auto" => Some(
-            std::env::var("TOY_LLAMACPP_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
+    let set = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let ollama = set("TOY_OLLAMA_URL");
+    // As in `toy-sim`: one named server leaves Ollama out unless it is set.
+    let (llamacpp, ollama) = match args.local_llm.as_str() {
+        _ if args.offline => (None, None),
+        "off" => (None, None),
+        "auto" => (
+            set("TOY_LLAMACPP_URL").or_else(|| Some("http://127.0.0.1:8080".into())),
+            ollama.or_else(|| Some("http://127.0.0.1:11434".into())),
         ),
-        url if url.starts_with("http://") || url.starts_with("https://") => Some(url.to_owned()),
+        url if url.starts_with("http://") || url.starts_with("https://") => {
+            (Some(url.to_owned()), ollama)
+        }
         other => bail!("--local-llm takes auto, off or an address, not {other:?}"),
     };
     let secrets = if args.offline {
@@ -66,12 +72,19 @@ fn main() -> Result<()> {
     let options = Options {
         data: args.data,
         models: args.models.or_else(|| find_models(&here)),
-        local_llm: local_llm.clone(),
+        switch: if args.offline || scripted {
+            Switch::Off
+        } else if args.local_llm == "auto" {
+            Switch::Saved
+        } else {
+            Switch::ThisRun
+        },
         local_model: args.local_model,
         silent: scripted,
         seed: None,
     };
-    let (session, remote) = Session::start(options, Net::new(secrets, local_llm))?;
+    let net = Net::new(secrets, llamacpp).with_ollama(ollama.as_deref());
+    let (session, remote) = Session::start(options, net)?;
     #[cfg(unix)]
     let _control = args
         .control
