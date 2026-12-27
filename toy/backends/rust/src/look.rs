@@ -1,6 +1,7 @@
 //! How the window looks: the colours, icons and controls of the other
 //! simulators (`sim-ui/src/sim-ui.css`, `dom.ts`), drawn with egui.
 
+use crate::hints;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
@@ -183,7 +184,7 @@ fn put(painter: &Painter, at: Pos2, align: Align2, galley: Arc<Galley>) {
 }
 
 #[rustfmt::skip]
-const ICONS: [(&str, &str); 13] = [
+const ICONS: [(&str, &str); 15] = [
     ("mic", "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"),
     ("mic off", "M9 9v2a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3M5.5 11a6.5 6.5 0 0 0 10.2 5.3M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21M9 21h6M4 4l16 16"),
     ("stop", "M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"),
@@ -195,6 +196,8 @@ const ICONS: [(&str, &str); 13] = [
     ("send", "M5 12h13M12.5 6l6 6-6 6"),
     ("up", "M6 15l6-6 6 6"),
     ("down", "M6 9l6 6 6-6"),
+    ("larger", "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"),
+    ("smaller", "M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6"),
     ("compare", "M4 5h7v14H4ZM13 5h7v14h-7M6.5 9h2M6.5 12h2M15.5 9h2M15.5 15h2"),
     ("memory", "M12 7c-2-1.7-5-2-8-1.5v12c3-.5 6-.2 8 1.5 2-1.7 5-2 8-1.5v-12c-3-.5-6-.2-8 1.5ZM12 7v12"),
 ];
@@ -268,7 +271,7 @@ pub fn tool(ui: &mut Ui, name: &str, label: &str) -> Response {
     }
     focus_ring(ui, &response, rect, 12.0);
     icon(ui.painter(), name, rect.center(), 22.0, look.ink);
-    response.on_hover_text(label)
+    hints::on(response, label)
 }
 
 /// The flag beside a line of the talk.
@@ -458,7 +461,7 @@ pub fn field<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui) -> R) ->
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.set_width(width * 0.42);
-                ui.label(label);
+                hints::on(ui.label(label), label);
             },
         );
         ui.with_layout(Layout::right_to_left(Align::Center), control)
@@ -543,7 +546,7 @@ pub fn chip(ui: &mut Ui, label: &str, on: bool) -> Response {
         .rect(rect, 18.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
     put(ui.painter(), rect.center(), Align2::CENTER_CENTER, text);
     focus_ring(ui, &response, rect, 18.0);
-    response
+    hints::on(response, label)
 }
 
 /// The button that does what a sheet is for.
@@ -556,15 +559,16 @@ pub fn primary(ui: &mut Ui, label: &str, ready: bool) -> Response {
     ))
     .fill(look.accent)
     .min_size(vec2(100.0, 40.0));
-    ui.add_enabled(ready, button)
+    hints::on(ui.add_enabled(ready, button), label)
 }
 
 /// A group of a sheet that opens and closes.
 pub fn group(ui: &mut Ui, title: &str, open: bool, body: impl FnOnce(&mut Ui)) {
-    egui::CollapsingHeader::new(bold(title))
+    let shown = egui::CollapsingHeader::new(bold(title))
         .id_salt(title)
         .default_open(open)
         .show_unindented(ui, body);
+    hints::on(shown.header_response, title);
     ui.separator();
 }
 

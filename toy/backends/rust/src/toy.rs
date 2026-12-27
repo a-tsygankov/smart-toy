@@ -22,7 +22,11 @@ pub enum Input {
     Stop = 2,
     MuteOn = 3,
     MuteOff = 4,
+    ShutterClosed = 5,
+    ShutterOpen = 6,
     Tap = 7,
+    LongPress = 8,
+    Shake = 9,
 }
 
 /// How the toy starts.
@@ -90,6 +94,21 @@ pub enum Event {
     },
     #[serde(other)]
     Unknown,
+}
+
+/// A mark the toy learns from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub day: String,
+    pub reason: String,
+    /// Empty: for the whole family.
+    pub child: String,
+    pub band: String,
+    pub line: String,
+    pub note: String,
+    pub better: String,
+    pub active: bool,
 }
 
 /// The toy's state for the window.
@@ -269,6 +288,59 @@ impl Toy {
 
     pub fn set_pitch(&mut self, semitones: i32) -> Result<()> {
         self.host.call("toy_set_pitch", semitones)
+    }
+
+    /// How much charge there is and how warm it is, as the toy believes.
+    pub fn set_power(&mut self, battery: i32, temperature: i32, charging: bool) -> Result<()> {
+        self.host
+            .call("toy_set_power", (battery, temperature, i32::from(charging)))
+    }
+
+    pub fn set_screen(&mut self, width: i32, height: i32, round: bool) -> Result<()> {
+        self.host
+            .call("toy_set_display", (width, height, i32::from(round)))
+    }
+
+    /// `plush`, `classic` or `eye`.
+    pub fn set_face(&mut self, style: &str) -> Result<()> {
+        self.with_texts(&[style], |h, t| h.call("toy_set_face", t[0]))
+    }
+
+    pub fn set_lively(&mut self, on: bool) -> Result<()> {
+        self.host.call("toy_set_lively", i32::from(on))
+    }
+
+    pub fn use_llm(&mut self, on: bool) -> Result<()> {
+        self.host.call("toy_use_llm", i32::from(on))
+    }
+
+    /// Says something to try the voice. False: the toy is busy.
+    pub fn preview_voice(&mut self, text: &str) -> Result<bool> {
+        self.with_texts(&[text], |h, t| h.call::<_, i32>("toy_preview_voice", t[0]))
+            .map(|said| said != 0)
+    }
+
+    /// The marks the toy learns from.
+    pub fn notes(&mut self) -> Result<Vec<Note>> {
+        Ok(serde_json::from_str(&self.text("toy_notes")?)?)
+    }
+
+    /// Switches a mark off or on, or removes it. False: the list has changed.
+    pub fn change_note(&mut self, index: usize, line: &str, remove: bool) -> Result<bool> {
+        let index = i32::try_from(index)?;
+        self.with_texts(&[line], |h, t| {
+            h.call::<_, i32>("toy_change_note", (index, t[0], i32::from(remove)))
+        })
+        .map(|done| done != 0)
+    }
+
+    /// Saves what the toy knows or takes other knowledge (`StateDesk::command`):
+    /// `{"ok", "text", "about"}`.
+    pub fn state(&mut self, request: &Value) -> Result<Value> {
+        let at = self.with_texts(&[&request.to_string()], |h, t| {
+            h.call::<_, u32>("toy_state", t[0])
+        })?;
+        Ok(serde_json::from_str(&self.host.take_text(at)?)?)
     }
 
     /// A grown-up's mark on one of the toy's lines; answers with what was done.

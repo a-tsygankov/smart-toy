@@ -15,11 +15,15 @@ use eframe::egui_wgpu::RenderState;
 use eframe::egui_wgpu::WgpuSetup;
 
 use crate::fur::Fur;
+use crate::hints;
 use crate::host::lock;
+use crate::knowledge::KnowledgePanel;
 use crate::look::{self, Level, Look, bold};
 use crate::runs::RunsPanel;
 use crate::session::{Command, Line, Mark, MicState, REASONS, Remote, Session, TOPICS, View, Who};
-use crate::settings::{BANDS, CHARACTERS, MATERIALS, MOVEMENTS, PITCH, PREVIEWS, Settings, THEMES};
+use crate::settings::{
+    BANDS, CHARACTERS, FACES, MATERIALS, MOVEMENTS, PITCH, PREVIEWS, SCREENS, Settings, THEMES,
+};
 
 const TITLE: &str = "Smart toy simulator";
 const NOTE_MAX: usize = 500;
@@ -113,7 +117,7 @@ enum Sheet {
 
 impl Sheet {
     const ALL: [(Self, &str, &str); 4] = [
-        (Self::Memory, "memory", "Memory"),
+        (Self::Memory, "memory", "Memory and marks"),
         (Self::Runs, "compare", "Conversations"),
         (Self::Settings, "gear", "Settings"),
         (Self::Help, "help", "Help"),
@@ -147,6 +151,9 @@ pub(crate) struct App {
     restart_asked: Option<Instant>,
     to_newest: bool,
     runs: RunsPanel,
+    knowledge: KnowledgePanel,
+    /// The picture has the whole window.
+    enlarged: bool,
 }
 
 impl App {
@@ -175,6 +182,7 @@ impl App {
         look::dress(ctx);
         let settings = remote.settings.clone();
         dye(ctx, &settings.theme);
+        hints::choose(ctx, &settings.hints);
         // Without a graphics chip Linux imitates one on the processor. The
         // toy's own picture costs much less than fur there.
         let graphics =
@@ -199,6 +207,8 @@ impl App {
             restart_asked: None,
             to_newest: false,
             runs: RunsPanel::default(),
+            knowledge: KnowledgePanel::default(),
+            enlarged: false,
         }
     }
 
@@ -242,6 +252,9 @@ impl App {
                         for (sheet, icon, label) in Sheet::ALL.iter().rev() {
                             if look::tool(ui, icon, label).clicked() {
                                 self.sheet = Some(*sheet);
+                                if *sheet == Sheet::Memory {
+                                    self.remote.send(Command::Knowledge);
+                                }
                             }
                         }
                         if wide {
@@ -278,6 +291,7 @@ impl App {
                 l.level,
                 l.meter,
             );
+            let r = hints::on(r, l.label);
             Popup::from_toggle_button_response(&r)
                 .width(320.0)
                 .show(|ui| {
@@ -300,10 +314,20 @@ impl App {
         ui.painter()
             .rect_filled(rect, radius, Color32::from_rgb(245, 232, 214));
         if let Some(texture) = self.texture {
-            let round = self.settings.companion().is_none();
-            egui::Image::new((texture, rect.size()))
+            // The drawn face has the shape of the screen it is on.
+            let screen = self
+                .settings
+                .companion()
+                .is_none()
+                .then(|| self.settings.screen());
+            let size = screen.map_or(rect.size(), |s| {
+                let size = vec2(s.width as f32, s.height as f32);
+                size * side / size.max_elem()
+            });
+            let round = screen.is_some_and(|s| s.round);
+            egui::Image::new((texture, size))
                 .corner_radius(if round { side / 2.0 } else { radius })
-                .paint_at(ui, rect);
+                .paint_at(ui, Rect::from_center_size(rect.center(), size));
         }
         let edge = match view.status.mode.as_str() {
             "listening" => look.live,
@@ -330,6 +354,20 @@ impl App {
             if look::tool(ui, icon, label).clicked() {
                 self.settings.folded = !self.settings.folded;
                 self.send_settings();
+            }
+        });
+
+        let corner = Rect::from_min_size(rect.left_top() + vec2(6.0, 6.0), Vec2::splat(40.0));
+        ui.scope_builder(UiBuilder::new().max_rect(corner), |ui| {
+            ui.painter()
+                .rect_filled(corner, 12.0, look.surface.gamma_multiply(0.8));
+            let (icon, label) = if self.enlarged {
+                ("smaller", "Back to the talk")
+            } else {
+                ("larger", "Enlarge the picture")
+            };
+            if look::tool(ui, icon, label).clicked() {
+                self.enlarged = !self.enlarged;
             }
         });
 
@@ -395,7 +433,8 @@ impl App {
         let response = ui
             .add_enabled_ui(why.is_none(), |ui| look::talk(ui, size, title, more, on))
             .inner;
-        let response = response.on_disabled_hover_text(why.map_or("", |(_, long)| long));
+        let response = hints::on(response, "Hold to talk")
+            .on_disabled_hover_text(why.map_or("", |(_, long)| long));
         // Space writes a space in a text field and presses a focused button.
         let free =
             self.sheet.is_none() && self.mark.is_none() && ui.memory(|m| m.focused().is_none());
@@ -424,10 +463,7 @@ impl App {
 
     fn show_controls(&mut self, ui: &mut Ui, view: &View, size: Vec2) {
         let stop = look::control(ui, size, "stop", "Stop", false);
-        if stop
-            .on_hover_text("The toy falls silent at once.")
-            .clicked()
-        {
+        if hints::on(stop, "Stop").clicked() {
             self.talk = Talk::Off;
             self.remote.send(Command::Stop);
         }
@@ -438,10 +474,7 @@ impl App {
             ("mic", "Mute")
         };
         let mute = look::control(ui, size, icon, label, muted);
-        if mute
-            .on_hover_text("Switches the microphone off, like the switch on the toy.")
-            .clicked()
-        {
+        if hints::on(mute, "Mute").clicked() {
             self.remote.send(Command::Mute(!muted));
         }
         let sure = self.restart_asked.is_some_and(|t| t.elapsed() < SURE);
@@ -718,10 +751,19 @@ impl App {
                 "Pitch, semitones",
                 Slider::new(&mut self.settings.pitch, PITCH),
             );
+            self.show_favourites(ui, view);
         });
         look::group(ui, "Looks", true, |ui| {
             look::pick(ui, "Character", &mut self.settings.character, &CHARACTERS);
-            ui.add_enabled_ui(self.settings.companion().is_some(), |ui| {
+            if self.settings.companion().is_none() {
+                look::pick(ui, "Face", &mut self.settings.face, &FACES);
+                look::pick(
+                    ui,
+                    "Screen",
+                    &mut self.settings.screen,
+                    &SCREENS.map(|s| (s.id, s.name)),
+                );
+            } else {
                 look::pick(ui, "Coat", &mut self.settings.material, &MATERIALS);
                 let numbered = |names: &[&'static str]| {
                     (0i32..).zip(names.iter().copied()).collect::<Vec<_>>()
@@ -744,7 +786,22 @@ impl App {
                     .suffix("°")
                     .fixed_decimals(0);
                 slider(ui, "Turned by", turned);
-            });
+            }
+            if self.graphics.is_some() && self.settings.character == "trumbo" {
+                look::pick(
+                    ui,
+                    "Draw with",
+                    &mut self.settings.processor,
+                    &[(false, "Graphics chip · soft fur"), (true, "Processor")],
+                );
+            }
+            let drawn = if view.fur.is_some() {
+                "Graphics chip"
+            } else {
+                "Processor"
+            };
+            look::field(ui, "Drawn by", |ui| ui.weak(drawn));
+            look::toggle(ui, "Small moods of its own", &mut self.settings.lively);
         });
         look::group(ui, "The child", true, |ui| {
             let mut band = view.details["profile"]["bandOverride"]
@@ -756,17 +813,87 @@ impl App {
             if band != was {
                 self.remote.send(Command::Band(band));
             }
+            look::field(ui, "In use now", |ui| ui.weak(&view.status.band));
+            if has_models(view) {
+                look::toggle(ui, "Use the LLM", &mut self.settings.llm);
+            }
         });
+        look::group(ui, "The toy's body", false, |ui| self.show_body(ui));
         look::group(ui, "This window", true, |ui| {
             look::pick(ui, "Colours", &mut self.settings.theme, &THEMES);
+            look::pick(
+                ui,
+                "Popup hints",
+                &mut self.settings.hints,
+                &hints::LANGUAGES,
+            );
             look::field(ui, "Version", |ui| ui.weak(env!("CARGO_PKG_VERSION")));
         });
         if self.settings != before {
             if self.settings.theme != before.theme {
                 dye(ui.ctx(), &self.settings.theme);
             }
+            hints::choose(ui.ctx(), &self.settings.hints);
             self.send_settings();
         }
+    }
+
+    fn show_favourites(&mut self, ui: &mut Ui, view: &View) {
+        let mut chosen = String::new();
+        if !self.settings.favourites.is_empty() {
+            let names: Vec<_> = std::iter::once((String::new(), "Choose…".to_owned()))
+                .chain(
+                    self.settings
+                        .favourites
+                        .iter()
+                        .map(|f| (f.name.clone(), f.name.clone())),
+                )
+                .collect();
+            look::pick(ui, "Favourite voices", &mut chosen, &names);
+        }
+        if let Some(f) = self.settings.favourites.iter().find(|f| f.name == chosen) {
+            let f = f.clone();
+            self.settings.voice_mut(&f.lang).clone_from(&f.voice);
+            self.settings.pitch = f.pitch;
+            self.send_settings();
+            self.remote.send(Command::TryVoice);
+        }
+        ui.horizontal_wrapped(|ui| {
+            if look::chip(ui, "Hear the voice", false).clicked() {
+                self.send_settings();
+                self.remote.send(Command::TryVoice);
+            }
+            if look::chip(ui, "Keep as a favourite", false).clicked() {
+                let lang = if view.status.lang == "en" { "en" } else { "ru" };
+                self.settings.keep_voice(lang, &view.voice);
+            }
+        });
+    }
+
+    fn show_body(&mut self, ui: &mut Ui) {
+        let body = &mut self.settings.body;
+        slider(
+            ui,
+            "Battery",
+            Slider::new(&mut body.battery, 0..=100).suffix("%"),
+        );
+        look::toggle(ui, "Charging", &mut body.charging);
+        slider(
+            ui,
+            "Temperature",
+            Slider::new(&mut body.temperature, -10..=90).suffix("°"),
+        );
+        look::toggle(ui, "Camera shutter closed", &mut body.shutter);
+        ui.horizontal_wrapped(|ui| {
+            for (label, command) in [
+                ("Shake the toy", Command::Shake),
+                ("Long silent hold", Command::LongPress),
+            ] {
+                if look::chip(ui, label, false).clicked() {
+                    self.remote.send(command);
+                }
+            }
+        });
     }
 
     fn show_sheets(&mut self, ctx: &egui::Context, view: &View) {
@@ -780,7 +907,7 @@ impl App {
             let open = side_sheet(ctx, screen, title, width, |ui| {
                 match sheet {
                     Sheet::Settings => self.show_settings(ui, view),
-                    Sheet::Memory => show_memory(ui, view),
+                    Sheet::Memory => self.knowledge.show(ui, &self.remote, view),
                     Sheet::Runs => self.runs.show(ui, &self.remote, view),
                     Sheet::Help => show_help(ui),
                 }
@@ -871,6 +998,9 @@ impl App {
         let view = lock(&self.remote.view).clone();
         let ctx = ui.ctx().clone();
         let look = Look::of(ui);
+        if self.enlarged && self.sheet.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.enlarged = false;
+        }
         CentralPanel::default().frame(Frame::new().fill(look.bg)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.scope(|ui| self.show_top(ui, &view));
@@ -887,8 +1017,8 @@ impl App {
             let caption = 64.0;
             // The toy and its buttons, then the chat with what is left.
             let largest = (main.height() - dock - caption - 34.0).max(120.0);
-            let left = if small { main.width() * 0.5 } else { largest.clamp(560.0, main.width() - 400.0).min(900.0) };
-            let side = if self.settings.folded { 200.0f32.min(largest) } else { largest.min(left - 12.0) };
+            let left = if self.enlarged { main.width() } else if small { main.width() * 0.5 } else { largest.clamp(560.0, main.width() - 400.0).min(900.0) };
+            let side = if self.settings.folded && !self.enlarged { 200.0f32.min(largest) } else { largest.min(left - 12.0) };
             let (toy, chat) = main.split_left_right_at_x(main.left() + left);
             let (toy, buttons) = toy.split_top_bottom_at_y(toy.bottom() - dock);
 
@@ -905,15 +1035,24 @@ impl App {
                 });
             });
             ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| self.show_dock(ui, &view));
-            let chat = Rect::from_min_max(chat.min + vec2(PAD, 0.0), chat.max);
-            ui.scope_builder(UiBuilder::new().max_rect(chat), |ui| self.show_conversation(ui, &view));
+            if !self.enlarged {
+                let chat = Rect::from_min_max(chat.min + vec2(PAD, 0.0), chat.max);
+                ui.scope_builder(UiBuilder::new().max_rect(chat), |ui| self.show_conversation(ui, &view));
+            }
         });
         self.show_sheets(&ctx, &view);
         if let Some((text, _)) = view.toast.as_ref().filter(|(_, at)| at.elapsed() < TOAST) {
             let area = egui::Area::new(Id::unique("toast"))
                 .order(egui::Order::Tooltip)
                 .interactable(false);
-            area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -110.0))
+            // Beside an open sheet, not over it.
+            let sheet = self.sheet.is_some() && self.sheet != Some(Sheet::Runs);
+            let aside = if sheet && ctx.content_rect().width() >= 1000.0 {
+                -230.0
+            } else {
+                0.0
+            };
+            area.anchor(Align2::CENTER_BOTTOM, vec2(aside, -110.0))
                 .show(&ctx, |ui| {
                     Frame::new()
                         .fill(look.ink)
@@ -1021,6 +1160,13 @@ fn lights(view: &View) -> [Light; 6] {
 }
 
 /// The model that answers now, its colour, and the state of all of them.
+/// There is a language model the toy could ask.
+fn has_models(view: &View) -> bool {
+    view.health["providers"]
+        .as_array()
+        .is_some_and(|p| !p.is_empty())
+}
+
 fn model_light(view: &View) -> (String, Level, String) {
     let list = view.health["providers"]
         .as_array()
@@ -1046,6 +1192,9 @@ fn model_light(view: &View) -> (String, Level, String) {
     if list.is_empty() {
         return ("script only".into(), Level::Warn, details);
     }
+    if view.llm_off {
+        return ("off, script only".into(), Level::Warn, details);
+    }
     match list.iter().find(|p| p["state"] == "ready") {
         Some(p) => {
             let model = text(p, "model");
@@ -1065,49 +1214,6 @@ fn model_light(view: &View) -> (String, Level, String) {
     }
 }
 
-fn show_memory(ui: &mut Ui, view: &View) {
-    let p = &view.details["profile"];
-    egui::Grid::new("profile")
-        .num_columns(2)
-        .striped(true)
-        .show(ui, |ui| {
-            for (label, key) in [
-                ("Child", "child"),
-                ("Toy's name", "toy"),
-                ("Age", "age"),
-                ("Birthday", "birthday"),
-                ("Favourite colour", "colour"),
-                ("Favourite animal", "animal"),
-                ("Talks as for", "band"),
-            ] {
-                let value = match &p[key] {
-                    serde_json::Value::String(s) if !s.is_empty() => s.clone(),
-                    serde_json::Value::Number(n) if n.as_i64() != Some(0) => n.to_string(),
-                    _ => "not known yet".into(),
-                };
-                ui.label(label);
-                ui.label(value);
-                ui.end_row();
-            }
-        });
-    let memories = p["memories"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    ui.separator();
-    if memories.is_empty() {
-        ui.weak("No other memories yet.");
-    }
-    for m in memories {
-        ui.label(format!(
-            "• {} ({})",
-            m["text"].as_str().unwrap_or_default(),
-            m["day"].as_str().unwrap_or_default()
-        ));
-    }
-    ui.weak(format!("{} marks the toy learned from.", view.status.marks));
-}
-
 fn show_help(ui: &mut Ui) {
     for (title, text) in [
         (
@@ -1117,6 +1223,14 @@ fn show_help(ui: &mut Ui) {
         (
             "Type",
             "The box above the conversation says what the child would say. It works while muted, too.",
+        ),
+        (
+            "Hints",
+            "Point at a control or its name to read what it does. Settings, This window, has them in Russian, too.",
+        ),
+        (
+            "Memory and marks",
+            "What the toy knows, as a file you can save, load and bring back, and the marks it learns from.",
         ),
         (
             "The toy",
@@ -1148,7 +1262,7 @@ mod tests {
 
     use crate::net::Net;
     use crate::secrets::Secrets;
-    use crate::session::Options;
+    use crate::session::{Offer, Options};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
 
@@ -1253,6 +1367,217 @@ mod tests {
         eframe::App::on_exit(h.state_mut());
     }
 
+    /// Brings a button of a sheet into sight and clicks it.
+    fn press(h: &mut Harness<'_, App>, label: &str) {
+        h.get_by_label(label).scroll_to_me();
+        h.run_steps(30);
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    }
+
+    /// Says it as the child, and waits until the toy has answered.
+    fn say(h: &mut Harness<'_, App>, words: &str) {
+        let before = view(h).lines.len();
+        h.state().remote.send(Command::Say(words.into()));
+        wait(h, "the answer", |h| {
+            let v = view(h);
+            v.status.mode == "idle"
+                && v.lines[before.min(v.lines.len())..]
+                    .iter()
+                    .any(|l| l.who == Who::Toy)
+        });
+    }
+
+    fn change(h: &mut Harness<'_, App>, f: impl FnOnce(&mut Settings)) {
+        let app = h.state_mut();
+        f(&mut app.settings);
+        app.send_settings();
+    }
+
+    #[test]
+    fn the_toy_can_be_saved_forgotten_and_brought_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("saved.json");
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        dye(&h.ctx, "light");
+        wait(&mut h, "the greeting", |h| {
+            view(h).status.mode == "idle" && view(h).lines.len() > 1
+        });
+        say(&mut h, "Меня зовут Маша");
+        say(&mut h, "да");
+        wait(&mut h, "the name", |h| view(h).status.child == "Маша");
+        let marked = view(&h)
+            .lines
+            .iter()
+            .rev()
+            .find(|l| l.who == Who::Toy)
+            .cloned();
+        h.state().remote.send(Command::Mark(Mark {
+            line: marked,
+            topic: "too_hard".into(),
+            ..Mark::default()
+        }));
+
+        h.get_by_label("Memory and marks").click();
+        wait(&mut h, "the mark", |h| view(h).knowledge.notes.len() == 1);
+        h.run_steps(3);
+        picture(&mut h, "knowledge");
+        press(&mut h, "Switch off");
+        wait(&mut h, "the mark is off", |h| {
+            !view(h).knowledge.notes[0].active
+        });
+        h.state().remote.send(Command::SaveToy(file.clone()));
+        wait(&mut h, "the file", |h| {
+            view(h).toast.is_some() && file.exists()
+        });
+
+        press(&mut h, "Start over…");
+        wait(&mut h, "the question", |h| {
+            view(h).knowledge.offered.is_some()
+        });
+        assert_eq!(
+            view(&h).status.child,
+            "Маша",
+            "nothing happens before the yes"
+        );
+        h.run_steps(3);
+        picture(&mut h, "start over");
+        press(&mut h, "Forget everything and start over");
+        wait(&mut h, "a new start", |h| view(h).status.child.is_empty());
+
+        h.state()
+            .remote
+            .send(Command::Offer(Offer::Load(file.clone())));
+        wait(&mut h, "what is in the file", |h| {
+            view(h).knowledge.offered.is_some()
+        });
+        h.run_steps(3);
+        picture(&mut h, "load");
+        press(&mut h, "Replace the toy's memory");
+        wait(&mut h, "the loaded toy", |h| {
+            view(h).status.child == "Маша" && view(h).knowledge.notes.len() == 1
+        });
+        h.run_steps(3);
+        press(&mut h, "Delete");
+        h.run_steps(3);
+        press(&mut h, "Sure? Delete");
+        wait(&mut h, "no marks", |h| view(h).knowledge.notes.is_empty());
+
+        std::fs::write(&file, "{}").unwrap();
+        h.state().remote.send(Command::Offer(Offer::Load(file)));
+        h.run_steps(20);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(view(&h).knowledge.offered.is_none(), "not a saved toy");
+        assert_eq!(view(&h).status.child, "Маша");
+        eframe::App::on_exit(h.state_mut());
+    }
+
+    #[test]
+    fn the_drawn_face_changes_its_style_and_its_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        for (face, screen, size) in [
+            ("classic", "st7789", (240, 320)),
+            ("eye", "gc9a01", (240, 240)),
+            ("plush", "pi-hdmi", (480, 320)),
+        ] {
+            change(&mut h, |s| {
+                (s.character, s.face, s.screen) = ("plush".into(), face.into(), screen.into());
+            });
+            wait(&mut h, face, |h| {
+                (view(h).picture.width, view(h).picture.height) == size
+            });
+            h.run_steps(10);
+            picture(&mut h, face);
+        }
+        h.get_by_label("Settings").click();
+        h.run_steps(5);
+        press(&mut h, "The toy's body");
+        h.get_by_label("Long silent hold").scroll_to_me();
+        h.run_steps(30);
+        change(&mut h, |s| s.hints = "ru".into());
+        hints::choose(&h.ctx, "ru");
+        h.get_by_label("Shake the toy").hover();
+        for _ in 0..30 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(h.query_by_label_contains("ребёнок её потряс").is_some());
+        picture(&mut h, "body");
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+        h.get_by_label("Enlarge the picture").click();
+        h.run_steps(3);
+        assert!(h.query_by_role(egui::accesskit::Role::TextInput).is_none());
+        picture(&mut h, "enlarged");
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+        assert!(h.query_by_role(egui::accesskit::Role::TextInput).is_some());
+        eframe::App::on_exit(h.state_mut());
+    }
+
+    #[test]
+    fn the_processor_can_draw_and_a_favourite_voice_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        wait(&mut h, "a picture", |h| {
+            view(h).fur.is_some() || !view(h).picture.rgba.is_empty()
+        });
+        // Without a graphics chip there is no choice.
+        if h.state().graphics.is_some() {
+            wait(&mut h, "the fur", |h| view(h).fur.is_some());
+            change(&mut h, |s| s.processor = true);
+            wait(&mut h, "the processor's picture", |h| {
+                view(h).fur.is_none() && !view(h).picture.rgba.is_empty()
+            });
+            change(&mut h, |s| s.processor = false);
+            wait(&mut h, "the fur again", |h| view(h).fur.is_some());
+        }
+
+        h.get_by_label("Settings").click();
+        h.run_steps(5);
+        change(&mut h, |s| s.pitch = 7);
+        h.get_by_label("Keep as a favourite").click();
+        h.run_steps(5);
+        let kept = h.state().settings.favourites[0].clone();
+        assert_eq!(kept.pitch, 7);
+        change(&mut h, |s| s.pitch = 0);
+        h.run_steps(5);
+        h.get_by_value("Choose…").click();
+        h.run_steps(5);
+        h.get_by_label(&kept.name).click();
+        h.run_steps(5);
+        assert_eq!(h.state().settings.pitch, 7);
+        eframe::App::on_exit(h.state_mut());
+
+        // It is there the next time, too.
+        let again = window(dir.path(), Vec2::new(1200.0, 800.0));
+        assert_eq!(again.state().settings.favourites, [kept]);
+    }
+
+    #[test]
+    fn an_empty_battery_sends_the_toy_to_rest_and_the_charger_wakes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        wait(&mut h, "the greeting", |h| {
+            view(h).status.mode == "idle" && view(h).lines.len() > 1
+        });
+        change(&mut h, |s| s.body.battery = 2);
+        wait(&mut h, "rest", |h| view(h).status.mode == "resting");
+        change(&mut h, |s| s.body.charging = true);
+        wait(&mut h, "awake", |h| view(h).status.mode == "idle");
+        wait(&mut h, "the charger", |h| {
+            view(h).details["toy"]["power"]["charging"] == true
+        });
+        change(&mut h, |s| s.body.shutter = true);
+        h.state().remote.send(Command::Shake);
+        h.state().remote.send(Command::LongPress);
+        h.get_by_label("Settings").click();
+        h.run_steps(10);
+        assert!(view(&h).fatal.is_none());
+        eframe::App::on_exit(h.state_mut());
+    }
+
     #[test]
     fn choices_are_saved_when_the_window_closes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1282,7 +1607,7 @@ mod tests {
         let mut h = window(dir.path(), Vec2::new(760.0, 560.0));
         wait(&mut h, "the picture", |h| h.state().texture.is_some());
         for (name, sheet) in [
-            ("Memory", Sheet::Memory),
+            ("Memory and marks", Sheet::Memory),
             ("Conversations", Sheet::Runs),
             ("Help", Sheet::Help),
         ] {

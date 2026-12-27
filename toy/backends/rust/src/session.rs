@@ -19,10 +19,10 @@ use crate::audio::{Mic, Speaker};
 use crate::fur;
 use crate::host::{HttpReply, HttpRequest, Services, VoicePoll, lock};
 use crate::net::Net;
-use crate::settings::Settings;
+use crate::settings::{SCREENS, Settings};
 use crate::sherpa::{Library, Recognizer};
 use crate::store::Store;
-use crate::toy::{Event, Input, Picture, Pose, Start, Status, Toy};
+use crate::toy::{Event, Input, Note, Picture, Pose, Start, Status, Toy};
 use crate::voice::Speech;
 
 const TICK: Duration = Duration::from_millis(10);
@@ -39,7 +39,8 @@ const TAIL: Duration = Duration::from_millis(350);
 const MIC_IDLE: Duration = Duration::from_secs(20);
 const LINES_MAX: usize = 400;
 const SAVE_AFTER: Duration = Duration::from_millis(500);
-const FACE_SIZE: i32 = 480;
+/// `kMaxStateBytes`.
+const TOY_FILE_MAX: u64 = 900 * 1024;
 
 /// A grown-up's mark or comment.
 #[derive(Debug, Clone, Default)]
@@ -81,6 +82,26 @@ pub enum Command {
     Say(String),
     Restart,
     Tap,
+    /// As if the child shook the toy.
+    Shake,
+    /// Holds the paw without a word: the status page.
+    LongPress,
+    TryVoice,
+    /// The panel with what the toy knows opened.
+    Knowledge,
+    /// Writes what the toy knows to a file.
+    SaveToy(PathBuf),
+    /// Shows what the toy would become, before it does.
+    Offer(Offer),
+    /// Does what was offered. True: all dates move, as if saved just now.
+    Accept(bool),
+    Decline,
+    /// Switches a mark off or on, or removes it.
+    Note {
+        index: usize,
+        line: String,
+        remove: bool,
+    },
     TouchEar(i32),
     Band(String),
     Lang(String),
@@ -95,6 +116,37 @@ pub enum Command {
     Graphics,
     /// The window closes: save and end.
     Quit,
+}
+
+/// Another memory for the toy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    Load(PathBuf),
+    /// The one before the last file or fresh start.
+    Undo,
+    Forget,
+}
+
+/// An [`Offer`] looked at.
+#[derive(Debug, Clone)]
+pub struct Offered {
+    pub what: Offer,
+    /// Who is in it (`describeState`); null for a fresh start.
+    pub about: Value,
+    /// Who the toy knows now; null: nobody.
+    pub now: Value,
+    text: String,
+}
+
+/// What the toy knows, for its panel.
+#[derive(Debug, Clone, Default)]
+pub struct Knowledge {
+    /// `StateDesk::stats`.
+    pub stats: Value,
+    /// The toy that can come back, or null.
+    pub earlier: Value,
+    pub notes: Vec<Note>,
+    pub offered: Option<Offered>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -165,6 +217,9 @@ pub struct View {
     /// A short message, and when it came.
     pub toast: Option<(String, Instant)>,
     pub runs: Runs,
+    pub knowledge: Arc<Knowledge>,
+    /// The person switched the language model off.
+    pub llm_off: bool,
     /// Why the toy cannot go on.
     pub fatal: Option<String>,
 }
@@ -347,8 +402,8 @@ impl Session {
             .unwrap_or_else(|| OffsetDateTime::now_utc().nanosecond());
         let start = Start {
             lang: &settings.lang,
-            size: FACE_SIZE,
-            round: true,
+            size: SCREENS[0].width,
+            round: SCREENS[0].round,
             providers: &providers,
             local_model: &options.local_model,
             seed,
@@ -359,6 +414,10 @@ impl Session {
         if settings.muted {
             toy.press(Input::MuteOn)?;
         }
+        let screen = settings.screen();
+        toy.set_screen(screen.width, screen.height, screen.round)?;
+        toy.set_face(&settings.face)?;
+        toy.set_lively(settings.lively)?;
         toy.llm_check()?;
 
         let (speaker, speaker_problem) = Speaker::open(options.silent);
@@ -519,6 +578,49 @@ impl Session {
                 self.toy.child_says(words)?;
             }
             Command::Tap => self.toy.press(Input::Tap)?,
+            Command::Shake => self.toy.press(Input::Shake)?,
+            Command::LongPress => self.toy.press(Input::LongPress)?,
+            Command::TryVoice => {
+                let words = if self.lang() == "en" {
+                    "Hi! This is my new voice."
+                } else {
+                    "Привет! Теперь у меня такой голос."
+                };
+                if !self.toy.preview_voice(words)? {
+                    self.toast("The toy is busy. Try again in a moment.".into());
+                }
+            }
+            Command::Knowledge => self.read_knowledge(None)?,
+            Command::SaveToy(path) => {
+                let saved = self.ask_state(&json!({ "do": "save" }))?;
+                let text = match saved {
+                    Ok(answer) => {
+                        let text = answer["text"].as_str().unwrap_or_default();
+                        match std::fs::write(&path, text) {
+                            Ok(()) => format!("Saved to {}.", path.display()),
+                            Err(e) => format!("Not saved: {e}"),
+                        }
+                    }
+                    Err(why) => why,
+                };
+                self.toast(text);
+            }
+            Command::Offer(what) => match self.look_at(what)? {
+                Ok(offered) => self.read_knowledge(Some(offered))?,
+                Err(why) => self.toast(why),
+            },
+            Command::Accept(as_if_now) => self.accept(as_if_now)?,
+            Command::Decline => self.read_knowledge(None)?,
+            Command::Note {
+                index,
+                line,
+                remove,
+            } => {
+                if !self.toy.change_note(index, &line, remove)? {
+                    self.toast("The list has changed. Try again.".into());
+                }
+                self.read_knowledge(None)?;
+            }
             Command::TouchEar(side) => {
                 let time = self.look_time();
                 self.toy.touch_ear(side, time)?;
@@ -547,6 +649,7 @@ impl Session {
                 {
                     self.parts.speech.choose(&new.voice_ru, &new.voice_en);
                 }
+                self.change_body(&new)?;
                 // These two have commands of their own.
                 let (lang, muted) = (self.settings.lang.clone(), self.settings.muted);
                 self.settings = Settings { lang, muted, ..new };
@@ -579,6 +682,129 @@ impl Session {
                 self.read_runs();
             }
         }
+        Ok(())
+    }
+
+    /// Tells the toy which of its looks and which of its pretend hardware changed.
+    fn change_body(&mut self, new: &Settings) -> Result<()> {
+        let old = &self.settings;
+        if new.face != old.face {
+            self.toy.set_face(&new.face)?;
+        }
+        if new.screen != old.screen {
+            let s = new.screen();
+            self.toy.set_screen(s.width, s.height, s.round)?;
+        }
+        if new.lively != old.lively {
+            self.toy.set_lively(new.lively)?;
+        }
+        if new.llm != old.llm {
+            self.toy.use_llm(new.llm)?;
+            lock(&self.view).llm_off = !new.llm;
+        }
+        let (now, was) = (new.body, old.body);
+        if now.shutter != was.shutter {
+            self.toy.press(if now.shutter {
+                Input::ShutterClosed
+            } else {
+                Input::ShutterOpen
+            })?;
+        }
+        if now != was {
+            self.toy
+                .set_power(now.battery, now.temperature, now.charging)?;
+        }
+        Ok(())
+    }
+
+    /// The toy's answer about its memory, or why not.
+    fn ask_state(&mut self, request: &Value) -> Result<Result<Value, String>> {
+        let answer = self.toy.state(request)?;
+        Ok(if answer["ok"] == true {
+            Ok(answer)
+        } else {
+            Err(answer["text"].as_str().unwrap_or_default().to_owned())
+        })
+    }
+
+    /// Whose memory a file is, or null.
+    fn describe_toy(&mut self, text: &str) -> Result<Result<Value, String>> {
+        let answer = self.ask_state(&json!({ "do": "look", "text": text }))?;
+        Ok(answer.map(|a| a["about"].clone()))
+    }
+
+    fn look_at(&mut self, what: Offer) -> Result<Result<Offered, String>> {
+        let mut text = String::new();
+        let about = match &what {
+            Offer::Load(path) => {
+                text = match read_toy(path) {
+                    Ok(text) => text,
+                    Err(why) => return Ok(Err(why)),
+                };
+                self.describe_toy(&text)?
+            }
+            Offer::Undo => self
+                .ask_state(&json!({ "do": "undoable" }))?
+                .map(|a| a["about"].clone())
+                .and_then(|a| {
+                    if a.is_null() {
+                        Err("There is nothing to go back to.".into())
+                    } else {
+                        Ok(a)
+                    }
+                }),
+            Offer::Forget => Ok(Value::Null),
+        };
+        let about = match about {
+            Ok(about) => about,
+            Err(why) => return Ok(Err(why)),
+        };
+        // A toy that knows nobody is no file.
+        let now = match self.ask_state(&json!({ "do": "save" }))? {
+            Ok(saved) => self
+                .describe_toy(saved["text"].as_str().unwrap_or_default())?
+                .unwrap_or_default(),
+            Err(_) => Value::Null,
+        };
+        Ok(Ok(Offered {
+            what,
+            about,
+            now,
+            text,
+        }))
+    }
+
+    fn accept(&mut self, as_if_now: bool) -> Result<()> {
+        let Some(offered) = lock(&self.view).knowledge.offered.clone() else {
+            return Ok(());
+        };
+        let (request, done) = match offered.what {
+            Offer::Load(_) => (
+                json!({ "do": "load", "text": offered.text, "asIfNow": as_if_now }),
+                "Loaded. The toy starts talking with this memory.",
+            ),
+            Offer::Undo => (json!({ "do": "undo" }), "The earlier toy is back."),
+            Offer::Forget => (json!({ "do": "forget" }), "The toy has started over."),
+        };
+        let result = self.ask_state(&request)?;
+        self.toast(result.map_or_else(|why| why, |_| done.into()));
+        self.read_knowledge(None)
+    }
+
+    fn read_knowledge(&mut self, offered: Option<Offered>) -> Result<()> {
+        let mut about = |what: &str| -> Result<Value> {
+            Ok(self.toy.state(&json!({ "do": what }))?["about"].take())
+        };
+        let knowledge = Knowledge {
+            stats: about("stats")?,
+            earlier: about("undoable")?,
+            notes: self.toy.notes()?,
+            offered,
+        };
+        let details = self.toy.details()?;
+        let mut v = lock(&self.view);
+        v.knowledge = Arc::new(knowledge);
+        v.details = Arc::new(details);
         Ok(())
     }
 
@@ -785,7 +1011,11 @@ impl Session {
             preview: self.settings.preview,
             movement: self.settings.movement,
         };
-        if self.graphics && character == 0 && fur::has_coat(pose.material) {
+        if self.graphics
+            && !self.settings.processor
+            && character == 0
+            && fur::has_coat(pose.material)
+        {
             let bones = match self.fur_bones {
                 Some(bones) => bones,
                 None => {
@@ -957,6 +1187,15 @@ impl Session {
         }
         self.toy.press(Input::SqueezeUp)
     }
+}
+
+/// The text of a saved toy, or why not.
+fn read_toy(path: &std::path::Path) -> Result<String, String> {
+    let size = std::fs::metadata(path).map_err(|e| format!("Cannot read the file: {e}"))?;
+    if size.len() > TOY_FILE_MAX {
+        return Err("The file is too big to be a saved toy.".into());
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("Cannot read the file: {e}"))
 }
 
 /// When the picture after the one of `due` is due. Counted from `due` and not

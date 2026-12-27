@@ -30,6 +30,14 @@ The first time you hold the talk button, macOS asks whether the terminal app may
 
 Model keys come from the environment, then `cloud-secrets.local.env`, then `setup-secrets.local.ps1`, as in `toy-sim`. A `op://` reference is not a key: start the program through `op run`.
 
+## What the window has
+
+As in `toy-sim`: voices with favourites, Trumbo and Piko, the drawn faces on six screens, a pretend battery, temperature, camera shutter, shake and long hold, the language model on and off, the toy's memory as a file (save, load, bring back, start over) and in numbers, the marks it learns from, written conversations, and hints in English or Russian.
+
+A toy saved here opens in the other simulators, and theirs open here.
+
+Still only in `toy-sim` or the hosted simulator: choosing or adding a model server in the window, talking without a squeeze, stroking the fur, Bubo and Pip, singing, Piper and tiny-voca voices, the performance page, a real board, sending marks to reviewers, and own or saved conversations.
+
 ## Talking to it from another program
 
 `--control PATH` is for tests and measurements: it works while the window is open, and needs no mouse. One JSON object a line, named as in [sim-ui-v1](../../../docs/protocols/sim-ui-v1.md):
@@ -54,6 +62,8 @@ echo '{"t":"say","text":"Привет"}' | nc -U -w 10 PATH
 | `toy.rs` | the toy's exported functions as Rust methods |
 | `session.rs` | ticks the toy, moves its sound, saves what it says to save |
 | `app.rs`, `runs.rs` | the window, and its panel for written conversations |
+| `knowledge.rs` | the panel "Memory and marks": what the toy knows, the toy as a file, its marks |
+| `hints.rs` | the hints over the controls, read from `toy-hints.js` and `hint-words.ts` of the other simulators |
 | `look.rs` | colours, icons and controls, like those of `sim-ui` |
 | `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal on a Mac, DirectX 12 on Windows, Vulkan elsewhere (from `web/public/fur.js`) |
 | `plain.rs`, `paint.rs` | the window on Windows without a graphics chip: painted on the processor, only the parts that changed |
