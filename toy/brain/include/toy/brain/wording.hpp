@@ -53,7 +53,7 @@ enum class Line : uint8_t {
     // Silence, waiting, coming and going.
     AreYouThere, TalkLater, Waiting, GoAhead, Bye, GoodNight, HelloBack, Thanks, LoveToo, MyName, YourName, Listening,
     // Play. {games}
-    Offer, OfferYoung, OfferLullaby, OfferBirthday, WhichGame, IPick,
+    Offer, OfferYoung, OfferLullaby, OfferBirthday, WhichGame, GamesIKnow, IPick,
     MoreJokes, MoreSongs, MoreStories, MoreBuilding, MoreGames,
     NoPlay, NoMore, StopGame, PlayLater, StillThereMore, StillThereGame, StillThere,
     WellDone, WellDoneName, Right, ThatsRight, FunGame, GoodTry, Okay,
