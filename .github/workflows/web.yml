@@ -54,7 +54,12 @@ jobs:
           npm test --prefix sim-ui
           git add -A web/public/sim-ui
           git diff --cached --exit-code --stat -- web/public/sim-ui || { echo "::error::Run web/sync-sim-ui.sh and commit web/public/sim-ui"; exit 1; }
+      - name: The Russian voice's files (Git LFS)
+        run: git lfs pull --include "toy/voices/tiny-voca-ru-supertonic/int8/**,toy/voices/tiny-voca-ru-frontend/**"
       - run: npm ci
+        working-directory: web
+      - name: The Russian voice is complete
+        run: node voice-files.mjs --check
         working-directory: web
       - run: npm test
         working-directory: web
