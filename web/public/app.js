@@ -23,7 +23,7 @@ const DISPLAY = { width: FACE, height: FACE, round: 1 };
 
 let M = null; // the WebAssembly module
 const llmChoice = loadChoice(localStorage); // the online models or the reviewer's own server
-let voiceMode = localStorage.getItem("toy.voice") || "browser";
+let voiceMode = localStorage.getItem("toy.voice") || "toy";
 let lang = "ru", band = "", muted = false, user = "", buildSha = "";
 let parentChanged = false, updateReady = null;
 // Every line of the conversation by id, so any of them can be marked. The
@@ -275,6 +275,8 @@ const tiny = new TinyVoice(() => new Worker("/tts-ru/worker.js", { type: "module
   if (tiny.state === "failed") console.warn("the toy's own voice:", tiny.error);
   showStatus();
 });
+// Only a toy that speaks Russian needs the download.
+function loadOwnVoice() { if (voiceMode === "toy" && lang === "ru" && tiny.state === "off") tiny.load(); }
 function handVoice() { M?._toy_hand_voice?.(voiceMode === "toy" && tiny.state === "ready" ? 1 : 0); }
 async function sayOwn(e) {
   const mine = ++saying;
@@ -499,6 +501,7 @@ function showStatus() {
   if (s.turns !== characterState.turns || !lastTurn) lastTurn = JSON.parse(takeString(M._toy_details())).turns?.at(-1) ?? null;
   characterState = s;
   lang = s.lang || lang;
+  loadOwnVoice();
   // The browser's voice outlives the core's own sound.
   const mode = ui.talk.listening ? "listening" : speaking() ? "speaking" : String(s.mode).toLowerCase();
   ui.setMode(mode);
@@ -530,7 +533,7 @@ function showSettings(s) {
       { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: SET.webVoice,
         options: T.choices([["browser", "Browser voice"], ["toy", "Toy voice (Russian)"], ["babble", "Toy babble"], ["none", "Captions only"]], CHOICE.webVoice) },
       ...(voiceMode === "toy" && lang === "ru" ? [{ id: "toyVoice", label: "Toy voice", kind: "select", value: tinyName, hint: SET.toyVoice, options: T.choices(TINY_VOICES.map((v) => [v, v])) }] : []),
-      ...(voiceMode === "toy" && tiny.state !== "ready" ? [{ id: "toyVoiceState", label: "Toy voice is", kind: "info", hint: SET.toyVoiceState,
+      ...(voiceMode === "toy" && lang === "ru" && tiny.state !== "ready" ? [{ id: "toyVoiceState", label: "Toy voice is", kind: "info", hint: SET.toyVoiceState,
         value: tiny.state === "failed" ? "not working" : `loading, ${tiny.percent}%` }] : []),
       ...((voiceMode === "browser" || (voiceMode === "toy" && lang === "en")) && "speechSynthesis" in window ? [{ id: "browserVoice", label: "Browser voice", kind: "select", value: chosenVoice[lang],
         hint: SET.browserVoice, options: T.choices(voiceChoices(voices, lang, chosenVoice[lang])) }] : []),
@@ -559,7 +562,9 @@ function onSetting(id, value) {
     voiceMode = value;
     localStorage.setItem("toy.voice", voiceMode);
     hush();
-    if (voiceMode === "toy") tiny.load(); else tiny.stop();
+    if (voiceMode !== "toy") tiny.stop();
+    else if (tiny.state === "failed") tiny.load();
+    else loadOwnVoice();
     handVoice();
     applyVoiceMode();
   }
@@ -874,7 +879,9 @@ function showBanner() {
 const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.json", onUpdate(v) { updateReady = v; showBanner(); } });
 
 async function main() {
-  if (voiceMode === "toy") tiny.load();
+  // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
+  const startLang = lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
+  loadOwnVoice();
   const me = await (await api("/api/me")).json();
   user = me.user;
   online = me.providers;
@@ -891,8 +898,6 @@ async function main() {
     withString(key, (k) => M._toy_preload(k, p, bytes.length));
     M._free(p);
   }
-  // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
-  const startLang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const own = llmChoice.use === "own";
   handVoice(); // before the start, which already says a line
