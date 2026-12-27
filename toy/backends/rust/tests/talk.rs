@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use toy_sim_rs::net::Net;
 use toy_sim_rs::secrets::Secrets;
-use toy_sim_rs::session::{Command, Options, Remote, Session, View, Who};
+use toy_sim_rs::session::{Command, Offer, Options, Remote, Session, View, Who};
+use toy_sim_rs::settings::Settings;
 use toy_sim_rs::sherpa::find_models;
 use toy_sim_rs::voice::read_wav;
 
@@ -142,6 +143,139 @@ fn a_model_on_this_computer_answers() {
         "{}",
         understood.text
     );
+}
+
+#[test]
+fn the_model_can_be_switched_off_and_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = server(
+        r#"{"intent":"answer","child_name":"Маша","lang":"ru","reaction":"Ого!","mood":"happy"}"#,
+    );
+    let (mut s, r) = start(dir.path(), Some(url), None);
+    let asked = |v: &View| {
+        v.lines
+            .iter()
+            .filter(|l| l.text.starts_with("intent="))
+            .count()
+    };
+    let mut settings = Settings {
+        llm: false,
+        ..Settings::default()
+    };
+    r.send(Command::Settings(settings.clone()));
+    say(&mut s, &r, "ну вообще-то меня все зовут Маша");
+    assert_eq!(asked(&view(&r)), 0);
+    assert!(view(&r).llm_off);
+    settings.llm = true;
+    r.send(Command::Settings(settings));
+    say(&mut s, &r, "ну вообще-то меня все зовут Маша");
+    assert_eq!(asked(&view(&r)), 1);
+    assert!(!view(&r).llm_off);
+}
+
+#[test]
+fn a_toy_saved_by_toy_sim_opens_here_and_can_be_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, r) = start(&dir.path().join("data"), None, None);
+    say(&mut s, &r, "Петя");
+    say(&mut s, &r, "да");
+    until(&mut s, &r, "the first child", |v| v.status.child == "Петя");
+
+    // Written by `toy-sim`, not by this program.
+    let file = dir.path().join("toy.json");
+    std::fs::write(&file, include_str!("toy-sim-state.json")).unwrap();
+    r.send(Command::Offer(Offer::Load(file)));
+    let v = until(&mut s, &r, "what is inside", |v| {
+        v.knowledge.offered.is_some()
+    });
+    let offered = v.knowledge.offered.as_ref().unwrap();
+    assert_eq!(offered.about["origin"], "desktop");
+    assert_eq!(offered.about["child"], "Маша");
+    assert_eq!(offered.now["child"], "Петя");
+    assert_eq!(v.status.child, "Петя");
+    // Its dates move to now: the talk of long ago becomes one of today.
+    r.send(Command::Accept(true));
+    until(&mut s, &r, "the other child", |v| v.status.child == "Маша");
+    r.send(Command::Knowledge);
+    let v = until(&mut s, &r, "the numbers", |v| {
+        v.knowledge.offered.is_none() && v.knowledge.stats["lastTalk"].is_string()
+    });
+    let talked = v.knowledge.stats["lastTalk"].as_str().unwrap();
+    assert!(!talked.starts_with("2020-05-01"), "{talked}");
+
+    r.send(Command::Offer(Offer::Undo));
+    let v = until(&mut s, &r, "the earlier toy", |v| {
+        v.knowledge.offered.is_some()
+    });
+    assert_eq!(v.knowledge.offered.as_ref().unwrap().about["child"], "Петя");
+    r.send(Command::Accept(false));
+    until(&mut s, &r, "the first child again", |v| {
+        v.status.child == "Петя"
+    });
+}
+
+#[test]
+fn the_pretend_body_acts_as_in_toy_sim() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, r) = start(dir.path(), None, None);
+    until(&mut s, &r, "a quiet toy", |v| {
+        v.status.mode == "idle" && v.lines.len() > 1
+    });
+    let mut settings = Settings {
+        character: "plush".into(),
+        // Only this face has the status page.
+        face: "eye".into(),
+        lively: false,
+        ..Settings::default()
+    };
+    let mut set = |f: &dyn Fn(&mut Settings)| {
+        f(&mut settings);
+        r.send(Command::Settings(settings.clone()));
+    };
+    let body = |v: &View, key: &str| v.details["toy"]["power"][key].as_f64();
+    set(&|s| s.body.temperature = 51);
+    until(&mut s, &r, "rest when hot", |v| v.status.mode == "resting");
+    set(&|s| s.body.temperature = 47);
+    until(&mut s, &r, "47 degrees", |v| {
+        body(v, "temperatureC") == Some(47.0)
+    });
+    assert_eq!(view(&r).status.mode, "resting", "wakes only below 45");
+    set(&|s| s.body.temperature = 40);
+    until(&mut s, &r, "awake", |v| v.status.mode == "idle");
+    set(&|s| s.body.shutter = true);
+    until(&mut s, &r, "the shutter", |v| {
+        v.details["toy"]["shutterClosed"] == true
+    });
+    set(&|s| s.body.shutter = false);
+    until(&mut s, &r, "the open shutter", |v| {
+        v.details["toy"]["shutterClosed"] == false
+    });
+
+    // The status page: words on black instead of the white of the eye.
+    let dark = |v: &View| {
+        let points = v.picture.rgba.chunks(4);
+        let all = points.len();
+        points.filter(|p| p[..3].iter().all(|c| *c < 40)).count() * 10 > all * 7
+    };
+    assert!(!dark(&view(&r)));
+    r.send(Command::LongPress);
+    let held = Instant::now();
+    until(&mut s, &r, "the status page", dark);
+    // Later it could be a sleepy eye.
+    assert!(held.elapsed() < Duration::from_secs(5));
+    until(&mut s, &r, "the eye again", |v| !dark(v));
+}
+
+#[test]
+fn a_shaken_toy_shows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, r) = start(dir.path(), None, None);
+    until(&mut s, &r, "a quiet toy", |v| {
+        v.status.mode == "idle" && v.lines.len() > 1
+    });
+    let mood = view(&r).status.mood;
+    r.send(Command::Shake);
+    until(&mut s, &r, "another mood", |v| v.status.mood != mood);
 }
 
 #[test]

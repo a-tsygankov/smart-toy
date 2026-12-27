@@ -1517,6 +1517,45 @@ mod tests {
     }
 
     #[test]
+    fn the_processor_can_draw_and_a_favourite_voice_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));
+        wait(&mut h, "a picture", |h| {
+            view(h).fur.is_some() || !view(h).picture.rgba.is_empty()
+        });
+        // Without a graphics chip there is no choice.
+        if h.state().graphics.is_some() {
+            wait(&mut h, "the fur", |h| view(h).fur.is_some());
+            change(&mut h, |s| s.processor = true);
+            wait(&mut h, "the processor's picture", |h| {
+                view(h).fur.is_none() && !view(h).picture.rgba.is_empty()
+            });
+            change(&mut h, |s| s.processor = false);
+            wait(&mut h, "the fur again", |h| view(h).fur.is_some());
+        }
+
+        h.get_by_label("Settings").click();
+        h.run_steps(5);
+        change(&mut h, |s| s.pitch = 7);
+        h.get_by_label("Keep as a favourite").click();
+        h.run_steps(5);
+        let kept = h.state().settings.favourites[0].clone();
+        assert_eq!(kept.pitch, 7);
+        change(&mut h, |s| s.pitch = 0);
+        h.run_steps(5);
+        h.get_by_value("Choose…").click();
+        h.run_steps(5);
+        h.get_by_label(&kept.name).click();
+        h.run_steps(5);
+        assert_eq!(h.state().settings.pitch, 7);
+        eframe::App::on_exit(h.state_mut());
+
+        // It is there the next time, too.
+        let again = window(dir.path(), Vec2::new(1200.0, 800.0));
+        assert_eq!(again.state().settings.favourites, [kept]);
+    }
+
+    #[test]
     fn an_empty_battery_sends_the_toy_to_rest_and_the_charger_wakes_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut h = window(dir.path(), Vec2::new(1200.0, 800.0));

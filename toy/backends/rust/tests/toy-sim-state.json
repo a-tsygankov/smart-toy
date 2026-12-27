@@ -1,0 +1,28 @@
+{
+  "format": "smart-toy-state",
+  "version": 1,
+  "at": "2020-05-01T03:35",
+  "saved": "2020-05-01T08:35:07.684Z",
+  "origin": "desktop",
+  "build": "c3497cc",
+  "profile": [
+    "version=2",
+    "lang=ru",
+    "child_name=Маша",
+    "toy_name=",
+    "age=0",
+    "age_set=",
+    "band=",
+    "colour=",
+    "animal=",
+    "introduced=0",
+    "birthday=",
+    "last_talk=2020-05-01T03:32"
+  ],
+  "talk": [
+    "version=1",
+    "at=2020-05-01T03:34",
+    "turn=Меня зовут Маша\tМаша! Это твоё имя, да?"
+  ],
+  "marks": []
+}
