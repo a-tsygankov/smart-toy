@@ -13,7 +13,7 @@ import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
 
-const UI_VERSION = "0.21.1"; // the same as version.json
+const UI_VERSION = "0.21.2"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -436,7 +436,7 @@ function handleEvents() {
       remember(e.a, e.b, line && { id: line.id, source: line.source });
     }
     else if (e.type === "scenario") { if (e.event.ev === "models") modelsAsked?.(e.event); else panel.event(e.event); }
-    else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.a, e.b); }
+    else if (e.type === "say") { ui.setCaption(e.a); lang = e.b || lang; sayLine(e.c || e.a, e.b); }
     else if (e.type === "hush") { remember("toy", "(hush)"); hush(); }
     else if (e.type === "store") saver.queue(e.a, b64ToBytes(e.b));
     else if (e.type === "remove") saver.queue(e.a, null);

@@ -27,11 +27,20 @@ struct VoiceInfo {
     bool en = false;
     std::string licence;  // short note on the voice's licence (engine, weights, data)
     std::string model;    // what runs it, for people: model folder, Windows voice token or program
+    // It reads plain text and guesses where Russian words are stressed, so it
+    // gets spokenText(). Voices with a stress dictionary (Piper through
+    // eSpeak, tiny-voca-ru) must not: a stress mark breaks them.
+    bool guessesStress = false;
 
     bool speaks(Lang l) const { return l == Lang::Ru ? ru : en; }
     bool multilingual() const { return ru && en; }
     std::string label() const;  // "Ирина (Piper)"
 };
+
+// The text for a voice that guesses stress: the few Russian words such voices
+// were measured to stress wrongly ("со́жми") respelled so that they come out
+// right. Only for the voice: captions, marks and memories keep the real text.
+std::string spokenText(const std::string& text, Lang lang);
 
 // The chosen voice id for each language (empty means "the default") and the
 // character's pitch, applied to every voice.

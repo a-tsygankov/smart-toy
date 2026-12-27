@@ -58,7 +58,7 @@ Notes:
 
 Notes:
 - **Character voice first, engine second.** The toy speaks as one character in both languages. Piper and Vosk-TTS have separate RU and EN speakers, so the toy would sound like two people. Supertonic 3, Kokoro and Kitten Mini are multilingual and can keep one timbre across languages; audition them first for that reason.
-- **Russian stress and homographs** (за́мок / замо́к) are the main quality problem. Silero v5 and Kokoro-ru handle them explicitly; Piper relies on eSpeak-NG phonemes. Store stress marks for names in the profile (the [software research](software.md) already asks for pronunciation hints).
+- **Russian stress and homographs** (за́мок / замо́к) are the main quality problem. Silero v5 and Kokoro-ru handle them explicitly; Piper relies on eSpeak-NG phonemes. Store stress marks for names in the profile (the [software research](software.md) already asks for pronunciation hints). Words the raw-text voices get wrong are respelled for them: [Russian stress](russian-stress.md).
 - **Cached clips** cover the ESP32 offline case: greetings, songs and repairs rendered on the house with the chosen voice and stored in flash or on the SD card.
 
 ## Wake word, keyword spotting and VAD
