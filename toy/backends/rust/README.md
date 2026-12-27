@@ -55,7 +55,7 @@ echo '{"t":"say","text":"Привет"}' | nc -U -w 10 PATH
 | `session.rs` | ticks the toy, moves its sound, saves what it says to save |
 | `app.rs`, `runs.rs` | the window, and its panel for written conversations |
 | `look.rs` | colours, icons and controls, like those of `sim-ui` |
-| `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal, Vulkan or DirectX (from `web/public/fur.js`) |
+| `fur.rs`, `fur.wgsl` | Trumbo's coat on the graphics chip: Metal on a Mac, DirectX 12 on Windows, Vulkan elsewhere (from `web/public/fur.js`) |
 | `plain.rs`, `paint.rs` | the window on Windows without a graphics chip: painted on the processor, only the parts that changed |
 | `audio.rs`, `voice.rs`, `sherpa.rs` | speaker and microphone, voices, recognition |
 | `control.rs` | the socket for other programs |

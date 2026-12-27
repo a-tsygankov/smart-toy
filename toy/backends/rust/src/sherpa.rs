@@ -32,6 +32,28 @@ const LIBRARY: &str = if cfg!(target_os = "macos") {
     "libsherpa-onnx-c-api.so"
 };
 
+/// # Safety
+///
+/// Runs the library's start code.
+#[cfg(not(windows))]
+unsafe fn load(path: &Path) -> Result<libloading::Library, libloading::Error> {
+    // SAFETY: the caller vouches for the library.
+    unsafe { libloading::Library::new(path) }
+}
+
+/// Windows has an old `onnxruntime.dll` of its own and would take that one:
+/// the flag makes it look in the library's folder first.
+///
+/// # Safety
+///
+/// Runs the library's start code. `path` must be absolute.
+#[cfg(windows)]
+unsafe fn load(path: &Path) -> Result<libloading::Library, libloading::Error> {
+    use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+    // SAFETY: the caller vouches for the library and the path.
+    unsafe { Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH) }.map(Into::into)
+}
+
 /// The loaded library, shared by recognition and voices.
 #[derive(Clone)]
 pub struct Library(Arc<ffi::Sherpa>);
@@ -41,13 +63,12 @@ impl Library {
     ///
     /// When it is missing or another version.
     pub fn open(folder: &Path) -> Result<Self> {
-        let path = folder.join(LIBRARY);
+        let path = std::path::absolute(folder.join(LIBRARY))?;
         // SAFETY: this runs the library's start code. It is the one the
         // project's own script downloaded, and the bindings come from the
         // header of the same version.
-        let api = unsafe { ffi::Sherpa::new(&path) }.with_context(|| {
-            format!("cannot load {} (run toy/tools/get-stt.sh)", path.display())
-        })?;
+        let api = unsafe { load(&path).and_then(|l| ffi::Sherpa::from_library(l)) }
+            .with_context(|| format!("cannot load {} (run toy/tools/get-stt)", path.display()))?;
         Ok(Self(Arc::new(api)))
     }
 }
