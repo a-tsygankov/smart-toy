@@ -84,6 +84,8 @@ export const SET = {
   lang: hint("Asks the toy to switch, the way a child would. It's remembered.", "Просит игрушку перейти на другой язык, как попросил бы ребёнок. Она это запомнит."),
   voice: hint("Who speaks for the toy in this language. It's remembered.", "Кто говорит за игрушку на этом языке. Выбор запомнится."),
   webVoice: hint("Who says the toy's lines.", "Кто произносит слова игрушки."),
+  browserVoice: hint("One of this device's voices, for the language above. Better ones may be offered in the system's speech settings; reload the page after adding one. Some browsers don't show added voices.",
+    "Один из голосов этого устройства для выбранного языка. Голоса получше бывают в настройках речи системы: добавьте голос и перезагрузите страницу. Не все браузеры показывают добавленные голоса."),
   tryVoice: hint("Says one line with the chosen voice.", "Скажет одну фразу выбранным голосом."),
   pitch: hint("Higher or lower, in semitones: 12 is an octave. Applies to every voice.", "Выше или ниже, в полутонах: 12 — это октава. Действует на все голоса."),
   favourite: hint("Voices you've kept, each with its pitch.", "Голоса, которые вы сохранили, вместе с высотой."),
