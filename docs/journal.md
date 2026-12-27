@@ -862,3 +862,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Measured (M4 Max, release, idle, ten seconds each).** Long fur 58% of one core before, 19–22% after. The Plush face 34% and 31%: still drawn by the processor. Memory unchanged.
 - **Tried and dropped.** WebAssembly SIMD changed nothing. Core ML made recognition slower (69 ms against 34 ms) and the voice too (1.09 s against 0.86 s), so speech stays on the processor.
 - **Pending.** A person talking into the microphone, an online provider with a real key, Linux and Windows.
+
+## December 27, 2026 · feedback report
+
+- **Analysed.** 2 reviewer comments: 1 confirmed, 1 partly confirmed, 0 rejected. Report: [2026-12-27](feedback-reports/2026-12-27.md).
