@@ -10,7 +10,9 @@ pub mod audio;
 #[cfg(unix)]
 pub mod control;
 pub mod fur;
+mod hints;
 pub mod host;
+mod knowledge;
 pub mod look;
 pub mod net;
 #[cfg(any(windows, test))]

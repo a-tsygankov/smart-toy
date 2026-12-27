@@ -32,6 +32,7 @@ Option D: [`toy/backends/rust`](../../toy/backends/rust/README.md).
 ## Consequences
 
 - A change in the toy's C++ reaches all three simulators. A change in the page (`sim-ui`) does not reach this window: the layout (`look.rs`, `app.rs`) and the fur (`fur.wgsl`) are second copies to keep alike.
-- Not here yet: stroking the fur with the pointer, the flat characters (JavaScript), Piper, tiny-voca and singing voices, talking without a squeeze, the ESP32 front end and the performance page.
+- From 0.2.0 it has the settings and the memory panel of `toy-sim`. A toy saved in one opens in the other: both ask the same `StateDesk`.
+- Not here yet: choosing a model server in the window, sending marks to reviewers, own conversations, stroking the fur with the pointer, the flat characters (JavaScript), Piper, tiny-voca and singing voices, talking without a squeeze, the ESP32 front end and the performance page.
 - The WASI build has no C++ exceptions, so the brain's code must not depend on them.
 - Built and tried on macOS, and on Windows 11 for ARM in virtual machines without the speech models: one without a graphics chip, one that reaches the Mac's (UTM's experimental DirectX driver). Nobody has run it on Linux or on a Windows PC.

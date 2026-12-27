@@ -1,6 +1,6 @@
 [package]
 name = "toy-sim-rs"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 description = "The smart toy's simulator in Rust: a native window around the toy's WebAssembly, with no browser"
@@ -21,6 +21,7 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 tempfile = "3"
 ureq = "3"
 wasmtime = { version = "52", default-features = false, features = ["cranelift", "runtime", "std", "threads", "cache", "parallel-compilation", "anyhow"] }
+rfd = "0.18"
 
 # The window where there is no graphics chip (src/plain.rs). eframe brings the
 # same versions.

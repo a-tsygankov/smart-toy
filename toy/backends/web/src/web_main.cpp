@@ -836,6 +836,45 @@ EMSCRIPTEN_KEEPALIVE void toy_feed_mic(const int16_t* pcm, int count) {
 EMSCRIPTEN_KEEPALIVE void toy_set_pitch(int semitones) {
     if (gToy) gToy->voice.setPitch(semitones);
 }
+EMSCRIPTEN_KEEPALIVE void toy_set_face(const char* style) {
+    core::FaceStyle s;
+    if (gToy && core::parseFaceStyle(style ? style : "", s)) gToy->core.setFaceStyle(s);
+}
+EMSCRIPTEN_KEEPALIVE void toy_set_lively(int on) {
+    if (gToy) gToy->core.setLively(on != 0);
+}
+// 0: the toy follows its own script only.
+EMSCRIPTEN_KEEPALIVE void toy_use_llm(int on) {
+    if (gToy) gToy->link.setUnderstander(on ? gToy->llm.get() : nullptr);
+}
+// Says it now, to hear a voice. 0: the toy is busy.
+EMSCRIPTEN_KEEPALIVE int toy_preview_voice(const char* text) {
+    return gToy && text && gToy->link.preview(text, gToy->scenario.lang()) ? 1 : 0;
+}
+// The marks the toy learns from, as a JSON array.
+EMSCRIPTEN_KEEPALIVE char* toy_notes() {
+    std::string s;
+    if (gToy)
+        for (const auto& n : gToy->feedback.notes())
+            s += std::string(s.empty() ? "" : ",") + "{\"day\":\"" + jsonEscape(n.day) + "\",\"reason\":\"" + brain::describe(n.reason) +
+                 "\",\"child\":\"" + jsonEscape(n.child) + "\",\"band\":\"" + jsonEscape(n.band) + "\",\"line\":\"" + jsonEscape(n.line) +
+                 "\",\"note\":\"" + jsonEscape(n.note) + "\",\"better\":\"" + jsonEscape(n.better) + "\",\"active\":" +
+                 (n.active ? "true" : "false") + "}";
+    return dupString("[" + s + "]");
+}
+// Switches a mark off or on, or removes it. The line guards against an old
+// list: 0 when it is not that mark's.
+EMSCRIPTEN_KEEPALIVE int toy_change_note(int index, const char* line, int remove) {
+    if (!gToy || !line) return 0;
+    auto& notes = gToy->feedback.notes();
+    if (index < 0 || static_cast<size_t>(index) >= notes.size()) return 0;
+    const auto it = notes.begin() + index;
+    if (it->line != line) return 0;
+    if (remove) notes.erase(it);
+    else it->active = !it->active;
+    gToy->feedbackStore.save(gToy->feedback.serialize());
+    return 1;
+}
 #endif
 
 }  // extern "C"
