@@ -14,6 +14,7 @@ import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey 
 import { ownLlmPanel } from "./own-llm-panel.js";
 import { pickVoice as pickFrom, savedVoice, saveVoice, voiceChoices } from "./browser-voices.js";
 import { TINY_VOICES, TinyVoice } from "./tiny-voice.js";
+import { Greeting } from "./greeting.js";
 
 const UI_VERSION = "0.23.0"; // the same as version.json
 const RATE = 16000;
@@ -125,6 +126,13 @@ function ensureAudio() {
   gain = audio.createGain();
   gain.connect(audio.destination);
   applyVoiceMode();
+}
+const greeting = new Greeting((text) => !!M && !!withString(text, (p) => M._toy_preview_voice(p)));
+// A touch lets the page play sound only when the finger is up again.
+function firstClick(e) {
+  ensureAudio();
+  if (audio.state === "suspended") audio.resume().catch(() => {});
+  if (e.target.closest?.("input, textarea")) greeting.cancel(); else greeting.click();
 }
 function applyVoiceMode() {
   if (gain) gain.gain.value = playsToy() ? 1 : 0;
@@ -281,6 +289,7 @@ function handVoice() { M?._toy_hand_voice?.(voiceMode === "toy" && tiny.state ==
 async function sayOwn(e) {
   const mine = ++saying;
   const use = used(parts.voice, { at: new Date().toISOString(), voice: "Toy voice " + tinyName, own: true, chars: e.a.length, startMs: -1, ms: -1, error: "" });
+  if (!audio) greeting.unheard(e.a);
   const said = await tiny.say(e.a, tinyName);
   if (!said) {
     use.error = tiny.error || "no answer";
@@ -621,6 +630,7 @@ let speech = null, hearingUse = null, talkAt = 0;
 const talk = {
   begin() {
     ensureAudio();
+    greeting.cancel();
     hush();
     M?._toy_press(0); // squeeze down
     talkAt = performance.now();
@@ -665,6 +675,7 @@ const talk = {
 function sayTyped(text) {
   if (!M) return;
   ensureAudio();
+  greeting.cancel();
   hush();
   used(parts.hearing, { at: new Date().toISOString(), input: "typed", lang, chars: text.length });
   withString(text, (p) => M._toy_child_says(p, 1));
@@ -846,8 +857,8 @@ const ui = new SimUi(document.body, {
   // iPhones deliver the last words late, and end a recognition on their own.
   timing: IOS ? { tailMinMs: 1200, quietMs: 1200, tailMaxMs: 4000 } : { tailMinMs: 500, quietMs: 800, tailMaxMs: 2500 },
   onText: sayTyped,
-  onStop() { hush(); M?._toy_press(2); },
-  onMute(on) { muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
+  onStop() { greeting.cancel(); hush(); M?._toy_press(2); },
+  onMute(on) { greeting.cancel(); muted = on; if (on && ui.talk.listening) ui.talk.abort(); M?._toy_press(on ? 3 : 4); showStatus(); },
   onSetting, onMark,
   onHealthAction(id, action) { if (action === "change") llmPanel.open(); else if (id === "llm") { checkLlm(); ui.toast("Asking the models…"); } },
 });
@@ -879,6 +890,8 @@ function showBanner() {
 const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.json", onUpdate(v) { updateReady = v; showBanner(); } });
 
 async function main() {
+  document.addEventListener("pointerdown", ensureAudio, { once: true });
+  document.addEventListener("click", firstClick, true);
   // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
   const startLang = lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   loadOwnVoice();
@@ -910,9 +923,8 @@ async function main() {
   if (own) request(llmChoice, { method: "GET", path: "/v1/models", timeoutMs: 30000 }).then(checkLlm);
   else checkLlm();
   addLine("llm", llmOn ? "(LLM on: " + (own ? "my own server" : me.providers.join(", ")) + ")" : "(offline: the script's own rules)");
-  document.addEventListener("pointerdown", ensureAudio, { once: true });
   perfStart(performance.now());
-  setInterval(() => { timed(() => { M._toy_tick(); pumpAudio(); handleEvents(); }); perfTick(performance.now()); }, 10);
+  setInterval(() => { timed(() => { M._toy_tick(); pumpAudio(); handleEvents(); greeting.step(); }); perfTick(performance.now()); }, 10);
   setInterval(() => timed(showStatus), 500);
   requestAnimationFrame(nextFrame);
   loadMarks();
