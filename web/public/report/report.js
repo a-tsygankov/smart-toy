@@ -1,9 +1,13 @@
 // The report of what the written conversations found (/report/).
+import { setHint } from "/sim-ui/hint.js";
+import { Hints } from "/sim-ui/hints.js";
+import { REPORT, REPORT_ITEM } from "/toy-hints.js";
 import { CAUSES, evidence, fixFrom, fixLink, fixName, groups, missing, results, shortModel } from "./model.js";
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props = {}, ...children) {
-  const e = Object.assign(document.createElement(tag), props);
+  const { hint, ...rest } = props, e = Object.assign(document.createElement(tag), rest);
+  setHint(e, hint);
   e.append(...children.filter((c) => c !== null && c !== ""));
   return e;
 }
@@ -26,26 +30,26 @@ async function change(f, status, fixed_in = "") {
 }
 
 function models(list) {
-  return list.length ? el("p", { className: "dim" }, list.map((m) => `${shortModel(m.model)} ${m.good} of ${m.tries}`).join(", ")) : "";
+  return list.length ? el("p", { className: "dim" }, el("span", { hint: REPORT_ITEM.models, tabIndex: -1 }, list.map((m) => `${shortModel(m.model)} ${m.good} of ${m.tries}`).join(", "))) : "";
 }
 
 function result(e) {
-  const p = el("p", { className: "result" }, e.text);
+  const p = el("p", { className: "result" }, el("span", { hint: REPORT_ITEM.tries, tabIndex: -1 }, e.text));
   p.dataset.state = e.state;
   return p;
 }
 
 function item(f, found) {
   const e = evidence(f, found), row = el("div", { className: "row" });
-  const button = (text, go) => el("button", { type: "button", onclick: go }, text);
+  const button = (text, hint, go) => el("button", { type: "button", hint, onclick: go }, text);
   if (f.status === "open") {
-    row.append(button("Mark as fixed", () => {
-      const where = el("input", { placeholder: "PR number, if there is one", maxLength: 300 });
+    row.append(button("Mark as fixed", REPORT_ITEM.fix, () => {
+      const where = el("input", { placeholder: "PR number, if there is one", maxLength: 300, hint: REPORT_ITEM.where });
       where.setAttribute("aria-label", "Fixed in");
-      row.replaceChildren(where, button("Save", () => change(f, "fixed", fixFrom(where.value))), button("Cancel", load));
+      row.replaceChildren(where, button("Save", REPORT_ITEM.saveFix, () => change(f, "fixed", fixFrom(where.value))), button("Cancel", REPORT_ITEM.cancel, load));
       where.focus();
-    }), button("Not a problem", () => change(f, "dropped")));
-  } else row.append(button("Open again", () => change(f, "open")));
+    }), button("Not a problem", REPORT_ITEM.drop, () => change(f, "dropped")));
+  } else row.append(button("Open again", REPORT_ITEM.reopen, () => change(f, "open")));
   const link = fixLink(f.fixed_in);
   const state = f.status === "open" ? `${CAUSES[f.cause] ?? f.cause}. Found ${day(f.created_at)}.`
     : `${f.status === "fixed" ? "Fixed" : "Set aside"} ${day(f.changed_at)}`;
@@ -73,8 +77,8 @@ async function load() {
     fill("#fixed", list(g.fixed));
     fill("#dropped", list(g.dropped));
     fill("#missing", missing(data.findings, found).map((r) => el("li", {}, el("p", { className: "said" }, "Child: " + r.line), el("p", { className: "dim" }, r.title),
-      el("p", {}, `${r.good} of ${r.tries} tries went well`), models(r.models),
-      el("div", { className: "row" }, el("button", { type: "button", onclick: () => {
+      el("p", {}, el("span", { hint: REPORT_ITEM.tries, tabIndex: -1 }, `${r.good} of ${r.tries} tries went well`)), models(r.models),
+      el("div", { className: "row" }, el("button", { type: "button", hint: REPORT_ITEM.add, onclick: () => {
         tied = r;
         $("#tied").hidden = false;
         $("#tied").textContent = `About the line “${r.line}” in “${r.title}”.`;
@@ -84,6 +88,9 @@ async function load() {
   } catch (e) { $("#problem").textContent = "The report could not be read: " + e.message; }
 }
 
+// On or off and the language: as chosen in the simulator's settings.
+for (const [where, hint] of Object.entries(REPORT)) setHint($(where), hint);
+new Hints(document.body, "toy.ui");
 for (const [value, text] of Object.entries(CAUSES)) $("#add select").append(el("option", { value }, text));
 $("#add form").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -279,6 +279,9 @@ std::vector<NameSpan> nameSpans(const Words& w) {
                 if (w[i + k] != m.words[k]) match = false;
             if (match && (!best || m.words.size() > best->words.size())) best = &m;
         }
+        // "у меня по правде есть хомяк": what the child has, not who they are.
+        static const Marker kHas = {{"меня"}, Role::Neutral};
+        if (best && best->words == kHas.words && i > 0 && w[i - 1] == "у") best = &kHas;
         if (best) {
             if (!inMarkerRun) {
                 spans.push_back(std::move(cur));
@@ -459,6 +462,123 @@ std::optional<int> parseAge(const std::string& u) {
     }
     if (first) return first;
     return std::nullopt;
+}
+
+namespace {
+// The value of one number word as a piece of a bigger one; rank: 1 units,
+// 2 teens and ten, 3 tens, 4 a hundred or more, 0 written in digits as it is.
+struct Piece {
+    int value;
+    int rank;
+};
+std::optional<Piece> numberPiece(const std::string& w) {
+    static const NumberWord kBig[] = {
+        {"двадцать", 20},   {"тридцать", 30},   {"сорок", 40},      {"пятьдесят", 50},   {"шестьдесят", 60},
+        {"семьдесят", 70},  {"восемьдесят", 80}, {"девяносто", 90}, {"двадцати", 20},    {"тридцати", 30},
+        {"сорока", 40},     {"пятидесяти", 50}, {"шестидесяти", 60}, {"семидесяти", 70}, {"восьмидесяти", 80},
+        {"девяноста", 90},  {"twenty", 20},     {"thirty", 30},     {"forty", 40},       {"fifty", 50},
+        {"sixty", 60},      {"seventy", 70},    {"eighty", 80},     {"ninety", 90},      {"сто", 100},
+        {"ста", 100},       {"двести", 200},    {"триста", 300},    {"четыреста", 400},  {"пятьсот", 500},
+        {"шестьсот", 600},  {"семьсот", 700},   {"восемьсот", 800}, {"девятьсот", 900}};
+    if (!w.empty() && w[0] >= '0' && w[0] <= '9') {
+        size_t k = 0;
+        while (k < w.size() && w[k] >= '0' && w[k] <= '9') ++k;
+        if (k > 6) return std::nullopt;
+        const int v = std::stoi(w.substr(0, k));
+        return Piece{v, v >= 1 && v < 10 ? 1 : v >= 20 && v < 100 && v % 10 == 0 ? 3 : 0};
+    }
+    for (const auto& n : kBig)
+        if (w == n.word) return Piece{n.value, n.value >= 100 ? 4 : 3};
+    if (in(w, {"годик", "полтора"})) return std::nullopt;
+    for (const auto& n : kNumbers)
+        if (w == n.word) return Piece{n.value, n.value == 0 ? 0 : n.value < 10 ? 1 : 2};
+    // Other cases, met in a sum said aloud ("из двенадцати вычесть пять"). Kept
+    // apart from the numbers an age is read from.
+    static const NumberWord kCases[] = {
+        {"одну", 1}, {"одной", 1}, {"двум", 2}, {"трем", 3}, {"четырем", 4}, {"одиннадцати", 11}, {"двенадцати", 12},
+        {"тринадцати", 13}, {"четырнадцати", 14}, {"пятнадцати", 15}, {"шестнадцати", 16}, {"семнадцати", 17},
+        {"восемнадцати", 18}, {"девятнадцати", 19}, {"двухсот", 200}, {"трехсот", 300}, {"четырехсот", 400},
+        {"пятисот", 500}, {"шестисот", 600}, {"семисот", 700}, {"восьмисот", 800}, {"девятисот", 900}};
+    for (const auto& n : kCases)
+        if (w == n.word) return Piece{n.value, n.value >= 100 ? 4 : n.value < 10 ? 1 : 2};
+    return std::nullopt;
+}
+}  // namespace
+
+std::vector<SpokenNumber> spokenNumbers(std::vector<std::string>& said) {
+    Words ws;
+    for (const auto& w : said) {  // "twenty-eight" is two words
+        const size_t dash = w.find('-');
+        if (dash != std::string::npos && numberPiece(w.substr(0, dash)) && numberPiece(w.substr(dash + 1))) {
+            ws.push_back(w.substr(0, dash));
+            ws.push_back(w.substr(dash + 1));
+        } else {
+            ws.push_back(w);
+        }
+    }
+    std::vector<SpokenNumber> found;
+    for (size_t i = 0; i < ws.size();) {
+        auto p = numberPiece(ws[i]);
+        // "This one", "an easy one": no number.
+        if (p && ws[i] == "one" && i > 0 &&
+            in(ws[i - 1], {"this", "that", "the", "hard", "easy", "next", "another", "tricky", "which"}))
+            p.reset();
+        if (!p && !in(ws[i], {"hundred", "тысяча"})) {
+            ++i;
+            continue;
+        }
+        const size_t from = i++;
+        int value = p ? p->value : ws[from] == "hundred" ? 100 : 1000;
+        int rank = p ? p->rank : 4;
+        if (p && rank == 1 && i < ws.size() && ws[i] == "hundred") {
+            value *= 100;
+            rank = 4;
+            ++i;
+        }
+        // Smaller pieces after a bigger one belong to it: "сто" "двадцать" "восемь".
+        while (rank >= 3 && i < ws.size()) {
+            const size_t at = rank == 4 && ws[i] == "and" && i + 1 < ws.size() ? i + 1 : i;
+            const auto q = numberPiece(ws[at]);
+            const bool fits = q && q->rank && q->rank < rank && !(rank == 3 && q->rank == 2) &&
+                              !(at + 1 < ws.size() && ws[at + 1] == "hundred");
+            if (!fits) break;
+            value += q->value;
+            rank = q->rank;
+            i = at + 1;
+        }
+        found.push_back({value, from, i});
+    }
+    said = std::move(ws);
+    return found;
+}
+
+std::optional<int> parseNumberAnswer(const std::string& u) {
+    Words ws = words(u);
+    const std::vector<SpokenNumber> found = spokenNumbers(ws);
+    if (found.empty()) return std::nullopt;
+
+    std::optional<int> last;
+    for (size_t k = 0; k < found.size(); ++k) {
+        const SpokenNumber& f = found[k];
+        const std::string before = f.from ? ws[f.from - 1] : "", after = f.to < ws.size() ? ws[f.to] : "";
+        const bool numberBefore = k > 0 && found[k - 1].to + 1 == f.from;
+        if (before == "или" || before == "or") return std::nullopt;
+        for (const char* part : {"четверт", "трет", "втор", "пяты", "половин", "half", "quarter", "third"})
+            if (after.rfind(part, 0) == 0) return std::nullopt;
+        if (in(before, {"не", "not"})) continue;
+        // The sum said again: "семь умножить на четыре", "3 plus 4".
+        if (in(after, {"плюс", "умножить", "умножь", "разделить", "прибавить", "отнять", "plus", "times", "multiplied",
+                       "divided"}) ||
+            (in(after, {"минус", "minus", "на"}) && k + 1 < found.size() && found[k + 1].from == f.to + 1))
+            continue;
+        if (in(before, {"плюс", "умножить", "прибавить", "отнять", "plus", "times"}) ||
+            (in(before, {"минус", "minus"}) && numberBefore) ||
+            (before == "на" && f.from >= 2 && (numberBefore || in(ws[f.from - 2], {"умножить", "умножь", "разделить"}))) ||
+            (before == "by" && f.from >= 2 && in(ws[f.from - 2], {"multiplied", "divided"})))
+            continue;
+        last = in(before, {"минус", "minus"}) ? -f.value : f.value;
+    }
+    return last;
 }
 
 std::string parseFreeAnswer(const std::string& u) {
@@ -943,6 +1063,36 @@ bool asksQuestion(const std::string& u) {
     if (in(w[0], {"что", "кто"}) && in(w[1], {"такое", "такой", "такая", "такие"})) return true;
     if (in(w[0], {"do", "can", "are", "did"}) && w[1] == "you") return true;
     return w[0] == "how" && in(w[1], {"do", "does", "many", "much", "old", "big", "come"});
+}
+
+bool asksToGoOn(const std::string& u) {
+    const Words w = words(u);
+    const auto starts = [&w](std::initializer_list<const char*> stems) {
+        return std::any_of(w.begin(), w.end(), [&](const std::string& x) {
+            return std::any_of(stems.begin(), stems.end(), [&](const char* s) { return x.rfind(matchKey(s), 0) == 0; });
+        });
+    };
+    if (starts({"продолж"}) || (starts({"рассказывал"}) && hasPhrase(u, {"ты", "ты же", "ты мне"}))) return true;
+    if (hasPhrase(u, {"что дальше", "что было дальше", "что будет дальше", "рассказывай дальше", "расскажи дальше", "что потом",
+                      "что было потом", "go on", "keep going", "then what", "what happened next", "what happens next",
+                      "carry on with", "continue the story", "you were telling"}))
+        return true;
+    // "А дальше?", "птичка умела летать, а дальше": the last words. In the
+    // middle they tell something ("а потом мы пошли домой").
+    if (w.empty()) return false;
+    const std::string& last = w.back();
+    const std::string before = w.size() > 1 ? w[w.size() - 2] : "";
+    if (last == matchKey("дальше")) return w.size() == 1 || in(before, {"а", "и", "ну", "давай"});
+    if (last == matchKey("потом")) return w.size() > 1 && in(before, {"а", "и"});
+    if (last == "then") return before == "and";
+    return last == "continue" && w.size() <= 3;
+}
+
+bool asksForTale(const std::string& u) {
+    const Words w = words(u);
+    return asksToGoOn(u) || std::any_of(w.begin(), w.end(), [](const std::string& x) {
+               return x.rfind(matchKey("сказк"), 0) == 0 || x == "story" || x == "stories" || x == "tale";
+           });
 }
 
 bool isMaybe(const std::string& u) {

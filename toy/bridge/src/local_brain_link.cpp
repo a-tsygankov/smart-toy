@@ -132,7 +132,11 @@ const SaidRecord* LocalBrainLink::said(uint32_t id) const {
     return nullptr;
 }
 
-void LocalBrainLink::begin() { speak(scenario_.start()); }
+void LocalBrainLink::begin() {
+    writingFor_.clear();  // lines being written were for whoever was known before
+    question_.clear();
+    speak(scenario_.start());
+}
 
 void LocalBrainLink::turn(const std::vector<int16_t>& pcm, uint32_t sampleRate, const core::TurnInfo& info) {
     info_ = info;

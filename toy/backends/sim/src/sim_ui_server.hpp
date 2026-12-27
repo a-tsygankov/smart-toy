@@ -52,6 +52,8 @@ public:
     std::string url() const;
     uint16_t port() const { return port_; }
 
+    // Open pages. A program that joined at /ws?tool is not one: it gets the
+    // messages, no pictures, and its leaving does not end the simulator.
     int clients() const;
     // What the pages sent since the last call, in order. Never blocks.
     std::vector<Message> take();

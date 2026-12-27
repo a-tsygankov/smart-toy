@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <sstream>
 
@@ -117,11 +118,11 @@ std::vector<Note> parseNotes(const std::string& line) {
         Note n;
         std::string syl = tok.substr(0, c0);
         const std::string pitch = tok.substr(c0 + 1, c1 - c0 - 1);
-        try {
-            n.beats = std::stof(tok.substr(c1 + 1));
-        } catch (...) {
-            continue;
-        }
+        // strtof, not stof: the WebAssembly build for the Rust simulator has no exceptions.
+        const std::string beats = tok.substr(c1 + 1);
+        char* end = nullptr;
+        n.beats = std::strtof(beats.c_str(), &end);
+        if (end == beats.c_str() || !std::isfinite(n.beats)) continue;
         if (n.beats <= 0.0f) continue;
         if (pitch == "R" || pitch == "r") {
             n.midi = -1;

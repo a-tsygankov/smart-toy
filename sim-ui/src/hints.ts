@@ -1,61 +1,97 @@
-import { h } from "./dom.js";
+import { h, keep } from "./dom.js";
+import { hintLang, PRESSED } from "./hint.js";
 
 /**
- * Popup hints for everything with `data-hint`: on hover after a moment, on
- * keyboard focus, and on a long touch (which then does not press the control).
+ * Popup hints for everything that has one (setHint, or `data-hint` and
+ * `data-hint-ru` in the page): on hover after a moment, on keyboard focus, and
+ * by touch. A long touch shows a control's hint and does not press it; what
+ * cannot be pressed, such as a table header, shows its hint on a tap.
+ * Whether and in which language is kept under `<storageKey>.hints` and `.hintLang`.
  */
 export class Hints {
   private readonly box = h("div", { class: "su-hint", role: "tooltip", id: "su-hint", popover: "manual" });
   private timer: ReturnType<typeof setTimeout> | undefined;
   private owner: Element | null = null;
+  private described: Element | null = null;
   private swallow = false;
+  private keyboard = false; // the last move was by keyboard
+  private tapped: Element | null = null;
+  private over: Element | null = null; // under the mouse
 
-  constructor(root: HTMLElement, private readonly enabled: () => boolean) {
+  constructor(root: HTMLElement, private readonly storageKey: string) {
     root.append(this.box);
-    const target = (e: Event) => (e.target instanceof Element ? e.target.closest("[data-hint]") : null);
-    document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") this.later(target(e), 450); });
-    document.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && target(e) !== (e.relatedTarget instanceof Element ? e.relatedTarget.closest("[data-hint]") : null)) this.hide(); });
-    document.addEventListener("focusin", (e) => { const t = target(e); if (t?.matches(":focus-visible:not(input, textarea, select)")) this.later(t, 250); });
-    document.addEventListener("focusout", () => this.hide());
+    this.settingsChanged();
+    const near = (e: EventTarget | null) => (e instanceof Element ? e.closest("[data-hint]") : null);
+    document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") this.later(this.over = near(e.target), 450); });
+    document.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && near(e.target) !== near(e.relatedTarget)) this.hide(); });
+    document.addEventListener("focusin", (e) => { if (this.keyboard) this.later(near(e.target), 250); });
+    document.addEventListener("focusout", () => { if (this.keyboard) this.hide(); });
     document.addEventListener("pointerdown", (e) => {
       this.hide();
-      this.swallow = false;
-      const t = target(e);
-      if (e.pointerType !== "mouse" && t && !t.hasAttribute("data-hold")) this.later(t, 550, true);
+      this.keyboard = this.swallow = false;
+      this.tapped = null;
+      const t = near(e.target);
+      if (e.pointerType === "mouse" || !t || t.hasAttribute("data-hold")) return;
+      if (e.target instanceof Element && e.target.closest(PRESSED)) this.later(t, 550, true);
+      else this.tapped = t;
     });
-    for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, (e) => {
-      if ((e as PointerEvent).pointerType === "mouse") return;
+    document.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "mouse") return;
       clearTimeout(this.timer);
-      if (this.owner) setTimeout(() => this.hide(), 1800);
+      // Shown until the next touch: there is no pointer to take away.
+      if (this.tapped) this.later(this.tapped, 0);
+      this.tapped = null;
     });
+    // The finger scrolls instead.
+    document.addEventListener("pointercancel", () => { clearTimeout(this.timer); this.tapped = null; });
     document.addEventListener("click", (e) => {
       if (this.swallow) { e.preventDefault(); e.stopPropagation(); }
       this.swallow = false;
     }, true);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") this.hide(); });
-    document.addEventListener("scroll", () => this.hide(), true);
+    document.addEventListener("contextmenu", (e) => { if (this.swallow) e.preventDefault(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") this.keyboard = true;
+      else if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) this.hide(); // Escape too, and typing
+    });
+    document.addEventListener("scroll", () => {
+      this.hide();
+      if (this.over?.matches(":hover")) this.later(this.over, 450); // once the page rests
+    }, true);
+  }
+
+  get enabled(): boolean { return keep.get(this.storageKey + ".hints") !== "0"; }
+  get lang(): "en" | "ru" { return hintLang(keep.get(this.storageKey + ".hintLang"), navigator.language); }
+
+  /** The page underlines what has a hint only while hints are on. */
+  settingsChanged(): void {
+    this.hide();
+    document.documentElement.toggleAttribute("data-hints", this.enabled);
   }
 
   hide(): void {
     clearTimeout(this.timer);
     if (!this.owner) return;
-    this.owner.removeAttribute("aria-describedby");
-    this.owner = null;
+    this.described?.removeAttribute("aria-describedby");
+    this.owner = this.described = null;
     this.box.hidePopover?.();
   }
 
   private later(el: Element | null, ms: number, touch = false): void {
     if (el === this.owner && el) return;
     this.hide();
-    if (el && this.enabled()) this.timer = setTimeout(() => { this.swallow = touch; this.show(el); }, ms);
+    if (el && this.enabled) this.timer = setTimeout(() => { this.swallow = touch; this.show(el); }, ms);
   }
 
   private show(el: Element): void {
-    const text = el.getAttribute("data-hint");
+    const lang = this.lang, ru = el.getAttribute("data-hint-ru"), text = (lang === "ru" && ru) || el.getAttribute("data-hint");
     if (!text || !el.isConnected) return;
     this.owner = el;
     this.box.textContent = text;
-    el.setAttribute("aria-describedby", "su-hint");
+    this.box.lang = lang === "ru" && ru ? "ru" : "en";
+    // In a labelled field the control itself is what a screen reader reads.
+    const active = document.activeElement;
+    this.described = active && active !== el && el.contains(active) ? active : el;
+    this.described.setAttribute("aria-describedby", "su-hint");
     // The top layer, so a hint also shows over an open sheet.
     (el.closest("dialog") ?? document.body).append(this.box);
     this.box.showPopover?.();

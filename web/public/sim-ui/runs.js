@@ -1,5 +1,4 @@
-// Recorded runs of written conversations, and how they are compared. Pure
-// functions, no page (test/runs.test.mjs). The records come from the simulator.
+import { MEASURES } from "./hint-words.js";
 /** Which conversation a run played. An edited text, or the same with other expectations, is another conversation. */
 export const conversation = (r) => r.scenario.version || r.scenario.id;
 /** The conversations of these runs. `edited`: when this text was first played, where there are several texts of one. */
@@ -29,12 +28,12 @@ export function batches(heads) {
 export function columns(heads) {
     const by = new Map();
     for (const r of [...heads].sort((a, b) => (a.id.length - b.id.length) || (a.id < b.id ? -1 : 1))) {
-        const key = [r.batch, r.llm.id, r.everyTurn, r.patient].join("|");
+        const key = [r.batch, r.llm.id, r.everyTurn, r.patient, r.offStory ?? "mark"].join("|");
         const had = by.get(key);
         if (had)
             had.runs.push(r);
         else
-            by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, batch: r.batch, origin: r.origin, runs: [r] });
+            by.set(key, { key, llm: r.llm, everyTurn: r.everyTurn, patient: r.patient, offStory: r.offStory ?? "mark", batch: r.batch, origin: r.origin, runs: [r] });
     }
     return [...by.values()];
 }
@@ -68,13 +67,14 @@ export function overview(cols) {
     };
     const of = (a, b) => `${Math.round((100 * a) / b)}% (${a} of ${b})`;
     return [
-        row("Expectations met", "How often the toy did what the scenario expects.", true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
-        row("Model answered", "Answers that came in time and could be used.", true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
-        row("Usual answer time", "The middle one of the runs' typical times.", false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
-        row("Slowest answer", "The longest a child would have waited for the model.", false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
-        row("Replies thrown away", "The model's words that did not pass the toy's own safety, language or age check.", false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
-        row("Tokens a question", "Read and written, as the provider counts them.", null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
-        row("Runs cut short", "Stopped by hand, or the model's quota ran out.", null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
+        row("Expectations met", MEASURES.met, true, (c) => share(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks)), (c) => of(sum(c.runs, (r) => r.passed), sum(c.runs, (r) => r.checks))),
+        row("Model answered", MEASURES.answered, true, (c) => share(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked)), (c) => of(sum(c.runs, (r) => r.answered), sum(c.runs, (r) => r.asked))),
+        row("Usual answer time", MEASURES.usual, false, (c) => middle(c.runs.filter((r) => r.medianMs >= 0).map((r) => r.medianMs)), (_, v) => seconds(v)),
+        row("Slowest answer", MEASURES.slowest, false, (c) => { const v = Math.max(-1, ...c.runs.map((r) => r.slowestMs)); return v < 0 ? null : v; }, (_, v) => seconds(v)),
+        row("Replies thrown away", MEASURES.dropped, false, (c) => (sum(c.runs, (r) => r.answered) ? sum(c.runs, (r) => r.dropped) : null), (_, v) => String(v)),
+        row("Tokens a question", MEASURES.tokens, null, (c) => share(sum(c.runs, (r) => r.promptTokens + r.completionTokens), sum(c.runs, (r) => r.asked)) || null, (_, v) => Math.round(v).toLocaleString("en")),
+        ...(cols.some((c) => c.runs.some((r) => r.off !== undefined)) ? [row("Off the story", MEASURES.off, false, (c) => (c.runs.some((r) => r.off !== undefined) ? sum(c.runs, (r) => r.off ?? 0) : null), (_, v) => String(v))] : []),
+        row("Runs cut short", MEASURES.cut, null, (c) => c.runs.filter((r) => r.stopped).length, (_, v) => String(v)),
     ];
 }
 /** The conversations of these columns, with each column's runs of it in order. */
@@ -90,9 +90,29 @@ export function sideBySide(records) {
         const turns = records.map((r) => r?.turns[i] ?? null), first = turns.find((t) => !!t);
         const written = records.find((r) => r?.scenario.turns[i])?.scenario.turns[i];
         const kinds = new Set(turns.map((t) => t && JSON.stringify([plain(t.toy), t.checks.map((c) => c.ok)])));
-        rows.push({ child: written?.child ?? first.child, silence: first.silence, note: first.note, turns, differs: kinds.size > 1 });
+        rows.push({ child: written?.child ?? first.child, silence: first.silence, note: first.note, at: turns.some((t) => t?.wakes) ? first.at ?? "" : "", turns, differs: kinds.size > 1 });
     }
     return rows;
+}
+/** The days a story takes; 0 for a single talk. */
+export function storyDays(s) {
+    const at = s.turns.map((t) => t.at).filter((t) => !!t);
+    return at.length ? Math.round((Date.parse(at.at(-1).slice(0, 10)) - Date.parse(at[0].slice(0, 10))) / 86400000) + 1 : 0;
+}
+/** "13 h later", "12 days later". */
+export const later = (minutes) => (minutes >= 2880 ? `${Math.round(minutes / 1440)} days` : minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`) + " later";
+/** What became of the device's memory meanwhile, a line each. */
+export function passed(w) {
+    return [
+        w.on ? "Nobody switched it off" : "",
+        w.game ? `The game (${w.game}) ${w.gameKept ? "goes on" : "is forgotten"}` : "",
+        w.talk ? (w.talkKept ? "The last talk is still in mind" : "The last talk is over") : "",
+        ...w.over.map((t) => `Over now: ${t}`),
+        w.linesDropped ? `${w.linesDropped} spare ${w.linesDropped === 1 ? "line" : "lines"} too old to say` : "",
+        w.sumsDropped ? `${w.sumsDropped} old ${w.sumsDropped === 1 ? "sum" : "sums"} dropped` : "",
+        w.age ? `The child is ${w.age} now` : "",
+        `${w.facts} ${w.facts === 1 ? "fact" : "facts"} kept`,
+    ].filter(Boolean);
 }
 /** A scenario from the child's lines, one a line; "(silence)" is one. Null when nothing is said. */
 export function ownScenario(id, title, lang, text, profile) {
@@ -100,6 +120,83 @@ export function ownScenario(id, title, lang, text, profile) {
     if (!turns.some((t) => t.child))
         return null;
     return { id, title: title.trim() || turns.find((t) => t.child).child.slice(0, 40), lang, group: "own", turns, ...(profile ? { profile } : {}) };
+}
+/** What a line may expect (scenario_run.cpp, kExpectations; docs/protocols/story-v1.md). */
+export const EXPECTATIONS = ["child", "toy", "age", "colour", "animal", "step", "says", "saysNot", "game", "concern", "remembers", "imagines", "knows", "outdates", "asks", "lang", "intent", "activity", "wish", "correct", "remembersNot", "over", "talk"];
+const isTime = (at) => typeof at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at) && new Date(at + "Z").toJSON()?.slice(0, 16) === at;
+/** Why a conversation from a file cannot be played, or "". The simulator checks again before a run. */
+export function storyProblem(v) {
+    const s = v, object = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+    if (!object(v))
+        return "it is not a conversation";
+    if (typeof s.id !== "string" || !/^[\w-]{1,80}$/.test(s.id))
+        return "its id must be 1 to 80 letters a to z, digits, - or _";
+    if (typeof s.title !== "string" || !s.title.trim())
+        return "it has no title";
+    if (s.about !== undefined && typeof s.about !== "string")
+        return "its “about” is not a text";
+    if (s.lang !== "ru" && s.lang !== "en")
+        return "its language is not ru or en";
+    if (!Array.isArray(s.turns) || !s.turns.length)
+        return "it has no lines";
+    const dated = s.turns.some((t) => t?.at), most = dated ? 600 : 60;
+    if (s.turns.length > most)
+        return `it has more than ${most} lines`;
+    let clock = "";
+    for (const [i, turn] of s.turns.entries()) {
+        const t = turn, line = `line ${i + 1}`;
+        if (!object(t) || (typeof t.child !== "string" && t.silence !== true))
+            return `${line} says nothing`;
+        if (t.note !== undefined && typeof t.note !== "string")
+            return `${line} has a note that is not a text`;
+        if (dated && !i && !t.at)
+            return "line 1 has no time, and later ones do";
+        if (t.at !== undefined) {
+            if (!isTime(t.at))
+                return `${line} has a time that cannot be read: ${String(t.at)}. Write it like 2026-12-16T17:30`;
+            if (t.at < clock)
+                return `${line} is earlier than the line before it`;
+            clock = t.at;
+        }
+        else if (clock)
+            clock = new Date(Date.parse(clock + "Z") + 60000).toJSON().slice(0, 16);
+        for (const list of ["expect", "must", "hello"]) {
+            if (t[list] !== undefined && !object(t[list]))
+                return `${line} has “${list}” that is not a list of expectations`;
+            const unknown = Object.keys(t[list] ?? {}).find((k) => !EXPECTATIONS.includes(k));
+            if (unknown)
+                return `${line} expects something unknown: ${unknown}`;
+        }
+        if (t.right !== undefined && (!object(t.right) || !t.right.reaction))
+            return `${line} has a right answer that says nothing`;
+    }
+    return "";
+}
+/** The conversations in a file, {"scenarios": […]}. Throws with a reason a person can act on. */
+export function readStories(text) {
+    let v;
+    try {
+        v = JSON.parse(text.replace(/^\uFEFF/, ""));
+    }
+    catch (e) {
+        throw new Error(`This is not a story file: ${e instanceof Error ? e.message : String(e)}.`);
+    }
+    if (v?.format === "smart-toy-story" && v.version !== 1)
+        throw new Error("This story file is of a newer version. Update the simulator.");
+    const list = Array.isArray(v?.scenarios) ? v.scenarios : [];
+    if (!list.length)
+        throw new Error("There is no story in this file.");
+    for (const [i, s] of list.entries()) {
+        const problem = storyProblem(s);
+        if (problem)
+            throw new Error(`“${s?.title || s?.id || `Story ${i + 1}`}”: ${problem}.`);
+    }
+    return list;
+}
+/** A conversation as a file, to change or to share. Its place in this simulator's list stays out. */
+export function storyFile(s) {
+    const { group: _, ...story } = s;
+    return JSON.stringify({ format: "smart-toy-story", version: 1, scenarios: [story] }, null, 2) + "\n";
 }
 export const isRecord = (v) => {
     const r = v;

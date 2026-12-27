@@ -524,6 +524,21 @@ void testBeaconStatus() {
     CHECK(std::string(toy::link::hostOs()).size() > 0);
 }
 
+// A linked board sets its codec to the toy's volume, so the samples it gets
+// must not be scaled by that volume as well (it was heard twice: 70% of 70%).
+void testSpeakerVolumeAppliedOnce() {
+    sim::SimSpeaker spk(16000, 1024);
+    CHECK(spk.start());
+    spk.setVolume(50);
+    const int16_t in[4] = {10000, -10000, 2000, -2000};
+    CHECK(spk.write(in, 4) == 4);
+    int16_t out[4] = {};
+    CHECK(spk.drain(out, 2) == 2);  // the PC speaker: volume applied
+    CHECK(out[0] == 5000 && out[1] == -5000);
+    CHECK(spk.drain(out, 2, false) == 2);  // a board: as written
+    CHECK(out[0] == 2000 && out[1] == -2000);
+}
+
 int main() {
     testBeaconStatus();
     struct {
@@ -537,6 +552,7 @@ int main() {
         {"hello checks (token, version)", testHelloChecks},
         {"discovery", testDiscovery},
         {"turn over the link", testTurnOverTheLink},
+        {"a board gets the voice unscaled (volume once)", testSpeakerVolumeAppliedOnce},
         {"laptop speaker: the PC queue holds the line", testLaptopQueueHoldsTheLine},
         {"laptop speaker: off mid-line ends the line", testLaptopSpeakerOffMidLine},
         {"laptop speaker: on while running", testLaptopSpeakerOnLive},

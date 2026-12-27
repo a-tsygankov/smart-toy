@@ -20,7 +20,8 @@ Build the first version **on the hosted simulator**, as a second page of the sam
 |---|---|---|
 | Child | Name, toy's nickname, **birthday** (new), age, band pin (or "by age"), language; colour, animal and introduction state shown read-only | `brain.profile` |
 | Topics to avoid | Add and remove up to 20 topics (new) | `brain.profile`, `avoid=` lines |
-| What the toy remembers | Concerns first, in their own box; then memories by topic; **Forget** any of them | `brain.profile`, `memory=` lines |
+| What the toy remembers | Concerns first, in their own box; then memories by topic; **Forget** any of them. Since [ADR 0017](0017-memory-that-finds-old-facts.md) also **Keep**, whether it is real, and the fields picked up in talk | `brain.profile`, `memory=` lines |
+| What the toy remembers: the toy as a file | Save the toy to a file, load one, go back for seven days ([ADR 0019](0019-the-toy-as-a-file.md)) | `brain.profile`, `brain.talk`, `brain.feedback`, `brain.before_import` |
 | Marks | Every ADR 0003 mark with reason, scope (child or family), band, note and better line; switch it off or delete it | `brain.feedback` |
 | History | The grown-up's own marks and comments, newest first, without screenshots or logs | D1 `comments` |
 
@@ -41,9 +42,16 @@ Build the first version **on the hosted simulator**, as a second page of the sam
 
 - `GET /api/parent/state`: `{ user, build, blobs: { key: { text, updated } } }` for the signed-in user.
 - `GET /api/parent/history?limit=100`: own rows from `comments` (id, time, kind, category, text, better, line, source).
-- `PUT|DELETE /api/storage/<key>` accept an optional `x-base-updated` header; a mismatch returns 409 `{ updated, text }`. The toy page does not send it, so its behaviour is unchanged. PUT now returns `{ ok, updated }`.
+- `PUT|DELETE /api/storage/<key>` accept an optional `x-base-updated` header; a mismatch returns 409 `{ updated, text }`. Since UI 0.20.0 the toy page sends it too (`GET /api/storage?versions=1` gives the versions): a page left open elsewhere stops saving and asks to be reloaded, where before it wrote its old toy over the new one. PUT now returns `{ ok, updated }`.
 
 No D1 migration is needed.
+
+Added December 24, 2026:
+
+- `POST /api/parent/forget` with `{ texts, after }` takes forgotten facts out of the signed-in user's marks and comments, five rows a call; the answer `{ cleared, after, more }` says where to go on. The parent app calls it after it has saved the profile, and Save tries again if it failed.
+- It clears the fact's own words, and any line of talk that holds all its telling words, from the line, the state, the log and the requests to a model. If the talk itself was about it, the pictures go too. What the grown-up typed stays.
+- Only rows stored since migration `0010_comments_forget.sql` (`forgettable = 1`). Older rows stay as they were, because clearing can't be undone.
+- The child's favourite colour and animal can be set here. Like the toy's nickname, they are then locked against the child's talk; an empty field unlocks.
 
 ## Consequences
 

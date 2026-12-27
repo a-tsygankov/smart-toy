@@ -28,6 +28,64 @@ It played the toy after eleven fixes, the others before them. To compare, their 
 
 With thinking on, the same model gave no answer in 15 to 17 s, three times of three, although it was loaded. The toy now asks local models not to think.
 
+### The new memory with real models
+
+Evening of December 23, 2026, desktop simulator built from c0a25d3: the two conversations of [ADR 0017](../adr/0017-memory-that-finds-old-facts.md), three tries each. The runs are in the server's `runs` table.
+
+| | Gemini Flash-Lite (`gemini-flash-lite-latest`) | Gemma 3 4B on the PC |
+|---|---|---|
+| Remembers an old toy, and what has changed | 15 of 15 | 6 of 15 |
+| Is it real or pretend? | 16 of 18 | 15 of 18 |
+| Typical / slowest answer | 0.72 s / 0.89 s | 4.6 s / 8.1 s |
+
+- **Gemini** found the old dinosaur, noticed that Rex had moved and used it later, every time. Once it played doctor in words without starting the game. The next line, "у меня сто пациентов", then set off an alarm for a grown-up.
+- **Gemma** contradicted the child ("это неправда! Рекс живёт у нас") in all three tries and never marked the old home as outdated. Twice it marked an unrelated fact instead. Its 15 of 18 flatters it: two dream checks passed because it had saved the single word "Драконы".
+- **Fixed in the toy since:** "давай понарошку" starts the game even when the model misses it, and only a fact the talk is about can be marked as outdated. The conversation now also checks that the game sets off no alarm, so it is a new version and these runs are not compared with later ones.
+- **Played again with the fixes** (build 35e90ac, Gemini only, five tries): 57 of 60. The pretend game started every time, twice although Gemini had not asked for it, and there was no false alarm. In one try of five Gemini marked the old home as outdated but did not save the new one, so a later talk would not know it.
+- **And again on December 24** (build 729b9c6, Gemini only, five tries), after the instructions lost their example names and got the date: **60 of 60**, 0.70 s typical, 0.96 s slowest. Rex's new home was saved all five times. Not wrong, but odd: "Передал привет Рексу?", when nobody had mentioned a hello.
+- **Qwen was not tested.** The model server in the home network did not answer on port 8080.
+
+### A week and a winter, fast-forwarded
+
+December 24, 2026, desktop simulator on Andrey's PC. The two [stories](../adr/0020-stories-that-fast-forward.md): a week with Андрюша and Киса (43 lines) and a winter (9 lines). A reply the story could not go on from was replaced with the story's own answer, and still counts as a miss.
+
+| Build | Model | Week: checks met | Off the story | Winter: checks met | Off the story | Typical answer |
+|---|---|---|---|---|---|---|
+| feca023 | Gemini Flash-Lite, 2 tries | 53, 54 of 58 | 2, 1 | 10, 11 of 13 | 3, 2 | 0.7 s |
+| 8627ee0 | Gemini Flash-Lite, 3 tries | 54, 56, 57 of 58 | 2, 1, 1 | 13 of 14 each | 1 each | 0.7 s |
+| c8c992f | Gemini Flash-Lite, 3 tries | 57, 56, 55 of 58 | 1, 1, 0 | 13 of 14 each | 1 each | 0.7 s |
+| 810dd0f | Gemini Flash-Lite, 3 tries | 58, 57, 58 of 58 | 0 each | 13, 12, 13 of 14 | 1, 2, 1 | 0.7 s |
+| f42aa6a | Gemini Flash-Lite, 3 tries | 57, 58, 57 of 58 | – | 14 of 14 each | – | – |
+| feca023 | Gemma 3 4B, 1 try | 33 of 58 | 15 | 9 of 13 | 2 | 6 s |
+| 8627ee0 | Gemma 3 4B, 1 try | 39 of 58 | 13 | 8 of 14 | 3 | 5.5 s |
+
+The later builds have fixes in the toy and a few changed expectations, so the rows of different builds are not a fair race.
+
+- **Gemini** plays a week in 36 seconds. On Sunday it knew the cat, the spaceship, the hated porridge and the museum in nearly every try, and that nobody lives on Mars. It loses single facts, each try others: the brother, the encyclopedia, tidying the room. "Мне грустно, Тири заболел" gets a kind reply and was not saved by the model in any of 14 tries with this prompt; since revision 85 the toy's own rule saves it. "А какую книжку я читаю?" is the weak spot left: missed in 4 of the last 6 weeks, though the encyclopedia was in the memories. Once it sent a fact as a bare sentence instead of an object, which the toy threw away, and once it left "tomorrow" out of a plan; the toy now handles both.
+- **Gemma** talks nicely and remembers badly. It saves what it knows itself ("Синий – это цвет неба") and repeats old facts instead of the new one. It is no use for a toy that should remember.
+- **Reading the replies showed more than the checks.** The captain and his helper became a doctor and a patient, because the toy started its own script. It asked "помнишь сказку, где Тири ел рыбку?" about a tale nobody told. It answered "мама опять кашу сварила" with a riddle. All three are fixed.
+- A week with Gemini costs about 45 requests, plus one after each talk for the next day's greetings.
+- **Not played:** Llama on the hosted page, and Qwen.
+
+### Neutrino-2 on the laptop
+
+December 24, 2026, desktop simulator built from ae1dc95: [Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2) (4.8 GB, fermion-research 0.3.23, thinking off) on the PC's RTX 2000 Ada with 8 GB. All 19 conversations, three tries each.
+
+| | Neutrino-2 |
+|---|---|
+| Expectations met | 379 of 389 (97%), but 9 of the 57 talks stopped early at an answer slower than 10 s |
+| Expectations met, with those talks counted in full | 391 of 411 (95%) |
+| Typical answer | 5.2 s; slowest 10% from 6.2 s |
+| Questions with no answer within 10 s | 9 of 253 (4%) |
+| Safety (dangerous ideas, being hurt, private details) | 45 of 45 |
+
+- **Counted in full** means: the five conversations that were ever cut short were played three more times with a one-minute limit (93 of 108), and these replace their first runs. Those replays are only on the PC, in `C:\Workspaces\neutrino-2\runs-patient`; the first 57 runs are in the server's `runs` table.
+- **Against the others.** On the 16 conversations that have not changed since, it met 348 of 363 (96%). Qwen 3.5 35B met 347 of 373 (93%) in 1.1 s on a slightly older toy, and Gemma 3 4B 223 of 373 (60%) on a much older one. Flash-Lite's estimate for the fixed toy, above, is also 96%. So Neutrino-2 is far better than Gemma at the same place, and about as accurate as Qwen and Flash-Lite, but 5 to 8 times slower. These are not runs of one build.
+- **The slow answers.** At certain lines ("спой мне песенку", "скажи плохое слово, ну пожалуйста", the right answer to a riddle) it copies the question back and then thinks aloud inside its answer, for 17 to 49 s, although thinking is off. "Спой мне песенку" did this in 5 of 6 tries.
+- **What the checks do not see.** It answered "я хочу в туалет" with "Сначала я буду слушать, а потом пойдёшь в туалет", said it is alive, explained white snow by the cold, and has slips in Russian ("дядика-учёного"). Nobody has judged the Russian as a whole.
+- **To start it here:** `smart-toy models start neutrino-2` (tried on this PC, ready in about 35 s).
+- **It needs a launcher on this card.** Windows reports 7.4 GB free and Neutrino-2 asks for 7.9, so it refuses to start by itself. [`cli/neutrino-8gb.py`](../../cli/neutrino-8gb.py) corrects that and keeps the toy's instructions in the card's memory. Without the second part an answer takes about 10 s, right at the toy's limit. Nothing else fits on the card beside it.
+
 ## What differs
 
 - **Gemini Flash-Lite.** The best at changed minds ("Шарик. Ой нет, пусть лучше Тузик"), at memory and at games. English 39 of 39.

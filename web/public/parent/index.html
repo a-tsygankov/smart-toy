@@ -12,7 +12,7 @@
 </head>
 <body class="parent">
 <header>
-  <h1>For grown-ups <small class="dim">Parent app 0.1.0</small></h1>
+  <h1>For grown-ups <small class="dim">Parent app 0.8.0</small></h1>
   <a href="/" class="dim">Open the toy</a>
   <a href="/logout" class="dim">Sign out</a>
 </header>
@@ -27,6 +27,7 @@
   <button role="tab" data-tab="child" aria-selected="true">Child</button>
   <button role="tab" data-tab="topics" aria-selected="false">Topics to avoid</button>
   <button role="tab" data-tab="memories" aria-selected="false">What the toy remembers</button>
+  <button role="tab" data-tab="practice" aria-selected="false">Maths</button>
   <button role="tab" data-tab="marks" aria-selected="false">Marks</button>
   <button role="tab" data-tab="history" aria-selected="false">History</button>
 </nav>
@@ -38,6 +39,8 @@
     <form id="childForm" class="fields" autocomplete="off">
       <label>Child's name <input name="child_name" maxlength="40"></label>
       <label>The toy's nickname <input name="toy_name" maxlength="40"></label>
+      <label>Favourite colour <select name="colour"><option value="">Not known</option></select></label>
+      <label>Favourite animal <input name="animal" maxlength="40"></label>
       <label>Birthday <input name="birthday" type="date">
         <span class="dim">The toy never asks a child for a date. With a birthday, the age follows it.</span></label>
       <label>Age the child said <input name="age" type="number" min="0" max="14" inputmode="numeric">
@@ -55,11 +58,13 @@
       <label>Language
         <select name="lang"><option value="ru">Russian</option><option value="en">English</option></select></label>
       <dl class="facts">
-        <dt>Favourite colour</dt><dd id="colour">–</dd>
-        <dt>Favourite animal</dt><dd id="animal">–</dd>
-        <dt>Introduction</dt><dd id="introduced">–</dd>
+        <dt><span data-fact="introduced">Introduction</span></dt><dd id="introduced">–</dd>
       </dl>
     </form>
+    <h3>Picked up in talk and games</h3>
+    <p class="dim">The toy fills these in as the child mentions them. What you write here stays as you wrote it. Several values: separate them with commas.</p>
+    <form id="aboutForm" class="fields two" autocomplete="off"></form>
+    <p id="games" class="dim"></p>
   </section>
 
   <section data-page="topics" hidden>
@@ -74,8 +79,25 @@
 
   <section data-page="memories" hidden>
     <h2>What the toy remembers</h2>
+    <p class="dim">The newest first. The toy brings up what fits the talk. Change what is only pretend, keep what is right, forget what is not.</p>
     <div id="concerns"></div>
     <div id="memoryList"></div>
+    <h3><span id="toyFileTitle">The toy as a file</span></h3>
+    <div id="toyFile"></div>
+  </section>
+
+  <section data-page="practice" hidden>
+    <h2>Maths</h2>
+    <p class="dim">From age 7 the toy notes how sums went, in its game and in homework, and brings the hard ones back in the game after 1, 3, 7, 14 and 30 days. These are counts, not grades: the toy can mishear, and a brother or sister may have answered. Kept for 12 months; the results are not sent to a language model.</p>
+    <label class="switch" id="practiceSwitch"><input type="checkbox" id="practiceOn"> Note sums and bring hard ones back</label>
+    <h3>Homework</h3>
+    <p class="dim">From age 7 the child can say “help me with my homework” and then a sum. The toy asks for a try, then gives hints one by one. It can add, take away, multiply and divide, with whole numbers up to 1000 and simple fractions. It cannot read a page, and it does not solve word problems.</p>
+    <label class="switch" id="tellSwitch"><input type="checkbox" id="tellAnswers"> When hints do not help, say the answer and try a similar sum</label>
+    <h3><span id="practiceWent">How it went</span></h3>
+    <div id="practiceMonths"></div>
+    <h3>Coming back</h3>
+    <ul id="practiceSums" class="mems"></ul>
+    <p><button id="practiceClear">Delete all maths results</button></p>
   </section>
 
   <section data-page="marks" hidden>
@@ -86,7 +108,7 @@
 
   <section data-page="history" hidden>
     <h2>History</h2>
-    <p class="dim">Your marks and comments, newest first. The toy keeps no recordings or full conversations.</p>
+    <p class="dim">Your marks and comments, newest first. The toy keeps no recordings or full conversations: only the last four exchanges, so that switching it off does not cut a talk or a game short. After half a day it no longer uses them.</p>
     <ul id="historyList" class="cards"></ul>
   </section>
 </main>

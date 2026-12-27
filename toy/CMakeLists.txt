@@ -20,9 +20,15 @@ option(TOY_BUILD_TESTS "Build tests" ON)
 
 if(MSVC)
   set(TOY_WARNINGS /W4 /permissive- /utf-8)
+  add_compile_options(/MP)  # Visual Studio compiles a target's files at once
 else()
   set(TOY_WARNINGS -Wall -Wextra -Wpedantic)
 endif()
+
+# The toy as WebAssembly for the Rust simulator (backends/rust, ADR 0016): no
+# browser and no Emscripten, only clang and the WASI libraries. Its build script
+# turns this on together with cmake/wasi-threads.cmake.
+option(TOY_BUILD_WASI "Build toy-host.wasm for the Rust simulator" OFF)
 
 # --- HAL: interfaces only, no platform headers (ADR 0001) -------------------
 add_library(toy_hal INTERFACE)
@@ -74,13 +80,19 @@ add_library(toy_brain STATIC
   brain/src/overheard.cpp
   brain/src/mood.cpp
   brain/src/age.cpp
-  brain/src/feedback.cpp)
+  brain/src/feedback.cpp
+  brain/src/memory.cpp
+  brain/src/practice.cpp
+  brain/src/homework.cpp
+  brain/src/companion_homework.cpp
+  brain/src/companion_checkpoint.cpp)
 target_include_directories(toy_brain PUBLIC brain/include)
 target_compile_options(toy_brain PRIVATE ${TOY_WARNINGS})
 
 # --- Bridge: the local brain behind the core's BrainLink ---------------------
 add_library(toy_bridge STATIC bridge/src/local_brain_link.cpp bridge/src/diagnostics.cpp
-  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp bridge/src/perf_rows.cpp)
+  bridge/src/scenario_run.cpp bridge/src/scenario_desk.cpp bridge/src/perf_rows.cpp
+  bridge/src/toy_state.cpp)
 target_include_directories(toy_bridge PUBLIC bridge/include)
 target_link_libraries(toy_bridge PUBLIC toy_core toy_brain)
 target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
@@ -88,7 +100,7 @@ target_compile_options(toy_bridge PRIVATE ${TOY_WARNINGS})
 # --- Front link (docs/protocols/front-link-v1.md) ---------------------------
 # The wire codec, WebSocket and sockets for the laptop <-> ESP32 front device
 # link: toy-sim's device mode and the fake device use it. Not for the web build.
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT TOY_BUILD_WASI)
   find_package(Threads REQUIRED)
   add_library(toy_link STATIC
     link/src/net.cpp
@@ -129,8 +141,32 @@ if(EMSCRIPTEN)
     -sMODULARIZE=1
     -sEXPORT_NAME=createToy
     -sENVIRONMENT=web,worker
-    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_own_done,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_toy_preload,_toy_start,_toy_tick,_toy_press,_toy_child_says,_toy_set_power,_toy_set_display,_toy_frame,_toy_frame_width,_toy_frame_height,_toy_drain_audio,_toy_audio_pending,_toy_speaker_stops,_toy_take_events,_toy_status,_toy_mark,_toy_mark_line,_toy_set_band,_toy_state,_toy_llm_trace,_toy_llm_health,_toy_llm_check,_toy_own_done,_toy_details,_toy_scenario_models,_toy_scenario_start,_toy_scenario_stop,_toy_scenario_decide,_toy_scenario_look,_toy_companion_mesh,_toy_companion_count,_toy_trumbo_rig,_toy_trumbo_pose
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8,HEAPU8,HEAP16,HEAP32,HEAPF32)
+  return()
+endif()
+
+# --- The same toy without a browser (ADR 0016) --------------------------------
+if(TOY_BUILD_WASI)
+  add_executable(toy-host backends/web/src/web_main.cpp backends/web/src/wasi_support.cpp backends/sim/src/sim_board.cpp)
+  set_target_properties(toy-host PROPERTIES SUFFIX .wasm)
+  target_include_directories(toy-host PRIVATE backends/sim/src)
+  target_link_libraries(toy-host PRIVATE toy_core toy_bridge toy_brain)
+  target_compile_options(toy-host PRIVATE ${TOY_WARNINGS})
+  # The program owns the memory, so that every thread can share it; it starts a
+  # thread by calling wasi_thread_start in a second instance of the module.
+  target_link_options(toy-host PRIVATE
+    -mexec-model=reactor
+    LINKER:--import-memory,--export-memory,--shared-memory,--max-memory=1073741824
+    LINKER:-z,stack-size=2097152
+    LINKER:--export=malloc,--export=free,--export=wasi_thread_start)
+  # What backends/rust/src/toy.rs calls.
+  foreach(f preload start tick press child_says frame frame_width frame_height drain_audio audio_pending
+            speaker_stops take_events status mark_line set_band llm_trace llm_health llm_check details
+            scenario_models scenario_start scenario_stop companion_touch companion_mesh use_mic mic_started
+            feed_mic set_pitch show_face trumbo_rig trumbo_pose)
+    target_link_options(toy-host PRIVATE LINKER:--export=toy_${f})
+  endforeach()
   return()
 endif()
 
@@ -163,7 +199,7 @@ if(TOY_BUILD_SIM)
   file(GLOB TOY_SIM_UI_JS RELATIVE "${TOY_WEB_PUBLIC}" CONFIGURE_DEPENDS "${TOY_WEB_PUBLIC}/sim-ui/*.js")
   set(TOY_UI_PAIRS "")
   set(TOY_UI_DEPENDS "")
-  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-ui.css own-llm.js own-llm-panel.js own-llm.css scenario-lab.js scenarios.json diagnostics.js favicon.svg)
+  foreach(f ${TOY_SIM_UI_JS} sim-ui/sim-ui.css toy-ui.js toy-hints.js toy-state.js toy-ui.css own-llm.js own-llm-panel.js own-llm.css scenario-lab.js scenarios.json diagnostics.js favicon.svg fur.js trumbo-fur.js characters.js bubo-fur.js pip.js)
     list(APPEND TOY_UI_PAIRS "/${f}=${TOY_WEB_PUBLIC}/${f}")
     list(APPEND TOY_UI_DEPENDS "${TOY_WEB_PUBLIC}/${f}")
   endforeach()
@@ -325,7 +361,7 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
     target_link_libraries(toy_fur_tests PRIVATE toy_sim_fur)
     target_compile_options(toy_fur_tests PRIVATE ${TOY_WARNINGS})
     add_test(NAME fur COMMAND toy_fur_tests)
-    set_tests_properties(fur PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(fur PROPERTIES SKIP_RETURN_CODE 77 PROCESSORS 2)  # software OpenGL draws on several cores
   endif()
   add_executable(toy_core_tests tests/core_tests.cpp)
   target_link_libraries(toy_core_tests PRIVATE toy_sim_backend)
@@ -356,6 +392,32 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   target_link_libraries(toy_leads_tests PRIVATE toy_brain)
   target_compile_options(toy_leads_tests PRIVATE ${TOY_WARNINGS})
   add_test(NAME leads COMMAND toy_leads_tests)
+
+  add_executable(toy_memory_tests tests/memory_tests.cpp)
+  target_link_libraries(toy_memory_tests PRIVATE toy_brain)
+  target_compile_options(toy_memory_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME memory COMMAND toy_memory_tests)
+  add_executable(toy_practice_tests tests/practice_tests.cpp)
+  target_link_libraries(toy_practice_tests PRIVATE toy_brain)
+  target_compile_options(toy_practice_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME practice COMMAND toy_practice_tests)
+
+  add_executable(toy_homework_tests tests/homework_tests.cpp)
+  target_link_libraries(toy_homework_tests PRIVATE toy_brain)
+  target_compile_options(toy_homework_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME homework COMMAND toy_homework_tests)
+
+  add_executable(toy_state_tests tests/state_tests.cpp)
+  target_link_libraries(toy_state_tests PRIVATE toy_sim_backend)
+  target_compile_options(toy_state_tests PRIVATE ${TOY_WARNINGS})
+  add_test(NAME state COMMAND toy_state_tests)
+
+  # How well old facts are found, against the memory before ADR 0017. --check
+  # fails when it finds fewer than it did when it was built; times are printed only.
+  add_executable(toy_memory_bench tests/memory_bench.cpp)
+  target_link_libraries(toy_memory_bench PRIVATE toy_brain)
+  target_compile_options(toy_memory_bench PRIVATE ${TOY_WARNINGS})
+  add_test(NAME memory_bench COMMAND toy_memory_bench --check)
 
   add_executable(toy_llm_tests tests/llm_tests.cpp)
   target_link_libraries(toy_llm_tests PRIVATE toy_sim_backend)
@@ -477,6 +539,11 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_show_memory COMMAND toy-sim --headless --storage "" --show-memory)
   set_tests_properties(sim_show_memory PROPERTIES PASS_REGULAR_EXPRESSION "does not know anyone yet")
 
+  # One toy's state into another's folder (ADR 0019), and a file that is none.
+  add_test(NAME sim_state_files
+    COMMAND ${CMAKE_COMMAND} -DSIM=$<TARGET_FILE:toy-sim> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/state-files
+            -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_ru.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/state_files_run.cmake)
+
   # The introduction scenario, headless, in Russian and in English.
   add_test(NAME sim_intro_ru
     COMMAND toy-sim --headless --storage "" --lang ru --script ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/intro_ru.txt
@@ -549,4 +616,10 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   set_tests_properties(sim_intro_en PROPERTIES
     PASS_REGULAR_EXPRESSION "summary mode=idle .* brain=intro step=done lang=en child=\"Sam\" toy=\"Mister Fluffy\" age=6 colour=green animal=\"dogs\""
     FAIL_REGULAR_EXPRESSION "toy-sim: [0-9]+ ms:")
+  # The longest first, so that a parallel run does not end waiting for one of them.
+  foreach(t fur core device_link sim_device_front sim_device_fake sim_device_laptop_speaker sim_intro_ru sim_intro_en sim_songs_ru)
+    if(TEST ${t})
+      set_tests_properties(${t} PROPERTIES COST 100)
+    endif()
+  endforeach()
 endif()

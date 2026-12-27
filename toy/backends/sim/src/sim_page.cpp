@@ -76,6 +76,8 @@ std::string pageLive(App& app) {
     std::snprintf(level, sizeof level, "%.2f", std::round(std::min(1.0f, app.micLevel * 2.0f) * 25.0f) / 25.0f);
     const auto mood = s.faceMoodLevel > 0.1f ? s.faceMood : core::Mood::Neutral;
     return Fields("live").text("mode", core::toString(s.mode)).text("mood", core::toString(mood)).flag("muted", app.sim.muteSwitch || app.muteAgain)
+        .text("bit", core::toString(s.bit)).raw("bitPhase", std::to_string(s.bitPhase)).raw("mouthOpen", std::to_string(s.mouthOpen)).raw("songBeat", std::to_string(s.songBeat))
+        .raw("mouthWide", std::to_string(s.mouthWide)).raw("hearLevel", std::to_string(s.hearLevel)).raw("moodLevel", std::to_string(s.faceMoodLevel)).flag("awaiting", s.awaitingAnswer)
         .flag("micOn", app.sim.mic.started()).raw("level", level).done();
 }
 

@@ -21,6 +21,7 @@ struct Options {
     hal::DisplayInfo display{240, 240, hal::DisplayShape::Round};
     int scale = 2;
     uint32_t sampleRate = 16000;
+    uint8_t volumePercent = 70;  // --volume; sent to a linked board too
     bool headless = false;
     // The window: the page shared with the browser simulator (sim_ui_server.hpp), or the SDL one.
     bool classicWindow = false;
@@ -69,6 +70,9 @@ struct Options {
     std::string cloudSecrets = "cloud-secrets.local.env";  // relative to the working folder
     std::string cloudDb;       // D1 database id; "" = the file's D1_DATABASE_ID, else smart-toy-sim
     bool exportMarks = false;  // send the saved marks (from --storage) to the D1 database once and exit
+    std::string exportState;   // write the toy's state to this file and exit
+    std::string importState;   // take the state in this file and exit
+    bool importAsIfNow = false;  // --import-dates now
     bool showMemory = false;   // print what the toy remembers about the child and exit
     std::string band;          // pin the age band ("3-4"; "auto" follows the age again); "" leaves it
     std::string face = "plush";  // plush | classic (G in the window)
@@ -79,10 +83,12 @@ struct Options {
     // --scenarios: plays written conversations against chosen models and exits (sim_scenarios.hpp).
     std::string scenarios;       // all | list | ids separated by commas
     std::string scenarioFile;    // another scenarios.json; "": the built-in ones
+    bool listModels = false;            // --list-models
     std::string scenarioLlm = "script";  // "gemini,groq/openai/gpt-oss-20b,toy,script"
     std::string scenarioOut;     // folder for the records; "": <storage>/runs
     int scenarioRepeat = 1;
     bool scenarioEveryTurn = false, scenarioPatient = false;
+    std::string scenarioOff = "mark";  // mark | written | ask: a reply that leaves the story
     uint32_t seed = 0;           // --seed: varied jokes and wordings in a headless run
     std::string now;             // --now: pretend it is this local time ("2026-12-23T08:10")
     bool calm = false;           // --calm: the character has no idle life (character.hpp)

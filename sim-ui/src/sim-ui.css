@@ -73,6 +73,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su[data-mode="speaking"] .su-stage { outline-color: var(--su-accent); }
 .su-caption { width: 100%; max-width: 640px; min-height: 2.8em; max-height: 4.2em; overflow: auto; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.4; text-wrap: balance; }
 .su-fold { position: absolute; top: 6px; right: 6px; background: color-mix(in srgb, var(--su-surface) 80%, transparent); }
+.su-grow { position: absolute; top: 6px; left: 6px; background: color-mix(in srgb, var(--su-surface) 80%, transparent); }
 .su-fold .su-icon { transition: transform 160ms; }
 .su[data-folded] .su-fold .su-icon { transform: rotate(180deg); }
 
@@ -110,7 +111,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-talk small { display: block; font-size: 13px; text-align: left; }
 .su-talk[data-phase="holding"], .su-talk[data-phase="latched"], .su-talk[data-phase="finishing"] { background: var(--su-live); color: var(--su-on-live) !important; }
 .su-talk[data-phase="closing"] { background: var(--su-dim); color: var(--su-surface) !important; }
-.su-controls { display: grid; grid-template-columns: repeat(4, minmax(68px, 1fr)); gap: 8px; flex: 1 1 300px; }
+.su-controls { display: grid; grid-template-columns: repeat(3, minmax(68px, 1fr)); gap: 8px; flex: 1 1 300px; }
 .su-control { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 68px; padding: 0 4px; border: 1px solid var(--su-line); border-radius: 16px; background: var(--su-surface); font-size: 13px !important; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .su-control:hover { border-color: var(--su-accent); }
 .su-control:active { background: var(--su-bg); }
@@ -145,7 +146,7 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
   .su[data-folded] { --su-stage: 72px; }
   .su[data-folded] .su-toy { flex-direction: row; }
   .su[data-folded] .su-stage { border-radius: 14px; }
-  .su[data-folded] .su-fold { position: static; }
+  .su[data-folded] .su-fold, .su[data-folded] .su-grow { position: static; }
   .su[data-folded] .su-frame { display: flex; align-items: center; }
   .su[data-folded] .su-caption { flex: 1; min-width: 0; text-align: left; order: 2; }
   /* The keyboard is up: what is typed and the answers matter now. */
@@ -162,6 +163,25 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
   .su-main { grid-template: "toy chat" minmax(0, 1fr) "dock chat" auto / minmax(0, 1fr) minmax(0, 1fr); }
   .su-toy { grid-area: toy; } .su-chat { grid-area: chat; } .su-dock { grid-area: dock; }
   .su-talk { height: 52px; } .su-control { height: 44px; } .su-caption { max-height: 1.4em; }
+}
+
+/* Large: the character gets the screen, with the caption and the buttons under
+   it. The caption fills what is left, so the picture stays put as it changes. */
+.su[data-large] .su-top, .su[data-large] .su-chat, .su[data-large] .su-fold { display: none; }
+.su[data-large] {
+  --su-edges: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + var(--su-banner));
+  --su-stage: max(120px, min(calc(var(--su-height) - 200px - var(--su-edges)), calc(100vw - 24px)));
+}
+.su[data-large] .su-main { grid-template: "toy" minmax(0, 1fr) "dock" auto / minmax(0, 1fr); }
+.su[data-large] .su-toy { grid-area: toy; justify-content: flex-start; overflow: visible; }
+.su[data-large] .su-dock { grid-area: dock; justify-self: center; width: 100%; max-width: 760px; }
+.su[data-large] .su-caption { flex: 1 1 2.8em; min-height: 2.8em; max-height: none; }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
+  .su[data-large] { --su-stage: max(120px, min(calc(var(--su-height) - 28px - var(--su-edges)), calc(100vw - 300px))); }
+  .su[data-large] .su-main { grid-template: "frame caption" minmax(0, 1fr) "frame dock" auto / auto minmax(0, 1fr); align-items: center; }
+  .su[data-large] .su-toy { display: contents; }
+  .su[data-large] .su-frame { grid-area: frame; margin: 0 6px; }
+  .su[data-large] .su-caption { grid-area: caption; max-height: 100%; }
 }
 
 /* Sheets: settings, help, marks */
@@ -219,7 +239,10 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 
 .su-details { position: fixed; inset: auto; width: min(380px, calc(100vw - 16px)); margin: 0; padding: 14px 16px; border: 1px solid var(--su-line); border-radius: 14px; background: var(--su-surface); color: var(--su-ink); box-shadow: 0 12px 32px rgb(6 24 23 / .25); overflow-wrap: anywhere; }
 .su-details h2 { font-size: 15px; } .su-details ul { margin: 8px 0; padding-left: 18px; font-size: 14px; } .su-details .su-button { margin-top: 8px; }
-.su-hint { position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border: 0; border-radius: 10px; background: #12302e; color: #fff; font: 13px/1.4 var(--su-font); pointer-events: none; }
+.su-hint { position: fixed; inset: auto; margin: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border: 0; border-radius: 10px; background: #12302e; color: #fff; font: 13px/1.4 var(--su-font); white-space: pre-line; pointer-events: none; }
+/* What only explains itself, such as a table header, is underlined while hints are on. */
+[data-hints] [data-hint][tabindex] { text-decoration: underline dotted 1px; text-underline-offset: 3px; cursor: help; }
+[data-hint] { -webkit-touch-callout: none; }
 :root[data-theme="dark"] .su-hint { background: #e3f0ee; color: #12302e; }
 .su-toasts { position: absolute; left: 50%; bottom: calc(160px + env(safe-area-inset-bottom)); display: grid; gap: 6px; width: max-content; max-width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); pointer-events: none; }
 .su-toasts p { padding: 10px 16px; border-radius: 12px; background: var(--su-ink); color: var(--su-surface); }
@@ -242,6 +265,8 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-pick input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--su-accent); }
 .su-lab-group { min-width: 0; margin: 0 0 12px; padding: 0; border: 0; } .su-lab-group legend { padding: 0; font-weight: 700; }
 .su-lab-scenario { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-left: 14px; border-top: 1px solid color-mix(in srgb, var(--su-line) 60%, transparent); }
+.su-lab-format { align-self: center; color: var(--su-accent); }
+.su-lab-scenario { align-items: center; } .su-lab-scenario > .su-lab-forward { grid-column: 1 / -1; justify-self: start; margin: 0 0 8px 34px; order: 1; }
 .su-lab-scenario details[open] { grid-column: 1 / -1; padding-bottom: 12px; }
 .su-lab summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; color: var(--su-accent); cursor: pointer; }
 .su-lab-answer summary { min-height: 32px; padding: 0; font-size: 12px; }
@@ -252,6 +277,9 @@ body:has(> .su), body:has(.su) { margin: 0; overflow: hidden; background: var(--
 .su-lab-go .su-button { min-width: 120px; }
 .su-lab-progress progress { width: 100%; accent-color: var(--su-accent); }
 .su-lab-live { max-height: 45vh; margin: 8px 0; padding: 0; list-style: none; overflow: auto; } .su-lab-live li { padding: 8px 0; border-top: 1px solid var(--su-line); }
+.su-lab-held:not(:empty) { margin: 12px 0; padding: 12px 16px; border: 2px solid var(--su-accent); border-radius: 14px; } .su-lab-held h4 { margin-top: 0; } .su-lab-held .su-row { margin-top: 12px; } .su-lab-held textarea { width: 100%; margin-top: 12px; }
+.su-lab-wake { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--su-sunk); } .su-lab-wake p { margin: 4px 0 0; }
+.su-lab .su-lab-off { color: var(--su-bad); font-weight: 600; } .su-lab s { color: var(--su-dim); }
 .su-lab-batches { max-height: 260px; margin: 12px 0; overflow: auto; }
 .su-lab-batch { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--su-line); padding: 4px 0; } .su-lab-batch .su-pick { flex: 1; }
 .su-lab-score { font-weight: 700; font-variant-numeric: tabular-nums; }

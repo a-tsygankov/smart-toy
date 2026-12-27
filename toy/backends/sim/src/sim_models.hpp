@@ -19,7 +19,8 @@ struct ModelChoice {
     std::string base;   // "http://192.168.1.20:11434", without /v1
     std::string model;  // "": the toy picks one
     std::string key;
-    std::string first;  // the default model to ask first; "": the usual order
+    std::string first;  // the default provider to ask first; "": the usual order
+    std::string firstModel;  // its model by name; "": the best of its list
 };
 
 // Cleans the address (no trailing / or /v1). False when it is not a plain
@@ -41,7 +42,7 @@ public:
     // Null when the default models are chosen and there are none.
     brain::LlmChain* chain() const { return now_; }
     const ModelChoice& choice() const { return choice_; }
-    // {"use":"own|online","base":"…","model":"…","first":"…","hasKey":true}: never the key.
+    // {"use":"own|online","base":"…","model":"…","first":"…","firstModel":"…","hasKey":true}: never the key.
     std::string choiceJson() const;
     // LlmChain::healthJson of the default models, whichever ones answer now.
     std::string defaultsJson() const;
@@ -69,9 +70,9 @@ public:
 
 private:
     void take(const ModelChoice& c);
-    // The default models with this one first; null when there are none.
     brain::LlmChain* add(brain::HttpClient& http, std::vector<brain::ProviderConfig> list);
-    brain::LlmChain* defaultsWith(const std::string& first);
+    // The default models with this one first; null when there are none.
+    brain::LlmChain* defaultsWith(const std::string& first, const std::string& model);
 
     brain::HttpClient& http_;
     std::vector<brain::ProviderConfig> defaults_;

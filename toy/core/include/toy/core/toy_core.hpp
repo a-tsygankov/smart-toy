@@ -39,6 +39,7 @@ struct CoreConfig {
     uint8_t volumePercent = 70;
     uint32_t frameIntervalMs = 33;  // ~30 fps eye animation
     uint32_t calmFrameIntervalMs = 0;  // while nothing but a slow glance moves (0: frameIntervalMs)
+    uint32_t pictureEvery = 1;  // draw one frame in this many; the others move the toy but nobody sees them (headless runs)
     uint32_t answerTimeoutMs = 9000;   // after a question, tell the brain nobody answered
     uint32_t thinkingTimeoutMs = 20000;  // give up waiting for a reply
     FaceStyle face = FaceStyle::Plush;   // which face art to draw
@@ -89,6 +90,7 @@ struct CoreStatus {
     uint32_t capturedSamples = 0;  // in the current or last turn
     uint64_t framesDrawn = 0;
     float mouthOpen = 0.0f;        // 0..1, how open the drawn mouth is
+    float mouthWide = 0.5f;        // 0 a round "o" .. 1 a wide "ee"
     float hearLevel = 0.0f;        // 0..1, how loud the child is while the toy listens
     Mood mood = Mood::Neutral;     // the last reply's mood
     float moodLevel = 0.0f;        // how strongly the face shows it now (0..1)
@@ -143,12 +145,18 @@ public:
     explicit ToyCore(hal::Board& board, CoreConfig config = {}, BrainLink* brain = nullptr);
 
     void begin();
+    // The brain was given another memory: whatever is going on ends, and it
+    // opens the conversation anew.
+    void beginAgain();
     // Call often (every few ms). Never blocks.
     void tick();
 
     const CoreStatus& status() const { return status_; }
     // Switch the face art (the simulator's G key, --face).
     void setFaceStyle(FaceStyle s) { cfg_.face = s; status_.face = s; }
+    // False: someone else draws the toy (a 3D character on a PC), so the face is
+    // not drawn or presented. Moods, mouth and bits in status() go on.
+    void setFaceShown(bool shown) { faceShown_ = shown; }
     // Show a mood for a while without a reply (the simulator's F7 preview).
     void showMood(Mood m, uint32_t forMs);
     // Play one of the character's bits now (the simulator's preview key).
@@ -219,6 +227,7 @@ private:
     EyesRenderer classic_;
     PlushFaceRenderer plush_;
     GoggleEyeRenderer eye_;
+    bool faceShown_ = true;
     FacePanel panel_ = FacePanel::Face;
     uint64_t panelUntilMs_ = 0;  // 0: no end
     std::string panelText_;
@@ -247,6 +256,7 @@ private:
     uint32_t sampleRate_ = 16000;
     uint64_t lastActivityMs_ = 0;
     uint64_t lastFrameMs_ = 0;
+    uint32_t frames_ = 0;  // drawn or not (CoreConfig::pictureEvery)
     bool calm_ = false;  // the last frame showed nothing that moves fast
     uint64_t nextBlinkMs_ = 0;
     uint64_t mutedFlashUntilMs_ = 0;

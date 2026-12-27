@@ -16,6 +16,8 @@ As of December 23, 2026 (`main` at `fe7f375`, UI 0.7.0). It describes what is bu
 
 **The online simulator on a phone and on a desktop is the same thing**: same page, Worker, keys and models. [Case 3](#case-3-the-online-simulator-on-a-desktop) lists the few differences.
 
+**There is a third simulator, `toy-sim-rs`**: the same toy as WebAssembly in a native window, with no browser. Keys, models and recognition are as in the local simulator; the window and what it leaves out are [its own](../toy/backends/rust/README.md). The rest of this page is about the other two.
+
 **The language model only helps the toy understand.** Rules in the brain keep the conversation, the games and the safety checks. With no model at all, the toy still talks, and it warns about sockets, fire, pills and windows by itself.
 
 ## What is shared
@@ -25,7 +27,7 @@ Both simulators are built from the same C++ and the same page. They differ only 
 ```mermaid
 flowchart TB
     subgraph page["Control page · the same in both"]
-        UI["sim-ui: talk, type, Stop, Mute,<br/>Restart, Mark, settings, indicators"]
+        UI["sim-ui: talk, type, Stop, Mute,<br/>Mark, settings, indicators"]
         WORDS["toy-ui.js: the toy's words and settings"]
     end
     subgraph toy["The toy · the same C++ in both"]
@@ -236,7 +238,7 @@ sequenceDiagram
     Voice-->>Child: sound and moving mouth
 ```
 
-- **What a model is sent:** instructions for the child's age, grown-ups' notes and topics to avoid; what the toy knows about the child, up to 20 memories, the last four exchanges, the running game and the child's words.
+- **What a model is sent:** instructions for the child's age, grown-ups' notes and topics to avoid; what the toy knows about the child, the profile's fields, up to 20 memories picked for what is being talked about ([ADR 0017](adr/0017-memory-that-finds-old-facts.md)), the last four exchanges, the running game and the child's words.
 - **What it is not sent:** sound, pictures, or a worrying message the toy set aside for a grown-up. A new worrying message can still reach a model: outside the introduction it is asked before the rules check the words.
 - **After the answer** the brain checks it again for safety and age, and may drop the model's words and use its own ([ADR 0006](adr/0006-introduction-understanding.md)).
 - **Lines for later.** At most once in eight turns, outside games, the first ready online model also writes a few greetings and praises. Nobody waits for them ([ADR 0012](adr/0012-talk-that-fits-the-moment.md)).
@@ -275,7 +277,7 @@ One online request may take 4.5 s, and all of them together 6 s. A local model h
 | **Type** | Text goes in as if heard | The same | If the rules need help |
 | **Stop** | Silence, turn dropped | The same | No. A late answer is thrown away |
 | **Mute** | Microphone off, typing works | The same | No |
-| **Restart** | Says "давай заново" (start over) for the child | The same | No, the rules know it |
+| **Start over** (Memory and marks) | The toy forgets the child after a confirmation | The same | No, the rules know it |
 | **Language** | Asked as a child would | The same | No, the rules know it |
 | **LLM indicator, check** | Asks each provider for its model list | The same, through the Worker | A free request, no quota used |
 | **Use the LLM** | Switches models on or off | Not there | No |
@@ -340,9 +342,9 @@ classDiagram
 
 | To change | Do this |
 |---|---|
-| Order of providers, locally | `--llm-order`, `--llm-local`, or `--llm off`. No code. To ask one of them first from the window: the LLM light → "Change model" |
+| Order of providers, locally | `--llm-order`, `--llm-local`, or `--llm off`. No code. To ask one of them first: the LLM light → "Change model", or `smart-toy models use gemini`; one model by name: `smart-toy models use gemini/<model>` ([commands](commands.md)) |
 | Order of providers, online | The order in `knownProviders`. The page passes none of its own |
-| The local model | `TOY_LOCAL_LLM_MODEL`, or point `--llm-local` at any OpenAI-compatible server. It is asked to answer without thinking first (`enable_thinking: false`) |
+| The local model | `smart-toy models use` ([commands](commands.md)), `TOY_LOCAL_LLM_MODEL`, or point `--llm-local` at any OpenAI-compatible server. It is asked to answer without thinking first (`enable_thinking: false`) |
 | Your own model server, in either simulator | The LLM light → "Change model" → "My own server". Only that server is then asked. The online page calls it from the browser, not through the Worker |
 | Add an online provider | An entry in `knownProviders` (`toy/brain/src/llm.cpp`). For the online simulator also: `PROVIDERS` in `web/src/worker.ts`, the name in `toy_start` (`web_main.cpp`), and the key in `web.yml` and `setup-cloudflare.ps1` |
 | Add a voice | Register it in `registerVoices` (`sim_speech.cpp`); it then appears in Settings |

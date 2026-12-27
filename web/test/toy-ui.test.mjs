@@ -44,7 +44,7 @@ test("the LLM indicator names provider, model and speed", () => {
 
 test("the model can be changed from its indicator, even when there is none", () => {
   for (const llm of [{ state: "none", providers: [] }, { state: "online", providers: [{ name: "groq", state: "ready" }] }]) {
-    assert.deepEqual(item({ llm, llmChange: true }, "llm").actions, [{ id: "change", label: "Change model" }]);
+    assert.deepEqual(item({ llm, llmChange: true }, "llm").actions.map(({ id, label }) => [id, label]), [["change", "Change model"]]);
     assert.equal(item({ llm }, "llm").actions, undefined);
   }
   assert.deepEqual(T.modelItems(true, "Default models").map((i) => i.value), ["My own server", undefined]);
@@ -87,4 +87,12 @@ test("a default model can be picked when there is more than one", () => {
   assert.match(T.modelPicks({ providers: [a, b] })[1].text, /^ollama: is not running/);
   assert.deepEqual(T.modelPicks({ providers: [a] }), []);
   assert.deepEqual(T.modelPicks({ state: "none" }), []);
+});
+
+test("disabled avatars are absent from both character selectors",()=>{
+ assert.deepEqual(T.LOOKS.character.map(([id])=>id),["trumbo"]);
+ const app=file("../public/app.js"),flat=app.match(/const FLAT = (.*);/)[1];
+ const choices=JSON.parse(flat);
+ assert.deepEqual(choices.map(([id])=>id),["bubo","plush","robot"]);
+ assert.deepEqual(T.looksItems({character:"trumbo"},choices)[0].options.map(o=>o.value),["trumbo","bubo","plush","robot"]);
 });

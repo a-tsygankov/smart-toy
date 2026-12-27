@@ -862,7 +862,7 @@ void Window::runAction(ActionId id, int arg) {
             note(std::string("mood: ") + core::toString(m));
             break;
         }
-        case A::Character: companionId_ = (companionId_ + 2) % 4 - 1; break;
+        case A::Character: companionId_ = companionId_ < 0 ? 0 : -1; break;
         case A::Material:
             materialId_ = companion3d::nextMaterial(materialId_);
             furPace_.reset();
@@ -1309,6 +1309,13 @@ void Window::drawMemory(int x, int y) {
     field("Colour", p.colourId);
     field("Animal", p.animal);
     field("Language", brain::toString(p.lang));
+    // What talk and games filled in, as far as it fits.
+    std::string about;
+    for (const auto& a : p.about) about += (about.empty() ? "" : "; ") + std::string(brain::findAboutField(a.id)->what) + ": " + a.text;
+    if (!about.empty()) {
+        text(x, y, "About", kDim);
+        y += std::max(lh, utext(x + 90, y - 2, about, kText, kPanelW - 94, 5));
+    }
     // Not saved until the child confirms it: shown so nothing looks lost.
     std::string waiting = app_.scenario->pending();
     if (!app_.scenario->offeredToyName().empty())
@@ -1341,7 +1348,7 @@ void Window::drawMemory(int x, int y) {
         const std::string head = (m.day.size() >= 10 ? m.day.substr(5) : m.day) + " " + m.topic;
         text(x, y, head, concern ? kRed : kYellow);
         y += lh - 2;
-        y += utext(x + 12, y - 2, concern ? "\"" + m.text + "\"" : m.text, kText, kPanelW - 16, 3) + 4;
+        y += utext(x + 12, y - 2, concern ? "\"" + m.text + "\"" : m.text + memoryNote(m), kText, kPanelW - 16, 3) + 4;
     }
     y = std::max(y, bottom - 52);
     text(x, y, "F3 back   PgUp/PgDn scroll", kDim);
@@ -2723,6 +2730,8 @@ void Window::pageCommand(const brain::json::Value& m) {
         sayAsChild(m.getString("text"));
     } else if (t == "restart") {
         runAction(A::StartOver);
+    } else if (t == "quit") {
+        running_ = false;  // smart-toy sim stop: everything is saved on the way out
     } else if (t == "tap") {
         runAction(A::Tap);
         touchEar({at("x"), at("y")});
@@ -2745,6 +2754,7 @@ void Window::pageCommand(const brain::json::Value& m) {
         c.base = m.getString("base");
         c.model = m.getString("model");
         c.first = m.getString("first");
+        c.firstModel = m.getString("firstModel");
         c.key = app_.models->keyFor(c.base, m.getString("key"), m["keepKey"].boolean());
         const int request = static_cast<int>(std::clamp(m["request"].num(), 0.0, 1e9));
         if (t == "llm-test") {
@@ -2766,6 +2776,11 @@ void Window::pageCommand(const brain::json::Value& m) {
         runAction(A::CloudSync);
     } else if (t == "mark") {
         if (app_.pageLog) server_->send(pageMark(app_, *app_.pageLog, m));
+    } else if (t == "state" && app_.state) {
+        bool changed = false;
+        const std::string answer = app_.state->command(m, app_.opt.now.empty() ? localTimeString() : app_.opt.now, changed);
+        server_->send("{\"t\":\"state\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + "," + answer + "}");
+        if (changed) app_.core.beginAgain();
     } else if (t == "perf") {
         const int days = std::clamp(static_cast<int>(m["days"].num()), 1, 90);
         server_->send("{\"t\":\"perf\",\"request\":" + std::to_string(static_cast<long>(m["request"].num())) + ",\"on\":" +
@@ -2811,7 +2826,7 @@ void Window::pageSet(const std::string& id, const brain::json::Value& v) {
     } else if (id == "band" && app_.scenario) {
         app_.scenario->setBandOverride(word);
     } else if (id == "character") {
-        companionId_ = word == "face" ? -1 : std::clamp(number, 0, 2);
+        companionId_ = word == "face" ? -1 : 0;
     } else if (id == "material") {
         materialId_ = companion3d::validMaterial(number);
         furPace_.reset();

@@ -1,5 +1,7 @@
 import { captureWindow } from "./capture.js";
 import { h, icon, keep } from "./dom.js";
+import { hintWords, setHint, type Hint } from "./hint.js";
+import { marked, UI } from "./hint-words.js";
 import { Hints } from "./hints.js";
 import { MarkForm } from "./mark.js";
 import { SettingsView } from "./settings.js";
@@ -40,14 +42,18 @@ export class SimUi {
   private readonly talkMore = h("small", {});
   private readonly muteButton: HTMLButtonElement;
   private muted = false;
+  private readonly growButton: HTMLButtonElement;
+  private folded = false;
+  private logAt = -1; // where the conversation was before the picture grew; -1 is its end
   private readonly toasts = h("div", { class: "su-toasts", role: "status" });
   private readonly banner = h("div", { class: "su-banner", role: "status", hidden: true });
   private readonly settings: SettingsView;
   private readonly sheets = new Map<string, HTMLDialogElement>();
   private readonly mark: MarkForm;
   private readonly draftText = h("span", {});
-  private readonly draftBar = h("button", { type: "button", class: "su-draft", hidden: true, "data-hint": "Opens the mark you have not sent yet, as you left it.", onclick: () => this.mark.resume() }, icon("flag"), this.draftText, h("strong", {}, "Continue"));
+  private readonly draftBar = h("button", { type: "button", class: "su-draft", hidden: true, hint: UI.draft, onclick: () => this.mark.resume() }, icon("flag"), this.draftText, h("strong", {}, "Continue"));
   private groups: SettingGroup[] = [];
+  private hints: Hints | undefined;
 
   constructor(mount: HTMLElement, private readonly o: SimUiOptions) {
     this.settings = new SettingsView((id, value) => this.set(id, value), o.storageKey);
@@ -62,46 +68,51 @@ export class SimUi {
       },
     });
 
-    this.talkButton = h("button", { type: "button", class: "su-talk", "data-hold": true, "data-hint": "Hold it while you talk and let go when done. Or tap once to start and once more to stop. Keyboard: Space." },
+    this.talkButton = h("button", { type: "button", class: "su-talk", "data-hold": true, hint: UI.talk },
       icon("mic"), h("span", {}, this.talkText, this.talkMore));
     this.talk = new TalkController(o.talk, o.timing, (phase) => this.talkChanged(phase));
     this.wireTalk();
     this.talkChanged("idle");
     setInterval(() => this.talk.tick(), 50);
 
-    this.muteButton = this.control("mic", "Mute", "Switches the microphone off, like the switch on the toy. It hears nothing until you switch it on again.", () => { this.setMuted(!this.muted); o.onMute(this.muted); });
-    const stop = this.control("stop", "Stop", "Stops the voice and whatever is going on, at once.", () => { this.talk.abort(); o.onStop(); });
-    const mark = this.control("flag", "Mark", "Reports this moment, with a picture of the window, the log and the state. To mark one line, use the flag beside it.", () => this.openMark(null));
+    this.muteButton = this.control("mic", "Mute", UI.mute, () => { this.setMuted(!this.muted); o.onMute(this.muted); });
+    const stop = this.control("stop", "Stop", UI.stop, () => { this.talk.abort(); o.onStop(); });
+    const mark = this.control("flag", "Mark", UI.mark, () => this.openMark(null));
     mark.id = "su-mark-now";
 
     const words = h("form", { class: "su-type", autocomplete: "off", onsubmit: (e: Event) => { e.preventDefault(); this.submitText(); } },
-      this.text, h("button", { type: "submit", class: "su-tool su-send", "aria-label": "Say it", "data-hint": "Says the typed words as if they were spoken. Keyboard: Enter." }, icon("send")));
+      this.text, h("button", { type: "submit", class: "su-tool su-send", "aria-label": "Say it", hint: UI.send }, icon("send")));
     this.text.placeholder = o.textPlaceholder;
     this.text.setAttribute("aria-label", o.textPlaceholder);
-    this.text.setAttribute("data-hint", "Type instead of talking. Works without a microphone.");
+    setHint(this.text, UI.words);
 
-    this.latest = h("button", { type: "button", class: "su-latest", hidden: true, onclick: () => this.toEnd() }, "Newest ", icon("down"));
+    this.latest = h("button", { type: "button", class: "su-latest", hidden: true, hint: UI.latest, onclick: () => this.toEnd() }, "Newest ", icon("down"));
     this.log.addEventListener("scroll", () => { this.latest.hidden = this.atEnd(); });
 
-    const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", "data-hint": "Makes the picture small to give the conversation more room.", onclick: () => this.fold(!this.root.hasAttribute("data-folded")) }, icon("up"));
+    const fold = h("button", { type: "button", class: "su-tool su-fold", "aria-label": "Fold the picture", hint: UI.fold, onclick: () => this.fold(!this.folded) }, icon("up"));
+    this.growButton = h("button", { type: "button", class: "su-tool su-grow", onclick: () => this.grow(!this.large) });
 
     const extra = (o.sheets ?? []).map((s) => this.sheetButton(s.id, s.title, s.hint, s.icon, s.content, s.wide));
     this.root = h("div", { class: "su" },
       h("header", { class: "su-top" }, h("h1", {}, o.title), this.health,
         h("nav", { "aria-label": "Pages" }, ...extra,
-          this.sheetButton("settings", "Settings", "Voice, looks and everything else that can be changed.", "gear", this.settings.node),
-          this.sheetButton("help", "Help", "What each control does, and the keys.", "help", this.helpView()))),
+          this.sheetButton("settings", "Settings", UI.settings, "gear", this.settings.node),
+          this.sheetButton("help", "Help", UI.help, "help", this.helpView()))),
       this.banner,
       h("main", { class: "su-main" },
-        h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, fold), this.caption),
+        h("section", { class: "su-toy", "aria-label": "Toy" }, h("div", { class: "su-frame" }, this.stage, this.growButton, fold), this.caption),
         h("section", { class: "su-chat", "aria-label": "Conversation" }, words, this.draftBar, h("div", { class: "su-log-box" }, this.empty, this.log, this.latest)),
-        h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, this.restart(), mark))),
+        h("section", { class: "su-dock", "aria-label": "Controls" }, this.talkButton, h("div", { class: "su-controls" }, stop, this.muteButton, mark))),
       this.toasts, this.healthBox, this.mark.dialog, ...this.sheets.values());
     mount.append(this.root);
 
-    new Hints(document.body, () => keep.get(o.storageKey + ".hints") !== "0");
+    this.hints = new Hints(document.body, o.storageKey);
     this.healthBox.addEventListener("toggle", (e) => { if ((e as ToggleEvent).newState === "closed") this.healthOpen = ""; });
     this.fold(keep.get(o.storageKey + ".folded") === "1");
+    this.grow(false);
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.large && !document.querySelector("dialog[open]")) this.grow(false);
+    });
     this.theme(keep.get(o.storageKey + ".theme") ?? "auto");
     this.setSettings([]);
     this.showDraft(this.mark.pending);
@@ -138,7 +149,7 @@ export class SimUi {
       if (n.label.textContent !== i.label) n.label.textContent = i.label;
       if (n.value.textContent !== i.value) n.value.textContent = i.value;
       n.button.dataset.level = i.level;
-      if (i.hint) n.button.setAttribute("data-hint", i.hint);
+      setHint(n.button, i.hint);
       n.bar.hidden = i.meter === undefined;
       if (i.meter !== undefined) n.bar.style.setProperty("--level", String(Math.max(0, Math.min(1, i.meter))));
     }
@@ -174,11 +185,13 @@ export class SimUi {
 
   setSettings(groups: SettingGroup[]): void {
     this.groups = groups;
-    const own: SettingGroup = { id: "window", title: "This window", items: [
-      { id: "su.theme", label: "Colours", kind: "select", value: keep.get(this.o.storageKey + ".theme") ?? "auto", hint: "Light, dark, or as this device is set.",
+    const own: SettingGroup = { id: "window", title: "This window", hint: UI.windowGroup, items: [
+      { id: "su.theme", label: "Colours", kind: "select", value: keep.get(this.o.storageKey + ".theme") ?? "auto", hint: UI.theme,
         options: [{ value: "auto", label: "As this device" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }] },
-      { id: "su.hints", label: "Popup hints", kind: "toggle", value: keep.get(this.o.storageKey + ".hints") !== "0", hint: "Short explanations when you point at a control, or touch it and wait." },
-      { id: "su.version", label: "Version", kind: "info", value: this.o.version },
+      { id: "su.hints", label: "Popup hints", kind: "toggle", value: keep.get(this.o.storageKey + ".hints") !== "0", hint: UI.hints },
+      { id: "su.hintLang", label: "Hint language", kind: "select", value: keep.get(this.o.storageKey + ".hintLang") ?? "auto", hint: UI.hintLang,
+        options: [{ value: "auto", label: "As this device" }, { value: "en", label: "English" }, { value: "ru", label: "Русский" }] },
+      { id: "su.version", label: "Version", kind: "info", value: this.o.version, hint: UI.version },
     ] };
     this.settings.show([...groups, own]);
   }
@@ -213,7 +226,9 @@ export class SimUi {
   private set(id: string, value: string | number | boolean): void {
     if (id === "su.theme") this.theme(String(value));
     else if (id === "su.hints") keep.set(this.o.storageKey + ".hints", value ? "1" : "0");
+    else if (id === "su.hintLang") keep.set(this.o.storageKey + ".hintLang", String(value));
     else { this.o.onSetting(id, value); return; }
+    this.hints?.settingsChanged();
     this.setSettings(this.groups);
   }
 
@@ -229,7 +244,25 @@ export class SimUi {
     if (draft) this.draftText.textContent = "Mark not sent yet" + (draft.note || draft.better ? ": " + (draft.note || draft.better) : "");
   }
 
+  private get large(): boolean { return this.root.hasAttribute("data-large"); }
+
+  // The character as large as the screen allows: the indicators and the
+  // conversation step aside, the caption and the buttons stay. Not remembered,
+  // so that every visit starts with the conversation in view.
+  private grow(on: boolean): void {
+    const was = this.large;
+    if (on && !was) this.logAt = this.atEnd() ? -1 : this.log.scrollTop;
+    this.root.toggleAttribute("data-large", on);
+    this.root.toggleAttribute("data-folded", this.folded && !on);
+    this.growButton.replaceChildren(icon(on ? "shrink" : "grow"));
+    this.growButton.setAttribute("aria-label", on ? "Show the conversation" : "Enlarge the picture");
+    setHint(this.growButton, on ? UI.shrink : UI.grow);
+    // A hidden list forgets where it was.
+    if (was && !on) { if (this.logAt < 0) this.toEnd(); else this.log.scrollTop = this.logAt; }
+  }
+
   private fold(on: boolean): void {
+    this.folded = on;
     this.root.toggleAttribute("data-folded", on);
     keep.set(this.o.storageKey + ".folded", on ? "1" : "0");
     const b = this.root.querySelector(".su-fold")!;
@@ -237,31 +270,17 @@ export class SimUi {
     b.setAttribute("aria-expanded", String(!on));
   }
 
-  private control(name: string, label: string, hint: string, run: () => void): HTMLButtonElement {
-    return h("button", { type: "button", class: "su-control", "data-hint": hint, onclick: run }, icon(name), h("span", {}, label));
+  private control(name: string, label: string, hint: Hint, run: () => void): HTMLButtonElement {
+    return h("button", { type: "button", class: "su-control", hint, onclick: run }, icon(name), h("span", {}, label));
   }
 
-  // Starting over forgets the conversation, so it takes a second press.
-  private restart(): HTMLButtonElement {
-    const label = h("span", {}, "Restart");
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const calm = () => { clearTimeout(timer); timer = undefined; label.textContent = "Restart"; delete b.dataset.sure; };
-    const b = h("button", { type: "button", class: "su-control", "data-hint": this.o.restartHint + " Press twice.", onclick: () => {
-      if (timer) { calm(); this.talk.abort(); this.o.onRestart(); return; }
-      label.textContent = "Sure?";
-      b.dataset.sure = "";
-      timer = setTimeout(calm, 3000);
-    } }, icon("restart"), label);
-    return b;
-  }
-
-  private sheetButton(id: string, title: string, hint: string, iconName: string, content: HTMLElement, wide = false): HTMLElement {
-    const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close" }, icon("close"));
+  private sheetButton(id: string, title: string, hint: Hint, iconName: string, content: HTMLElement, wide = false): HTMLElement {
+    const close = h("button", { type: "button", class: "su-tool", "aria-label": "Close", hint: id === "settings" ? UI.close : UI.closeSheet }, icon("close"));
     const d = h("dialog", { class: "su-sheet", "aria-label": title, "data-sheet": id, "data-wide": wide }, h("header", {}, h("h2", {}, title), close), h("div", { class: "su-sheet-body" }, content));
     close.addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // beside the sheet
     this.sheets.set(id, d);
-    return h("button", { type: "button", class: "su-tool", "aria-label": title, "data-hint": `${title}: ${hint}`, "data-open": id, onclick: () => this.openSheet(id) }, icon(iconName));
+    return h("button", { type: "button", class: "su-tool", "aria-label": title, hint, "data-open": id, onclick: () => this.openSheet(id) }, icon(iconName));
   }
 
   private helpView(): HTMLElement {
@@ -281,22 +300,22 @@ export class SimUi {
   private fillHealth(): void {
     const i = this.healthItems.find((x) => x.id === this.healthOpen);
     if (!i) return;
-    const now = JSON.stringify([i.id, i.value, i.hint, i.details, i.action, i.actions]);
+    const now = JSON.stringify([i.id, i.value, i.hint, i.details, i.action, i.actions, this.hints?.lang]);
     if (this.healthBox.dataset.shown === now) return;
     this.healthBox.dataset.shown = now;
-    this.healthBox.replaceChildren(h("h2", {}, `${i.label}: ${i.value}`), i.hint ? h("p", { class: "su-small" }, i.hint) : "",
+    this.healthBox.replaceChildren(h("h2", {}, `${i.label}: ${i.value}`), i.hint ? h("p", { class: "su-small" }, hintWords(i.hint, this.hints?.lang ?? "en")) : "",
       i.details?.length ? h("ul", {}, ...i.details.map((d) => h("li", {}, d))) : "",
-      i.action ? h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id) }, i.action) : "",
-      ...(i.actions ?? []).flatMap((a) => [" ", h("button", { type: "button", class: "su-button", onclick: () => this.o.onHealthAction?.(i.id, a.id) }, a.label)]));
+      i.action ? h("button", { type: "button", class: "su-button", hint: i.actionHint, onclick: () => this.o.onHealthAction?.(i.id) }, i.action) : "",
+      ...(i.actions ?? []).flatMap((a) => [" ", h("button", { type: "button", class: "su-button", hint: a.hint, onclick: () => this.o.onHealthAction?.(i.id, a.id) }, a.label)]));
   }
 
   private drawLine(id: string): void {
     const { line, node } = this.lines.get(id)!;
     const flag = line.markable === false ? "" : h("button", { type: "button", class: "su-tool su-flag", "aria-label": `Mark: ${line.text.slice(0, 60)}`, "aria-pressed": line.marked ? "true" : undefined,
-      "data-hint": line.marked ? `Marked: ${line.marked}. Press to mark it again.` : "Marks this line: wrong, too hard, misheard… with a picture of the window.", onclick: () => this.openMark(line) }, icon("flag"));
+      hint: line.marked ? marked(line.marked) : UI.flag, onclick: () => this.openMark(line) }, icon("flag"));
     const small = [line.marked ? `marked: ${line.marked}` : "", line.meta ?? ""].filter(Boolean).join(" · ");
     node.toggleAttribute("data-marked", !!line.marked);
-    node.replaceChildren(h("span", { class: "su-who" }, line.who), h("p", {}, line.text, small ? h("small", {}, small) : ""), flag);
+    node.replaceChildren(h("span", { class: "su-who", tabindex: -1, hint: this.o.roleHints?.[line.role] }, line.who), h("p", {}, line.text, small ? h("small", {}, small) : ""), flag);
   }
 
   private atEnd(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40; }

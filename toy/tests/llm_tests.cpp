@@ -553,6 +553,12 @@ void testScenarioWithUnderstanding() {
     CHECK(s.lang() == Lang::En);
     u = said(Intent::Restart);
     s.answer("let's begin again", &u);
+    CHECK_EQ(s.profile().childName, std::string("Маша"));  // it asks first
+    auto yes = said(Intent::Yes);
+    s.answer("hmm", &yes);  // a model's yes is not enough
+    CHECK_EQ(s.profile().childName, std::string("Маша"));
+    s.answer("let's begin again", &u);
+    s.answer("yes");
     CHECK(s.step() == Step::AskName);
     CHECK(s.profile().childName.empty());
 }
@@ -674,13 +680,14 @@ void testMemories() {
     CHECK_EQ(p.memories[0].text, std::string("Есть собака Бим"));
     CHECK_EQ(p.memories[0].day, std::string("2026-12-15"));
     CHECK(p.remember({"2026-12-15", "concern", "меня обижают | в саду"}));
-    for (int i = 0; i < 70; ++i) p.remember({"2026-12-16", "likes", "Likes thing number " + std::to_string(i)});
+    for (size_t i = 0; i < brain::ChildProfile::kMaxMemories + 10; ++i)
+        p.remember({"2026-12-16", "likes", "Likes thing number " + std::to_string(1000 + i)});
     CHECK_EQ(p.memories.size(), brain::ChildProfile::kMaxMemories);
     CHECK_EQ(p.memories[0].topic, std::string("concern"));
     const brain::ChildProfile back = brain::ChildProfile::parse(p.serialize());
     CHECK_EQ(back.memories.size(), p.memories.size());
     CHECK_EQ(back.memories[0].text, std::string("меня обижают | в саду"));
-    CHECK_EQ(back.memories.back().text, std::string("Likes thing number 69"));
+    CHECK_EQ(back.memories.back().text, "Likes thing number " + std::to_string(1000 + brain::ChildProfile::kMaxMemories + 9));
 
     // The scenario dates and saves what the model picked out, and keeps a
     // concern in the child's own words; concerns never go back to a model.
@@ -1018,7 +1025,7 @@ void testCompanion() {
     brain::IntroductionScenario s(store, Lang::Ru);
     auto greet = s.start();
     CHECK(greet.expectAnswer);
-    CHECK(contains(greet.say, "Есть собака Шарик"));
+    CHECK(contains(greet.say, "У тебя есть собака Шарик"));
     CHECK(!contains(greet.say, "секрет"));
     CHECK(contains(greet.say, "загадки"));
     auto sr = s.answer("да");  // yes to the offer: some game starts
@@ -1144,6 +1151,59 @@ void testFitToBand() {
     CHECK(u && u->reaction == "Котик!");
 }
 
+// Feedback of December 23, 2026 (#6): the toy began a tale for a four-year-old,
+// and the model's next sentences were thrown away as too long.
+void testTaleGoesOn() {
+    for (const char* s : {"А дальше.", "дальше", "Окей, птичка умела летать, а дальше", "Вот продолжай.", "и что потом?",
+                          "а потом?", "ты же мне сказку рассказывал", "and then?", "go on", "what happened next"})
+        CHECK(brain::asksToGoOn(s));
+    for (const char* s : {"а потом мы пошли домой", "мы живём дальше от школы", "я рассказывал маме", "расскажи сказку",
+                          "then we went home", ""})
+        CHECK(!brain::asksToGoOn(s));
+    CHECK(brain::asksForTale("Расскажи мне сказку на ночь."));
+    CHECK(brain::asksForTale("tell me a story"));
+    CHECK(!brain::asksForTale("у меня есть кот"));
+
+    brain::DialogueContext ctx = ctxAt("done", Lang::Ru);
+    ctx.band = brain::AgeBand::ThreeFour;
+    const auto said = [&ctx](const std::string& utterance, const std::string& reaction) {
+        const auto u = brain::parseUnderstanding(
+            R"({"intent":"answer","lang":"ru","activity":"none","reaction":")" + reaction + "\"}", ctx, utterance);
+        return u ? u->reaction : std::string("?");
+    };
+    const std::string dolphin = "Тучка полетела к синему морю и встретила весёлого дельфина.";
+    const std::string friends = "Жил-была тучка, и она полетела над зелёным лесом искать новых друзей.";
+    const std::string rainbow = "Маленькая тучка летела на восток и увидела весёлую радугу!";
+    const std::string goOn = "Не ну ты же мне сказку рассказывал про тучку, которая любила летать. Вот продолжай.";
+    CHECK_EQ(said("Окей, птичка умела летать, а дальше", dolphin), dolphin);
+    CHECK_EQ(said(goOn, friends), friends);
+    CHECK_EQ(said("А дальше.", rainbow), rainbow);
+    // Only for a tale, and not without a limit.
+    CHECK(said("у меня есть тучка", dolphin).empty());
+    CHECK(said("А дальше.", "Тучка полетела к синему морю и встретила там весёлого дельфина и его друзей китов.").empty());
+
+    // While the toy waits for a choice of game, "продолжай" is not a request
+    // for a built-in tale, unless the model has no words of its own.
+    for (const bool words : {true, false}) {
+        brain::Companion c;
+        c.setBand(brain::AgeBand::ThreeFour);
+        c.offer(Lang::Ru);
+        brain::Understanding u;
+        u.intent = brain::Intent::Answer;
+        if (words) u.reaction = friends;
+        const auto r = c.turn(goOn, &u, Lang::Ru, "Маша");
+        CHECK(words ? !r : r && r->source.rfind("story.ru.", 0) == 0);
+        if (words) CHECK(!c.playing());
+    }
+    // A plain request still starts one.
+    brain::Companion c;
+    c.offer(Lang::Ru);
+    brain::Understanding u;
+    u.reaction = "Хорошо!";
+    const auto r = c.turn("расскажи сказку", &u, Lang::Ru, "Маша");
+    CHECK(r && r->source.rfind("story.ru.", 0) == 0);
+}
+
 void testFeedbackBook() {
     brain::FeedbackBook book;
     brain::SaidLine joke{"Почему рыбки не играют в футбол? Они боятся сетки!", Lang::Ru, "joke.ru.1"};
@@ -1261,6 +1321,7 @@ void testWordGames() {
 
     // Every game has items with answers in Russian, and in English except «назови ласково».
     for (const auto& g : brain::wordGames()) {
+        if (g.engine == brain::WordEngine::Homework) continue;  // the child brings the sums
         CHECK(!brain::wordItems(g, Lang::Ru).empty() || g.engine == brain::WordEngine::Maths);
         CHECK(std::string(g.id) == "diminutive" || g.engine == brain::WordEngine::Maths ||
               !brain::wordItems(g, Lang::En).empty());
@@ -2440,6 +2501,7 @@ int main() {
         {"companion", testCompanion},
         {"age bands", testAgeBands},
         {"fit to band", testFitToBand},
+        {"a tale goes on", testTaleGoesOn},
         {"feedback book", testFeedbackBook},
         {"prompt band and notes", testPromptBandAndNotes},
         {"companion bands", testCompanionBands},

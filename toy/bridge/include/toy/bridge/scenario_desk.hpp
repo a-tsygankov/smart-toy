@@ -6,6 +6,7 @@
 //   {"ev":"run","index":0,"scenario":"…","title":"…","llm":"…","attempt":1}
 //   {"ev":"turn","index":0,"turn":{…}}
 //   {"ev":"result","index":0,"record":{…}}
+//   {"ev":"off","index":0,"turn":{…},"why":["…"],"written":"…"}  waits for decide()
 //   {"ev":"done","stopped":false}
 #pragma once
 
@@ -13,6 +14,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -34,10 +36,15 @@ public:
     ScenarioDesk& operator=(const ScenarioDesk&) = delete;
 
     // {"scenarios":[{…}],"models":[{"provider":"groq","model":"…"},{"provider":"script"}],
-    //  "repeat":1,"everyTurn":false,"patient":false}. "" or why it did not start.
+    //  "repeat":1,"everyTurn":false,"patient":false,"offStory":"mark"}. "" or why it did not start.
     std::string start(const brain::json::Value& request);
     // Asks every provider which models it has. "" or why not.
     std::string listModels();
+    // What to do about the line the run is held at (scenario_run.hpp OffChoice).
+    // "" or why not.
+    std::string decide(const brain::json::Value& choice);
+    // Holds the run after the line that is under way, as if it had left the story.
+    void look();
     // Ends after the request that is under way.
     void stop();
     bool busy() const { return busy_; }
@@ -55,7 +62,8 @@ private:
     std::atomic<bool> busy_{false};
     std::mutex m_;
     std::condition_variable wake_;
-    bool stop_ = false;
+    bool stop_ = false, look_ = false, held_ = false;
+    std::optional<OffChoice> choice_;
 };
 
 }  // namespace toy::bridge

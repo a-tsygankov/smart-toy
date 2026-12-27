@@ -1,5 +1,6 @@
 import { countChars, h, icon } from "./dom.js";
 import { lineNow, readDraft, sameLine, worthKeeping, writeDraft } from "./draft.js";
+import { MARK } from "./hint-words.js";
 /** Topics that fit a line of this kind, or a mark about no line. */
 export const topicsFor = (topics, line) => topics.filter((t) => t.on.includes(line ? line.role : "none"));
 /** The sheet behind Mark: what is wrong, a note, and the picture taken when it was pressed. */
@@ -21,18 +22,18 @@ export class MarkForm {
     pictureRow;
     form;
     other = h("div", { class: "su-other", role: "status", hidden: true });
-    discard = h("button", { type: "button", class: "su-button", "data-hint": "Throws this mark away." }, "Discard");
+    discard = h("button", { type: "button", class: "su-button", hint: MARK.discard }, "Discard");
     problem = h("p", { class: "su-problem", role: "alert" });
-    send = h("button", { type: "submit", class: "su-button su-primary" }, "Save mark");
+    send = h("button", { type: "submit", class: "su-button su-primary", hint: MARK.save }, "Save mark");
     constructor(o) {
         this.o = o;
-        const [noteRow, note] = this.box(this.noteLabel, 3), [betterRow, better] = this.box(h("span", {}, "A better line (optional)"), 2);
+        const [noteRow, note] = this.box(this.noteLabel, 3, MARK.note), [betterRow, better] = this.box(h("span", {}, "A better line (optional)"), 2, MARK.better);
         this.note = note;
         this.better = better;
         this.betterRow = betterRow;
-        this.pictureRow = h("div", { class: "su-picture" }, this.picture, h("label", { for: "su-mark-picture", class: "su-toggle" }, h("span", {}, "Send this picture of the window"), this.usePicture));
+        this.pictureRow = h("div", { class: "su-picture" }, this.picture, h("label", { for: "su-mark-picture", class: "su-toggle", hint: MARK.picture }, h("span", {}, "Send this picture of the window"), this.usePicture));
         const form = this.form = h("form", { class: "su-mark", novalidate: true, onsubmit: (e) => { e.preventDefault(); void this.submit(); } }, this.other, this.quote, this.chips, noteRow, betterRow, this.pictureRow, h("p", { class: "su-small" }, "The log, the state and the settings go with it."), this.problem, h("div", { class: "su-row" }, this.send, this.discard));
-        this.dialog = h("dialog", { class: "su-sheet", "aria-label": "Mark" }, h("header", {}, this.title, h("button", { type: "button", class: "su-tool su-minimise", "aria-label": "Minimise", "data-hint": "Puts the form away and keeps what you wrote, so you can read the conversation.", onclick: () => this.dialog.close() }, icon("down"), h("span", {}, "Minimise"))), h("div", { class: "su-sheet-body" }, form));
+        this.dialog = h("dialog", { class: "su-sheet", "aria-label": "Mark" }, h("header", {}, this.title, h("button", { type: "button", class: "su-tool su-minimise", "aria-label": "Minimise", hint: MARK.minimise, onclick: () => this.dialog.close() }, icon("down"), h("span", {}, "Minimise"))), h("div", { class: "su-sheet-body" }, form));
         this.discard.addEventListener("click", () => { if (worthKeeping(this.draft) && this.discard.dataset.armed !== "true")
             this.armed(true);
         else
@@ -98,7 +99,7 @@ export class MarkForm {
         this.note.value = d.note;
         this.better.value = d.better;
         this.problem.textContent = "";
-        this.chips.replaceChildren(...topics.map((t) => h("label", { class: "su-chip", "data-hint": t.hint }, h("input", { type: "radio", name: "su-topic", value: t.id, checked: t.id === d.topic, onchange: () => { d.topic = t.id; d.picked = true; this.topicChanged(); this.keep(); } }), h("span", {}, t.label))));
+        this.chips.replaceChildren(...topics.map((t) => h("label", { class: "su-chip", hint: t.hint }, h("input", { type: "radio", name: "su-topic", value: t.id, checked: t.id === d.topic, onchange: () => { d.topic = t.id; d.picked = true; this.topicChanged(); this.keep(); } }), h("span", {}, t.label))));
         this.usePicture.checked = d.useShot;
         this.showPicture();
         this.topicChanged();
@@ -115,7 +116,7 @@ export class MarkForm {
         this.other.hidden = line === undefined;
         if (line === undefined)
             return;
-        this.other.replaceChildren(h("p", {}, "This is the mark you have not sent yet. ", line ? `You pressed another line: “${line.text}”` : "You pressed Mark without a line."), h("button", { type: "button", class: "su-button", onclick: () => { if (this.draft) {
+        this.other.replaceChildren(h("p", {}, "This is the mark you have not sent yet. ", line ? `You pressed another line: “${line.text}”` : "You pressed Mark without a line."), h("button", { type: "button", class: "su-button", hint: MARK.move, onclick: () => { if (this.draft) {
                 this.draft.line = line;
                 this.fill();
                 this.offer(undefined);
@@ -144,7 +145,7 @@ export class MarkForm {
         this.betterRow.hidden = !t?.better;
         this.noteLabel.textContent = t?.noteOptional ? "Note (optional)" : "What happened, and what did you expect?";
     }
-    box(label, rows) {
+    box(label, rows, hint) {
         const area = h("textarea", { rows }), count = h("span", { class: "su-count" });
         area.addEventListener("input", () => {
             this.fit(area);
@@ -154,7 +155,7 @@ export class MarkForm {
                 this.keep();
             }
         });
-        return [h("label", { class: "su-text" }, label, area, count), area];
+        return [h("label", { class: "su-text", hint }, label, area, count), area];
     }
     // Shows how much is typed and grows the box. Too long a text is shown, not cut.
     fit(area) {

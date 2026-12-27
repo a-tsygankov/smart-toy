@@ -8,7 +8,9 @@ $ErrorActionPreference = "Stop"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $Dir = Join-Path $Root ".toy-sim\llm"
 $server = Join-Path $Dir "bin\llama-server.exe"
-$model = Get-ChildItem -Path (Join-Path $Dir "models") -Filter "*.gguf" -ErrorAction SilentlyContinue | Select-Object -First 1
+# The toy's usual model where there are several (smart-toy models use picks another).
+$model = Get-ChildItem -Path (Join-Path $Dir "models") -Filter "*.gguf" -ErrorAction SilentlyContinue |
+    Sort-Object { $_.Name -ne "gemma-3-4b-it-Q4_K_M.gguf" }, Name | Select-Object -First 1
 if (-not (Test-Path $server) -or -not $model) {
     Write-Host "No local model (run toy\tools\get-llm.ps1 for one); toy-sim will use the online providers."
     exit 0

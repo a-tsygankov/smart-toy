@@ -76,6 +76,7 @@ public:
     IntroductionScenario& operator=(const IntroductionScenario&) = delete;
 
     // The toy woke up: greet a new child, resume, or greet a friend by name.
+    // Everything is read from the stores again, so it also follows an import.
     Reply start();
     // One transcribed turn (empty if nothing was understood). understood:
     // what an LLM made of it (understanding.hpp), or null to use only the
@@ -108,6 +109,13 @@ public:
     // Keeps the lines that pass every check a model's reply has to pass.
     // Returns how many.
     int addLines(const std::vector<WrittenLine>& lines);
+    // Where the talk of the moment is kept: the last exchanges and the running
+    // game, so that a restart does not cut it off (ADR 0017). Apart from the
+    // profile, because it is saved every turn. Null: not kept. Owned by the host.
+    void setTalkStore(ProfileStore* store) { talkStore_ = store; }
+    // How long a restart may take for the game, and for the last exchanges.
+    static constexpr int kGameKeptMinutes = 3 * 60;
+    static constexpr int kTalkKeptMinutes = 12 * 60;
     // Grown-ups' marks (feedback.hpp), owned by the host; null: none.
     void setFeedback(const FeedbackBook* book) { feedback_ = book; }
     // A grown-up pins the band whatever the age says ("3-4"), or "" to follow
@@ -141,9 +149,14 @@ public:
     Reply noAnswer();
     // Physical stop: forget the re-prompt state, keep what was learned.
     void stopped();
-    // Forget the child and start again.
+    // Forget the child and start again. At once: who asks for it by talking is
+    // asked "really?" first, when the toy knows them already.
     void reset();
+    // Called just before that happens, while everything is still in the stores.
+    void setOnForget(std::function<void()> f) { onForget_ = std::move(f); }
 
+    // The toy's local time, "" without a clock.
+    std::string now() const { return clock_ ? clock_() : now_; }
     Step step() const { return step_; }
     Lang lang() const { return profile_.lang; }
     const ChildProfile& profile() const { return profile_; }
@@ -176,6 +189,9 @@ private:
     // Facts for later questions said along with this answer.
     void keepExtras(const std::string& text, const Understanding* u);
     void tellTime();
+    // Whether nobody has talked with the toy for longer than this. It may have
+    // been on all the time: the limits of a restart hold for it too.
+    bool leftFor(int minutes) const;
     std::optional<Reply> actTurn(const std::string& text, const Understanding* u);
     std::optional<Reply> smallTalkTurn(const std::string& text, const Understanding* u);
     std::string askSmallTalk(SmallTalk kind);
@@ -198,16 +214,18 @@ private:
     int misses_ = 0;       // unclear answers to the current question
     int offers_ = 0;       // names the toy offered for itself (ADR 0006)
     int silences_ = 0;     // questions nobody answered
-    std::deque<Exchange> recent_;  // the last few exchanges (memory only)
+    std::deque<Exchange> recent_;  // the last few exchanges
     std::string today_;
     std::function<std::string()> clock_;
     std::string now_;           // local time, "" without a clock
     std::string lastHeardAt_;   // when the child last spoke, to the minute
+    std::string activeAt_;      // the last start, answer or silence
     Wording wording_;
     Companion companion_;
     std::string asked_;         // the question as it was asked (for askedStep_)
     Step askedStep_ = Step::Done;
     bool askBoth_ = false;      // confirming the child's name and the toy's together
+    bool forgetAsked_ = false;  // "really forget everything?" waits for a yes
     bool keptAge_ = false;      // the age came along with another answer
     SmallTalk smallTalk_ = SmallTalk::None;
     Reply lastReply_;           // for "что? повтори"
@@ -217,7 +235,16 @@ private:
     bool heardSinging_ = false;
     bool togetherWorks_ = true;
     const FeedbackBook* feedback_ = nullptr;
-    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r);
+    ProfileStore* talkStore_ = nullptr;
+    std::function<void()> onForget_;
+    // inGame: a game was running when the child spoke.
+    void rememberTurn(const std::string& raw, const Understanding* u, const Reply& r, bool inGame);
+    void countGame(const std::string& before);
+    void saveTalk();
+    void loadTalk();
+    // The next thing to ask about, now and then ("" most turns).
+    std::string couldAsk() const;
+    std::string recallAsked(const std::string& text) const;
 };
 
 }  // namespace toy::brain

@@ -19,3 +19,9 @@ One file per decision, numbered in order. Status is Proposed until the owner pic
 | [0013](0013-games-that-follow-the-child.md) | Games that follow the child | Accepted |
 | [0014](0014-written-conversations-to-compare-models.md) | Written conversations to compare language models | Accepted |
 | [0015](0015-performance-log.md) | A performance log in both simulators | Accepted |
+| [0016](0016-a-desktop-simulator-in-rust.md) | A desktop simulator in Rust, with no browser | Accepted |
+| [0017](0017-memory-that-finds-old-facts.md) | Memory that finds old facts, and tells real from pretend | Accepted |
+| [0018](0018-maths-practice-that-remembers.md) | Maths practice that remembers | Accepted |
+| [0019](0019-the-toy-as-a-file.md) | The toy as a file: export and import | Accepted (built with defaults) |
+| [0020](0020-stories-that-fast-forward.md) | Stories that fast-forward days and months | Accepted |
+| [0021](0021-maths-homework-help.md) | Maths homework help that gives hints first | Accepted (built with defaults) |

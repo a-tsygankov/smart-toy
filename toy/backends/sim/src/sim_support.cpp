@@ -57,7 +57,13 @@ void printUsage(const char* prog) {
         "                           order) or script (default: script)\n"
         "  --scenario-repeat N      each one N times; --scenario-file F, --scenario-out DIR\n"
         "  --scenario-every-turn    ask the model even when the rules are sure\n"
-        "  --scenario-patient       wait up to a minute for an answer\n"
+        "  --list-models            print the models every provider offers this computer, one\n"
+        "                           provider/model a line, best first, and exit; asks only for\n"
+        "                           the lists, which costs nothing\n"
+        "  --scenario-patient       wait up to a minute for an answer (always in a story)\n"
+        "  --scenario-off mark|written|ask  a reply the story cannot go on from: mark it and\n"
+        "                           go on, put the story's own answer in its place, or ask\n"
+        "                           here (ADR 0020; default mark)\n"
         "  --calm                   no idle moods, bits or tiredness (Shift+J in the window)\n"
         "  --hands-free on|off      songs listen without a squeeze in their gaps and fill in\n"
         "                           a forgotten word quickly (default on; off headless)\n"
@@ -75,6 +81,8 @@ void printUsage(const char* prog) {
         "  --speaker-wav FILE       also record the speaker to a WAV file\n"
         "  --no-sound               do not open the PC speaker\n"
         "  --rate HZ                sample rate (default 16000)\n"
+        "  --volume PERCENT         speaker volume 0..100 (default 70); with --device it is\n"
+        "                           sent to the board, which caps it at its own maximum\n"
         "Other\n"
         "  --script FILE            timed events (see toy/README.md)\n"
         "  --headless               no window or sound card; virtual clock\n"
@@ -134,6 +142,12 @@ void printUsage(const char* prog) {
         "  --show-memory            print what the toy remembers about the child and the\n"
         "                           grown-up's marks (from --storage) and exit; F3 and F6\n"
         "                           show them in the window\n"
+        "  --export-state FILE      save everything the toy in --storage knows to one file\n"
+        "                           (facts, games, dates, marks) and exit\n"
+        "  --import-state FILE      replace what the toy in --storage knows with such a file\n"
+        "                           and exit; close the simulator first\n"
+        "  --import-dates keep|now  keep every date (default), or move them all as if the\n"
+        "                           file had been saved just now\n"
         "  --band 2|3-4|5-6|7-8|9-10|auto\n"
         "                           pin the age band the toy talks in, whatever the age\n"
         "                           (saved with the profile); auto follows the age again.\n"
@@ -255,8 +269,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (o.scenarioRepeat < 1 || o.scenarioRepeat > 10) return fail("--scenario-repeat takes 1 to 10");
         } else if (a == "--scenario-every-turn") {
             o.scenarioEveryTurn = true;
+        } else if (a == "--list-models") {
+            o.listModels = true;
         } else if (a == "--scenario-patient") {
             o.scenarioPatient = true;
+        } else if (a == "--scenario-off" && i + 1 < argc) {
+            o.scenarioOff = argv[++i];
+            if (o.scenarioOff != "mark" && o.scenarioOff != "written" && o.scenarioOff != "ask") return fail("--scenario-off takes mark, written or ask");
         } else if (a == "--calm") {
             o.calm = true;
         } else if (a == "--hands-free" && i + 1 < argc) {
@@ -311,6 +330,13 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.listVoices = true;
         } else if (!next(v)) {
             return fail("missing value or unknown option " + a);
+        } else if (a == "--export-state") {
+            o.exportState = v;
+        } else if (a == "--import-state") {
+            o.importState = v;
+        } else if (a == "--import-dates") {
+            if (v != "keep" && v != "now") return fail("--import-dates must be keep or now");
+            o.importAsIfNow = v == "now";
         } else if (a == "--band") {
             brain::AgeBand b;
             if (v != "auto" && !brain::parseAgeBand(v, b)) return fail("unknown band " + v + " (2, 3-4, 5-6, 7-8, 9-10, auto)");
@@ -355,6 +381,10 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             o.toneHz = static_cast<float>(std::atof(v.c_str()));
         } else if (a == "--speaker-wav") {
             o.speakerWav = v;
+        } else if (a == "--volume") {
+            const long n = std::atol(v.c_str());
+            if (n < 0 || n > 100) return fail("--volume must be 0..100");
+            o.volumePercent = static_cast<uint8_t>(n);
         } else if (a == "--rate") {
             int r = std::atoi(v.c_str());
             if (r < 8000 || r > 48000) return fail("bad rate");
@@ -952,6 +982,7 @@ bool writeEyeGallery(const std::string& path, const hal::DisplayInfo& tile, doub
     for (int i = 0; i < core::kMoodCount; ++i) {
         core::EyePose p;
         p.mood = static_cast<core::Mood>(i);
+        p.nowMs = 1900;  // the sad eye's tear is on its way
         p.moodLevel = 1.0f;
         entries.push_back({core::toString(p.mood), p});
     }

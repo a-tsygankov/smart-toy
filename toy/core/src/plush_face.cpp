@@ -48,6 +48,45 @@ uint32_t hash2(int x, int y) {
     return h ^ (h >> 16);
 }
 
+// 0..1 from a cell's hash.
+float cell(int x, int y) { return (hash2(x, y) & 255) * (1.0f / 255.0f); }
+
+// Combed fur, about -0.5..0.5: thin strands of uneven length that run along v,
+// gathered into wider locks. u and v are in 240-pixel panel units.
+class Fur {
+public:
+    float at(float u, float v) {
+        const float su = u * 0.8f + 512.0f;
+        const int strand = static_cast<int>(su);
+        if (strand != strand_) {
+            strand_ = strand;
+            offset_ = 64.0f + cell(strand, 7) * 3.0f;
+        }
+        const float along = v * 0.11f + offset_;
+        const int part = static_cast<int>(along);
+        const float ft = along - static_cast<float>(part);
+        const float fine = (cell(strand, part) - 0.5f) * (0.35f + 2.6f * ft * (1.0f - ft));  // lighter or darker, fading at both ends
+        const float lu = u * 0.14f + v * 0.02f + 64.0f, lv = v * 0.045f + 64.0f;
+        const int lx = static_cast<int>(lu), ly = static_cast<int>(lv);
+        if (lx != lx_ || ly != ly_) {  // neighbouring pixels mostly share a lock
+            lx_ = lx;
+            ly_ = ly;
+            a_ = cell(lx, ly);
+            b_ = cell(lx + 1, ly);
+            c_ = cell(lx, ly + 1);
+            d_ = cell(lx + 1, ly + 1);
+        }
+        float fx = lu - static_cast<float>(lx), fy = lv - static_cast<float>(ly);
+        fx = fx * fx * (3.0f - 2.0f * fx);
+        fy = fy * fy * (3.0f - 2.0f * fy);
+        return 0.6f * fine + 0.6f * (lerpf(lerpf(a_, b_, fx), lerpf(c_, d_, fx), fy) - 0.5f);
+    }
+
+private:
+    int strand_ = -1, lx_ = -1, ly_ = -1;
+    float offset_ = 0, a_ = 0, b_ = 0, c_ = 0, d_ = 0;
+};
+
 // 4x4 ordered dither, so soft gradients do not band in RGB565.
 constexpr float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
@@ -128,6 +167,7 @@ FaceShape moodShape(Mood m) {
             s.sparkle = 1.0f;
             s.bounce = 1.0f;
             s.mouthOpen = 0.35f;
+            s.pupil = 1.2f;
             break;
         case Mood::Sad:
             s.smile = -0.8f;
@@ -157,8 +197,9 @@ FaceShape moodShape(Mood m) {
             s.mouthRound = 0.4f;
             break;
         case Mood::Sleepy:
-            s.lidUpper = 0.58f;
-            s.lidTilt = 0.15f;
+            s.lidUpper = 0.56f;
+            s.lidTilt = 0.4f;
+            s.browAngle = 0.3f;
             s.browRaise = -0.35f;
             s.smile = 0.2f;
             s.lookY = 0.2f;
@@ -171,6 +212,7 @@ FaceShape moodShape(Mood m) {
             s.lidUpper = 0.1f;
             s.lidTilt = 0.2f;
             s.blush = 0.45f;
+            s.pupil = 1.22f;
             s.tilt = -0.08f;
             break;
     }
@@ -189,6 +231,7 @@ FaceShape PlushFaceRenderer::target(const EyePose& p) {
             s.lidUpper = std::min(s.lidUpper, 0.05f);
             s.mouthOpen = std::max(s.mouthOpen, 0.2f);
             s.mouthRound = 1.0f;
+            s.pupil = std::max(s.pupil, 1.12f + 0.15f * clamp01(p.hearLevel));  // and wider with the child's voice
             s.lookY = std::min(s.lookY, -0.15f);
             break;
         case Expression::Thinking:
@@ -209,6 +252,7 @@ FaceShape PlushFaceRenderer::target(const EyePose& p) {
         case Expression::Sleepy: s = moodShape(Mood::Sleepy); break;
         case Expression::Hot:
             s.lidUpper = 0.35f;
+            s.lidTilt = 0.35f;
             s.blush = 1.0f;
             s.sweat = 1.0f;
             s.smile = -0.2f;
@@ -223,7 +267,20 @@ FaceShape PlushFaceRenderer::target(const EyePose& p) {
 
 void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& info, const EyePose& pose) {
     // Ease towards the target: about 0.1 s to get most of the way there.
-    const FaceShape want = target(pose);
+    FaceShape want = target(pose);
+    if (smooth_ && pose.expression != Expression::Thinking && pose.expression != Expression::Sleepy) {
+        // The eyes dart somewhere near now and then, and often back.
+        if (pose.nowMs >= nextGlanceMs_) {
+            const uint32_t h = hash2(static_cast<int>(++glances_), 41);
+            const float calm = pose.expression == Expression::Listening ? 0.4f : 1.0f;
+            const bool home = glances_ % 3 == 0;
+            glanceX_ = home ? 0.0f : ((h & 255) / 255.0f - 0.5f) * 0.5f * calm;
+            glanceY_ = home ? 0.0f : (((h >> 8) & 255) / 255.0f - 0.5f) * 0.25f * calm;
+            nextGlanceMs_ = pose.nowMs + 600 + (h >> 16) % 2000;
+        }
+        want.lookX = std::clamp(want.lookX + glanceX_, -1.0f, 1.0f);
+        want.lookY = std::clamp(want.lookY + glanceY_, -1.0f, 1.0f);
+    }
     if (!smooth_ || !started_) {
         cur_ = want;
     } else {
@@ -247,6 +304,8 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
     const float ballR = round ? panelR * 1.02f : 0.55f * std::sqrt(static_cast<float>(w * w + h * h));
     const Rgb fur = pose.customSkin ? fromHex(pose.skinRgb) : fromHex(kFur);
     const bool flat = pose.flatSkin;
+    const float unit = 240.0f / S;
+    Fur combed;
 
     // The face moves as one: a hop when excited or talking, and a head tilt.
     const float level = pose.expression == Expression::Talking ? clamp01(pose.level) : 0.0f;
@@ -263,7 +322,10 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
     float lower = clamp01(f.lidLower);
     float upper = clamp01(f.lidUpper);
     const float blink = clamp01(pose.blink);
-    upper += std::max(0.0f, 1.0f - lower - upper) * blink;  // a blink closes onto the lower lid
+    // A blink: both lids meet a little below the middle, in a soft downward arc.
+    lower += std::max(0.0f, 0.36f - lower) * blink;
+    upper += std::max(0.0f, 1.0f - lower - upper) * blink;
+    const float lowerArc = lerpf(lower * 1.3f, -0.42f, blink * clamp01(1.0f - 2.5f * f.lidLower));
     const float closing = clamp01((upper + lower - 0.8f) / 0.2f);
     const float irisR = erx * 0.66f;
     const float ixOff = f.lookX * erx * 0.32f, iyOff = f.lookY * ery * 0.28f + ery * 0.04f;
@@ -298,6 +360,8 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
 
     for (int y = 0; y < h; ++y) {
         const float py = y + 0.5f;
+        // The fur is combed down and spreads a little on the way.
+        const float fan = unit / (1.0f + 0.45f * (py - pcy) / ballR);
         for (int x = 0; x < w; ++x) {
             const float px = x + 0.5f;
             float edge = 1.0f;
@@ -314,8 +378,9 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
                 const float nx = (px - pcx) / ballR, ny = (py - pcy) / ballR;
                 const float nz = std::sqrt(std::max(0.0f, 1.0f - (nx * nx + ny * ny) * 0.85f));
                 const float diffuse = std::max(0.0f, -0.42f * nx - 0.55f * ny + 0.72f * nz);
-                const float grain = ((hash2(x, y) & 255) / 255.0f - 0.5f) * 0.05f;
-                c = fur * (0.6f + 0.48f * diffuse + grain);
+                const float strands = combed.at((px - pcx) * fan, (py - pcy) * unit) * 0.24f;
+                const float rim = std::max(0.0f, 0.42f - nz) * 0.5f;  // light through the tips at the edge
+                c = fur * (0.6f + 0.48f * diffuse + strands * (0.7f + 0.6f * diffuse) + rim);
             }
 
             // Face space: centred on the face, tilted with the head.
@@ -351,11 +416,16 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
                 // Lids: the upper one follows the eyeball's curve and droops outward
                 // with lidTilt; the lower one arcs up for a smiling eye.
                 float yUp = -ery * 1.05f + 2.1f * ery * upper + f.lidTilt * ery * 0.45f * outer -
-                                  ery * 0.25f * u * u * std::min(1.0f, upper * 3.0f);
-                const float yLo = ery * 1.05f - 2.1f * ery * lower + lower * ery * 1.3f * u * u;
+                                  ery * 0.06f * u * u * std::min(1.0f, upper * 3.0f);
+                const float yLo = ery * 1.05f - 2.1f * ery * lower + lowerArc * ery * u * u;
                 // Closing: the upper lid settles onto the lower one along its whole
                 // width, so a closed eye is one soft curve.
                 yUp = lerpf(yUp, yLo, closing);
+                // The lids have some volume: lighter where they bulge, a crease at the socket.
+                if (upper > 0.02f && ey < yUp && !flat) {
+                    const float bulge = clamp01((ey + ery) / std::max(1.0f, yUp + ery));
+                    c = mix(c, c * (0.80f + 0.30f * bulge), cOut * clamp01(upper * 4.0f));
+                }
                 const float vis = cOut * clamp01(0.5f + (ey - yUp)) * clamp01(0.5f + (yLo - ey));
                 if (vis > 0) {
                     // Eyeball: a white ball shaded under the lid.
@@ -440,7 +510,7 @@ void PlushFaceRenderer::draw(std::vector<uint16_t>& fb, const hal::DisplayInfo& 
                         yL = mid + hU * (1.0f - upperK);
                         const float dIn = std::max({std::fabs(mx) - mw, yU - my, my - yL});
                         const float fade = clamp01(openH / 2.0f);
-                        k = std::max(k, fade * cover(dIn - lipLine * 0.8f));
+                        k = std::max(k, fade * cover(dIn - lipLine * (0.15f + 0.65f * std::sqrt(std::max(0.0f, 1.0f - u * u)))));
                         inside = fade * cover(dIn);
                     }
                     if (k > 0) c = mix(c, lip, k);

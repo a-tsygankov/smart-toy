@@ -589,9 +589,13 @@ std::string cleanReaction(const std::string& text, Lang lang, bool allowQuestion
     // Split into sentences; drop questions unless allowed.
     std::vector<std::u32string> sentences;
     std::u32string cur;
-    for (char32_t c : kept) {
+    bool title = false;  // inside «Ну, погоди!»: the sentence goes on
+    for (size_t i = 0; i < kept.size(); ++i) {
+        const char32_t c = kept[i];
         cur += c;
-        if (c == '.' || c == '!' || c == '?' || c == 0x2026) {
+        if (c == 0xAB) title = kept.find(0xBB, i) != std::u32string::npos;
+        if (c == 0xBB) title = false;
+        if (!title && (c == '.' || c == '!' || c == '?' || c == 0x2026)) {
             sentences.push_back(cur);
             cur.clear();
         }
@@ -697,7 +701,7 @@ std::string cleanMemory(const std::string& text) {
     return out;
 }
 
-std::string cleanFact(const std::string& text, size_t maxWords) {
+std::string cleanFact(const std::string& text, size_t maxWords, size_t maxBytes) {
     if (hasBlockedWord(text) || asksPersonalDetails(text)) return "";
     std::u32string u = toU32(text);
     std::u32string out;
@@ -719,8 +723,12 @@ std::string cleanFact(const std::string& text, size_t maxWords) {
             inWord = false;
         }
     }
-    if (out.empty() || out.size() > 40) return "";
+    if (out.empty() || out.size() > maxBytes) return "";
     return toUtf8(out);
+}
+
+std::string cleanAbout(const std::string& text) {
+    return isInsult(text) ? "" : cleanFact(text, 6, 100);
 }
 
 }  // namespace toy::brain::safety

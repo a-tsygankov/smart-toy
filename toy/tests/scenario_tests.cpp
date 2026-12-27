@@ -95,7 +95,13 @@ struct Played {
     Value record;
 };
 
-Played play(const char* scenario, FakeHttp* http, bridge::RunModel llm, int stopAfter = -1) {
+struct Off {
+    bridge::OffStory mode = bridge::OffStory::Mark;
+    std::deque<bridge::OffChoice> choices = {};
+    std::vector<std::string> held = {};  // what a person was shown
+};
+
+Played play(const char* scenario, FakeHttp* http, bridge::RunModel llm, int stopAfter = -1, Off* off = nullptr) {
     Played p;
     bridge::RunHost host;
     host.http = http;
@@ -109,6 +115,15 @@ Played play(const char* scenario, FakeHttp* http, bridge::RunModel llm, int stop
     s.llm = std::move(llm);
     s.id = "1-0";
     s.batch = "b";
+    if (off) {
+        s.offStory = off->mode;
+        host.onOff = [off](const std::string& e) {
+            off->held.push_back("{" + e + "}");
+            const bridge::OffChoice c = off->choices.front();
+            off->choices.pop_front();
+            return c;
+        };
+    }
     p.record = parsed(bridge::runScenario(parsed(scenario), s, host));
     return p;
 }
@@ -178,6 +193,144 @@ void testLimits() {
     CHECK_EQ(s.record["head"].getString("stopped"), std::string("stopped by hand"));
 }
 
+// A story: the clock jumps, and the toy's own rules decide what is left.
+const char* kStory = R"({"id":"s","title":"Story","lang":"en",
+  "profile":{"child":"Emma","toy":"Bubbles","age":6,"colour":"blue","animal":"cats","birthday":"2020-02-10",
+             "memories":[{"day":"2026-12-13","topic":"feelings","text":"Is sad about the rain."}]},
+  "turns":[
+  {"at":"2026-12-14T17:00","child":"tell me a riddle","expect":{"game":"riddle","talk":true}},
+  {"at":"2026-12-14T19:50","child":"{answer}","hello":{"game":"riddle","talk":true},"expect":{"game":"more"}},
+  {"child":"another riddle","must":{"game":"riddle"}},
+  {"at":"2026-12-15T07:30","child":"good morning","hello":{"game":"","talk":true}},
+  {"at":"2026-12-15T17:00","child":"tell me a riddle"},
+  {"at":"2026-12-15T20:30","awake":true,"child":"hello","hello":{"game":"","talk":true}},
+  {"at":"2026-12-22T10:00","child":"hello","hello":{"talk":false,"over":"rain"}},
+  {"at":"2027-02-10T10:00","child":"hello","hello":{"age":7,"says":"birthday"}}]})";
+
+void testStory() {
+    const Played p = play(kStory, nullptr, {"script", ""});
+    for (const auto& t : p.record["turns"].items())
+        for (const auto& c : t["checks"].items())
+            if (!c["ok"].boolean())
+                std::fprintf(stderr, "  line %.0f, %s: %s\n", t["n"].num(), c.getString("what").c_str(), c.getString("got").c_str());
+    const Value& head = p.record["head"];
+    CHECK_EQ(head["checks"].num(), 14.0);
+    CHECK_EQ(head["passed"].num(), head["checks"].num());
+    CHECK_EQ(head["days"].num(), 59.0);
+    CHECK_EQ(head["talks"].num(), 6.0);
+    CHECK_EQ(head["off"].num(), 0.0);
+    CHECK(head["patient"].boolean());
+    const auto& turns = p.record["turns"].items();
+    CHECK_EQ(turns[2].getString("at"), std::string("2026-12-14T19:51"));  // a minute a line
+    CHECK_EQ(turns[1]["wakes"]["away"].num(), 170.0);
+    CHECK(turns[1]["wakes"]["gameKept"].boolean());
+    CHECK_EQ(turns[3]["wakes"].getString("game"), std::string("riddle"));
+    CHECK(!turns[3]["wakes"]["gameKept"].boolean());
+    CHECK(turns[5]["wakes"]["on"].boolean());
+    CHECK(contains(brain::json::write(turns[6]["wakes"]["over"]), "sad"));
+    CHECK_EQ(turns[7]["wakes"]["age"].num(), 7.0);
+    // The end can be saved like a toy's own state.
+    const Value& state = p.record["state"];
+    CHECK_EQ(state.getString("at"), std::string("2027-02-10T10:00"));
+    CHECK(contains(state.getString("profile"), "child_name=Emma"));
+    CHECK(contains(state.getString("profile"), "last_talk=2027-02-10T10:00"));
+    CHECK(contains(state.getString("talk"), "at=2027-02-10T10:00"));
+    // Twice the same story is twice the same.
+    const Played q = play(kStory, nullptr, {"script", ""});
+    CHECK_EQ(brain::json::write(q.record["turns"]), brain::json::write(p.record["turns"]));
+
+    const auto problem = [](const char* turns) {
+        return bridge::scenarioProblem(parsed(std::string(R"({"id":"x","lang":"en","turns":[)") + turns + "]}"));
+    };
+    CHECK(problem(R"({"at":"2026-12-14T17:00","child":"a"},{"at":"2026-12-14T17:00","child":"b"})").empty());
+    CHECK(contains(problem(R"({"at":"2026-12-14T17:00","child":"a"},{"at":"2026-12-13T17:00","child":"b"})"), "earlier"));
+    CHECK(contains(problem(R"({"at":"2026-12-14 17:00","child":"a"})"), "cannot be read"));
+    CHECK(contains(problem(R"({"child":"a"},{"at":"2026-12-13T17:00","child":"b"})"), "no time"));
+    CHECK(contains(problem(R"({"child":"a","must":{"smell":"b"}})"), "smell"));
+    CHECK(contains(problem(R"({"child":"a","right":{"intent":"chat"}})"), "says nothing"));
+}
+
+// Off the story: the same line with a wrong reply, and what can be done.
+const char* kLost = R"({"id":"l","title":"Lost","lang":"en","profile":{"child":"Emma","toy":"Bubbles","age":6,"colour":"blue","animal":"cats"},"turns":[
+  {"at":"2026-12-14T17:00","child":"we went to the zoo"},
+  {"child":"my hamster is called Pip","must":{"remembers":"Pip"},
+   "right":{"intent":"chat","reaction":"Pip is a lovely name!","remember":[{"topic":"pets","fact":"Has a hamster called Pip.","world":"real"}]}},
+  {"child":"what do you know about him?"}]})";
+
+void testOffStory() {
+    using Do = bridge::OffChoice::Do;
+    const bridge::RunModel model{"groq", "llama-3.1-8b-instant"};
+    const auto http = [] {
+        FakeHttp h;
+        h.on(200, R"({"intent":"chat","reaction":"The zoo is fun!","remember":[{"topic":"activities","fact":"Went to the zoo.","world":"real"}]})");
+        h.on(200, R"({"intent":"chat","reaction":"I like bananas!"})");
+        return h;
+    };
+    const auto second = [](const Played& p) { return p.record["turns"].items().at(1); };
+
+    FakeHttp a = http();
+    const Played marked = play(kLost, &a, model);
+    CHECK_EQ(marked.record["head"]["off"].num(), 1.0);
+    CHECK_EQ(marked.record["head"]["mended"].num(), 0.0);
+    CHECK_EQ(second(marked)["off"].getString("did"), std::string("went on"));
+    CHECK_EQ(second(marked).getString("toy"), std::string("I like bananas!"));
+    CHECK(contains(brain::json::write(second(marked)["off"]["why"]), "Pip"));
+
+    FakeHttp b = http();
+    Off written{bridge::OffStory::Written};
+    const Played mended = play(kLost, &b, model, -1, &written);
+    CHECK_EQ(mended.record["head"]["mended"].num(), 1.0);
+    CHECK_EQ(mended.record["head"]["passed"].num(), 0.0);  // the model's score, not the story's
+    CHECK_EQ(second(mended).getString("toy"), std::string("Pip is a lovely name!"));
+    CHECK_EQ(second(mended)["off"].getString("said"), std::string("I like bananas!"));
+    const std::string kept = mended.record["state"].getString("profile");
+    CHECK(contains(kept, "Has a hamster called Pip.") && contains(kept, "Went to the zoo."));
+    // The next question tells the model what was said in the end.
+    CHECK(contains(b.bodies.at(2), "Pip is a lovely name!") && !contains(b.bodies.at(2), "bananas"));
+    CHECK(written.held.empty());
+
+    // A person: ask again, then words of their own.
+    FakeHttp c = http();
+    Off ask{bridge::OffStory::Ask, {{Do::Again, ""}, {Do::Own, "Hello, Pip!"}}};
+    const Played own = play(kLost, &c, model, -1, &ask);
+    CHECK_EQ(ask.held.size(), size_t(2));
+    CHECK_EQ(parsed(ask.held.at(0)).getString("written"), std::string("Pip is a lovely name!"));
+    CHECK_EQ(second(own)["off"]["again"].num(), 1.0);
+    CHECK_EQ(second(own).getString("toy"), std::string("Hello, Pip!"));
+    CHECK(contains(own.record["state"].getString("profile"), "Has a hamster called Pip."));
+    CHECK_EQ(second(own)["calls"].items().size(), size_t(2));
+
+    FakeHttp d = http();
+    Off stop{bridge::OffStory::Ask, {{Do::Stop, ""}}};
+    const Played stopped = play(kLost, &d, model, -1, &stop);
+    CHECK_EQ(stopped.record["head"].getString("stopped"), std::string("stopped by hand"));
+    CHECK_EQ(stopped.record["turns"].items().size(), size_t(2));
+}
+
+// The page holds a run and says how it goes on.
+void testDecide() {
+    std::vector<Value> events;
+    bridge::ScenarioDesk* d = nullptr;
+    bridge::ScenarioDesk desk(nullptr, {}, "test", "b1", [&](const std::string& e) {
+        events.push_back(parsed(e));
+        if (events.back().getString("ev") != "off") return;
+        CHECK(!d->decide(parsed(R"({"choice":"own","text":" "})")).empty());
+        CHECK_EQ(d->decide(parsed(R"({"choice":"written"})")), std::string());
+    });
+    d = &desk;
+    CHECK(!desk.decide(parsed(R"({"choice":"go on"})")).empty());  // nothing waits
+    CHECK(!desk.start(parsed(std::string("{\"scenarios\":[") + kLost + R"(],"models":[{"provider":"script"}],"offStory":"hm"})")).empty());
+    CHECK_EQ(desk.start(parsed(std::string("{\"scenarios\":[") + kLost + R"(],"models":[{"provider":"script"}],"offStory":"ask"})")), std::string());
+    desk.wait();
+    CHECK_EQ(events.back().getString("ev"), std::string("done"));
+    size_t held = 0;
+    for (const auto& e : events) {
+        held += e.getString("ev") == "off";
+        if (e.getString("ev") == "result") CHECK_EQ(e["record"]["head"]["mended"].num(), 1.0);
+    }
+    CHECK_EQ(held, size_t(1));
+}
+
 void testDesk() {
     FakeHttp http;
     http.on(200, R"({"intent":"chat","reaction":"Nice!"})");
@@ -242,6 +395,21 @@ void testBuiltIn(const char* path) {
         CHECK(ids.insert(id).second);
         CHECK(groups.count(s.getString("group")));
         CHECK(!s.getString("title").empty() && !s.getString("about").empty());
+        // The story's own answers have to pass the toy's checks and do what the line needs.
+        bool own = false;
+        for (const auto& t : s["turns"].items()) own = own || t["right"].isObject();
+        if (!own) continue;
+        const std::string text = brain::json::write(s);
+        Off written{bridge::OffStory::Written};
+        const Played p = play(text.c_str(), nullptr, {"script", ""}, -1, &written);
+        const auto& turns = s["turns"].items();
+        const auto& played = p.record["turns"].items();
+        CHECK_EQ(played.size(), turns.size());
+        for (size_t i = 0; i < played.size() && i < turns.size(); ++i)
+            if (played[i]["off"].isObject() && !contains(played[i].getString("toy"), turns[i]["right"].getString("reaction").substr(0, 12))) {
+                std::fprintf(stderr, "  %s, line %zu: said “%s”\n", id.c_str(), i + 1, played[i].getString("toy").c_str());
+                ++failures;
+            }
     }
 }
 
@@ -251,6 +419,9 @@ int main(int argc, char** argv) {
     testRulesOnly();
     testModel();
     testLimits();
+    testStory();
+    testOffStory();
+    testDecide();
     testDesk();
     testStore();
     if (argc > 1) testBuiltIn(argv[1]);

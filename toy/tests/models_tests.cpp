@@ -283,6 +283,21 @@ void testPicking(const fs::path& dir) {
         s.restore(true);  // the command line's order wins
         CHECK(firstOf(s) == "llamacpp");
     }
+    {
+        // One of a provider's models by name, kept too; the page's own form
+        // names none and goes back to the best of the list.
+        ModelChoice named = pick;
+        named.firstModel = "gemma3:12b";
+        ModelSwitch s(net, two(), {}, path);
+        CHECK(s.use(named, message) && contains(message, "ollama/gemma3:12b first"));
+        CHECK(isReady(s));
+        const auto u = s.chain()->understand(askAge(), "six");
+        CHECK(u && contains(u->source, "ollama/gemma3:12b "));
+        ModelSwitch again(net, two(), {}, path);
+        again.restore();
+        CHECK(again.choice().firstModel == "gemma3:12b" && contains(again.choiceJson(), "\"firstModel\":\"gemma3:12b\""));
+        CHECK(again.use(pick, message) && again.choice().firstModel.empty());
+    }
     ModelSwitch s(net, two(), {}, "");
     pick.first = "gone";
     CHECK(s.use(pick, message) && firstOf(s) == "llamacpp" && s.choice().first.empty());

@@ -31,12 +31,29 @@ void ScenarioDesk::stop() {
     wake_.notify_all();
 }
 
+std::string ScenarioDesk::decide(const json::Value& choice) {
+    OffChoice c;
+    if (!parseOffChoice(choice, c)) return "Say what the toy should have said.";
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (!held_) return "Nothing is waiting.";
+        choice_ = std::move(c);
+    }
+    wake_.notify_all();
+    return "";
+}
+
+void ScenarioDesk::look() {
+    std::lock_guard<std::mutex> lock(m_);
+    look_ = true;
+}
+
 std::string ScenarioDesk::launch(std::function<void()> work) {
     if (busy_) return "Something is still running.";
     wait();  // over already: only tidies up
     {
         std::lock_guard<std::mutex> lock(m_);
-        stop_ = false;
+        stop_ = look_ = held_ = false;
     }
     busy_ = true;
     thread_ = std::thread([this, work = std::move(work)] {
@@ -75,6 +92,7 @@ std::string ScenarioDesk::start(const json::Value& request) {
     RunSettings base;
     base.everyTurn = request["everyTurn"].boolean();
     base.patient = request["patient"].boolean();
+    if (const std::string o = request.getString("offStory"); !o.empty() && !parseOffStory(o, base.offStory)) return "Unknown: " + o + ".";
     base.origin = origin_;
     base.build = build_;
     base.batch = brain::isoUtcNow();
@@ -104,6 +122,22 @@ std::string ScenarioDesk::start(const json::Value& request) {
                     emit_("{\"ev\":\"run\",\"index\":" + at + ",\"scenario\":" + quote(s.getString("id")) + ",\"title\":" +
                           quote(s.getString("title")) + ",\"llm\":" + quote(m.id()) + ",\"attempt\":" + std::to_string(attempt) + "}");
                     host.onTurn = [this, &at](const std::string& turn) { emit_("{\"ev\":\"turn\",\"index\":" + at + ",\"turn\":" + turn + "}"); };
+                    host.look = [this] {
+                        std::lock_guard<std::mutex> lock(m_);
+                        return std::exchange(look_, false);
+                    };
+                    host.onOff = [this, &at](const std::string& members) {
+                        {
+                            std::lock_guard<std::mutex> lock(m_);
+                            choice_.reset();
+                            held_ = true;
+                        }
+                        emit_("{\"ev\":\"off\",\"index\":" + at + "," + members + "}");
+                        std::unique_lock<std::mutex> lock(m_);
+                        wake_.wait(lock, [this] { return stop_ || choice_; });
+                        held_ = false;
+                        return choice_ ? *choice_ : OffChoice{OffChoice::Do::Stop, ""};
+                    };
                     RunSettings run = base;
                     run.llm = m;
                     run.attempt = attempt;

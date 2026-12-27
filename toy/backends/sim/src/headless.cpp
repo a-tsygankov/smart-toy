@@ -52,6 +52,12 @@ std::string profileLine(App& app) {
     return o.str();
 }
 
+std::string memoryNote(const brain::Memory& m) {
+    if (m.past) return "  [no longer true]";
+    if (m.world != brain::World::Real) return std::string("  [") + brain::toString(m.world) + "]";
+    return m.kept ? "  [kept by a grown-up]" : "";
+}
+
 std::string memoryReport(const brain::ChildProfile& p) {
     std::ostringstream o;
     auto field = [&o](const char* k, const std::string& v) { o << "  " << k << (v.empty() ? "-" : v) << "\n"; };
@@ -63,11 +69,19 @@ std::string memoryReport(const brain::ChildProfile& p) {
     field("animal:       ", p.animal);
     field("language:     ", brain::toString(p.lang));
     field("introduced:   ", p.introduced ? "yes" : "no");
+    for (const auto& f : brain::aboutFields()) {
+        std::string v;
+        for (const auto& a : p.about)
+            if (a.id == f.id) v += (v.empty() ? "" : ", ") + a.text + (a.kept ? " (set by a grown-up)" : "");
+        if (!v.empty()) o << "  " << f.what << ": " << v << "\n";
+    }
+    for (const auto& g : p.games) o << "  played " << g.id << ": " << g.times << ", last on " << (g.day.empty() ? "?" : g.day) << "\n";
     size_t concerns = 0;
     for (const auto& m : p.memories) concerns += m.topic == "concern";
     o << "Remembered (" << p.memories.size() - concerns << ")\n";
     for (const auto& m : p.memories)
-        if (m.topic != "concern") o << "  " << (m.day.empty() ? "?" : m.day) << "  " << m.topic << ": " << m.text << "\n";
+        if (m.topic != "concern")
+            o << "  " << (m.day.empty() ? "?" : m.day) << "  " << m.topic << ": " << m.text << memoryNote(m) << "\n";
     if (concerns) {
         o << "For a grown-up (" << concerns << ")\n";
         for (const auto& m : p.memories)
@@ -266,6 +280,17 @@ bool markLine(App& app, const MarkRequest& r, std::string& message) {
 
 bool markLast(App& app, const std::string& spec, std::string& message) {
     return markSaid(app, app.link ? app.link->lastSaidId() : 0, spec, message);
+}
+
+std::string stateLine(const std::string& file, const std::string& now) {
+    bridge::ToyState s;
+    std::string problem;
+    brain::json::Value v;
+    if (!bridge::readState(file, s, problem)) return problem;
+    brain::json::parse(bridge::describeState(s, now), v);
+    const auto n = [&v](const char* k) { return std::to_string(static_cast<long>(v[k].num())); };
+    return v.getString("child", "?") + " and " + v.getString("toy", "?") + ", " + n("facts") + " facts, " + n("about") + " answers about the child, " +
+           n("games") + " games played, " + n("marks") + " marks";
 }
 
 std::string todayString() { return localTimeString().substr(0, 10); }

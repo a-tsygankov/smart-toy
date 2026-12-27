@@ -137,7 +137,7 @@ void testMoment() {
     CHECK(brain::minutesBetween("2026-12-31T23:50", "2027-01-01T00:20") == 30);
     CHECK(brain::minutesBetween("2026-12-23T08:10", "2026-12-23T08:00") == -1);
     CHECK(brain::minutesBetween("", "2026-12-23T08:00") == -1);
-    CHECK(contains(brain::describeMoment("2026-12-23T08:10"), "Wednesday morning"));
+    CHECK(brain::describeMoment("2026-12-23T08:10") == "Wednesday morning, 2026-12-23, 08:10");
 }
 
 void testTalkActs() {

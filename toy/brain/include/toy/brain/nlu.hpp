@@ -45,6 +45,19 @@ NameClaims parseNameClaims(const std::string& utterance);
 // "almost six", "I'll be six" -> 5 (the age now). A number next to "мне",
 // "лет", "years" or "I'm" wins over others ("у меня два брата и мне пять" -> 5).
 std::optional<int> parseAge(const std::string& utterance);
+// The number a child gives as an answer: "сто двадцать" -> 120, "минус пять" ->
+// -5, "ну семь... нет, восемь" -> 8, "три плюс четыре будет семь" -> 7. The
+// last number that is not part of the sum itself. Nothing for two numbers with
+// "или" / "or", or for a fraction: better ask again than hear a wrong one.
+std::optional<int> parseNumberAnswer(const std::string& utterance);
+
+// Every whole number in what was said, each with its words [from, to). Splits
+// "twenty-eight" in ws into two words.
+struct SpokenNumber {
+    int value;
+    size_t from, to;
+};
+std::vector<SpokenNumber> spokenNumbers(std::vector<std::string>& ws);
 // Free answer for "favourite animal": drops "я люблю" / "I like" and fillers.
 std::string parseFreeAnswer(const std::string& utterance);
 
@@ -133,6 +146,11 @@ TalkAct talkAct(const std::string& utterance, const std::string& allowed = "");
 // A real question to the toy ("почему небо синее?", "ты умеешь летать?"), as
 // opposed to an answer said unsurely.
 bool asksQuestion(const std::string& utterance);
+// The next part of a tale: "а дальше?", "продолжай", "ты же рассказывал про
+// тучку", "and then?", "go on".
+bool asksToGoOn(const std::string& utterance);
+// A tale, or its next part.
+bool asksForTale(const std::string& utterance);
 // "может быть", "наверное", "maybe", "not sure".
 bool isMaybe(const std::string& utterance);
 // "потом", "не сейчас", "later".

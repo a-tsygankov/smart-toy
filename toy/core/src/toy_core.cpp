@@ -90,6 +90,20 @@ void ToyCore::begin() {
     drawEyes(now);
 }
 
+void ToyCore::beginAgain() {
+    if (!begun_ || !brain_) return;  // begin() is still to come
+    const uint64_t now = b_.clock.nowMs();
+    wake(now);
+    silenceAll();
+    brain_->stopped();
+    status_.awaitingAnswer = false;
+    status_.hasAccent = false;  // the other child's colour
+    brain_->begin();
+    if (status_.mode == Mode::Resting) return;
+    status_.mode = Mode::Thinking;
+    thinkingSinceMs_ = now;
+}
+
 void ToyCore::tick() {
     if (!begun_) begin();
     const uint64_t now = b_.clock.nowMs();
@@ -1051,6 +1065,7 @@ void ToyCore::drawEyes(uint64_t now) {
     if (mouthOpen_ < 0.01f) mouthOpen_ = 0.0f;
     pose.mouthOpen = mouthOpen_;
     status_.mouthOpen = mouthOpen_;
+    status_.mouthWide = pose.mouthWide;
     const float hiss = status_.mode == Mode::Speaking ? speechHiss_ : 0.0f;
     mouthTeeth_ += (hiss - mouthTeeth_) * 0.5f;
     pose.mouthTeeth = mouthTeeth_;
@@ -1065,6 +1080,8 @@ void ToyCore::drawEyes(uint64_t now) {
         else pose.panelLines = {panelText_.empty() ? status_.caption : panelText_};
     }
     status_.expression = pose.expression;
+    if (!faceShown_) return;  // the moods above still go to whoever draws the toy
+    if (cfg_.pictureEvery > 1 && frames_++ % cfg_.pictureEvery != 0) return;
     face().draw(frame_, info, pose);
     if (!resting && !(cfg_.face == FaceStyle::Eye && eye_.panelAmount() > 0.0f))
         sceneRenderer_.draw(frame_, info, scene, status_.awaitingAnswer && status_.mode == Mode::Idle,

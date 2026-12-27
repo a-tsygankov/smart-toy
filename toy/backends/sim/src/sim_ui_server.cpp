@@ -47,6 +47,7 @@ struct UiServer::Client {
     link::SocketHandle socket = link::kNoSocket;
     std::thread reader, writer;
     std::atomic<bool> page{false};  // a WebSocket now
+    std::atomic<bool> tool{false};  // a program, not a page (/ws?tool)
     std::atomic<bool> gone{false};
     std::atomic<bool> finished{false};
     std::mutex m;
@@ -86,7 +87,7 @@ std::string UiServer::url() const { return "http://127.0.0.1:" + std::to_string(
 
 int UiServer::clients() const {
     std::lock_guard<std::mutex> lk(m_);
-    return static_cast<int>(std::count_if(all_.begin(), all_.end(), [](const auto& c) { return c->page && !c->gone; }));
+    return static_cast<int>(std::count_if(all_.begin(), all_.end(), [](const auto& c) { return c->page && !c->tool && !c->gone; }));
 }
 
 std::vector<UiServer::Message> UiServer::take() {
@@ -173,6 +174,7 @@ void UiServer::serve(std::shared_ptr<Client> c) {
     if (ws::readHead(c->socket, 3000, head, rest, error) && answer(c->socket, head)) {
         ws::Reader reader(kMaxMessage);
         reader.feed(rest.data(), rest.size());
+        if (head.compare(0, 13, "GET /ws?tool ") == 0) c->tool = c->pictureOut = true;
         c->page = true;  // before the news of it: the answer must find a page
         {
             std::lock_guard<std::mutex> lk(m_);
