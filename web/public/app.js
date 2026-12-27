@@ -12,8 +12,9 @@ import { scenarioLab } from "./scenario-lab.js";
 import { watchUiVersion } from "./version-check.mjs";
 import { loadChoice, request, saveChoice, shownChoice, testServer, withSavedKey } from "./own-llm.js";
 import { ownLlmPanel } from "./own-llm-panel.js";
+import { pickVoice as pickFrom, savedVoice, saveVoice, voiceChoices } from "./browser-voices.js";
 
-const UI_VERSION = "0.21.2"; // the same as version.json
+const UI_VERSION = "0.22.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -235,13 +236,10 @@ function voiceStarted(use) {
 
 // The browser's own voice says the toy's lines.
 let voices = [];
+const chosenVoice = { ru: savedVoice(localStorage, "ru"), en: savedVoice(localStorage, "en") };
 function loadVoices() { voices = speechSynthesis.getVoices(); }
 if ("speechSynthesis" in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-function pickVoice(l) {
-  const want = l === "en" ? "en" : "ru";
-  const list = voices.filter((v) => v.lang.toLowerCase().startsWith(want));
-  return list.find((v) => /google|natural|online/i.test(v.name)) || list[0] || null;
-}
+const pickVoice = (l) => pickFrom(voices, l, chosenVoice[l]);
 function sayLine(text, l) {
   if (voiceMode !== "browser" || !("speechSynthesis" in window) || !text) return;
   const u = new SpeechSynthesisUtterance(text);
@@ -491,6 +489,8 @@ function showSettings(s) {
       { id: "lang", label: "Language", kind: "select", value: lang, options: T.choices(T.LOOKS.lang), hint: SET.lang },
       { id: "voice", label: "Voice", kind: "select", value: voiceMode, hint: SET.webVoice,
         options: T.choices([["browser", "Browser voice"], ["babble", "Toy babble"], ["none", "Captions only"]], CHOICE.webVoice) },
+      ...(voiceMode === "browser" && "speechSynthesis" in window ? [{ id: "browserVoice", label: "Browser voice", kind: "select", value: chosenVoice[lang],
+        hint: SET.browserVoice, options: T.choices(voiceChoices(voices, lang, chosenVoice[lang])) }] : []),
       { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: voiceMode !== "browser" },
     ] },
     { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
@@ -518,6 +518,7 @@ function onSetting(id, value) {
     applyVoiceMode();
     if (voiceMode !== "browser") hush();
   }
+  else if (id === "browserVoice") { chosenVoice[lang] = value; saveVoice(localStorage, lang, value); hush(); }
   else if (id === "llmChange") llmPanel.open();
   else if (id === "tryVoice") { hush(); sayLine(lang === "en" ? "Hello! This is how I sound." : "Привет! Вот так я говорю.", lang); }
   else if (id === "band") { band = value; withString(band, (b) => M._toy_set_band(b)); }
