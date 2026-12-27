@@ -252,6 +252,10 @@ public:
 };
 
 #ifdef __EMSCRIPTEN__
+// toy_hand_voice. Kept outside the toy: the page chooses before toy_start,
+// which already says a line.
+bool gHandVoice = false;
+
 // The voice: the browser speaks the line (speechSynthesis) and the toy gets a
 // babble track of about the same length, so the mouth moves while it talks.
 // The page mutes the babble unless the reviewer picks it as the voice. With
@@ -266,7 +270,9 @@ public:
                   pushEvent("{\"type\":\"say\",\"a\":\"" + jsonEscape(text) + "\",\"b\":\"" + brain::toString(lang) + "\",\"c\":\"" +
                             jsonEscape(brain::spokenText(text, lang)) + "\",\"line\":" + std::to_string(line) + "}");
               },
-              [] { event("hush", ""); }) {}
+              [] { event("hush", ""); }) {
+        setHanded(gHandVoice);
+    }
 };
 #else
 // The voice: the program makes the speech on a thread of its own and hands the
@@ -835,7 +841,8 @@ EMSCRIPTEN_KEEPALIVE int toy_preview_voice(const char* text) {
 // 1: the page makes the Russian lines and answers each "say" event that has a
 // line number with toy_voice_ready. count -1: it could not, so babble.
 EMSCRIPTEN_KEEPALIVE void toy_hand_voice(int on) {
-    if (gToy) gToy->voice.setHanded(on != 0);
+    gHandVoice = on != 0;
+    if (gToy) gToy->voice.setHanded(gHandVoice);
 }
 EMSCRIPTEN_KEEPALIVE void toy_voice_ready(int line, const int16_t* pcm, int count) {
     if (gToy) gToy->voice.give(static_cast<uint32_t>(line), pcm, count);

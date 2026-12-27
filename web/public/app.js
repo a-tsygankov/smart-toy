@@ -874,13 +874,15 @@ function showBanner() {
 const versions = watchUiVersion({ current: { ui: UI_VERSION }, url: "/version.json", onUpdate(v) { updateReady = v; showBanner(); } });
 
 async function main() {
+  if (voiceMode === "toy") tiny.load();
   const me = await (await api("/api/me")).json();
   user = me.user;
   online = me.providers;
   buildSha = me.build || "";
   const blobs = await (await api("/api/storage?versions=1")).json();
   if (!window.crossOriginIsolated) ui.setCaption("This browser blocked the toy's threads (no cross-origin isolation). Try Chrome, Edge, Firefox or Safari 16+.");
-  M = await createToy({ locateFile: (f) => "/" + f, ownLlm: (call) => request(llmChoice, call) });
+  // The first words are to be in the chosen voice too, if it comes soon.
+  [M] = await Promise.all([createToy({ locateFile: (f) => "/" + f, ownLlm: (call) => request(llmChoice, call) }), tiny.settled()]);
   for (const [key, { value, updated }] of Object.entries(blobs)) {
     saver.versions.set(key, updated);
     const bytes = b64ToBytes(value);
@@ -893,10 +895,10 @@ async function main() {
   const startLang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const own = llmChoice.use === "own";
+  handVoice(); // before the start, which already says a line
   const llmOn = withString(startLang, (l) => withString(own ? "own" : me.providers.join(","), (p) => withString(llmChoice.model, (m) =>
     M._toy_start(l, DISPLAY.width, DISPLAY.height, DISPLAY.round, p, m, seed))));
   band = JSON.parse(takeString(M._toy_details())).profile?.bandOverride || "";
-  if (voiceMode === "toy") tiny.load();
   if (muted) M._toy_press(3); // pressed while the toy was loading
   // The browser may first ask about the local network, and the brain would not
   // wait that long: the page makes the first call to the reviewer's own server.

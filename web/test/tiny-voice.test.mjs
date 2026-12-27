@@ -31,6 +31,24 @@ test("it says nothing until it is loaded, then answers", async () => {
   assert.deepEqual(await said, { pcm, ms: 5 });
 });
 
+test("the page can wait for it to load, but not for long", async () => {
+  const { voice, tell } = setUp();
+  await voice.settled(); // off: at once
+  voice.load();
+  let done = 0;
+  const all = [voice.settled(60000), voice.settled(60000)].map((p) => p.then(() => done++));
+  await voice.settled(5);
+  assert.deepEqual([done, voice.state], [0, "loading"]);
+  tell({ ready: true });
+  await Promise.all(all);
+  assert.equal(done, 2);
+  voice.stop();
+  voice.load();
+  const failed = voice.settled(60000);
+  tell({ failed: "HTTP 404" });
+  await failed;
+});
+
 test("a newer line ends the older one, whose answer is ignored", async () => {
   const { voice, tell } = setUp();
   voice.load();

@@ -3,12 +3,21 @@
 // does not come. No DOM; tested in web/test/tiny-voice.test.mjs.
 
 export const TINY_VOICES = ["F1", "F2", "F3", "F4", "F5"];
-const WAIT_MS = 6000;
+const WAIT_MS = 6000, SETTLE_MS = 4000;
 
 export class TinyVoice {
   /** changed(): the state is another one. */
   constructor(makeWorker, changed = () => {}, waitMs = WAIT_MS) {
-    Object.assign(this, { makeWorker, changed, waitMs, state: "off", percent: 0, error: "", worker: null, asked: null, count: 0 });
+    Object.assign(this, { makeWorker, changed, waitMs, state: "off", percent: 0, error: "", worker: null, asked: null, count: 0, waiting: [] });
+  }
+
+  /** Waits while it loads, but not longer than ms. */
+  settled(ms = SETTLE_MS) {
+    if (this.state !== "loading") return Promise.resolve();
+    return new Promise((done) => {
+      const timer = setTimeout(done, ms);
+      this.waiting.push(() => { clearTimeout(timer); done(); });
+    });
   }
 
   /** Loads it unless it is here already; after a failure it tries again. */
@@ -64,6 +73,7 @@ export class TinyVoice {
     if (state === "ready" || state === "loading") this.error = "";
     if (this.state === state) return;
     this.state = state;
+    if (state !== "loading") for (const done of this.waiting.splice(0)) done();
     this.changed();
   }
 }
