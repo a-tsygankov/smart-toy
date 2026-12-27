@@ -60,6 +60,45 @@ Understanding model(Intent i, const char* reaction, Activity a = Activity::None,
     return u;
 }
 
+// "Играем в карты, например, преферанс": the model says why not, and the toy
+// keeps that before it names its own games.
+void testUnknownGame() {
+    const char* const cards = "Играем в карты, например, преферанс или блэкжек.";
+    {
+        Talk t;
+        SAY(t, "давай поиграем", "?");
+        CHECK(t.kind() == "choosing");
+        const Understanding u = model(Intent::Chat, "Это игры для взрослых.");
+        SAY(t, cards, "Это игры для взрослых. ", &u);
+        CHECK(t.kind() == "choosing");
+        const auto r = t.c.turn(cards, &u, Lang::Ru, "Маша");
+        CHECK(r && contains(r->say, "загадки") && r->expectAnswer && r->source == "test");
+        CHECK(r && !contains(r->say, "Давай!") && !contains(r->say, "Ура"));
+        // It offers something itself: one question is enough.
+        const Understanding asks = model(Intent::Chat, "Я не умею в карты. Загадать загадку?");
+        const auto q = t.c.turn(cards, &asks, Lang::Ru, "Маша");
+        CHECK(q && q->say == "Я не умею в карты. Загадать загадку?" && t.kind() == "choosing");
+        // Nothing left of the model's answer: not "Ура, играем!" to cards.
+        const Understanding silent = model(Intent::Chat, "");
+        for (int i = 0; i < 3; ++i) {
+            const auto s = t.c.turn(cards, &silent, Lang::Ru, "Маша");
+            CHECK(s && contains(s->say, "загадки") && !contains(s->say, "Давай!") && !contains(s->say, "Ура"));
+        }
+    }
+    {  // The model calls it playing: the same.
+        Talk t(Lang::En);
+        const Understanding u = model(Intent::Chat, "Poker is for grown-ups.", Activity::Play);
+        SAY(t, "let's play poker", "Poker is for grown-ups. ", &u);
+        CHECK(t.kind() == "choosing");
+    }
+    for (const char* plain : {"давай играть", "во что поиграем", "давай поиграем в какую-нибудь игру"}) {
+        Talk t;
+        const Understanding u = model(Intent::Chat, "Отлично, играем!", Activity::Play);
+        const auto r = t.c.turn(plain, &u, Lang::Ru, "Маша");
+        CHECK(r && contains(r->say, "загадки") && !contains(r->say, "Отлично"));
+    }
+}
+
 void testWishes() {
     const struct { const char* said; Wish wish; Activity what; } k[] = {
         {"Давай я тебе загадку загадаю А ты отгадаешь", Wish::Lead, Activity::Riddle},
@@ -443,6 +482,7 @@ void testReportedByRuns() {
 
 int main() {
     const struct { const char* name; void (*run)(); } tests[] = {
+        {"a game the toy does not know", testUnknownGame},
         {"wishes", testWishes},           {"child asks a riddle", testChildAsksRiddle},
         {"reported turns", testReportedTurns}, {"roles", testRoles},
         {"following the child", testFollowing}, {"model fields", testModelFields},

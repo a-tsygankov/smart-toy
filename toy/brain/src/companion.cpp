@@ -1843,6 +1843,23 @@ std::optional<CompanionReply> Companion::turn(const std::string& utterance, cons
     return r;
 }
 
+// "Играем в карты", "let's play poker": a game by name. Only for words that
+// asked for no game the toy knows.
+static bool namesOtherGame(const std::string& utterance) {
+    const auto ws = words(utterance);
+    for (size_t i = 0; i + 1 < ws.size(); ++i) {
+        const std::vector<std::string> one{ws[i]}, next{ws[i + 1]};
+        if (ws[i] == "play") {
+            if (!hasWord(next, {"a", "an", "the", "some", "something", "with", "game", "games", "together", "now", "again",
+                                "please", "more", "another", "and", "or", "in", "me", "it", "today"}))
+                return true;
+        } else if (i + 2 < ws.size() && (ws[i + 1] == "в" || ws[i + 1] == "во") && hasStem(one, {"игра", "поигра", "сыгра"})) {
+            if (!hasStem({ws[i + 2]}, {"что", "чего", "чём", "игр", "как", "друг", "эт", "твои", "твою", "нибудь"})) return true;
+        }
+    }
+    return false;
+}
+
 std::optional<CompanionReply> Companion::play(const std::string& utterance, const Understanding* u, Lang lang,
                                               const std::string& childName) {
     silences_ = 0;
@@ -1929,9 +1946,18 @@ std::optional<CompanionReply> Companion::play(const std::string& utterance, cons
             if (playing()) break;  // already playing
             {
                 CompanionReply r;
-                r.say = line(Line::WhichGame, lang, {{"games", listChoices(lang, 4)}});
                 r.expectAnswer = true;
                 game_ = Game::Choosing;
+                // The model says why not cards, or reads it as talk: that comes first.
+                const bool unknown = u && namesOtherGame(utterance);
+                if (u && !u->reaction.empty() && (unknown || (u->activity == Activity::None && words(utterance).size() > 3))) {
+                    r.say = u->reaction;
+                    r.source = u->source;
+                    if (u->reaction.find('?') != std::string::npos) return r;
+                    r.say += " ";
+                }
+                const Line games = unknown || !r.say.empty() ? Line::GamesIKnow : Line::WhichGame;
+                r.say += line(games, lang, {{"games", listChoices(lang, 4)}});
                 return r;
             }
         case Activity::None: break;
