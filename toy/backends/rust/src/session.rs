@@ -269,7 +269,8 @@ pub struct Session {
     stops: u32,
     started: Instant,
     look_since: Instant,
-    pictured: Instant,
+    /// When the next picture is due.
+    picture_due: Instant,
     stated: Instant,
     detailed: Instant,
     checked: Instant,
@@ -393,7 +394,7 @@ impl Session {
             stops: 0,
             started: at,
             look_since: at,
-            pictured: at,
+            picture_due: at,
             stated: at,
             detailed: at,
             checked: at,
@@ -473,8 +474,9 @@ impl Session {
             self.handle(event);
             changed = true;
         }
-        if self.pictured.elapsed() >= PICTURE_EVERY {
-            self.pictured = Instant::now();
+        let now = Instant::now();
+        if now >= self.picture_due {
+            self.picture_due = due_after(self.picture_due, now);
             changed |= self.draw()?;
             // With a picture: the window is drawn once for both.
             if self.stated.elapsed() >= STATUS_EVERY {
@@ -954,5 +956,44 @@ impl Session {
             std::thread::sleep(TICK);
         }
         self.toy.press(Input::SqueezeUp)
+    }
+}
+
+/// When the picture after the one of `due` is due. Counted from `due` and not
+/// from `now`: the toy ticks every 10 ms, so waiting anew after each picture
+/// would make 33 ms into 40. After a pause the missed pictures are skipped.
+fn due_after(due: Instant, now: Instant) -> Instant {
+    let next = due + PICTURE_EVERY;
+    if next > now {
+        next
+    } else {
+        now + PICTURE_EVERY
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thirty_pictures_a_second_in_ticks_of_ten_milliseconds() {
+        let start = Instant::now();
+        let mut due = start;
+        let mut pictures = 0;
+        for tick in 0..1000 {
+            let now = start + TICK * tick;
+            if now >= due {
+                due = due_after(due, now);
+                pictures += 1;
+            }
+        }
+        assert!((300..=304).contains(&pictures), "{pictures} in 10 seconds");
+    }
+
+    #[test]
+    fn a_pause_is_not_made_up_for() {
+        let due = Instant::now();
+        let now = due + Duration::from_secs(5);
+        assert_eq!(due_after(due, now), now + PICTURE_EVERY);
     }
 }
