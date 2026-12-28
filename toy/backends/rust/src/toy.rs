@@ -314,6 +314,25 @@ impl Toy {
         self.host.call("toy_use_llm", i32::from(on))
     }
 
+    /// Which models answer from the next turn on. `own`: a name from
+    /// [`Net::add_own`](crate::net::Net::add_own), or empty for the usual ones
+    /// with the provider `first` ahead. Returns whether there is one.
+    pub fn choose_model(&mut self, first: &str, own: &str, model: &str) -> Result<bool> {
+        self.with_texts(&[first, own, model], |h, t| {
+            h.call::<_, i32>("toy_choose_model", (t[0], t[1], t[2]))
+        })
+        .map(|on| on != 0)
+    }
+
+    /// The usual models, whichever answer now.
+    pub fn usual_health(&mut self) -> Result<Value> {
+        self.json("toy_usual_health")
+    }
+
+    pub fn usual_check(&mut self) -> Result<()> {
+        self.host.call("toy_usual_check", ())
+    }
+
     /// Says something to try the voice. False: the toy is busy.
     pub fn preview_voice(&mut self, text: &str) -> Result<bool> {
         self.with_texts(&[text], |h, t| h.call::<_, i32>("toy_preview_voice", t[0]))

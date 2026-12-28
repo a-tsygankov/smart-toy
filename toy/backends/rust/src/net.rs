@@ -2,15 +2,23 @@
 //! sees a key; this file adds it, and refuses every other address.
 
 use std::io::ErrorKind;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use serde_json::Value;
 use ureq::http::Uri;
 
 use crate::host::{HttpReply, HttpRequest};
+use crate::models::{Choice, Tested};
 use crate::secrets::{Provider, Secrets};
 
-/// The toy's name for the model server on this computer (`kOwnServer`).
-const LOCAL: &str = "my-server";
+/// The toy's names for the model servers on this computer (`kOwnServer`,
+/// `kOllamaServer`).
+const LLAMACPP: &str = "my-server";
+const OLLAMA: &str = "my-ollama";
+/// And for a grown-up's own server, followed by its number: a turn that still
+/// waits for a replaced server must not reach the next one.
+const OWN: &str = "own-server-";
 /// The account in the toy's Cloudflare addresses, replaced with the real one.
 const ACCOUNT: &str = "/client/v4/accounts/proxy/";
 const MAX_ANSWER: u64 = 4 * 1024 * 1024;
@@ -26,25 +34,100 @@ struct Route {
 pub struct Net {
     agent: ureq::Agent,
     secrets: Secrets,
-    local: Option<String>,
+    llamacpp: Option<String>,
+    ollama: Option<String>,
+    /// Every own server of this run.
+    own: Mutex<Vec<Choice>>,
+}
+
+fn base(address: &str) -> String {
+    let address = address.trim_end_matches('/');
+    address.strip_suffix("/v1").unwrap_or(address).to_owned()
 }
 
 impl Net {
-    /// `local`: address of a model server on this computer, if any.
+    /// `llamacpp`: address of a llama.cpp server on this computer, if any.
     #[must_use]
-    pub fn new(secrets: Secrets, local: Option<String>) -> Self {
+    pub fn new(secrets: Secrets, llamacpp: Option<String>) -> Self {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             // A redirect could carry the key to another host.
             .max_redirects(0)
             .build()
             .new_agent();
-        let local = local.map(|l| l.trim_end_matches('/').trim_end_matches("/v1").to_owned());
         Self {
             agent,
             secrets,
-            local,
+            llamacpp: llamacpp.as_deref().map(base),
+            ollama: None,
+            own: Mutex::default(),
         }
+    }
+
+    /// Also asks Ollama at this address.
+    #[must_use]
+    pub fn with_ollama(mut self, address: Option<&str>) -> Self {
+        self.ollama = address.map(base);
+        self
+    }
+
+    /// Lets the toy ask this server; returns the name to give to the toy.
+    pub fn add_own(&self, choice: Choice) -> String {
+        let mut own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        own.push(choice);
+        format!("http://{OWN}{}", own.len() - 1)
+    }
+
+    /// Puts the real addresses of the servers on this computer in what the
+    /// brain says about them.
+    #[must_use]
+    pub fn readable(&self, mut health: Value) -> Value {
+        let names = [(LLAMACPP, &self.llamacpp), (OLLAMA, &self.ollama)];
+        for p in health["providers"].as_array_mut().into_iter().flatten() {
+            for (name, base) in names {
+                if let (Some(why), Some(base)) = (p["why"].as_str(), base) {
+                    p["why"] = why.replace(&format!("http://{name}"), base).into();
+                }
+            }
+        }
+        health
+    }
+
+    fn own(&self, host: &str) -> Option<Choice> {
+        let n: usize = host.strip_prefix(OWN)?.parse().ok()?;
+        let own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        own.get(n).cloned()
+    }
+
+    /// Asks a server for its models. Waits ten seconds at most.
+    #[must_use]
+    pub fn test(&self, choice: &Choice) -> Tested {
+        let request = HttpRequest {
+            method: "GET".into(),
+            url: String::new(),
+            body: None,
+            timeout_ms: 10_000,
+        };
+        Tested::read(&self.ask_own(&request, choice, "/v1/models"), &choice.model)
+    }
+
+    fn ask_own(&self, request: &HttpRequest, choice: &Choice, path: &str) -> HttpReply {
+        let route = Route {
+            url: format!("{}{path}", choice.base),
+            bearer: Some(choice.key.clone()).filter(|k| !k.is_empty()),
+        };
+        let mut reply = self.reply(request, &route);
+        // What a server says about a refusal can name the key, its address or
+        // where it moved, and would go to the log and into marks.
+        if reply.status != 0 && reply.status != 200 {
+            reply.body.clear();
+        }
+        for secret in [&choice.key, &choice.base] {
+            if !secret.is_empty() && reply.body.contains(secret.as_str()) {
+                reply.body = reply.body.replace(secret.as_str(), "…");
+            }
+        }
+        reply
     }
 
     #[must_use]
@@ -52,12 +135,15 @@ impl Net {
         &self.secrets
     }
 
-    /// The names the toy starts with, for example `gemini,local`.
+    /// The names the toy starts with, for example `gemini,llamacpp`.
     #[must_use]
     pub fn providers(&self) -> String {
         let mut names: Vec<_> = self.secrets.providers().map(Provider::id).collect();
-        if self.local.is_some() {
-            names.push("local");
+        if self.llamacpp.is_some() {
+            names.push("llamacpp");
+        }
+        if self.ollama.is_some() {
+            names.push("ollama");
         }
         names.join(",")
     }
@@ -66,11 +152,13 @@ impl Net {
         let uri: Uri = url.parse().map_err(|_| "bad address")?;
         let host = uri.host().ok_or("bad address")?;
         let path = uri.path_and_query().map_or("/", |p| p.as_str());
-        if host == LOCAL {
-            let base = self
-                .local
-                .as_ref()
-                .ok_or("no model server on this computer")?;
+        if host == LLAMACPP || host == OLLAMA {
+            let base = if host == OLLAMA {
+                &self.ollama
+            } else {
+                &self.llamacpp
+            };
+            let base = base.as_ref().ok_or("no model server on this computer")?;
             return Ok(Route {
                 url: format!("{base}{path}"),
                 bearer: None,
@@ -109,6 +197,12 @@ impl Net {
     /// Sends a request and waits for the answer.
     #[must_use]
     pub fn send(&self, request: &HttpRequest) -> HttpReply {
+        if let Ok(uri) = request.url.parse::<Uri>()
+            && let Some(choice) = uri.host().and_then(|h| self.own(h))
+        {
+            let path = uri.path_and_query().map_or("/", |p| p.as_str());
+            return self.ask_own(request, &choice, path);
+        }
         let route = match self.route(&request.url) {
             Ok(route) => route,
             Err(why) => {
@@ -118,7 +212,11 @@ impl Net {
                 };
             }
         };
-        self.ask(request, &route).unwrap_or_else(|e| HttpReply {
+        self.reply(request, &route)
+    }
+
+    fn reply(&self, request: &HttpRequest, route: &Route) -> HttpReply {
+        self.ask(request, route).unwrap_or_else(|e| HttpReply {
             body: describe(&e),
             ..HttpReply::default()
         })
@@ -247,6 +345,22 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_server_is_named_by_its_address() {
+        let health = serde_json::json!({ "providers": [
+            { "why": "is not running at http://my-server (x)" }, { "state": "ready" },
+        ] });
+        let shown = net("").readable(health);
+        assert_eq!(
+            shown["providers"][0]["why"],
+            "is not running at http://127.0.0.1:9 (x)"
+        );
+        assert_eq!(
+            shown["providers"][1].as_object().map(serde_json::Map::len),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn a_redirect_is_not_followed_and_a_status_is_not_an_error() {
         let server = TcpListener::bind("127.0.0.1:0").expect("a port");
         let at = server.local_addr().expect("an address");
@@ -280,6 +394,68 @@ mod tests {
                 .to_lowercase()
                 .contains("authorization")
         );
+    }
+
+    /// Answers every request with this; returns its address and what was asked.
+    fn server(answer: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        let server = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let at = format!("http://{}", server.local_addr().expect("an address"));
+        let (asked, seen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in server.incoming() {
+                let mut stream = stream.expect("a request");
+                let mut buffer = [0u8; 4096];
+                let n = stream.read(&mut buffer).expect("readable");
+                stream.write_all(answer.as_bytes()).expect("writable");
+                if asked
+                    .send(String::from_utf8_lossy(&buffer[..n]).into_owned())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        (at, seen)
+    }
+
+    #[test]
+    fn an_own_server_gets_its_key_and_cannot_tell_it_to_the_toy() {
+        let (at, seen) = server(
+            "HTTP/1.1 200 OK\r\ncontent-length: 14\r\nconnection: close\r\n\r\nyou sent k-123",
+        );
+        let n = net("");
+        let own = |base: &str| Choice {
+            base: base.into(),
+            key: "k-123".into(),
+            ..Choice::default()
+        };
+        let first = n.add_own(own(&at));
+        // One chosen later has another name.
+        let second = n.add_own(own("http://127.0.0.1:9"));
+        assert_ne!(first, second);
+        let ask = |url: &str| {
+            n.send(&HttpRequest {
+                method: "GET".into(),
+                url: format!("{url}/v1/models"),
+                body: None,
+                timeout_ms: 2000,
+            })
+        };
+        assert_eq!(ask(&first).body, "you sent …");
+        let request = seen.recv().expect("asked").to_lowercase();
+        assert!(request.starts_with("get /v1/models "), "{request}");
+        assert!(request.contains("authorization: bearer k-123"), "{request}");
+        assert_eq!(ask(&second).status, 0);
+        assert_eq!(ask("http://own-server-7").status, 0);
+
+        let (at, _seen) =
+            server("HTTP/1.1 401 No\r\ncontent-length: 9\r\nconnection: close\r\n\r\nbad k-123");
+        let refused = n.add_own(own(&at));
+        assert_eq!(
+            (ask(&refused).status, ask(&refused).body),
+            (401, String::new())
+        );
+        assert!(n.test(&own(&at)).message.contains("Check the API key"));
     }
 
     #[test]

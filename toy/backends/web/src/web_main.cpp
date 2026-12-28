@@ -95,6 +95,9 @@ EM_JS(void, web_own_fetch, (void* call, const char* method, const char* path, co
 namespace {
 
 constexpr const char* kOwnServer = "http://my-server";
+#ifndef __EMSCRIPTEN__
+constexpr const char* kOllamaServer = "http://my-ollama";  // Ollama on this computer
+#endif
 
 #ifdef __EMSCRIPTEN__
 struct OwnCall {
@@ -372,7 +375,17 @@ struct Toy {
     TypedRecognizer recognizer;
     WebVoice voice;
     WebHttpClient http;
-    std::unique_ptr<brain::LlmChain> llm;
+    // Every chain of this run: a turn may still wait on a replaced one.
+    std::vector<std::unique_ptr<brain::LlmChain>> chains;
+    brain::LlmChain* llm = nullptr;  // the one that answers; null: the script only
+#ifndef __EMSCRIPTEN__
+    // toy_choose_model: the usual models, and their chains by the one asked first.
+    std::vector<brain::ProviderConfig> usual;
+    std::map<std::string, brain::LlmChain*> usualChains;
+    brain::LlmChain* usualLlm = nullptr;
+    std::future<void> checkingUsual;
+    std::vector<std::future<void>> warming;
+#endif
     std::future<void> checking;  // LlmChain::check() on its own thread
     bool warmUp = false;         // the reviewer's own server has not loaded its model yet
     bridge::LocalBrainLink link;
@@ -449,6 +462,29 @@ std::string markLine(uint32_t id, const char* reason, const char* note, const ch
            ": \"" + n->line + "\"";
 }
 
+brain::LlmChain* addChain(Toy& t, std::vector<brain::ProviderConfig> list) {
+    t.chains.push_back(std::make_unique<brain::LlmChain>(t.http, std::move(list),
+                                                         [](const std::string& line) { event("log", "llm", line); }));
+    // For the performance log; the page adds its run and its own load.
+    t.chains.back()->setOnCall([](const brain::LlmCall& c, const std::string&) {
+        pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfCall("", c) + "}");
+    });
+    return t.chains.back().get();
+}
+
+// The only provider is somebody's own server at url, a stand-in address.
+std::vector<brain::ProviderConfig> ownServer(const std::string& url, const std::string& model) {
+    auto list = brain::knownProviders([&](const std::string& k) -> std::string {
+        if (k == "TOY_LLAMACPP_URL") return url;
+        if (k == "TOY_LOCAL_LLM_MODEL") return model;
+        // Shorter than the core's own patience (CoreConfig::thinkingTimeoutMs).
+        if (k == "TOY_LOCAL_LLM_TIMEOUT_MS") return "15000";
+        return "";
+    });
+    for (auto& p : list) p.name = "my server";
+    return list;
+}
+
 char* dupString(const std::string& s) {
     char* p = static_cast<char*>(std::malloc(s.size() + 1));
     std::memcpy(p, s.c_str(), s.size() + 1);
@@ -496,16 +532,11 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
     auto has = [&list](const char* p) { return list.find(std::string(",") + p + ",") != std::string::npos; };
     const bool own = has("own");
     auto secret = [&](const std::string& k) -> std::string {
-        if (own) {
-            if (k == "TOY_LLAMACPP_URL") return kOwnServer;
-            if (k == "TOY_LOCAL_LLM_MODEL") return ownModel ? ownModel : "";
-            // Shorter than the core's own patience (CoreConfig::thinkingTimeoutMs).
-            if (k == "TOY_LOCAL_LLM_TIMEOUT_MS") return "15000";
-            return "";
-        }
 #ifndef __EMSCRIPTEN__
-        // A model server on this computer, after the online ones.
-        if (k == "TOY_LLAMACPP_URL") return has("local") ? kOwnServer : "";
+        // Model servers on this computer, after the online ones.
+        if (k == "TOY_LLAMACPP_URL") return has("llamacpp") ? kOwnServer : "";
+        if (k == "TOY_OLLAMA_URL") return has("ollama") ? kOllamaServer : "";
+        if (k == "TOY_LOCAL_LLM_MODEL") return ownModel ? ownModel : "";
 #endif
         if (k == "GROQ_API_KEY") return has("groq") ? "proxy" : "";
         if (k == "OPENROUTER_API_KEY") return has("openrouter") ? "proxy" : "";
@@ -513,21 +544,20 @@ EMSCRIPTEN_KEEPALIVE int toy_start(const char* lang, int width, int height, int 
         if (k == "CLOUDFLARE_AI_TOKEN" || k == "CLOUDFLARE_ACCOUNT_ID") return has("cloudflare") ? "proxy" : "";
         return "";
     };
-    auto chain = brain::knownProviders(secret, {});
-    if (own)
-        for (auto& p : chain) p.name = "my server";
+    auto chain = own ? ownServer(kOwnServer, ownModel ? ownModel : "") : brain::knownProviders(secret, {});
     t.warmUp = own;
     gDesk = std::make_unique<bridge::ScenarioDesk>(&gDeskHttp, chain, "web", "", [](const std::string& e) {
         pushEvent("{\"type\":\"scenario\",\"event\":" + e + "}");
     });
+#ifndef __EMSCRIPTEN__
+    t.usual = chain;
+#endif
     if (!chain.empty()) {
-        t.llm = std::make_unique<brain::LlmChain>(t.http, std::move(chain),
-                                                  [](const std::string& line) { event("log", "llm", line); });
-        // For the performance log; the page adds its run and its own load.
-        t.llm->setOnCall([](const brain::LlmCall& c, const std::string&) {
-            pushEvent("{\"type\":\"perf\",\"row\":" + bridge::perfCall("", c) + "}");
-        });
-        t.link.setUnderstander(t.llm.get());
+        t.llm = addChain(t, std::move(chain));
+#ifndef __EMSCRIPTEN__
+        t.usualLlm = t.usualChains[""] = t.llm;
+#endif
+        t.link.setUnderstander(t.llm);
     }
     t.link.setAsyncRecognition(true);
     t.core.begin();
@@ -778,7 +808,7 @@ EMSCRIPTEN_KEEPALIVE int toy_llm_check() {
     Toy& t = *gToy;
     if (t.checking.valid() && t.checking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
     // The first look at the reviewer's own server also makes it load the model.
-    t.checking = std::async(std::launch::async, [chain = t.llm.get(), warm = std::exchange(t.warmUp, false)] {
+    t.checking = std::async(std::launch::async, [chain = t.llm, warm = std::exchange(t.warmUp, false)] {
         if (warm) chain->prepare();
         else chain->check();
     });
@@ -867,7 +897,42 @@ EMSCRIPTEN_KEEPALIVE void toy_set_lively(int on) {
 }
 // 0: the toy follows its own script only.
 EMSCRIPTEN_KEEPALIVE void toy_use_llm(int on) {
-    if (gToy) gToy->link.setUnderstander(on ? gToy->llm.get() : nullptr);
+    if (gToy) gToy->link.setUnderstander(on ? gToy->llm : nullptr);
+}
+// Which models answer from the next turn on: with ownUrl only that server (a
+// stand-in address, never the real one) with ownModel ("": the toy picks one),
+// else the usual ones, first of them the provider named first ("": the usual
+// order). Returns whether there is one.
+EMSCRIPTEN_KEEPALIVE int toy_choose_model(const char* first, const char* ownUrl, const char* ownModel) {
+    if (!gToy) return 0;
+    Toy& t = *gToy;
+    const std::string name = first ? first : "";
+    if (!t.usual.empty()) {
+        brain::LlmChain*& chain = t.usualChains[name];
+        if (!chain) {
+            auto list = t.usual;
+            std::stable_partition(list.begin(), list.end(), [&name](const auto& p) { return p.name == name; });
+            chain = addChain(t, std::move(list));
+        }
+        t.usualLlm = chain;
+    }
+    t.llm = ownUrl && *ownUrl ? addChain(t, ownServer(ownUrl, ownModel ? ownModel : "")) : t.usualLlm;
+    t.link.setUnderstander(t.llm);
+    if (!t.llm) return 0;
+    const auto done = [](const std::future<void>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
+    t.warming.erase(std::remove_if(t.warming.begin(), t.warming.end(), done), t.warming.end());
+    t.warming.push_back(std::async(std::launch::async, [chain = t.llm] { chain->prepare(); }));
+    return 1;
+}
+// toy_llm_health and toy_llm_check of the usual models, whichever answer now.
+EMSCRIPTEN_KEEPALIVE char* toy_usual_health() {
+    return dupString(gToy && gToy->usualLlm ? gToy->usualLlm->healthJson() : "{\"state\":\"none\",\"checkedAt\":\"\",\"providers\":[]}");
+}
+EMSCRIPTEN_KEEPALIVE void toy_usual_check() {
+    if (!gToy || !gToy->usualLlm) return;
+    Toy& t = *gToy;
+    if (t.checkingUsual.valid() && t.checkingUsual.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    t.checkingUsual = std::async(std::launch::async, [chain = t.usualLlm] { chain->check(); });
 }
 // The marks the toy learns from, as a JSON array.
 EMSCRIPTEN_KEEPALIVE char* toy_notes() {

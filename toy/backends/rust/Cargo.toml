@@ -1,6 +1,6 @@
 [package]
 name = "toy-sim-rs"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 description = "The smart toy's simulator in Rust: a native window around the toy's WebAssembly, with no browser"
@@ -50,4 +50,6 @@ opt-level = 1
 opt-level = 2
 
 [dev-dependencies]
+# The window tests look for symbols where eframe does: in the system's fonts.
+egui_system_font_provider = "0.38"
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
