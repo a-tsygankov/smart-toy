@@ -188,9 +188,14 @@ impl App {
         dye(ctx, &settings.theme);
         hints::choose(ctx, &settings.hints);
         // Without a graphics chip Linux imitates one on the processor. The
-        // toy's own picture costs much less than fur there.
-        let graphics =
-            graphics.filter(|s| s.adapter.get_info().device_type != eframe::wgpu::DeviceType::Cpu);
+        // toy's own picture costs much less than fur there. Drivers with no
+        // more than OpenGL may be unable to draw fur at all.
+        let graphics = graphics.filter(|s| {
+            use eframe::wgpu::{DeviceType, DownlevelFlags};
+            let able = s.adapter.get_downlevel_capabilities().flags;
+            s.adapter.get_info().device_type != DeviceType::Cpu
+                && able.contains(DownlevelFlags::VERTEX_STORAGE)
+        });
         if graphics.is_some() {
             remote.send(Command::Graphics);
         }
@@ -1341,6 +1346,9 @@ mod tests {
             .with_max_steps(8)
             .wgpu()
             .build_eframe(|cc| {
+                cc.egui_ctx.add_font_provider(std::sync::Arc::new(
+                    egui_system_font_provider::SystemFontProvider::new(),
+                ));
                 App::new(
                     &cc.egui_ctx,
                     cc.wgpu_render_state.clone(),

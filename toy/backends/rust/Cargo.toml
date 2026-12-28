@@ -50,4 +50,6 @@ opt-level = 1
 opt-level = 2
 
 [dev-dependencies]
+# The window tests look for symbols where eframe does: in the system's fonts.
+egui_system_font_provider = "0.38"
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }

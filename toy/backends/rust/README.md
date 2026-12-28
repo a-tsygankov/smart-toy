@@ -9,6 +9,8 @@ brew install cmake ninja llvm lld wasi-libc wasi-runtimes
 cargo run --release --manifest-path toy/backends/rust/Cargo.toml
 ```
 
+On Linux, unpack [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) and set `WASI_SDK_PATH`, or set `TOY_HOST_WASM` to a `toy-host.wasm` built on a Mac (only the second was tried, on Debian 13). It also needs `clang libclang-dev cmake pkg-config libasound2-dev`.
+
 Run it from the repository root: memories go to `.toy-sim-rs/` in the folder you start it from. `cargo` builds the WebAssembly by itself.
 
 Speech recognition and the neural voices are the ones of `toy-sim`, found in `.toy-sim/` here or in a folder above (`toy/tools/get-stt.sh`, `toy/tools/get-tts.sh`). Without them, type what the child says; a macOS voice speaks.
@@ -36,7 +38,7 @@ As in `toy-sim`: voices with favourites, Trumbo and Piko, the drawn faces on six
 
 A toy saved here opens in the other simulators, and theirs open here.
 
-**Change model**, in the settings and under the LLM light, says which default model to ask first, or connects a server of your own with the OpenAI-style API (llama.cpp, Ollama, LM Studio, vLLM). It works from the next turn on and is kept in `llm.json` in the data folder, the same file as in `toy-sim`. The file may hold the server's key, so only you can read it; the window and the toy never see the key. With your own server chosen nobody else is asked.
+**Change model**, in the settings and under the LLM light, says which default model to ask first, or connects a server of your own with the OpenAI-style API (llama.cpp, Ollama, LM Studio, vLLM). It works from the next turn on and is kept in `llm.json` in the data folder, the same file as in `toy-sim`. The file may hold the server's key: on macOS and Linux only you can read it, on Windows whoever may read the data folder. The window and the toy never see the key. With your own server chosen nobody else is asked.
 
 Still only in `toy-sim` or the hosted simulator: talking without a squeeze, stroking the fur, Bubo and Pip, singing, Piper and tiny-voca voices, the performance page, a real board, sending marks to reviewers, and own or saved conversations.
 
