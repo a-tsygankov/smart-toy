@@ -1,7 +1,7 @@
 // Listening with TinyASR in this browser: the page's side of listen/worker.js,
 // and one turn of the talk button. No DOM; tested in web/test/own-ears.test.mjs.
 
-const WAIT_MS = 30000, MIC_MS = 8000;
+const WAIT_MS = 30000, MIC_MS = 8000, STALL_MS = 60000;
 const KEY = "toy.listening";
 
 /** "browser" or "tiny". Without a choice, or without the browser's own service: what there is. */
@@ -9,14 +9,18 @@ export function savedListening(storage, browserCan) {
   if (!browserCan) return "tiny";
   try { return storage.getItem(KEY) === "tiny" ? "tiny" : "browser"; } catch { return "browser"; }
 }
+/** Whether to load TinyASR with the page. Where it is only the last resort, its 36 MB wait for the first press. */
+export function wantsTiny(storage) {
+  try { return storage.getItem(KEY) === "tiny"; } catch { return false; }
+}
 export function saveListening(storage, value) {
   try { storage.setItem(KEY, value); } catch { /* this visit only */ }
 }
 
 export class OwnEars {
   /** changed(): the state is another one. */
-  constructor(makeWorker, changed = () => {}, waitMs = WAIT_MS) {
-    Object.assign(this, { makeWorker, changed, waitMs, state: "off", percent: 0, error: "", worker: null, asked: null, count: 0 });
+  constructor(makeWorker, changed = () => {}, waitMs = WAIT_MS, stallMs = STALL_MS) {
+    Object.assign(this, { makeWorker, changed, waitMs, stallMs, stall: 0, state: "off", percent: 0, error: "", worker: null, asked: null, count: 0 });
   }
 
   /** Loads it unless it is here already; after a failure it tries again. */
@@ -27,6 +31,7 @@ export class OwnEars {
     try { this.worker = this.makeWorker(); } catch (e) { return this.#fail(String(e?.message ?? e)); }
     this.worker.onmessage = ({ data }) => this.#hear(data);
     this.worker.onerror = (e) => this.#fail(e.message || "it did not start");
+    this.#watch();
   }
 
   /** The words in samples at 16 kHz; throws when it cannot listen now. */
@@ -52,14 +57,23 @@ export class OwnEars {
   }
 
   #hear(m) {
-    if (m.ready) this.#to("ready");
+    if (m.ready) { clearTimeout(this.stall); this.#to("ready"); }
     else if (m.failed) this.#fail(m.failed);
+    // After a crash in the WebAssembly its memory cannot be trusted: load it anew.
+    else if (m.error) this.#fail(m.error);
     else if (m.of) {
+      this.#watch();
       const percent = Math.floor((100 * m.got) / m.of);
       if (percent !== this.percent) { this.percent = percent; this.changed(); }
     } else if (m.turn === this.count) this.asked?.(m);
   }
+  /** A download that stands still counts as failed, so that a press tries again. */
+  #watch() {
+    clearTimeout(this.stall);
+    this.stall = setTimeout(() => this.#fail("the download stopped"), this.stallMs);
+  }
   #end(why) {
+    clearTimeout(this.stall);
     this.worker?.terminate();
     this.worker = null;
     this.asked?.({ error: why });
@@ -82,6 +96,7 @@ export class OwnTurn {
   confidence = -1;
   restarts = 0;
   #over = false;
+  #cancelled = false;
 
   /** o: { ears, lang, record, onError }. record(): a promise of { stop(): samples at 16 kHz, cancel() }. */
   constructor(o) {
@@ -99,21 +114,24 @@ export class OwnTurn {
     try { recording = await Promise.race([this.recording, late]); } catch { return ""; } finally { clearTimeout(timer); } // already told
     if (this.#over) return "";
     if (!recording) {
-      this.cancel();
       this.o.onError("the microphone did not start");
+      this.cancel();
       return "";
     }
     this.#over = true;
     try {
       const samples = await recording.stop();
       if (!samples.length) throw new Error("no sound came from the microphone");
+      if (this.#cancelled) return "";
       return await this.o.ears.words(samples, this.o.lang);
     } catch (e) {
-      this.o.onError(String(e?.message ?? e));
+      if (!this.#cancelled) this.o.onError(String(e?.message ?? e));
       return "";
     }
   }
+  /** Also while the words are being recognised: then their errors concern nobody. */
   cancel() {
+    this.#cancelled = true;
     if (this.#over) return;
     this.#over = true;
     this.recording.then((r) => r.cancel(), () => {});
@@ -131,7 +149,7 @@ export async function recordMic(audio, rate = 16000) {
     const chunks = [];
     tap.port.onmessage = ({ data }) => chunks.push(data);
     from.connect(tap);
-    const end = () => { from.disconnect(); tap.port.onmessage = null; off(); };
+    const end = () => { from.disconnect(); tap.port.onmessage = null; tap.port.postMessage("end"); off(); };
     return {
       cancel: end,
       async stop() {

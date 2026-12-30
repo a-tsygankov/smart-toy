@@ -15,9 +15,9 @@ Approved by the owner on December 29, 2026.
 
 **Desktop.** `--stt tinyasr`; `auto` still prefers Parakeet and takes TinyASR when only that is installed. `get-stt --tinyasr` fetches the pinned source and model and compiles the library into `.toy-sim/stt/tinyasr`.
 
-**Hosted page.** A *Listening* setting: *Browser*, or *TinyASR (on this device)*. The browser stays the default where it can listen. The model is served by our own Worker, in two parts, because Cloudflare allows 25 MB a file. CI downloads the pinned files and checks their SHA-256.
+**Hosted page.** A *Listening* setting: *Browser*, or *TinyASR (on this device)*. The browser stays the default where it can listen. The model is served by our own Worker, in two parts, because Cloudflare allows 25 MB a file. CI downloads the pinned files, checks their SHA-256 and hears three spoken clips with them. Where TinyASR is only the last resort, its 36 MB wait for the first press.
 
 **Both listen by the same rules.**
 - TinyASR is told one language, the toy's own.
 - Its speech detector misses a word with no quiet before it, so silence is put around the sound, and an empty answer is tried again with other amounts.
-- Nothing heard in the toy's language: the other one is tried, and counts from two words up. Half or more of a Russian answer in Latin letters: it is heard again in English. So "говори по-русски" and "speak English" work from either language.
+- Nothing heard in the toy's language: the other one is tried, and counts from two words up. Half or more of a Russian answer in Latin letters: it is heard again in English. If the Russian answer had Cyrillic words too, English counts only when it asks for the language ("speak English", "in English"): "Смотрю YouTube" is Russian, and English makes "Smart through YouTube" of it. So "говори по-русски" and "speak English" work from either language.

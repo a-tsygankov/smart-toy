@@ -6,9 +6,16 @@
 #              into DIR/tinyasr. It is compiled here: needs git and Rust (https://rustup.rs).
 set -euo pipefail
 TINYASR=0
-if [ "${1:-}" = --tinyasr ]; then TINYASR=1; shift; fi
-case "${1:-}" in -*) echo "unknown option: $1" >&2; exit 2 ;; esac
-DIR="${1:-.toy-sim/stt}"
+DIR=
+for a in "$@"; do
+  case "$a" in
+    --tinyasr) TINYASR=1 ;;
+    -*) echo "unknown option: $a" >&2; exit 2 ;;
+    *) [ -z "$DIR" ] || { echo "one folder at most: $DIR, $a" >&2; exit 2; }; DIR="$a" ;;
+  esac
+done
+DIR="${DIR:-.toy-sim/stt}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION=v2.0.4   # must match toy/backends/sim/third_party/sherpa-onnx/c-api.h
 case "$(uname -s)" in
   Darwin) LIB=sherpa-onnx-$VERSION-osx-universal2-shared-lib; EXT=dylib ;;  # Apple silicon and Intel
@@ -30,7 +37,8 @@ if [ "$TINYASR" = 1 ]; then
     command -v $tool >/dev/null || { echo "TinyASR is compiled here and needs $tool (Rust: https://rustup.rs)" >&2; exit 1; }
   done
   SRC="$(mktemp -d)"
-  trap 'rm -rf "$SRC"' EXIT
+  NEW="$TO.new"
+  trap 'rm -rf "$SRC" "$NEW"' EXIT
   echo "Downloading TinyASR (about 35 MB)..."
   git -C "$SRC" init -q
   git -C "$SRC" remote add origin https://github.com/dkaraush/tinyasr.git
@@ -40,12 +48,15 @@ if [ "$TINYASR" = 1 ]; then
   git -C "$SRC" fetch -q --depth 1 --filter=blob:none origin "$COMMIT"
   git -C "$SRC" checkout -q FETCH_HEAD
   echo "Compiling TinyASR..."
-  (cd "$SRC" && cargo rustc --quiet --release --features c-api --lib --crate-type cdylib)
-  rm -rf "$TO" && mkdir -p "$TO"
-  gunzip -c "$SRC/models/en-ru-uk.tzf.gz" > "$TO/en-ru-uk.tzf"
-  gunzip -c "$SRC/models/silero_vad.onnx.gz" > "$TO/silero_vad.onnx"
-  cp "$SRC/LICENSE" "$SRC/target/release/libtinyasr.$EXT" "$TO/"
-  echo "$COMMIT" > "$TO/COMMIT"
+  (cd "$SRC" && cargo rustc --quiet --release --features c-api --lib --crate-type cdylib --target-dir "$SRC/target")
+  # Complete before it takes the place of the one that works.
+  rm -rf "$NEW" && mkdir -p "$NEW"
+  gunzip -c "$SRC/models/en-ru-uk.tzf.gz" > "$NEW/en-ru-uk.tzf"
+  gunzip -c "$SRC/models/silero_vad.onnx.gz" > "$NEW/silero_vad.onnx"
+  cp "$SRC/LICENSE" "$SRC/target/release/libtinyasr.$EXT" \
+    "$HERE/../backends/sim/third_party/tinyasr/LICENSE.silero-vad" "$NEW/"
+  echo "$COMMIT" > "$NEW/COMMIT"
+  rm -rf "$TO" && mv "$NEW" "$TO"
   echo "TinyASR is ready in $TO. Start toy-sim with --stt tinyasr"
   exit 0
 fi

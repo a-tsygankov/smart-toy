@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
     if (!quickVoice) {
         const char* argv0 = argc > 0 ? argv[0] : nullptr;
         sources.ttsDir = sim::findTtsDir(opt.ttsDir, argv0);
-        sources.sherpaLibDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+        sources.sherpaLibDir = (std::filesystem::u8path(sim::findSttDir(opt.sttDir, argv0)) / "lib").u8string();
     }
     for (const auto& line : sim::registerVoices(voices, sources))
         if (!quickVoice) std::printf("toy-sim: voices: %s\n", line.c_str());
@@ -319,7 +319,7 @@ int main(int argc, char** argv) {
     if (opt.singer == "auto" && opt.voice != "none" && opt.say.empty() && !opt.listVoices) {
         const char* argv0 = argc > 0 ? argv[0] : nullptr;
         const std::string dir = sim::findSingDir(opt.singDir, argv0);
-        const std::string ortDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+        const std::string ortDir = (std::filesystem::u8path(sim::findSttDir(opt.sttDir, argv0)) / "lib").u8string();
         sim::DiffSingerOptions so;
         so.gender = opt.singGender;
         std::string err;
@@ -419,10 +419,10 @@ int main(int argc, char** argv) {
     }
     if (withBrain && !sherpa && opt.stt != "typed") {
         const std::string root = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr, "tinyasr");
-        const std::string dir = (std::filesystem::path(root) / "tinyasr").string();
+        const std::string dir = (std::filesystem::u8path(root) / "tinyasr").u8string();
         std::string err;
         // With auto, only a TinyASR that is there is worth a word.
-        if (opt.stt == "tinyasr" || std::filesystem::exists(dir)) {
+        if (opt.stt == "tinyasr" || std::filesystem::exists(std::filesystem::u8path(dir))) {
             tinyasr = sim::TinyAsrRecognizer::open(dir, err);
             if (!tinyasr) std::fprintf(stderr, "toy-sim: %s\n", err.c_str());
             if (!tinyasr && opt.stt == "tinyasr") return 2;

@@ -40,6 +40,17 @@ bool latin(const std::string& word) {
     return std::any_of(word.begin(), word.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); });
 }
 
+// The model's Cyrillic is in U+0400..U+04FF: D0..D3 in UTF-8.
+bool cyrillic(const std::string& word) {
+    return std::any_of(word.begin(), word.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xFC) == 0xD0; });
+}
+
+// The brain's own words for it: languageRequest in brain/src/nlu.cpp.
+bool asksEnglish(std::string text) {
+    for (char& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text.find("speak english") != std::string::npos || text.find("in english") != std::string::npos;
+}
+
 std::vector<float> toModelRate(const std::vector<int16_t>& pcm, uint32_t rate) {
     if (rate == 0) return {};
     std::vector<float> out(static_cast<size_t>(static_cast<uint64_t>(pcm.size()) * kRate / rate));
@@ -69,12 +80,14 @@ std::string hearWithTinyAsr(const TinyAsrDecode& decode, brain::Lang hint) {
     for (const auto& p : kPads) {
         const std::string text = decode(p[0], p[1], hint);
         if (text.empty()) continue;
-        // "Speak English" to a Russian toy comes out as "Спик English".
+        // "Speak English" to a Russian toy comes out as "Спик English". But "Смотрю
+        // YouTube" is Russian, and English would make "Smart through YouTube" of it.
         const auto words = wordsOf(text);
         const auto inLatin = static_cast<size_t>(std::count_if(words.begin(), words.end(), latin));
         if (hint == brain::Lang::Ru && inLatin * 2 >= words.size()) {
             const std::string english = decode(p[0], p[1], other);
-            if (wordsOf(english).size() >= 2) return english;
+            const bool mixed = std::any_of(words.begin(), words.end(), cyrillic);
+            if (wordsOf(english).size() >= 2 && (!mixed || asksEnglish(english))) return english;
         }
         return text;
     }
@@ -118,7 +131,7 @@ struct TinyAsrRecognizer::Api {
 };
 
 std::unique_ptr<TinyAsrRecognizer> TinyAsrRecognizer::open(const std::string& dirStr, std::string& error) {
-    const fs::path dir(dirStr);
+    const fs::path dir = fs::u8path(dirStr);
     std::unique_ptr<TinyAsrRecognizer> r(new TinyAsrRecognizer());
     r->api_ = std::make_unique<Api>();
     Api& a = *r->api_;
@@ -133,7 +146,7 @@ std::unique_ptr<TinyAsrRecognizer> TinyAsrRecognizer::open(const std::string& di
     a.lib = dlopen(libPath.string().c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
     if (!a.lib) {
-        error = "cannot load " + libPath.string() + " (run toy/tools/get-stt with --tinyasr, on Windows -TinyAsr)";
+        error = "cannot load " + libPath.u8string() + " (run toy/tools/get-stt with --tinyasr, on Windows -TinyAsr)";
         return nullptr;
     }
     if (!a.bind(a.version, "tinyasr_version") || !a.bind(a.load, "tinyasr_load_file") ||
@@ -141,13 +154,13 @@ std::unique_ptr<TinyAsrRecognizer> TinyAsrRecognizer::open(const std::string& di
         !a.bind(a.fileNew, "tinyasr_file_new") || !a.bind(a.filePush, "tinyasr_file_push") ||
         !a.bind(a.fileFinish, "tinyasr_file_finish") || !a.bind(a.fileNext, "tinyasr_file_next") ||
         !a.bind(a.fileFree, "tinyasr_file_free") || a.version() != 10) {
-        error = libPath.string() + " is another version of TinyASR (run toy/tools/get-stt again)";
+        error = libPath.u8string() + " is another version of TinyASR (run toy/tools/get-stt again)";
         return nullptr;
     }
     char why[256] = "";
-    r->models_ = a.load((dir / "en-ru-uk.tzf").string().c_str(), (dir / "silero_vad.onnx").string().c_str(), why, sizeof why);
+    r->models_ = a.load((dir / "en-ru-uk.tzf").u8string().c_str(), (dir / "silero_vad.onnx").u8string().c_str(), why, sizeof why);
     if (!r->models_) {
-        error = "TinyASR could not load the model in " + dir.string() + ": " + why;
+        error = "TinyASR could not load the model in " + dir.u8string() + ": " + why;
         return nullptr;
     }
     a.setThreads(static_cast<tinyasr_models*>(r->models_), std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u));

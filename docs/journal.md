@@ -882,4 +882,5 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** `--stt tinyasr` and *Listening → TinyASR*, both a choice beside the old recognizers. Silence is added and an empty answer is tried again; then the other language is tried.
 - **Checked on a Mac** with macOS voices: Russian, English and changing the language by voice, in `toy-sim`, Chrome and Firefox.
 - **Also seen, not changed.** "Меня зовут Маша, мне пять лет, и я люблю жёлтых котиков" makes the toy ask "Тебя зовут Люблю?", with Parakeet too.
-- **Pending.** Children's voices, phones, Safari, and `get-stt.ps1 -TinyAsr` on Windows.
+- **After review.** "Смотрю YouTube" had become "Smart through YouTube": English now replaces a half-Russian answer only when it asks for English. Three spoken clips are in the web tests. Also fixed: a false error after Stop, no recovery from a crash or a stalled download, 36 MB loaded before anybody talked, installer and Windows path faults, the missing Silero notice.
+- **Pending.** Children's voices, phones, Safari, and `get-stt.ps1 -TinyAsr` and folders with Cyrillic names on Windows.

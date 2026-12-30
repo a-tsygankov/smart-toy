@@ -754,6 +754,8 @@ void testTinyAsrRules() {
     CHECK_EQ(hear(Lang::En, {{500, Lang::Ru, "Ага."}}), "");
     CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Спик English."}, {300, Lang::En, "Speak English."}}), "Speak English.");
     CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Я люблю Minecraft."}, {300, Lang::En, "Ya lublu Minecraft."}}), "Я люблю Minecraft.");
+    CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Смотрю YouTube."}, {300, Lang::En, "Smart through YouTube."}}), "Смотрю YouTube.");
+    CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Let's play."}, {300, Lang::En, "Let's play!"}}), "Let's play!");
     CHECK_EQ(hear(Lang::Ru, {}), "");
 }
 

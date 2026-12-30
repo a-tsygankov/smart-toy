@@ -39,6 +39,7 @@ if ($TinyAsr) {
         $out = [IO.File]::Create($Into)
         try { $gz.CopyTo($out) } finally { $out.Dispose(); $gz.Dispose(); $in.Dispose() }
     }
+    $New = "$To.new"
     $Src = Join-Path ([IO.Path]::GetTempPath()) ("tinyasr-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $Src | Out-Null
     try {
@@ -52,15 +53,20 @@ if ($TinyAsr) {
         Run git @("-C", $Src, "checkout", "-q", "FETCH_HEAD")
         Write-Host "Compiling TinyASR..."
         Push-Location $Src
-        try { Run cargo @("rustc", "--quiet", "--release", "--features", "c-api", "--lib", "--crate-type", "cdylib") } finally { Pop-Location }
+        try { Run cargo @("rustc", "--quiet", "--release", "--features", "c-api", "--lib", "--crate-type", "cdylib", "--target-dir", (Join-Path $Src "target")) } finally { Pop-Location }
+        # Complete before it takes the place of the one that works.
+        if (Test-Path $New) { Remove-Item -Recurse -Force $New }
+        New-Item -ItemType Directory -Path $New | Out-Null
+        Expand-Gzip (Join-Path $Src "models\en-ru-uk.tzf.gz") (Join-Path $New "en-ru-uk.tzf")
+        Expand-Gzip (Join-Path $Src "models\silero_vad.onnx.gz") (Join-Path $New "silero_vad.onnx")
+        Copy-Item (Join-Path $Src "LICENSE"), (Join-Path $Src "target\release\tinyasr.dll"),
+            (Join-Path $PSScriptRoot "..\backends\sim\third_party\tinyasr\LICENSE.silero-vad") $New
+        Set-Content -Path (Join-Path $New "COMMIT") -Value $Commit
         if (Test-Path $To) { Remove-Item -Recurse -Force $To }
-        New-Item -ItemType Directory -Path $To | Out-Null
-        Expand-Gzip (Join-Path $Src "models\en-ru-uk.tzf.gz") (Join-Path $To "en-ru-uk.tzf")
-        Expand-Gzip (Join-Path $Src "models\silero_vad.onnx.gz") (Join-Path $To "silero_vad.onnx")
-        Copy-Item (Join-Path $Src "LICENSE"), (Join-Path $Src "target\release\tinyasr.dll") $To
-        Set-Content -Path $stamp -Value $Commit
+        Move-Item $New $To
     } finally {
         Remove-Item -Recurse -Force $Src
+        if (Test-Path $New) { Remove-Item -Recurse -Force $New }
     }
     Write-Host "TinyASR is ready in $To. Start toy-sim with --stt tinyasr"
     exit 0

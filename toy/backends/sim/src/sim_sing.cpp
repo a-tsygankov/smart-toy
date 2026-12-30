@@ -680,7 +680,7 @@ void DiffSinger::run() {
             bool ok = !failed_;
             if (ok && !engine_) {
                 auto e = std::make_unique<Engine>();
-                if (e->load(dir_, ortLibDir_, opt_.threads)) {
+                if (e->load(dir_, fs::u8path(ortLibDir_), opt_.threads)) {
                     engine_ = std::move(e);
                 } else {
                     std::lock_guard<std::mutex> l(m_);

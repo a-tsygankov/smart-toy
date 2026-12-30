@@ -59,15 +59,25 @@ bool bind(SherpaRecognizer::Api& a, F& fn, const char* name) {
     return fn != nullptr;
 }
 
+// For sherpa-onnx, which opens some files by the system's code page. A folder
+// that has no name in it must not end the program.
+std::string narrow(const fs::path& p) {
+    try {
+        return p.string();
+    } catch (const std::exception&) {
+        return p.u8string();
+    }
+}
+
 std::string firstExisting(const fs::path& dir, std::initializer_list<const char*> names) {
     for (const char* n : names)
-        if (fs::exists(dir / n)) return (dir / n).string();
+        if (fs::exists(dir / n)) return narrow(dir / n);
     return "";
 }
 }  // namespace
 
 std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirStr, std::string& error) {
-    const fs::path dir(dirStr);
+    const fs::path dir = fs::u8path(dirStr);
     const fs::path libDir = dir / "lib";
     const fs::path model = dir / "model";
     std::unique_ptr<SherpaRecognizer> r(new SherpaRecognizer());
@@ -86,7 +96,7 @@ std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirS
     a.lib = dlopen(libPath.string().c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
     if (!a.lib) {
-        error = "cannot load " + libPath.string() + " (run toy/tools/get-stt to download it)";
+        error = "cannot load " + libPath.u8string() + " (run toy/tools/get-stt to download it)";
         return nullptr;
     }
     if (!bind(a, a.create, "SherpaOnnxCreateOfflineRecognizer") ||
@@ -97,7 +107,7 @@ std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirS
         !bind(a, a.decode, "SherpaOnnxDecodeOfflineStream") ||
         !bind(a, a.result, "SherpaOnnxGetOfflineStreamResult") ||
         !bind(a, a.destroyResult, "SherpaOnnxDestroyOfflineRecognizerResult")) {
-        error = libPath.string() + " is missing sherpa-onnx functions (wrong version?)";
+        error = libPath.u8string() + " is missing sherpa-onnx functions (wrong version?)";
         return nullptr;
     }
 
@@ -106,7 +116,7 @@ std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirS
     const std::string joiner = firstExisting(model, {"joiner.int8.onnx", "joiner.onnx"});
     const std::string tokens = firstExisting(model, {"tokens.txt"});
     if (encoder.empty() || decoder.empty() || joiner.empty() || tokens.empty()) {
-        error = "no Parakeet model in " + model.string() + " (run toy/tools/get-stt to download it)";
+        error = "no Parakeet model in " + model.u8string() + " (run toy/tools/get-stt to download it)";
         return nullptr;
     }
 
@@ -124,7 +134,7 @@ std::unique_ptr<SherpaRecognizer> SherpaRecognizer::open(const std::string& dirS
     cfg.decoding_method = "greedy_search";
     r->recognizer_ = a.create(&cfg);
     if (!r->recognizer_) {
-        error = "sherpa-onnx could not load the model in " + model.string();
+        error = "sherpa-onnx could not load the model in " + model.u8string();
         return nullptr;
     }
     return r;
@@ -184,15 +194,15 @@ std::string findSttDir(const std::string& option, const char* argv0, const char*
     std::error_code ec;
     std::vector<fs::path> candidates = {fs::path(".toy-sim") / "stt", fs::path("stt")};
     if (argv0 && *argv0) {
-        const fs::path exe = fs::absolute(fs::path(argv0), ec).parent_path();
+        const fs::path exe = fs::absolute(fs::u8path(argv0), ec).parent_path();
         candidates.push_back(exe / "stt");
         // build\toy\Release\toy-sim.exe -> repo root .toy-sim\stt
         for (fs::path p = exe; !p.empty() && p != p.root_path(); p = p.parent_path())
             candidates.push_back(p / ".toy-sim" / "stt");
     }
     for (const auto& c : candidates)
-        if (fs::exists(c / holds, ec)) return c.string();
-    return (fs::path(".toy-sim") / "stt").string();
+        if (fs::exists(c / holds, ec)) return c.u8string();
+    return (fs::path(".toy-sim") / "stt").u8string();
 }
 
 }  // namespace toy::sim
