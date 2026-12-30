@@ -874,3 +874,13 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** Five words are respelled for the voices that guess, and only there ([measurements](research/russian-stress.md)).
 - **Confirmed by ear.** The new «сожми» sounds right.
 - **Pending.** «слоны» is still wrong in some takes.
+
+## December 29, 2026 · TinyASR, a small recognizer
+
+- **Asked.** Add TinyASR to the desktop and the hosted simulator, with Russian and English.
+- **Found.** It recognizes speech and has no voices. Its `en-ru-uk` model already knows Russian, so nothing had to be converted. Out of the box it missed most one-word answers, «да» and «нет» among them: it needs quiet before the first word.
+- **Built.** `--stt tinyasr` and *Listening → TinyASR*, both a choice beside the old recognizers. Silence is added and an empty answer is tried again; then the other language is tried.
+- **Checked on a Mac** with macOS voices: Russian, English and changing the language by voice, in `toy-sim`, Chrome and Firefox.
+- **Also seen, not changed.** "Меня зовут Маша, мне пять лет, и я люблю жёлтых котиков" makes the toy ask "Тебя зовут Люблю?", with Parakeet too.
+- **After review.** "Смотрю YouTube" had become "Smart through YouTube": English now replaces a half-Russian answer only when it asks for English. Three spoken clips are in the web tests. Also fixed: a false error after Stop, no recovery from a crash or a stalled download, 36 MB loaded before anybody talked, installer and Windows path faults, the missing Silero notice.
+- **Pending.** Children's voices, phones, Safari, and `get-stt.ps1 -TinyAsr` and folders with Cyrillic names on Windows.

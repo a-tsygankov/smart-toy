@@ -61,6 +61,9 @@ jobs:
       - name: The Russian voice is complete
         run: node voice-files.mjs --check
         working-directory: web
+      - name: What the page listens with is complete
+        run: node listen-files.mjs --check
+        working-directory: web
       - run: npm test
         working-directory: web
       - name: Type-check the Worker

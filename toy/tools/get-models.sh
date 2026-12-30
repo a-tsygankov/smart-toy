@@ -3,6 +3,7 @@
 # None of it is in git (it all lives in .toy-sim/, which is ignored): a fresh
 # clone runs this once.
 #   speech recognition: sherpa-onnx runtime + Parakeet TDT 0.6B v3   (get-stt.sh, ~520 MB)
+#                       (the small TinyASR is separate: get-stt.sh --tinyasr)
 #   neural voices:      Supertonic 3, Piper Irina/Denis/Dmitri/Ruslan, tiny-voca (English),
 #                       tiny-voca-ru (Russian, in a Python venv)          (get-tts.sh, ~600 MB)
 #   from the repo:      tiny-voca-ru Supertonic F1-F5 (fp32, int8; toy/voices, Git LFS), copied by get-tts.sh

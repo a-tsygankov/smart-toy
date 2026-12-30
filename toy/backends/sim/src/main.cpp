@@ -18,6 +18,7 @@
 #include "sim_scenarios.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
+#include "sim_tinyasr.hpp"
 #include "sim_sing.hpp"
 
 #ifdef _WIN32
@@ -280,7 +281,7 @@ int main(int argc, char** argv) {
     if (!quickVoice) {
         const char* argv0 = argc > 0 ? argv[0] : nullptr;
         sources.ttsDir = sim::findTtsDir(opt.ttsDir, argv0);
-        sources.sherpaLibDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+        sources.sherpaLibDir = (std::filesystem::u8path(sim::findSttDir(opt.sttDir, argv0)) / "lib").u8string();
     }
     for (const auto& line : sim::registerVoices(voices, sources))
         if (!quickVoice) std::printf("toy-sim: voices: %s\n", line.c_str());
@@ -318,7 +319,7 @@ int main(int argc, char** argv) {
     if (opt.singer == "auto" && opt.voice != "none" && opt.say.empty() && !opt.listVoices) {
         const char* argv0 = argc > 0 ? argv[0] : nullptr;
         const std::string dir = sim::findSingDir(opt.singDir, argv0);
-        const std::string ortDir = (std::filesystem::path(sim::findSttDir(opt.sttDir, argv0)) / "lib").string();
+        const std::string ortDir = (std::filesystem::u8path(sim::findSttDir(opt.sttDir, argv0)) / "lib").u8string();
         sim::DiffSingerOptions so;
         so.gender = opt.singGender;
         std::string err;
@@ -404,21 +405,37 @@ int main(int argc, char** argv) {
         scenario.setSeed(static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count()));
     if (opt.seed) scenario.setSeed(opt.seed);
     std::unique_ptr<sim::SherpaRecognizer> sherpa;
-    if (withBrain && opt.stt != "typed") {
+    std::unique_ptr<sim::TinyAsrRecognizer> tinyasr;
+    std::string sttError;
+    if (withBrain && (opt.stt == "auto" || opt.stt == "sherpa")) {
         const std::string dir = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr);
-        std::string err;
         std::printf("toy-sim: loading speech recognition from %s ...\n", dir.c_str());
         std::fflush(stdout);
-        sherpa = sim::SherpaRecognizer::open(dir, err);
-        if (!sherpa) {
-            std::fprintf(stderr, "toy-sim: %s\n", err.c_str());
-            if (opt.stt == "sherpa") return 2;
+        sherpa = sim::SherpaRecognizer::open(dir, sttError);
+        if (!sherpa && opt.stt == "sherpa") {
+            std::fprintf(stderr, "toy-sim: %s\n", sttError.c_str());
+            return 2;
+        }
+    }
+    if (withBrain && !sherpa && opt.stt != "typed") {
+        const std::string root = sim::findSttDir(opt.sttDir, argc > 0 ? argv[0] : nullptr, "tinyasr");
+        const std::string dir = (std::filesystem::u8path(root) / "tinyasr").u8string();
+        std::string err;
+        // With auto, only a TinyASR that is there is worth a word.
+        if (opt.stt == "tinyasr" || std::filesystem::exists(std::filesystem::u8path(dir))) {
+            tinyasr = sim::TinyAsrRecognizer::open(dir, err);
+            if (!tinyasr) std::fprintf(stderr, "toy-sim: %s\n", err.c_str());
+            if (!tinyasr && opt.stt == "tinyasr") return 2;
+        }
+        if (!tinyasr) {
+            std::fprintf(stderr, "toy-sim: %s\n", sttError.c_str());
             std::fprintf(stderr, "toy-sim: no speech recognition; type the child's words (Enter)\n");
         }
     }
+    brain::Recognizer* ears = sherpa ? static_cast<brain::Recognizer*>(sherpa.get()) : tinyasr.get();
     std::thread warmUp;
     if (sherpa && !opt.headless) warmUp = std::thread([&sherpa] { sherpa->warmUp(); });
-    sim::ChildRecognizer recognizer(board, sherpa.get());
+    sim::ChildRecognizer recognizer(board, ears);
     brain::Voice* voice = voiceOrSilence;
     // Declared before the link: it may still be waiting on the LLM when destroyed.
     std::unique_ptr<sim::PerfLog> perf;  // the chain below writes to it
@@ -493,7 +510,7 @@ int main(int argc, char** argv) {
     coreCfg.together = opt.handsFree;
     scenario.setHandsFreeSongs(opt.handsFree);
     // Talking without a squeeze needs somebody who understands speech; headless scripts give the words.
-    const bool canOpenTalk = withBrain && (sherpa || opt.headless);
+    const bool canOpenTalk = withBrain && (ears || opt.headless);
     core::ToyCore toyCore(board.board(), coreCfg, withBrain ? &link : nullptr);
 
     // What the goggle eye's info panel adds to the core's own status.

@@ -54,8 +54,9 @@ private:
     brain::Recognizer* speech_;
 };
 
-// Where get-stt puts the files: <dir>/lib and <dir>/model. Searches
-// --stt-dir, then .toy-sim/stt and stt/ next to the executable.
-std::string findSttDir(const std::string& option, const char* argv0);
+// Where get-stt puts the files: <dir>/lib and <dir>/model, and TinyASR in
+// <dir>/tinyasr. Searches --stt-dir, then .toy-sim/stt and stt/ next to the
+// executable, for a folder that holds what is asked for.
+std::string findSttDir(const std::string& option, const char* argv0, const char* holds = "model");
 
 }  // namespace toy::sim

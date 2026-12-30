@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "node voice-files.mjs",
+    "postinstall": "node voice-files.mjs && node listen-files.mjs",
     "build:wasm": "bash ./build-wasm.sh",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

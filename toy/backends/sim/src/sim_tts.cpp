@@ -127,12 +127,12 @@ bool SherpaTts::load(std::string& error) {
     };
     api_ = std::make_unique<Api>();
     Api& a = *api_;
-    const fs::path libPath = fs::path(libDir_) / kSherpaLib;
-    if (!a.lib.open(libPath)) return fail("cannot load " + libPath.string() + " (run toy/tools/get-tts)");
+    const fs::path libPath = fs::u8path(libDir_) / kSherpaLib;
+    if (!a.lib.open(libPath)) return fail("cannot load " + libPath.u8string() + " (run toy/tools/get-tts)");
     if (!a.lib.bind(a.create, "SherpaOnnxCreateOfflineTts") || !a.lib.bind(a.destroy, "SherpaOnnxDestroyOfflineTts") ||
         !a.lib.bind(a.generate, "SherpaOnnxOfflineTtsGenerateWithConfig") ||
         !a.lib.bind(a.destroyAudio, "SherpaOnnxDestroyOfflineTtsGeneratedAudio"))
-        return fail(libPath.string() + " has no text-to-speech functions (wrong version?)");
+        return fail(libPath.u8string() + " has no text-to-speech functions (wrong version?)");
 
     const fs::path d(modelDir_);
     SherpaOnnxOfflineTtsConfig cfg;
