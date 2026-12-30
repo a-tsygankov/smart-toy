@@ -8,6 +8,7 @@
 #include "sim_board.hpp"
 #include "sim_speech.hpp"
 #include "sim_stt.hpp"
+#include "sim_tinyasr.hpp"
 #include "sim_support.hpp"
 #include "toy/brain/introduction.hpp"
 #include "toy/brain/mood.hpp"
@@ -734,6 +735,28 @@ void testScenarioEnglishAndSwitching() {
     CHECK(contains(r.say, "Sam"));
 }
 
+// TinyASR's rules, without its model: silence around the words, then the other language.
+void testTinyAsrRules() {
+    struct Heard { int before; Lang lang; std::string text; };
+    std::vector<std::string> asked;
+    auto hear = [&](Lang hint, std::vector<Heard> answers) {
+        asked.clear();
+        return sim::hearWithTinyAsr([&](int before, int, Lang lang) -> std::string {
+            asked.push_back(std::to_string(before) + (lang == Lang::Ru ? "ru" : "en"));
+            for (const auto& a : answers) if (a.before == before && a.lang == lang) return a.text;
+            return "";
+        }, hint);
+    };
+    CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Да."}}), "Да.");
+    CHECK_EQ(asked.size(), size_t{1});
+    CHECK_EQ(hear(Lang::Ru, {{150, Lang::Ru, "Нет."}}), "Нет.");
+    CHECK_EQ(hear(Lang::En, {{500, Lang::Ru, "Говори по-русски."}}), "Говори по-русски.");
+    CHECK_EQ(hear(Lang::En, {{500, Lang::Ru, "Ага."}}), "");
+    CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Спик English."}, {300, Lang::En, "Speak English."}}), "Speak English.");
+    CHECK_EQ(hear(Lang::Ru, {{300, Lang::Ru, "Я люблю Minecraft."}, {300, Lang::En, "Ya lublu Minecraft."}}), "Я люблю Minecraft.");
+    CHECK_EQ(hear(Lang::Ru, {}), "");
+}
+
 // The scenario through the real core on the sim board, with the babble voice.
 void testThroughCore() {
     sim::SimConfig cfg;
@@ -1036,6 +1059,7 @@ int main() {
         {"rude words are no names", testInsultsAreNoNames},
         {"parent app settings", testParentSettings},
         {"scenario en and switching", testScenarioEnglishAndSwitching},
+        {"TinyASR rules", testTinyAsrRules},
         {"scenario through the core", testThroughCore},
         {"loose wording (ADR 0006)", testLooseWording},
         {"text rendering", testTextRendering},

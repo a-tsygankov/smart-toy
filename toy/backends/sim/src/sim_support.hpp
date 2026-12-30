@@ -53,7 +53,7 @@ struct Options {
     bool pitchSet = false;       // --pitch given
     int pitch = 0;               // semitones for every voice (saved, like the voice)
     bool forgetProfile = false;
-    std::string stt = "auto";  // auto | sherpa | typed
+    std::string stt = "auto";  // auto | sherpa | tinyasr | typed
     std::string sttDir;        // default: .toy-sim/stt (see toy/tools/get-stt.*)
     // LLM understanding of the child (sim_llm.hpp): auto = use the providers
     // whose keys are found (window default), off = offline rules only

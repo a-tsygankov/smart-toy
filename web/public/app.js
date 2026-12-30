@@ -15,8 +15,9 @@ import { ownLlmPanel } from "./own-llm-panel.js";
 import { pickVoice as pickFrom, savedVoice, saveVoice, voiceChoices } from "./browser-voices.js";
 import { TINY_VOICES, TinyVoice } from "./tiny-voice.js";
 import { Greeting } from "./greeting.js";
+import { OwnEars, OwnTurn, recordMic, savedListening, saveListening } from "./own-ears.js";
 
-const UI_VERSION = "0.23.1"; // the same as version.json
+const UI_VERSION = "0.24.0"; // the same as version.json
 const RATE = 16000;
 // The drawn face is as sharp as the place it is shown in.
 const FACE = innerWidth >= 900 ? 480 : 240;
@@ -518,9 +519,10 @@ function showStatus() {
   ui.setHealth(T.healthItems({
     mode, mood: s.mood, muted, llm: llmHealth, llmChange: true, llmTurn: T.turnText(lastTurn),
     stateDetails: ["Step: " + s.step, "Turns: " + s.turns, "Age band: " + s.band],
-    mic: { listening: ui.talk.listening, available: Boolean(Recognition),
-      problem: denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
-      details: Recognition ? ["Your browser's speech recognition does the listening.", heard ? `Last turn: ${heard.input}, ${heard.chars} letters` : "Not used yet"] : ["This browser has no speech recognition: type instead."] },
+    mic: { listening: ui.talk.listening, available: listening === "tiny" ? ears.state !== "failed" : Boolean(Recognition),
+      problem: listening === "tiny" && ears.state === "failed" ? "TinyASR did not start. " + ears.error : denied ? "The browser may not use the microphone: allow it in the site settings." : heard?.error && heard.error !== "no-speech" ? "Last try: " + heard.error : "",
+      details: listening === "tiny" ? [ears.state === "ready" ? "TinyASR listens in this page: the sound stays on this device." : earsText(), ...(heard ? [`Last turn: ${heard.input}, ${heard.chars} letters`] : [])]
+        : Recognition ? ["Your browser's speech recognition does the listening.", heard ? `Last turn: ${heard.input}, ${heard.chars} letters` : "Not used yet"] : ["This browser has no speech recognition: type instead."] },
     voice: { off: voiceMode === "none", speaking: speaking(), name: own ? "Toy voice " + tinyName : voiceMode === "babble" ? "Toy babble" : voice?.name.replace(/^(Microsoft|Google) /, "").replace(/ Online.*| - .*/, ""),
       problem: voiceMode === "toy" && tiny.state === "failed" ? "The toy's own voice did not start, so the browser's voice speaks. " + tiny.error
         : browserSpeaks() && !own ? (voice ? parts.voice.lastError && "Last error: " + parts.voice.lastError : "This browser has no voice for this language.") : "",
@@ -546,6 +548,9 @@ function showSettings(s) {
         value: tiny.state === "failed" ? "not working" : `loading, ${tiny.percent}%` }] : []),
       ...((voiceMode === "browser" || (voiceMode === "toy" && lang === "en")) && "speechSynthesis" in window ? [{ id: "browserVoice", label: "Browser voice", kind: "select", value: chosenVoice[lang],
         hint: SET.browserVoice, options: T.choices(voiceChoices(voices, lang, chosenVoice[lang])) }] : []),
+      { id: "listening", label: "Listening", kind: "select", value: listening, hint: SET.listening,
+        options: T.choices([...(Recognition ? [["browser", "Browser"]] : []), ["tiny", "TinyASR (on this device)"]], CHOICE.listening) },
+      ...(listening === "tiny" && ears.state !== "ready" ? [{ id: "listeningState", label: "TinyASR is", kind: "info", hint: SET.listeningState, value: ears.state === "failed" ? "not working" : `loading, ${ears.percent}%` }] : []),
       { id: "tryVoice", label: "Hear the voice", kind: "button", hint: SET.tryVoice, disabled: !browserSpeaks() },
     ] },
     { id: "looks", title: "Looks", hint: GROUP.looks, open: true, items: [
@@ -576,6 +581,12 @@ function onSetting(id, value) {
     else loadOwnVoice();
     handVoice();
     applyVoiceMode();
+  }
+  else if (id === "listening") {
+    listening = value;
+    saveListening(localStorage, value);
+    if (ui.talk.listening) ui.talk.abort();
+    if (value === "tiny") ears.load(); else ears.stop();
   }
   else if (id === "toyVoice") { tinyName = value; localStorage.setItem("toy.voice.tiny", value); }
   else if (id === "browserVoice") { chosenVoice[lang] = value; saveVoice(localStorage, lang, value); hush(); }
@@ -626,7 +637,13 @@ function showKnown(s) {
 // ------------------------------------------------------------------ talking
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-let speech = null, hearingUse = null, talkAt = 0;
+let speech = null, hearingUse = null, talkAt = 0, talkCount = 0;
+let listening = savedListening(localStorage, Boolean(Recognition));
+const ears = new OwnEars(() => new Worker("/listen/worker.js", { type: "module" }), () => {
+  if (ears.state === "failed") console.warn("TinyASR:", ears.error);
+  if (M) showStatus();
+});
+const earsText = () => ears.state === "failed" ? "TinyASR did not start: type what the child says, or press again to try once more." : `TinyASR is loading, ${ears.percent}%. Type meanwhile, or wait a little.`;
 const talk = {
   begin() {
     ensureAudio();
@@ -634,38 +651,43 @@ const talk = {
     hush();
     M?._toy_press(0); // squeeze down
     talkAt = performance.now();
-    hearingUse = used(parts.hearing, { at: new Date().toISOString(), input: Recognition ? "speech" : "none", lang, holdMs: 0, recogniseMs: -1, chars: 0, confidence: -1, restarts: 0, error: "" });
+    ++talkCount;
+    const tiny = listening === "tiny", can = tiny ? ears.state === "ready" : Boolean(Recognition);
+    hearingUse = used(parts.hearing, { at: new Date().toISOString(), input: !can ? "none" : tiny ? "tinyasr" : "speech", lang, holdMs: 0, recogniseMs: -1, chars: 0, confidence: -1, restarts: 0, error: "" });
     if (muted) ui.toast("The microphone is off. Press Mute to switch it on, or type.", "bad");
-    else if (!Recognition) ui.toast("This browser has no speech recognition: type what the child says.", "bad");
-    if (muted || !Recognition) return;
+    else if (tiny && !can) { ui.toast(earsText(), "bad"); ears.load(); }
+    else if (!can) ui.toast("This browser has no speech recognition: type what the child says.", "bad");
+    if (muted || !can) return;
     const use = hearingUse;
-    speech = new SpeechTurn({
+    const onError = (error) => {
+      use.error = parts.hearing.lastError = error;
+      remember("speech.error", error);
+      if (error !== "no-speech") ui.toast(error === "not-allowed" || error === "service-not-allowed"
+        ? "The browser blocked the microphone. Allow it in the site settings, or type." : "Speech recognition: " + error + ". You can type instead.", "bad");
+    };
+    speech = tiny ? new OwnTurn({ ears, lang: lang === "en" ? "en" : "ru", record: () => recordMic(audio), onError }) : new SpeechTurn({
       create: () => new Recognition(),
       lang: lang === "en" ? "en-US" : "ru-RU",
       lastWordsMs: IOS ? 2500 : 1500,
       onWords(words) { ui.talk.heard(); ui.setCaption("“" + words + "…”"); },
-      onError(error) {
-        use.error = parts.hearing.lastError = error;
-        remember("speech.error", error);
-        if (error !== "no-speech") ui.toast(error === "not-allowed" || error === "service-not-allowed"
-          ? "The browser blocked the microphone. Allow it in the site settings, or type." : "Speech recognition: " + error + ". You can type instead.", "bad");
-      },
+      onError,
     });
     showStatus();
   },
   async end() {
-    const turn = speech, use = hearingUse, asked = performance.now();
+    const turn = speech, use = hearingUse, asked = performance.now(), count = talkCount;
     speech = null;
     use.holdMs = Math.round(asked - talkAt);
     const words = turn ? await turn.stop() : "";
     use.recogniseMs = Math.round(performance.now() - asked);
     use.chars = words.length;
     if (turn) { use.confidence = turn.confidence; use.restarts = turn.restarts; }
-    if (!M) return;
+    if (!M || count !== talkCount) return; // Stop was pressed meanwhile
     withString(words, (p) => M._toy_child_says(p, 0));
     M._toy_press(1); // squeeze up: the turn goes to the brain
   },
   cancel() {
+    ++talkCount;
     speech?.cancel();
     speech = null;
     M?._toy_press(2);
@@ -710,7 +732,7 @@ function toyContext() {
       turns: details.turns,
       health: {
         llm: read("_toy_llm_health"),
-        hearing: { supported: Boolean(Recognition), microphone: micPermission, ...parts.hearing },
+        hearing: { engine: listening, own: { state: ears.state, error: ears.error }, supported: Boolean(Recognition), microphone: micPermission, ...parts.hearing },
         voice: {
           mode: voiceMode, own: { state: tiny.state, voice: tinyName, error: tiny.error }, supported: "speechSynthesis" in window, chosen: voice ? voice.name + " (" + voice.lang + ")" : "",
           voices: voices.length, audio: audio ? audio.state : "not started", ...parts.voice,
@@ -837,7 +859,7 @@ const perfPanel = new PerfPanel({
   "Every visit of every reviewer, while the page is in view: a sample each 30 seconds, sent about once a minute and kept 90 days. No words and no names are in the report.",
   "A browser does not tell a page its processor load. The share of time the page's main thread is busy stands in for it: the toy's thread for models, the browser's own drawing and the graphics chip are not in it.",
   "Memory is the page's own count in Chrome and Edge, and only the toy's part of it in other browsers.",
-  "Recognition is timed from the release of the button to the words, the voice until the browser starts to speak. Both are the browser's services.",
+  "Recognition is timed from the release of the button to the words, the voice until the browser starts to speak. Both are the browser's services, unless TinyASR listens.",
   "Queries are the toy's own. Written conversations keep their own figures under Conversations.",
 ]);
 
@@ -847,7 +869,7 @@ const ui = new SimUi(document.body, {
   topics: T.TOPICS, textPlaceholder: T.TEXT_PLACEHOLDER, roleHints: T.ROLE_HINTS,
   help: T.help([{ title: "About this page", items: [
     ["Who it is for", "Grown-up reviewers only."],
-    ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. Typing works everywhere."],
+    ["Speech", "Recognition uses your browser's service: Chrome and Edge send the audio to Google, Safari to Apple. With TinyASR, under Voice and language, the sound stays on this device. Typing works everywhere."],
     ["Language model", "Online models by default. Settings can switch the toy to a model server on your own network."],
     ["What is kept", "The toy's memory, per reviewer name, on the server. Audio is never stored."],
   ] }]),
@@ -895,6 +917,7 @@ async function main() {
   // Russian first, as on the toy; "говори по-английски" / "speak English" switches.
   const startLang = lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ru";
   loadOwnVoice();
+  if (listening === "tiny") ears.load();
   const me = await (await api("/api/me")).json();
   user = me.user;
   online = me.providers;

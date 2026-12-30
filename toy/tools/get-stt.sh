@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Downloads speech recognition for toy-sim on Linux x64 or macOS: the sherpa-onnx
 # runtime and NVIDIA Parakeet TDT 0.6B v3 (int8, Russian + English, ~490 MB).
-# Usage, from the repository root: toy/tools/get-stt.sh [DIR]   (default .toy-sim/stt)
+# Usage, from the repository root: toy/tools/get-stt.sh [--tinyasr] [DIR]   (default .toy-sim/stt)
+#   --tinyasr  only the small TinyASR instead (Russian, English, Ukrainian; about 35 MB),
+#              into DIR/tinyasr. It is compiled here: needs git and Rust (https://rustup.rs).
 set -euo pipefail
+TINYASR=0
+if [ "${1:-}" = --tinyasr ]; then TINYASR=1; shift; fi
+case "${1:-}" in -*) echo "unknown option: $1" >&2; exit 2 ;; esac
 DIR="${1:-.toy-sim/stt}"
 VERSION=v2.0.4   # must match toy/backends/sim/third_party/sherpa-onnx/c-api.h
 case "$(uname -s)" in
@@ -13,6 +18,37 @@ MODEL=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
 BASE=https://github.com/k2-fsa/sherpa-onnx/releases/download
 
 mkdir -p "$DIR"
+if [ "$TINYASR" = 1 ]; then
+  # Must match toy/backends/sim/third_party/tinyasr/tinyasr.h and web/listen-files.mjs.
+  COMMIT=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+  TO="$DIR/tinyasr"
+  if [ -f "$TO/libtinyasr.$EXT" ] && [ "$(cat "$TO/COMMIT" 2>/dev/null)" = "$COMMIT" ]; then
+    echo "TinyASR is ready in $TO"
+    exit 0
+  fi
+  for tool in git cargo; do
+    command -v $tool >/dev/null || { echo "TinyASR is compiled here and needs $tool (Rust: https://rustup.rs)" >&2; exit 1; }
+  done
+  SRC="$(mktemp -d)"
+  trap 'rm -rf "$SRC"' EXIT
+  echo "Downloading TinyASR (about 35 MB)..."
+  git -C "$SRC" init -q
+  git -C "$SRC" remote add origin https://github.com/dkaraush/tinyasr.git
+  # The repository holds the models of 75 languages: take only what is needed.
+  git -C "$SRC" sparse-checkout set --no-cone /Cargo.toml /LICENSE /README.md /src/ /include/ \
+    /models/en-ru-uk.tzf.gz /models/silero_vad.onnx.gz
+  git -C "$SRC" fetch -q --depth 1 --filter=blob:none origin "$COMMIT"
+  git -C "$SRC" checkout -q FETCH_HEAD
+  echo "Compiling TinyASR..."
+  (cd "$SRC" && cargo rustc --quiet --release --features c-api --lib --crate-type cdylib)
+  rm -rf "$TO" && mkdir -p "$TO"
+  gunzip -c "$SRC/models/en-ru-uk.tzf.gz" > "$TO/en-ru-uk.tzf"
+  gunzip -c "$SRC/models/silero_vad.onnx.gz" > "$TO/silero_vad.onnx"
+  cp "$SRC/LICENSE" "$SRC/target/release/libtinyasr.$EXT" "$TO/"
+  echo "$COMMIT" > "$TO/COMMIT"
+  echo "TinyASR is ready in $TO. Start toy-sim with --stt tinyasr"
+  exit 0
+fi
 TMP="$DIR/download"
 mkdir -p "$TMP"
 if [ ! -f "$DIR/lib/libsherpa-onnx-c-api.$EXT" ]; then

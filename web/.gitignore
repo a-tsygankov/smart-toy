@@ -2,6 +2,7 @@ node_modules/
 public/toy-web.js
 public/toy-web.wasm
 public/tts-ru/model/
+public/listen/model/
 .wrangler/
 .dev.vars
 wrangler.local.jsonc

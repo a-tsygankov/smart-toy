@@ -152,10 +152,13 @@ void printUsage(const char* prog) {
         "                           pin the age band the toy talks in, whatever the age\n"
         "                           (saved with the profile); auto follows the age again.\n"
         "                           In the window B cycles it\n"
-        "  --stt auto|sherpa|typed  speech recognition: sherpa-onnx Parakeet v3 on the\n"
-        "                           microphone, or typed words only (default auto: sherpa\n"
-        "                           if toy/tools/get-stt has downloaded it; headless: typed)\n"
-        "  --stt-dir DIR            where get-stt put lib/ and model/ (default .toy-sim/stt)\n"
+        "  --stt auto|sherpa|tinyasr|typed\n"
+        "                           speech recognition on the microphone: sherpa-onnx with\n"
+        "                           Parakeet v3, the small TinyASR, or typed words only\n"
+        "                           (default auto: sherpa, else tinyasr, whichever\n"
+        "                           toy/tools/get-stt has downloaded; headless: typed)\n"
+        "  --stt-dir DIR            where get-stt put lib/, model/ and tinyasr/\n"
+        "                           (default .toy-sim/stt)\n"
         "  --llm auto|off           understand the child with an LLM: the free tiers of\n"
         "                           Groq, Cloudflare Workers AI, OpenRouter, Gemini, then a\n"
         "                           local model (llama-server or Ollama, toy/tools/get-llm),\n"
@@ -407,7 +410,8 @@ std::optional<Options> parseOptions(int argc, char** argv, int& exitCode) {
             if (o.lang != "ru" && o.lang != "en") return fail("--lang must be ru or en");
         } else if (a == "--stt") {
             o.stt = v;
-            if (o.stt != "auto" && o.stt != "sherpa" && o.stt != "typed") return fail("--stt must be auto, sherpa or typed");
+            if (o.stt != "auto" && o.stt != "sherpa" && o.stt != "tinyasr" && o.stt != "typed")
+                return fail("--stt must be auto, sherpa, tinyasr or typed");
         } else if (a == "--stt-dir") {
             o.sttDir = v;
         } else if (a == "--llm") {

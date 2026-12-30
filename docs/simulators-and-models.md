@@ -10,7 +10,7 @@ As of December 23, 2026 (`main` at `fe7f375`, UI 0.7.0). It describes what is bu
 | The toy (core and brain) runs in | `toy-sim`, a native program on the PC | The browser tab, as WebAssembly |
 | Language model requests go | From the PC **straight to the provider**, or to a model server on the same PC | From the browser to **our Cloudflare Worker**, which passes them on |
 | API keys are in | Environment variables, `cloud-secrets.local.env` or `setup-secrets.local.ps1` on the PC | Secrets of the Worker. The browser never has one |
-| Speech recognition | Parakeet v3 on the PC | The browser's own service (Google or Apple, by browser) |
+| Speech recognition | Parakeet v3 on the PC, or the small TinyASR | The browser's own service (Google or Apple, by browser), or TinyASR in the page |
 | Voice | Supertonic, Piper and others on the PC | The browser's own voice |
 | Works without internet | Yes, with a local model or with the built-in rules | No |
 
@@ -141,7 +141,7 @@ Everything in the picture above holds. Only this differs, and most of it comes f
 |---|---|---|
 | Toy's drawn face | 240×240 | 480×480 (window 900 px or wider) |
 | Listening after the button is released | iPhone and iPad: 1.2 s of quiet, at most 4 s | 0.8 s of quiet, at most 2.5 s (Android too) |
-| Speech recognition | iPhone: Apple. Chrome on Android: Google | Chrome and Edge: Google, as the page's help says. Safari: Apple. Firefox: usually none, so type |
+| Speech recognition | iPhone: Apple. Chrome on Android: Google | Chrome and Edge: Google, as the page's help says. Safari: Apple. A browser with none: TinyASR. It can be chosen in any browser, and then the sound stays on the device |
 | Voice | The phone's voices | The computer's or browser's voices; a "natural", "online" or Google one is preferred |
 | Memory in the performance log | The toy's part only, except in Chrome | Whole page in Chrome and Edge |
 

@@ -221,6 +221,7 @@ if(TOY_BUILD_SIM)
     backends/sim/src/sim_speech.cpp
     backends/sim/src/sim_tts.cpp
     backends/sim/src/sim_stt.cpp
+    backends/sim/src/sim_tinyasr.cpp
     backends/sim/src/sim_sing.cpp
     backends/sim/src/sim_llm.cpp
     backends/sim/src/sim_models.cpp
@@ -522,6 +523,9 @@ if(TOY_BUILD_TESTS AND TOY_BUILD_SIM)
   add_test(NAME sim_stt_missing
     COMMAND toy-sim --headless --storage "" --stt sherpa --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
   set_tests_properties(sim_stt_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt")
+  add_test(NAME sim_tinyasr_missing
+    COMMAND toy-sim --headless --storage "" --stt tinyasr --stt-dir ${CMAKE_CURRENT_BINARY_DIR}/no-stt --duration 10)
+  set_tests_properties(sim_tinyasr_missing PROPERTIES PASS_REGULAR_EXPRESSION "run toy/tools/get-stt with --tinyasr")
   # No voicebank: the toy says how to get one and sings with its speaking voice.
   add_test(NAME sim_sing_missing
     COMMAND toy-sim --headless --storage "" --voice babble --sing 2 --sing-dir ${CMAKE_CURRENT_BINARY_DIR}/no-sing)

@@ -179,7 +179,7 @@ std::string ChildRecognizer::transcribe(const std::vector<int16_t>& pcm, uint32_
     return speech_ ? speech_->transcribe(pcm, sampleRate, hint) : "";
 }
 
-std::string findSttDir(const std::string& option, const char* argv0) {
+std::string findSttDir(const std::string& option, const char* argv0, const char* holds) {
     if (!option.empty()) return option;
     std::error_code ec;
     std::vector<fs::path> candidates = {fs::path(".toy-sim") / "stt", fs::path("stt")};
@@ -191,7 +191,7 @@ std::string findSttDir(const std::string& option, const char* argv0) {
             candidates.push_back(p / ".toy-sim" / "stt");
     }
     for (const auto& c : candidates)
-        if (fs::exists(c / "model", ec)) return c.string();
+        if (fs::exists(c / holds, ec)) return c.string();
     return (fs::path(".toy-sim") / "stt").string();
 }
 
