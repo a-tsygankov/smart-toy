@@ -874,3 +874,7 @@ Added three procedural 3D character shapes and six material options, a hollow fl
 - **Built.** Five words are respelled for the voices that guess, and only there ([measurements](research/russian-stress.md)).
 - **Confirmed by ear.** The new «сожми» sounds right.
 - **Pending.** «слоны» is still wrong in some takes.
+
+## January 2, 2027 · feedback report
+
+- **Analysed.** 1 reviewer comment: 1 confirmed, 0 rejected. Report: [2027-01-02](feedback-reports/2027-01-02.md).
